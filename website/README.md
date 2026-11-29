@@ -2,7 +2,7 @@
 
 The SQLLoad website: the homepage at `/` and the documentation at `/docs/`, built as one
 [Astro Starlight](https://starlight.astro.build) site. It shares its structure, styling and
-components with the SQLQuack, SQLClean and SQLBuild websites.
+components with the SQLBabel, SQLClean and SQLBuild websites.
 
 - `public/index.html` and `public/styles.css`: the homepage, plain static HTML and CSS. Its
   terminal examples are real `sqlload` output on a small orders example, trimmed where marked `…`.

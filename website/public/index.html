@@ -59,8 +59,8 @@
 				<div class="hero-text">
 					<p class="eyebrow">Rust-powered · Free and open source · Apache-2.0</p>
 					<h1>Loads you can trust.</h1>
-					<p class="tagline">Exact types. Loud failures. Bounded memory.</p>
-					<p class="lede"><code>sqlload plan</code> shows every column's type, every refusal and the memory budget before any data moves. Then <code>load</code> does exactly that, carrying on from the warehouse's own maximum, with no state kept anywhere else.</p>
+					<p class="tagline"><span>Exact types.</span> <span>Bounded memory.</span> <span>No hidden state.</span></p>
+					<p class="lede">See every type, refusal and memory limit before any data moves, then carry on from what your warehouse already holds.</p>
 					<div class="actions">
 						<div class="install">
 							<span><span class="prompt">$</span> pip install sqlload</span>
@@ -104,7 +104,6 @@
 							</dl>
 						</div>
 					</div>
-					<p class="caption">Lower is better, on one 4-vCPU, 8 GB machine. S3 Parquet → Snowflake: wall time and peak memory from the same 100M-row runs, median of 3, 18 November 2026, sqlload 0.70.1 and ingestr 1.1.82. On SQLLoad's default route Snowflake copies the files itself, so no row passes through SQLLoad and it uses no disk; ingestr streams every row through its own process and spilled 5.7 GiB to disk. Postgres → Snowflake: median of 5 runs, 6 November 2026, sqlload 0.11.1, ingestr 1.1.82, dlt 1.32.0 (its connectorx backend for Postgres); peak memory 131 MiB for sqlload, 495 MiB for ingestr and 341 MiB for dlt. dlt was not run in the S3 scenario.</p>
 				</div>
 			</section>
 
@@ -146,7 +145,7 @@
 							<div class="step-text">
 								<span class="num">01 · Plan</span>
 								<h3>See every change first</h3>
-								<p>Every table, column, type mapping, write strategy, route and cursor, before anything runs. Problems come with the fix.</p>
+								<p>How every table and column will land, before anything runs. Problems come with the fix.</p>
 								<p class="more"><a href="/docs/cli/plan/#reading-a-plan">Reading a plan →</a></p>
 							</div>
 <pre class="terminal"><span class="cmd">sqlload plan</span>
@@ -173,7 +172,7 @@ Errors (1)
 							<div class="step-text">
 								<span class="num">02 · Load</span>
 								<h3>Bulk copy, not row inserts</h3>
-								<p>Files in S3 load into Snowflake straight from an external stage, and Parquet in S3 into Databricks through an external location. Parquet loads into DuckDB through DuckDB's own reader, Parquet in S3 or Google Cloud Storage into MotherDuck on its servers, and Parquet in Google Cloud Storage into BigQuery as a temporary external table. Snowflake tables load into Snowflake on the same connection, or through an external stage that covers the unload, without leaving Snowflake, and BigQuery tables into BigQuery on the same connection. Snowflake tables unloaded to S3 load into DuckDB, Databricks and ClickHouse with no row passing through SQLLoad. Rows are staged as Parquet and copied in bulk.</p>
+								<p>Rows are staged as Parquet and copied in bulk. When the warehouse can read the data itself, it does, and no row passes through SQLLoad.</p>
 								<p class="more"><a href="/docs/targets/">Load methods and routes →</a></p>
 							</div>
 <pre class="terminal"><span class="cmd">sqlload plan</span>
@@ -201,7 +200,7 @@ loaded  raw.app__orders         2 rows 0.0s
 							<div class="step-text">
 								<span class="num">03 · Stay stateless</span>
 								<h3>The warehouse is the state</h3>
-								<p>Incremental tables continue from the destination's own maximum. The schema is the live table. No local cache, no schema tables to fall out of sync.</p>
+								<p>Incremental tables carry on from the destination's own maximum, and the schema is the live table. Nothing to fall out of sync.</p>
 								<p class="more"><a href="/docs/concepts/cursors/">Cursors and state →</a></p>
 							</div>
 <pre class="terminal"><span class="cmd">sqlload plan app__orders</span>
@@ -223,7 +222,7 @@ loaded  raw.app__orders      5 rows 0.0s
 							<div class="step-text">
 								<span class="num">04 · Keep types exact</span>
 								<h3>Declare what matters</h3>
-								<p>Portable types, mapped per warehouse. Pin a column and SQLLoad widens the table in place; check declarations against live tables in CI.</p>
+								<p>Pin a column's type and SQLLoad widens the table in place. Check your declarations against the live tables in CI.</p>
 								<p class="more"><a href="/docs/concepts/contracts/">Contracts and schema changes →</a></p>
 							</div>
 <pre class="terminal"><span class="cm"># sqlload.toml</span>
@@ -245,7 +244,7 @@ Objects (1)                                                                     
 							<div class="step-text">
 								<span class="num">05 · Write sources in Python</span>
 								<h3>APIs without the plumbing</h3>
-								<p>Yield dicts, Arrow data or JSON bytes. HTTP pagination, fan-out, retries and rate limits run in Rust.</p>
+								<p>Write a source as a Python function. Pagination, retries and rate limits run in Rust.</p>
 								<p class="more"><a href="/docs/guides/python/">Python sources →</a></p>
 							</div>
 <pre class="terminal"><span class="kw">import</span> sqlload <span class="kw">as</span> sl
@@ -341,7 +340,7 @@ loaded  raw.orders  1,000 rows 0.1s
 				<nav class="sqlstack-tools" aria-label="SQLStack tools">
 					<a href="https://sqlbuild.com">SQLBuild</a>
 					<a href="https://sqlclean.io">SQLClean</a>
-					<a href="https://github.com/sqlstack-io/sqlquack">SQLQuack</a>
+					<a href="https://sqlbabel.io">SQLBabel</a>
 					<a href="/">SQLLoad</a>
 					<a href="https://sqltide.io/">SQLTide</a>
 					<a href="https://fensu.io">Fensu</a>
