@@ -78,8 +78,12 @@ export default defineConfig({
 			expressiveCode: {
 				themes: [sqlloadDark, sqlloadLight],
 				defaultProps: {
-					// Plain boxes for shell snippets, without the fake terminal title bar.
-					overridesByLang: { 'bash,sh,shell,zsh,console,powershell': { frame: 'none' } },
+					// Plain boxes for shell snippets, without the fake terminal title bar. Output and messages
+					// wrap, keeping their indent, so a long message reads without scrolling sideways.
+					overridesByLang: {
+						'bash,sh,shell,zsh,console,powershell': { frame: 'none', wrap: true },
+						text: { wrap: true },
+					},
 				},
 				styleOverrides: {
 					borderRadius: '2px',

@@ -1,8 +1,20 @@
 # Docs style guide
 
 These rules apply to every page under `website/src/content/docs/` and to the homepage,
-`public/index.html`. Pages that follow them well: `concepts/load-methods.mdx`, `cli/contract.mdx`
+`public/index.html`. Pages that follow them well: `concepts/cursors.mdx`, `cli/contract.mdx`
 and `quickstart.mdx`.
+
+## Keep it short
+
+- Open with what the thing is and the one example most people need. Edge cases, guarantees and
+  limits come after, briefly.
+- Say each fact once, on the page that owns it, and link to it from elsewhere.
+- Cut restatements, hedging, justifications of design decisions, lists of every combination, and
+  prose that repeats what a table, example or output already shows.
+- Write for the tool as a whole: what the user sets, what happens, and what they must do or avoid.
+  Leave one engine's internals (transactions, marker tables, crash reasoning) off general pages;
+  give an effect a user can see one line on that system's page.
+- A concept page rarely needs more than 1,500 words. Over that, look for what to cut or move.
 
 ## Write for users
 
