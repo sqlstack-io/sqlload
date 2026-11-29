@@ -28,17 +28,16 @@ ClickHouse Cloud is untested.
 
 ² Through a separate DuckDB 1.5 process: install `sqlload[motherduck]`.
 
-³ Tested with psqlODBC, Microsoft ODBC Driver 18 for SQL Server and MySQL Connector/ODBC; the MariaDB
-and OpenEdge drivers are checked by hand. Others work if they describe prepared statements and list tables:
-`sqlload plan` shows what they report.
+³ Tested with psqlODBC, Microsoft ODBC Driver 18 for SQL Server and MySQL Connector/ODBC; the
+MariaDB and OpenEdge drivers are checked by hand. Others work if they describe prepared statements
+and list tables: `sqlload plan` shows what they report.
 
-See the [connector matrix](/docs/supported-systems/) for every combination and write strategy.
-To stream Kafka topics into Snowflake, Databricks or BigQuery continuously, use the separate
-[Kafka exporter](/docs/kafka/).
+See the [connector matrix](/docs/supported-systems/) for every combination, and the
+[Kafka exporter](/docs/kafka/) for streaming topics.
 
-`sqlload plan` shows each table's columns, write strategy and route before `apply` and `load` run.
-Where Snowflake or DuckDB can load files exactly by itself, the files never pass through SQLLoad.
-SQLLoad is written in Rust. Python is needed only for Python sources.
+`sqlload plan` shows each table's columns, write strategy and route before anything changes. Where
+Snowflake or DuckDB can load files exactly by itself, the files never pass through SQLLoad. SQLLoad
+is written in Rust; Python is needed only for Python sources.
 
 ```console
 $ sqlload copy orders/ duckdb://shop.duckdb#raw.orders
@@ -58,22 +57,21 @@ loaded  raw.orders      3 rows 0.0s
 |------|---------|--------|
 | Check a project | `sqlload debug` | Validates `sqlload.toml` and tests every connection. |
 | Preview | `sqlload plan` | Every table, column, type mapping, write strategy, route and cursor. Changes nothing. |
-| Create tables | `sqlload apply` | Creates or changes destination tables. Never loads data. |
+| Create tables | `sqlload apply` | Creates or changes destination tables. Loads nothing. |
 | Load | `sqlload load` | Loads the selected tables, committing large loads along the way. |
-| Copy one table | `sqlload copy` | One table, once, between two connections or URIs. No `sqlload.toml` needed. |
-| Check declarations | `sqlload contract` | Compares declared columns with live tables, or adopts live columns. |
+| Copy one table | `sqlload copy` | One table, once, between two connections or URIs. No `sqlload.toml`. |
+| Check declarations | `sqlload contract` | Compares declared columns with live tables, or adopts them. |
 | Logged positions | `sqlload logged-state` | Inspects or corrects the run log of `state = "logged"` tables. |
 
 ## How it stays honest
 
-- **The live table is the schema.** SQLLoad stores no copy of your schema. Each run reads the
-  destination table's columns, or the columns you declare, and diffs them. See
-  [Contracts and schema changes](/docs/concepts/contracts/).
+- **The live table is the schema.** Each run reads the destination table's columns, or the ones
+  you declare, and diffs them. No copy is stored. See [Contracts](/docs/concepts/contracts/).
 - **Cursors come from the data.** An incremental table continues from the destination's maximum
   of its `cursor_column`. Only positions the data can't carry, such as an API sync token, go in an
-  opt-in, append-only run log. See [Cursors and state](/docs/concepts/cursors/).
+  opt-in run log. See [Cursors and state](/docs/concepts/cursors/).
 - **No silent fallbacks.** A load method that can't be used, or files a warehouse can't load
-  exactly, fail at `plan` with the fix, instead of quietly taking a slower route.
+  exactly, fail at `plan` with the fix instead of taking a slower route.
 
 <CardGroup cols={2}>
 	<Card title="Install" icon="rocket" href="/docs/install/">

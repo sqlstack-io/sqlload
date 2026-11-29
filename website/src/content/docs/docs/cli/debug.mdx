@@ -16,9 +16,9 @@ ok    target local  DuckDB v2.0.0
 ok    source app  loader@postgres, PostgreSQL 17.11 (Debian 17.11-1.pgdg13+2), TLS, CA and host name checked
 ```
 
-A Postgres source's line ends with what protects the connection: `not encrypted`,
-`TLS, certificate not checked`, `TLS, CA checked` or `TLS, CA and host name checked`. See
-[TLS](/docs/sources/postgres/#tls). A source that can't connect prints `fail` with the reason, and
+A Postgres source's line ends with its [TLS](/docs/sources/postgres/#tls) protection:
+`not encrypted`, `TLS, certificate not checked`, `TLS, CA checked` or
+`TLS, CA and host name checked`. A source that can't connect prints `fail` with the reason, and
 `debug` exits 1:
 
 ```console
@@ -27,8 +27,8 @@ $ sqlload debug
 fail  source app  cannot connect to Postgres at db.example.com:5432/postgres: error performing TLS handshake: invalid peer certificate: UnknownIssuer
 ```
 
-An `http` connection's line says which of its settings the credentials come from, and for OAuth2
-the token URL. One that lacks a credential its `auth` needs prints `fail`:
+An `http` connection's line says where its credentials come from, and for OAuth2 the token URL.
+One missing a credential its `auth` needs prints `fail`:
 
 ```console
 ok    connection shop  auth bearer: token from the connection
@@ -49,7 +49,7 @@ load_method = { type = "external_stage", url = "s3://...", storage_integration =
 load_method = { type = "internal_user_stage" }   (no setup)
 ```
 
-An environment variable a `${ENV:NAME}` refers to must be set:
+Every `${ENV:NAME}` must be set:
 
 ```console
 $ sqlload debug

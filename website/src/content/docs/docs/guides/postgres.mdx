@@ -3,16 +3,15 @@ title: "Load Postgres tables"
 description: "Load a Postgres database's tables into a warehouse, keep them up to date with cursors, and connect over TLS or through an SSH tunnel."
 ---
 
-This guide loads the tables of a Postgres database into a warehouse and keeps them up to date. It
-then connects over TLS and through an SSH tunnel. Every setting is on the
-[Postgres source](/docs/sources/postgres/) page. To capture inserts, updates and deletes from a
-replication slot instead, see [Capture Postgres changes](/docs/guides/postgres-cdc/).
+This guide loads a Postgres database's tables into a warehouse, keeps them up to date, and
+connects over TLS or an SSH tunnel. Every setting is on the [Postgres source](/docs/sources/postgres/)
+page. To capture changes from a replication slot instead, see
+[Capture Postgres changes](/docs/guides/postgres-cdc/).
 
 ## Load the tables
 
-A source names a connection and the tables to load. Here the shop database has `customers`,
-`orders` and `audit_log` tables in `public`, and every one loads into DuckDB except the audit
-tables:
+A source names a connection and the tables to load. Here every table in `public` loads into
+DuckDB except the audit tables:
 
 ```toml
 default_target = "local"
@@ -50,11 +49,8 @@ unique_key = "{primary_key}"
 cursor_column = "updated_at"
 ```
 
-The user needs `SELECT` on the tables. Any other target works the same way: swap the target's
-connection for a [Snowflake](/docs/targets/snowflake/), [Databricks](/docs/targets/databricks/) or
-other one.
-
-Run `sqlload plan` to see what loads, then `sqlload load`:
+The user needs `SELECT` on the tables. For another warehouse, swap the target's connection, such
+as [Snowflake](/docs/targets/snowflake/). Run `sqlload plan` to see what loads, then `sqlload load`:
 
 ```console
 $ sqlload plan -v
@@ -68,19 +64,18 @@ Loads (2)                                           sqlload load
 …
 ```
 
-- `customers` takes the source's `replace`: each run rebuilds it from the whole table.
-- `orders` sets `merge` on its primary key, `"{primary_key}"`: each run reads from the
-  destination's maximum `updated_at` and upserts on the key.
+- `customers` takes the source's `replace`: each run rebuilds it.
+- `orders` merges on its primary key, reading from the destination's maximum `updated_at`.
 - `audit_log` matches `exclude`, so it isn't listed.
 
-See [Choosing tables](/docs/sources/postgres/#choosing-tables) for patterns and tables that appear
-later, and [Write strategies](/docs/concepts/write-strategies/) for the others. Every table needs a
-`write_strategy`, from its entry or its source.
+Every table needs a `write_strategy`, from its entry or its source. See
+[Choosing tables](/docs/sources/postgres/#choosing-tables) and
+[Write strategies](/docs/concepts/write-strategies/).
 
 ## Keep tables up to date
 
 Run `sqlload load` on a schedule. A table with a `cursor_column` continues from the destination's
-maximum of that column, read from the table itself:
+maximum of it:
 
 ```console
 $ sqlload plan -v app__orders
@@ -90,8 +85,8 @@ $ sqlload plan -v app__orders
 …
 ```
 
-For a table whose rows can arrive late, such as a `page_views` table without a key, re-read a
-window before the maximum with `lookback`, and replace it with `delete_insert`, which needs no key:
+For rows that arrive late, re-read a window before the maximum with `lookback`. `delete_insert`
+replaces it and needs no key:
 
 ```toml
 [sources.app.tables."public.page_views"]
@@ -108,14 +103,12 @@ $ sqlload plan -v app__page_views
 …
 ```
 
-To reload a fixed window around today on every run, such as the last 7 days and the next 7, see
-[Reload a window](/docs/guides/reload-a-window/).
+To reload a fixed window around today on every run, see [Reload a window](/docs/guides/reload-a-window/).
 
 ## Load a large table in batches
 
-A table whose `cursor_column` leads an index commits about every 1 GB, as the plan above shows.
-Any other cursor table commits once for the whole read. For a large first load, set a `batch_size`
-and a `cursor_start`, so it commits one window at a time:
+A table whose `cursor_column` leads an index commits about every 1 GB, as above; any other commits
+once. For a large first load, set `batch_size` and `cursor_start` to commit one window at a time:
 
 ```toml
 [sources.app.tables."public.page_views"]
@@ -143,10 +136,9 @@ loaded  raw.app__page_views  2,000 rows 0.1s
 …
 ```
 
-A failure keeps the windows that committed, and the next run carries on from there. See
-[Batches](/docs/concepts/cursors/#batches).
-
-To load a range again, give `--start-cursor` and `--end-cursor`. The end isn't included:
+A failure keeps the windows that committed; the next run carries on. See
+[Batches](/docs/concepts/cursors/#batches). To load a range again, give `--start-cursor` and
+`--end-cursor` (not included):
 
 ```console
 $ sqlload plan -v app__page_views --start-cursor 2026-10-05 --end-cursor 2026-10-07
@@ -161,8 +153,8 @@ loaded  raw.app__page_views    288 rows 0.0s
 
 ## Connect over TLS
 
-Set `sslmode` on the connection. `verify-full` encrypts and checks that a trusted CA signed the
-server's certificate for the host connected to:
+Set `sslmode` on the connection. `verify-full` encrypts and checks the server's certificate and
+host name:
 
 ```toml
 [connections.app]
@@ -178,12 +170,10 @@ sslrootcert = "certs/db-ca.pem"
 # sslkey = "certs/loader.key"
 ```
 
-Give `sslrootcert` when the server's certificate comes from a private CA, such as Amazon RDS and
-Aurora or a company CA. Without it, SQLLoad trusts only the public CA roots built into it. The
-modes and where SQLLoad differs from libpq are under [TLS](/docs/sources/postgres/#tls).
-
-`sqlload debug` ends each Postgres source's line with what protects it: `not encrypted`,
-`TLS, certificate not checked`, `TLS, CA checked` or `TLS, CA and host name checked`.
+Give `sslrootcert` for a private CA, such as Amazon RDS and Aurora's or a company's; without it,
+SQLLoad trusts only the public CA roots built into it. See [TLS](/docs/sources/postgres/#tls) for
+the modes. `sqlload debug` ends each Postgres source's line with `not encrypted`,
+`TLS, certificate not checked`, `TLS, CA checked` or `TLS, CA and host name checked`:
 
 ```console
 $ sqlload debug
@@ -192,8 +182,8 @@ ok    target local  DuckDB v2.0.0
 ok    source app  loader@shop, PostgreSQL 17.11 (Debian 17.11-1.pgdg13+2), TLS, CA and host name checked
 ```
 
-When the default, `prefer`, reads a server over the network in plain text, `plan` warns. It
-doesn't for `localhost`, a loopback address, a Unix socket, or an explicit `sslmode = "disable"`.
+When the default, `prefer`, falls back to plain text over the network, `plan` warns (not for
+`localhost`, a loopback address, a Unix socket, or `sslmode = "disable"`):
 
 ```console
 $ sqlload plan
@@ -202,13 +192,13 @@ Warnings (1)
 └── [sources.app] reads legacy-db.example.com:5432 in plain text: the server does not offer TLS, so sslmode = "prefer" fell back; set sslmode = "require" (or "verify-full") on connection app to refuse plain text, or "disable" to accept it
 ```
 
-A `postgresql://` URI for [`sqlload copy`](/docs/cli/copy/) takes the same settings as a query,
-such as `?sslmode=verify-full&sslrootcert=certs/db-ca.pem`.
+A `postgresql://` URI for [`sqlload copy`](/docs/cli/copy/) takes them as a query, such as
+`?sslmode=verify-full&sslrootcert=certs/db-ca.pem`.
 
 ## Connect through an SSH tunnel
 
-When the database is reachable only through a bastion host, give the connection an
-`ssh` table. `host` and `port` are then the database as the bastion sees it:
+When the database is reachable only through a bastion host, give the connection an `ssh` table.
+`host` and `port` are then the database as the bastion sees it:
 
 ```toml
 [connections.app]
@@ -218,18 +208,18 @@ port = 5432
 user = "loader"
 password = "${ENV:APP_DB_PASSWORD}"
 database = "shop"
-ssh = { host = "bastion.example.com", user = "deploy", private_key_file = "~/.ssh/id_ed25519" }
+ssh.host = "bastion.example.com"
+ssh.user = "deploy"
+ssh.private_key_file = "~/.ssh/id_ed25519"
 ```
 
-The bastion's host key must be in `known_hosts` first (`~/.ssh/known_hosts` by default). An
-unknown key fails with its fingerprint and the command that adds it. Once the bastion's
-administrator confirms the fingerprint, add it and compare the fingerprint it prints:
+The bastion's host key must be in `known_hosts` (`~/.ssh/known_hosts` by default); an unknown key
+fails with its fingerprint. Once the bastion's administrator confirms it, add the key:
 
 ```bash
 ssh-keyscan -p 22 bastion.example.com >> ~/.ssh/known_hosts
 ```
 
-`sqlload debug` says which hop failed: the tunnel, or the database through it. `plan` shows the
-route on each table's `source` line, for example `via ssh deploy@bastion.example.com:22`. The
-`ssh` table's keys are in [`sqlload.toml`](/docs/configuration/#postgres), and how the tunnel
-behaves is under [SSH tunnels](/docs/sources/postgres/#ssh-tunnels).
+`sqlload debug` says which hop failed: the tunnel, or the database through it. `plan` shows
+`via ssh deploy@bastion.example.com:22` on each table's `source` line. See the `ssh` keys in
+[`sqlload.toml`](/docs/configuration/#postgres) and [SSH tunnels](/docs/sources/postgres/#ssh-tunnels).

@@ -4,13 +4,9 @@ description: "Embed the sqlload Rust library and load into a warehouse through a
 ---
 
 A program that embeds the `sqlload` crate can load into a warehouse through a connection it
-already holds, instead of one SQLLoad opens from `[connections]`. SQLLoad still plans the load,
-renders every statement in the warehouse's SQL and decides every write. Your program runs those
-statements on its own connection, with its own credentials, and takes the rows in the files SQLLoad
-writes.
-
-No project file can name such a connection. Your program attaches it by name when it parses the
-project, and targets use that name as any other connection:
+already holds, instead of one from `[connections]`. SQLLoad still plans the load and renders every
+statement; your program runs them with its own credentials. It attaches the connection by name
+when it parses the project, and targets use that name:
 
 ```rust
 use std::collections::BTreeMap;
@@ -37,24 +33,24 @@ loader_schema = "RAW"
 ```
 
 `connect_targets`, `plan_project`, `apply_project` and `load_tables` then work as for any target.
-Run them on threads with 8 MiB of stack, the workers of a Tokio runtime built with
-`thread_stack_size(8 * 1024 * 1024)` and the thread that blocks on the load: a debug build's load
-goes deeper than Tokio's 2 MiB default.
+Run them on threads with 8 MiB of stack: build the Tokio runtime with
+`thread_stack_size(8 * 1024 * 1024)`, and give the thread that blocks on the load the same. A
+debug build's load overflows Tokio's 2 MiB default.
 
 ## What your connection does
 
-`CallerConnection::open` returns a session for SQLLoad alone. SQLLoad opens one per table it
-loads, holding that table's temporary tables and transactions, and drops it when the table is
-done. A session must:
+`CallerConnection::open` returns a session for SQLLoad alone: SQLLoad opens one per table and
+drops it when the table is done. The session holds that table's temporary tables and transactions
+from one statement to the next, so it can't be a connection a pool swaps out. A session must:
 
-- run each statement in autocommit; SQLLoad sends `BEGIN`, `COMMIT` and `ROLLBACK` itself, and
-  rolls back when a statement inside a transaction fails, a failed `COMMIT` included. A Snowflake
-  session with autocommit off is refused when it opens;
-- have the database tables load into as its current database (DuckDB);
-- allow SQLLoad to set session parameters (a Snowflake session runs in UTC, as SQLLoad's own do),
-  so it must not be one your program uses for other work at the same time.
+- run in autocommit; SQLLoad sends `BEGIN`, `COMMIT` and `ROLLBACK` itself, including
+  `ROLLBACK` after a failed `COMMIT`. A Snowflake session
+  with autocommit off is refused when it opens;
+- on DuckDB, have the database tables load into as its current database;
+- let SQLLoad set session parameters (a Snowflake session runs in UTC), so don't use it for other
+  work at the same time.
 
-How rows reach the warehouse depends on the warehouse:
+Rows reach the warehouse as:
 
 | Warehouse | Rows go in as |
 |-----------|---------------|
@@ -63,16 +59,13 @@ How rows reach the warehouse depends on the warehouse:
 | Postgres | A binary `COPY ... FROM STDIN`, through `CallerSession::copy_in` |
 | BigQuery, ClickHouse, Databricks | Parquet files your session loads with its own client, through `CallerSession::load_parquet` |
 
-A session reports a failure as a `SessionError`: `transient` when a rerun may pass, and
-`not_found` when what a query names doesn't exist, such as a BigQuery dataset before its first load.
+A session reports a failure as a `SessionError`: `transient` when a rerun may pass, `not_found`
+when what a query names doesn't exist, such as a BigQuery dataset before its first load.
 
 ## What changes
 
-Every write strategy, staging table and swap, schema change, `on_schema_change`, check and
-cursor works as it does on SQLLoad's own connection. A few routes need SQLLoad's own connection
-and are not taken:
+Write strategies, schema changes, checks and cursors work as on SQLLoad's own connection, except:
 
-- The warehouse never reads a files source's files itself through your connection: SQLLoad reads
-  them and sends the rows.
+- The warehouse never reads a files source's files itself; SQLLoad reads them and sends the rows.
 - Rows are not streamed into Snowflake without files.
-- A DuckDB target has no memory budget from SQLLoad; your connection's settings apply.
+- A DuckDB target gets no memory budget from SQLLoad; your connection's settings apply.

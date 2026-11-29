@@ -8,9 +8,9 @@ sqlload plan [SELECTOR ...] [OPTIONS]
 ```
 
 `sqlload plan` prints what [`apply`](/docs/cli/apply/) and [`load`](/docs/cli/load/) would do:
-tables to create or alter, each column's type mapping, write strategy, route, batches and cursor.
-It reads the sources' and destinations' catalogs and changes nothing. `apply` and `load` print the
-same plan before they run. See [Projects](/docs/concepts/projects/) for how the three fit together.
+tables to create or alter, each column's type mapping, and each table's write strategy, route,
+commits and cursor. It reads the catalogs and changes nothing. `apply` and `load` print the same
+plan before they run. See [Projects](/docs/concepts/projects/).
 
 In a [Kafka exporter](/docs/kafka/) configuration, `plan` shows each topic's table and the
 objects it needs, and refuses the options below.
@@ -19,44 +19,44 @@ objects it needs, and refuses the options below.
 
 A selector is a source name, a destination table name, or a source's `schema.table`. Give
 selectors positionally or with `--select`, and leave tables out with `--exclude`. With none, every
-table is selected. See [Selecting tables](/docs/concepts/projects/#selecting-tables) for examples.
+table is selected. See [Selecting tables](/docs/concepts/projects/#selecting-tables).
 
 A source's problems, such as a refused setting or a server it can't reach, fail only a command
-that selects something from it. A source that can't list its tables also fails a command that
-selects a table by name, since that table could be one of its own.
+that selects something from it, or that selects a table by name when the source can't list its
+tables.
 
 ## Options
 
 `plan`, `apply` and `load` take the same options.
 
-| Option | Meaning |
-|--------|---------|
-| `SELECTOR ...`, `-s`, `--select <SELECTOR>...` | Sources or tables to select: a source name, a destination table name, or a source's `schema.table`. All when none is given. |
-| `--exclude <SELECTOR>...` | Sources or tables to leave out. Wins over `--select`. |
-| `--start-cursor <VALUE>` | Read from this cursor value instead of the destination's maximum. Typed from each table's cursor: an integer, an RFC 3339 timestamp or a date. |
-| `--end-cursor <VALUE>` | Read only cursor values below this one. |
-| `--start-cursor-ts <TIMESTAMP>`, `--end-cursor-ts <TIMESTAMP>` | The range for the selected date and timestamp cursor tables only: an RFC 3339 timestamp or a date. A date cursor takes a date. Not with `--start-cursor`/`--end-cursor`. See [Backfilling a range](/docs/concepts/cursors/#backfilling-a-range). |
-| `--start-cursor-int <INTEGER>`, `--end-cursor-int <INTEGER>` | The range for the selected integer cursor tables only. Can be given with the `-ts` flags, so one run ranges tables of both kinds. |
-| `--reload` | Rebuild the selected tables from the whole source, with the current columns and types. Asks first, unless `--yes`. Refuses `postgres_cdc` tables, which `--resnapshot` copies again; see [Reloading](/docs/guides/postgres-cdc/#reloading). |
-| `--resnapshot` | `postgres_cdc` sources: drop and recreate the replication slot, then copy every table again. Asks first, unless `--yes`. See [Postgres changes](/docs/guides/postgres-cdc/#re-snapshot). |
-| `--follow` | `load` of one `postgres_cdc` source only: keep streaming after catching up, writing a batch every `batch_interval`, until `--max-duration` passes or Ctrl-C or SIGTERM. See [Keep streaming](/docs/guides/postgres-cdc/#keep-streaming). |
-| `--max-duration <DURATION>` | With `--follow`: stop after this long, such as `10m`, once the changes read so far are written. |
-| `--yes` | Rebuild with `--reload` or `--resnapshot` without asking. Needed when not on a terminal. |
-| `--sync-deletes` | After each selected table with `deletes` merges, read every key of its source and mark its rows of the keys the source no longer holds. Fails when no selected table sets `deletes`. See [Rows deleted at the source](/docs/concepts/write-strategies/#rows-deleted-at-the-source). |
-| `--allow-type-change-rebuild` | Allow table rebuilds that `type_change_rebuild = "require_confirmation"` would block. |
-| `--concurrency <N>` | The most tables loading at once. Default: the project's `concurrency`, else 4. |
-| `--memory-limit <SIZE\|off>` | The memory the run stays under, such as `4GiB`, or `off` for no budget. Default: the project's `memory_limit`. See [Memory budget](/docs/cli/load/#memory-budget). |
-| `--fail-fast` | `load`: once a table fails, start no other table. See [Stopping at the first failure](/docs/cli/load/#stopping-at-the-first-failure). |
-| `--events jsonl`, `--events-file <PATH>` | `load`: write each load event as one line of JSON, to stderr or to a file. See [Events](/docs/cli/load/#events). |
-| `--progress <auto\|always\|never>` | `load`: when to draw the live block of running tables on stderr. Default `auto`: on a terminal, without `--json` or `--log-format json`. See [Events](/docs/cli/load/#events). |
-| `--memory-per-table` | Linux only: `load` loads one table at a time and reports each table's peak memory. See [Peak memory](/docs/cli/load/#peak-memory). |
-| `-v`, `--verbose` | Print every line of the plan: each table's source, route and memory lines and the defaults it follows, each column of a new table, and every connection's and discovery's own line. See [Reading a plan](#reading-a-plan). |
-| `--json` | Print one JSON document on standard output. For `plan`, the plan. For `apply` and `load`, the result: see [Results as JSON](/docs/cli/load/#results-as-json). |
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `SELECTOR ...`, `-s`, `--select <SELECTOR>...` | all tables | Sources or tables to select. |
+| `--exclude <SELECTOR>...` | none | Sources or tables to leave out. Wins over `--select`. |
+| `--start-cursor <VALUE>` | none | Read from this cursor value instead of the destination's maximum, typed from each table's cursor: an integer, an RFC 3339 timestamp or a date. |
+| `--end-cursor <VALUE>` | none | Read only cursor values below this one. |
+| `--start-cursor-ts <TIMESTAMP>`, `--end-cursor-ts <TIMESTAMP>` | none | The range for date and timestamp cursor tables only: an RFC 3339 timestamp or a date (a date cursor takes a date). Not with `--start-cursor`/`--end-cursor`. See [Backfilling a range](/docs/concepts/cursors/#backfilling-a-range). |
+| `--start-cursor-int <INTEGER>`, `--end-cursor-int <INTEGER>` | none | The range for integer cursor tables only. Combines with the `-ts` flags. |
+| `--reload` | off | Rebuild the selected tables from the whole source, with the current columns and types. Asks first, unless `--yes`. See [Reloading](/docs/cli/load/#reloading). |
+| `--resnapshot` | off | `postgres_cdc` sources: drop and recreate the replication slot, then copy every table again. Asks first, unless `--yes`. See [Postgres changes](/docs/guides/postgres-cdc/#re-snapshot). |
+| `--yes` | off | Don't ask before `--reload` or `--resnapshot`. Needed when not on a terminal. |
+| `--follow` | off | `load` of one `postgres_cdc` source only: keep streaming after catching up. Not with `--reload`, a cursor range, `--sync-deletes`, `--fail-fast`, `--events`, `--events-file` or `--memory-per-table`. See [Following a Postgres CDC source](/docs/cli/load/#following-a-postgres-cdc-source). |
+| `--max-duration <DURATION>` | none | With `--follow`: stop after this long, such as `10m`, once the changes read so far are written. |
+| `--sync-deletes` | off | After each selected table with `deletes` merges, mark its rows whose keys the source no longer holds. Fails when no selected table sets `deletes`. See [Rows deleted at the source](/docs/concepts/write-strategies/#rows-deleted-at-the-source). |
+| `--allow-type-change-rebuild` | off | Allow table rebuilds that `type_change_rebuild = "require_confirmation"` would block. |
+| `--concurrency <N>` | the project's `concurrency`, else 4 | The most tables loading at once. |
+| `--memory-limit <SIZE\|off>` | the project's `memory_limit`, else 80% of a container's limit or 50% of memory | The memory the run stays under, such as `4GiB`, or `off` for no budget. See [Memory budget](/docs/cli/load/#memory-budget). |
+| `--fail-fast` | off | `load`: once a table fails, start no other table. See [Stopping at the first failure](/docs/cli/load/#stopping-at-the-first-failure). |
+| `--events jsonl`, `--events-file <PATH>` | off | `load`: write each load event as one line of JSON, to stderr or to a file. See [Events](/docs/cli/load/#events). |
+| `--progress <auto\|always\|never>` | `auto` | `load`: when to draw the live block of running tables on stderr. See [Events](/docs/cli/load/#events). |
+| `--memory-per-table` | off | Linux only: `load` loads one table at a time and reports each table's peak memory. See [Peak memory](/docs/cli/load/#peak-memory). |
+| `-v`, `--verbose` | off | Print every line of the plan. See [Reading a plan](#reading-a-plan). |
+| `--json` | off | Print one JSON document on standard output: the plan, or for `apply` and `load` the result. See [Results as JSON](/docs/cli/load/#results-as-json). |
 
 ## Reading a plan
 
-`plan` shows only the lines that are a table's own or ask you to act. A table that
-keeps every default takes one line; `-v` shows everything else.
+`plan` shows only the lines that are a table's own or ask you to act, so a table that keeps every
+default takes one line:
 
 ```console
 $ sqlload plan
@@ -79,41 +79,33 @@ Loads (3)  into DuckDB local                                                    
 ✓ Plan complete  3 objects to create, 3 to load
 ```
 
-`Loads` names the target, then each source with its kind (or its Python file or folder) and the
-schema its tables land in, when that isn't the source's name, and the target, when the plan has
-more than one. Each table's line has its write strategy and key, then where its read starts, and
-for a files table, after `·`, how many of the files it lists it reads. Once a table has rows, an
-incremental table's read starts at the warehouse's maximum:
+`Loads` names the target, then each source with its kind (or Python file or folder), the schema
+its tables land in when that isn't the source's name, and its target when there are several. A
+table's line has its write strategy and key, where its read starts, and for a files table, after
+`·`, how many of its files it reads. Once a table has rows, the read starts at the warehouse's
+maximum:
 
 ```console
 $ sqlload plan
-✓ Connected   local DuckDB · app PostgreSQL   0.02s
-✓ Discovered  3 tables in 2 sources   0.02s
-
-Loads (3)  into DuckDB local                                                    sqlload load
-├── app postgres  into raw
-│   ├── customers   merge on customer_id
+…
 │   └── orders      merge on order_id     updated_at ≥ 2026-11-02 08:04:00+00 (max)
 └── events ./lake/events/  into raw
     └── events      delete_insert on dt   dt ≥ 2026-11-03 (max) · 1 new of 3 files
-        └── route  DuckDB reads directly from ./lake/events/ (nothing through the loader)
-
-✓ Plan complete  3 to load
+…
 ```
 
-The start is `≥` when the bound row is read again and `>` when it isn't, followed by where it
-comes from: `(max)`, the warehouse maximum, `(max − 5s)` with a `lookback`, `--start-cursor`, or
-`from state "…" (run 20d2b872)` for a logged state.
+`≥` means the bound row is read again, and `>` that it isn't. Then comes where the bound is from:
+`(max)`, `(max − 5s)` with a `lookback`, `--start-cursor`, or `from state "…" (run 20d2b872)` for
+logged state.
 
-A project with an [`http` connection](/docs/configuration/#http) starts with a line for each,
-showing the limits every request to it shares in the run, its retries and its auth scheme, never its
-credentials:
+Each [`http` connection](/docs/configuration/#http) gets a line with the limits every request to
+it shares in the run, its retries and its auth scheme, never its credentials:
 
 ```console
 http  shop  rate_limit 10/s, max_in_flight 4, retries 5, auth bearer
 ```
 
-A child line under a table means it does something unlike the defaults, or needs a look:
+A child line under a table means it differs from the defaults, or needs a look:
 
 | Line | Means |
 |------|-------|
@@ -132,10 +124,9 @@ Skipped (7)
 └── up to date     estimates (3 files), kpis (1 file)
 ```
 
-`sqlload plan -v` shows every line: each table's `source`, `route`, `memory`, `fetch` and `buffer`
-lines, the rules its cursor follows by default, and a new table's columns one by one, as each
-portable type `->` the warehouse type and what that type loses. Select one table with `-v` to also
-see its `key`, `columns` and `checks`, with times to the millisecond:
+`-v` shows every line, including the defaults each table follows and a new table's columns one by
+one. With one table selected, it also shows `key`, `columns` and `checks`, and times to the
+millisecond:
 
 ```console
 $ sqlload plan -v app__orders
@@ -157,14 +148,11 @@ Loads (1)                                           sqlload load
 ✓ Plan complete  1 selected, 1 to load
 ```
 
-The sections, as `-v` shows them; without it, `Objects` counts a new table's columns, and
-`Loads` and `Skipped` keep only the lines above:
-
 | Section | Lists |
 |---------|-------|
-| `Objects` | Tables `apply` creates or alters: each column as its portable type `->` the warehouse type, then in brackets what that type loses, if anything (for an array, the array's own loss, then its elements' after `elements:`), added and widened columns, with the same note, excluded and masked columns. |
-| `Loads` | Each table `load` loads, with its write strategy, and lines for `source`, `key`, `reads`, `commits`, `files`, `schema`, `route`, `why`, `batch` and `note`. A plan of one table also shows `columns` (how many, and the names `naming` changes), `names` (every column `rename` named or numbering numbered; see [Naming](/docs/concepts/nested-data/#naming)) and `checks`, and `key` names the `sqlload.toml` line that sets `unique_key`. |
-| `Skipped` | Tables left out on purpose, with the reason: a files table with no new file (`up to date: 0 new of 3 files in drop/orders/ (csv)`), or one left out by `skip_tables_with_columns` or `new_tables = "skip"`. `load` reads nothing for them. |
+| `Objects` | Tables `apply` creates or alters. Under `-v`, each column as its portable type `->` the warehouse type, with what that type loses in brackets (for an array, its own loss, then its elements' after `elements:`), and added, widened, excluded and masked columns. |
+| `Loads` | Each table `load` loads, with its write strategy and `source`, `key`, `reads`, `commits`, `files`, `schema`, `route`, `why`, `batch`, `memory`, `fetch`, `buffer` and `note` lines. A plan of one table adds `columns` (with the names `naming` changes), `names` (see [Naming](/docs/concepts/nested-data/#naming)) and `checks`, and `key` names the `sqlload.toml` line that sets `unique_key`. |
+| `Skipped` | Tables left out on purpose, with the reason: no new file (`up to date: 0 new of 3 files in drop/orders/ (csv)`), `skip_tables_with_columns` or `new_tables = "skip"`. `load` reads nothing for them. |
 | `Errors` | Tables that can't load as configured, with a short headline, the reason and the fix. A source that can't be read is one item, with what it holds up under `blocks`. |
 | `Warnings` | Tables that load, but slower or with less than you might expect. |
 
@@ -172,10 +160,10 @@ A table under `Errors` is left out; the others still run, and the command exits 
 
 ### Settings that don't combine
 
-Settings that don't combine are found as SQLLoad reads `sqlload.toml` and the Python sources,
-before anything connects: a `merge` without a `unique_key`, a `cursor_column` on `replace`,
-`lookback` with `append`, or a setting for another strategy. Then nothing runs. Every such table is
-listed under `Errors` by its entry, and the command exits 1:
+Some settings conflict, such as a `merge` without a `unique_key`, a `cursor_column` on `replace`,
+`lookback` with `append`, or a setting for another strategy. `plan` finds them in `sqlload.toml`
+and the Python sources before anything connects, lists every such table under `Errors`, and runs
+nothing. The command exits 1:
 
 ```console
 $ sqlload plan
@@ -188,14 +176,13 @@ Errors (2)
 ✗ Plan failed  2 errors
 ```
 
-A source that sets them for all its tables and lists none is named by `[sources.NAME]`, and a
-Python table by its file, as `Python table orders (sources/shop.py)`.
+A source that sets them for all its tables and lists none is named `[sources.NAME]`, and a Python
+table by its file, as `Python table orders (sources/shop.py)`.
 
 ## Connecting and discovering
 
-`plan`, and the plan `apply` and `load` start with, times each target's and source's
-connection and each source's discovery of its tables. Once they are done they collapse
-into two lines on standard error:
+`plan`, and the plan `apply` and `load` start with, time each connection and each source's
+discovery of its tables. When done, they collapse into two lines on standard error:
 
 ```console
 ✓ Connected   warehouse DuckDB · erp OpenEdge · app PostgreSQL   0.06s
@@ -208,15 +195,14 @@ A step that took a second or more keeps its own line, so a slow catalog stands o
 ✓ Discovered  erp  2 tables  (21.30s)
 ```
 
-A step that fails keeps its line too and says how long it ran, as
-`✗ Source connection failed  erp  POSTGRES  (after 30.01s)`. `-v` prints every step's line
-instead of the two summary lines. A step still running after 30 seconds writes a row every 30
-seconds, such as `  erp  listing tables  RUNNING 30.0s`, so logs that aren't a terminal show it
-too. Postgres and ODBC sources have a connection step; other sources connect as their tables are
-found, within the discovery time. `--json` and `--log-format json` leave the lines out, and
-`plan --json` has the times under `phases`: one entry per connection (`"phase": "connect"`) and
-discovery (`"discover"`), with its `role` (`target` or `source`), `name`, `ok` and `elapsed_ms`.
+A step that fails keeps its line too, as `✗ Source connection failed  erp  POSTGRES  (after 30.01s)`.
 
-On a terminal, a spinner names the step running once it has run 300 ms, such as
-`erp  describing PUB.absence (2/5)… 18s`, or between steps `Planning  checking sources, 1 of 3 done`.
-`--progress never` leaves it out. It clears when the plan prints.
+- `-v` prints every step's line instead of the two summary lines.
+- A step still running writes a row every 30 seconds, such as `  erp  listing tables  RUNNING 30.0s`,
+  so logs that aren't a terminal show it too.
+- Postgres and ODBC sources have a connection step; other sources connect within discovery.
+- `--json` and `--log-format json` leave the lines out. `plan --json` has the times under `phases`:
+  one entry per connection (`"phase": "connect"`) and discovery (`"discover"`), with its `role`
+  (`target` or `source`), `name`, `ok` and `elapsed_ms`.
+- On a terminal, a spinner names a step that has run 300 ms, such as
+  `erp  describing PUB.absence (2/5)… 18s`. `--progress never` leaves it out.

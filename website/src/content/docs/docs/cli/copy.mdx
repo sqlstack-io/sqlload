@@ -7,7 +7,7 @@ description: "Copy one table once, between connections or URIs, with no sqlload.
 sqlload copy SOURCE DESTINATION [OPTIONS]
 ```
 
-`sqlload copy` copies one table once, through the same plan and load as a project. It needs no
+`sqlload copy` copies one table once, with the same plan and load as a project, and needs no
 `sqlload.toml`.
 
 ```console
@@ -34,17 +34,17 @@ Each end is a connection named in `sqlload.toml`, or a URI:
 | `s3://bucket/prefix/?region=eu-west-2` | Files in S3 | Parquet files in S3 |
 | `file:///folder`, or a folder | Files in a folder | Parquet files in a folder |
 
-On Windows a folder can be a drive path (`C:\data\orders`) or a network share (`\\server\share\orders`), and the URL forms are `file:///C:/data/orders` and `file://server/share/orders`.
+On Windows a folder can be a drive path (`C:\data\orders`) or a network share (`\\server\share\orders`), or `file:///C:/data/orders` and `file://server/share/orders`.
 
-Snowflake needs `auth` and a `load_method`, which a URI can't carry, so a Snowflake end is always a
-named connection.
+A Snowflake end is always a named connection, because a URI can't carry its `auth` and
+`load_method`.
 
 ## Options
 
 | Option | Meaning |
 |--------|---------|
-| `--write-strategy <STRATEGY>` | `append`, `merge`, `delete_insert` or `replace`. By default `replace` without a cursor, and `merge` with a cursor and a key; with a cursor and no key, as from files, set this or `--unique-key`. `--print-toml` writes the strategy out, as a project needs it set. |
-| `--unique-key <COLUMN>...` | The key for `merge` and `delete_insert`. A Postgres table's primary key by default, written `unique_key = "{primary_key}"` by `--print-toml`. |
+| `--write-strategy <STRATEGY>` | `append`, `merge`, `delete_insert` or `replace`. Default: `replace` without a cursor, `merge` with a cursor and a key. With a cursor and no key, as from files, set this or `--unique-key`. |
+| `--unique-key <COLUMN>...` | The key for `merge` and `delete_insert`. Default: a Postgres table's primary key (`unique_key = "{primary_key}"` in `--print-toml`). |
 | `--cursor-column <COLUMN>` | The column incremental copies continue from. |
 | `--format <FORMAT>` | A files source's format: `parquet`, `ndjson`, `json` or `csv`. |
 | `--print-toml` | Print the copy as a project entry for `sqlload.toml` instead of running it. |
@@ -65,9 +65,9 @@ Run it again and it continues from the destination's maximum `updated_at`, as a 
 
 ## Passwords
 
-A password written into a URI never reaches printed projects, plans or errors. `copy` warns that
-`${ENV:NAME}` in the URI keeps it out of shell history; quote the URI so the shell leaves it alone.
-`--print-toml` refers to a literal password as `${ENV:SQLLOAD_COPY_SOURCE_PASSWORD}` (or
+A password in a URI never reaches printed projects, plans or errors. A literal one gets a warning
+to use `${ENV:NAME}` instead, which stays out of shell history; quote the URI so the shell leaves
+it alone. `--print-toml` writes a literal password as `${ENV:SQLLOAD_COPY_SOURCE_PASSWORD}` (or
 `SQLLOAD_COPY_DESTINATION_PASSWORD`).
 
 ## Turning a copy into a project

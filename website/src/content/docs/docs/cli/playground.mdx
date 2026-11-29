@@ -8,10 +8,9 @@ sqlload playground [NAME] [--template shop]
 sqlload playground --change
 ```
 
-`sqlload playground` writes a project into a new folder, `shop` by default. It loads 50 customers
-and 1,000 orders from CSV files in the project's `data/` folder into the DuckDB file `shop.duckdb`,
-so it needs no database, no Docker and no credentials. The [Quickstart](/docs/quickstart/) runs it
-from start to end, with its output.
+`sqlload playground` writes a project into a new folder, `shop` by default, that loads 50
+customers and 1,000 orders from CSV files into the DuckDB file `shop.duckdb`. It needs no database,
+Docker or credentials. The [Quickstart](/docs/quickstart/) runs it end to end.
 
 | File | What it is |
 |------|------------|
@@ -20,16 +19,14 @@ from start to end, with its output.
 | `data/orders/orders_2026-11-01.csv` | 1,000 orders. |
 | `.gitignore` | Leaves `shop.duckdb` out of Git. |
 
-The folder must not exist yet or must be empty; otherwise the command fails and changes nothing.
+The folder must be new or empty; otherwise the command fails and changes nothing.
 
 ## Changing the data
 
-`sqlload playground --change`, run in the project's folder, adds the next file of changed orders
-to `data/orders/` and prints each order it changes or adds. The next `sqlload load` merges only
-that file. With `--config`, it changes the playground whose `sqlload.toml` that is.
-
-Once every change is in the project, `--change` adds nothing and says so. To start again, delete
-`shop.duckdb` and the added files; the next `sqlload load` loads everything again.
+`sqlload playground --change`, run in the project's folder (or given `--config`), adds the next
+file of changed orders to `data/orders/` and prints each order it changes or adds. The next
+`sqlload load` merges only that file. Once every change is in, `--change` says so and adds nothing.
+To start again, delete `shop.duckdb` and the added files.
 
 ## Options
 
