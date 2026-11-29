@@ -22,28 +22,122 @@ A source is where data comes from. SQLLoad has eleven kinds:
 Every source loads into a target: its `destination`, or the project's `default_target`. Settings
 that shape tables (`write_strategy`, `unique_key`, `cursor_column` and the rest) can be set on the
 source as defaults for all its tables, and per table. See
-[`sqlload.toml`](/docs/configuration/#table-settings) for the full list.
+[`sqlload.toml`](/docs/configuration/#table-settings) for the full list. To set up a source step by
+step, see the guides, such as [Load Postgres tables](/docs/guides/postgres/),
+[Capture Postgres changes](/docs/guides/postgres-cdc/) and [Python sources](/docs/guides/python/).
 
-Each kind has its own page:
+## Choosing tables
 
-- [Postgres](/docs/sources/postgres/): choosing tables and columns, masking, and how tables are read.
-- [Postgres changes](/docs/sources/postgres-cdc/): streaming changes from a replication slot into
-  DuckDB, Snowflake, Databricks or Parquet files, and what to watch on the server. To set one up,
-  on a schedule or continuously, see [Capture Postgres changes](/docs/guides/postgres-cdc/).
-- [Snowflake](/docs/sources/snowflake/): choosing tables, query tables, read windows around the
-  time of the run, and where unloaded files go.
-- [ODBC](/docs/sources/odbc/): connections, drivers, choosing tables,
-  query tables and value sizes.
-- [BigQuery](/docs/sources/bigquery/) (beta): choosing tables, query
-  tables, types, cost and permissions.
-- [Databricks](/docs/sources/databricks/) (beta): choosing tables, query tables, types,
-  cost and permissions.
-- [DuckDB](/docs/sources/duckdb/): choosing tables, query tables, types, and reading a file another
-  process writes.
-- [MotherDuck](/docs/sources/motherduck/) (beta): installing the separate DuckDB 1.5 process, and
-  what reads as for a DuckDB source.
-- [Files](/docs/sources/files/): formats, partitions, which files load, and files the destination
-  reads itself.
-- [Google Sheets](/docs/sources/google-sheets/): tabs and ranges, headers, and how cells are typed.
-- [Python](/docs/guides/python/): any API, SaaS or custom source as a table, including REST APIs
-  that run entirely in Rust. Every function is in the [Python API](/docs/sources/python/).
+A database source (every kind above except `files`, `google_sheets` and Python) loads the tables
+that match one of its `include` patterns and none of its `exclude` patterns, such as
+`include = ["sales.*"]` (`*` matches any text). Each kind's page gives the form of a name.
+
+- A `[sources.<name>.tables."schema.table"]` entry sets options for one table. On its own, it
+  doesn't add the table.
+- Every table needs a `write_strategy`, from its entry or the source, so a new table that `include`
+  matches takes the source's. `unique_key = "{primary_key}"` uses each table's primary key, and
+  fails `plan` for a table without one. See [Write strategies](/docs/concepts/write-strategies/).
+- A table's `description`, given to the destination table as its comment, comes from its entry,
+  else from the source table's own comment (its description on BigQuery).
+- A source needs at least one `include` pattern, or one query table.
+
+`new_tables` says what happens to a table that matches `include` after the source's first load:
+
+| `new_tables` | A new table |
+|--------------|-------------|
+| `sync` (default) | Loads like the others. |
+| `skip` | Is left out until `include` names it exactly, such as `include = ["public.*", "public.refunds"]`. |
+| `fail` | Stops the plan. |
+
+The first load is the one before any of the source's tables exists in the destination. A table
+that didn't load then, such as one a problem blocked, counts as new afterwards, so name it exactly
+in `include`.
+
+## Query tables
+
+On Snowflake, ODBC, BigQuery, Databricks, DuckDB and MotherDuck sources, a table entry with `sql` is
+a query table: its rows are the query's result, and the entry's key is its name. `plan` reads the
+query's columns without reading its rows. Its `cursor_column` names a column of the result:
+SQLLoad filters on it outside the query, so the query needs no placeholder.
+
+```toml
+[sources.shop.tables.big_orders]
+description = "Orders of 500 or more."
+sql = """
+SELECT order_id, customer_id, placed_at, total
+FROM shop.orders WHERE total >= 500
+"""
+cursor_column = "placed_at"
+write_strategy = "append"
+```
+
+## Filtering rows
+
+`where` narrows a database source's tables (not `postgres_cdc`) to the rows that match a condition,
+in the source's own SQL:
+
+```toml
+[sources.app]
+where = "tenant_id = 42"
+
+[sources.app.tables."public.orders"]
+where = "tenant_id = 42 AND status <> 'void'"
+```
+
+- SQLLoad ANDs it into every `SELECT` it reads the table with: cursor reads, `batch_size` windows,
+  `--reload`, `replace`, and the key scan of `load --sync-deletes`. The table keeps its primary key,
+  and the database can use its indexes.
+- On the source, it applies to every table `include` matches. A table's own `where` replaces it.
+- `plan` runs it on the source, selecting no rows (a dry run on BigQuery), and shows it on a
+  `filter` line, so a typo fails `plan`, naming the table.
+- A query table refuses `where`: put the condition in its `sql`.
+- A row that later stops matching isn't removed from a `merge`, `append` or `delete_insert` table.
+  `replace` drops it, and so does `deletes` with `load --sync-deletes`; see
+  [Rows deleted at the source](/docs/concepts/write-strategies/#rows-deleted-at-the-source).
+
+## Choosing columns
+
+| Setting | Effect |
+|---------|--------|
+| `exclude_columns` | Column patterns to leave out. |
+| `allow_columns` | Column patterns kept even when `exclude_columns` or `skip_tables_with_columns` matches them. |
+| `skip_tables_with_columns` | Leave out any table that has a column matching one of these patterns. |
+| `mask` (per table) | Keep a column but replace its values with `hash` (SHA-256 hex) or `hmac` (HMAC-SHA256 hex, keyed by the source's `mask_key`). |
+
+```toml
+[sources.app]
+kind = "postgres"
+connection = "app"
+include = ["public.*"]
+exclude_columns = ["*_at"]
+allow_columns = ["updated_at"]
+skip_tables_with_columns = ["total"]
+mask_key = "${ENV:MASK_KEY}"
+write_strategy = "replace"
+
+[sources.app.tables."public.customers"]
+description = "Customers."
+mask = { email = "hmac" }
+```
+
+```console
+$ sqlload plan -v
+…
+Objects (1)                                         sqlload apply
+└── raw.app__customers                              create table
+    ├── customer_id int    -> BIGINT
+    ├── email       text   -> VARCHAR
+    ├── country     text   -> VARCHAR
+    ├── + _sqlload_load_id, _loaded_at
+    ├── excluded  created_at (exclude_columns *_at)
+    └── masked  email (hmac)
+…
+Skipped (1)
+└── raw.app__orders
+    └── reason  has column total, which matches skip_tables_with_columns
+…
+```
+
+Anyone can recompute a `hash`, so guessable values such as emails can be recovered: use `hmac` for
+personal data. A masked column can't be the `cursor_column`, or part of the `unique_key` or
+`replace_key`.

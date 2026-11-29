@@ -9,9 +9,8 @@ sidebar:
 
 This target is in beta: it is tested, but gets less everyday use than the other connectors, so expect rough edges, and please report them in [GitHub issues](https://github.com/sqlstack-io/sqlload/issues).
 
-A BigQuery target loads into BigQuery datasets. SQLLoad
-streams each batch as Arrow through BigQuery's Storage Write API into a staging table, then moves
-the rows into the table with one query job.
+A BigQuery target loads into BigQuery datasets. Each batch streams as Arrow through the Storage
+Write API into a staging table, then one query job moves it into the table.
 
 ## Connection
 
@@ -36,28 +35,22 @@ loader_schema = "raw"
 | `impersonate_service_account` | A service account's email to act as, such as `loader@my-project.iam.gserviceaccount.com`, whichever identity signs in. |
 | `project` | The project tables load into and jobs run in. Default: the project of `service_account_key`; without one, `GOOGLE_CLOUD_PROJECT`, else the credentials' own project (a key's `project_id`, the impersonated account's project, or the file's `quota_project_id`). On a VM or Cloud Run, set `project` or `GOOGLE_CLOUD_PROJECT`. |
 
-The target's `loader_schema` is the dataset tables load into; a source's `destination_schema` overrides it.
-`sqlload apply` creates the dataset when it doesn't exist.
-
-Pass the key through the environment, so it stays out of `sqlload.toml`:
-
-```bash
-export BIGQUERY_KEY_JSON="$(cat loader-key.json)"
-```
+`loader_schema` is the dataset tables load into; a source's `destination_schema` overrides it.
+`sqlload apply` creates the dataset when it doesn't exist. Pass the key through the environment,
+such as `export BIGQUERY_KEY_JSON="$(cat loader-key.json)"`, to keep it out of `sqlload.toml`.
 
 ## Authentication
 
-SQLLoad signs in with the first of these it finds, in the order Google's own libraries use:
+SQLLoad signs in with the first of these it finds, as Google's own libraries do:
 
 1. The connection's `service_account_key`.
-2. The credentials file `GOOGLE_APPLICATION_CREDENTIALS` names. It must exist: a missing file fails
-   rather than signing in as someone else.
-3. gcloud's login, from `gcloud auth application-default login`
-   (`~/.config/gcloud/application_default_credentials.json`).
-4. The service account of the machine SQLLoad runs on, from its metadata server: a Compute Engine
-   VM, a Cloud Run job or service, GKE with Workload Identity.
+2. The file `GOOGLE_APPLICATION_CREDENTIALS` names. A missing file fails rather than signing in as
+   someone else.
+3. gcloud's login, from `gcloud auth application-default login`.
+4. The service account of the machine, from its metadata server: a Compute Engine VM, Cloud Run,
+   or GKE with Workload Identity.
 
-A credentials file can be any of these types:
+A credentials file can be:
 
 | Type | What signs in | Roles it needs besides BigQuery's |
 |------|---------------|------------------------------------|
@@ -66,47 +59,24 @@ A credentials file can be any of these types:
 | `impersonated_service_account` | Its source credentials, acting as the service account it names (`gcloud auth application-default login --impersonate-service-account=…`). | Service Account Token Creator (`roles/iam.serviceAccountTokenCreator`) on that service account. |
 | `external_account` | Workload identity federation: another cloud's token, exchanged at Google STS. | A workload identity pool and provider that trust it, and Workload Identity User (`roles/iam.workloadIdentityUser`) for the pool's principals on the service account the file impersonates. |
 
-An `external_account` file (from `gcloud iam workload-identity-pools create-cred-config`) gets the
-other cloud's token from:
+An `external_account` file (from `gcloud iam workload-identity-pools create-cred-config`) reads
+the other cloud's token from a file, a URL, a command (only with
+`GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1`), or AWS: `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and `AWS_REGION` (or `AWS_DEFAULT_REGION`), else the
+EC2 instance role. Workforce identity pools and other file types are refused.
+`service_account_key` takes only a service-account key; put other credentials in the
+`GOOGLE_APPLICATION_CREDENTIALS` file.
 
-- a file, such as a Kubernetes projected token or one a CI job writes;
-- a URL, such as Azure's instance metadata service;
-- a command, which runs only with `GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES=1`, as in Google's
-  libraries;
-- AWS: the keys in `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` and the
-  region in `AWS_REGION` (or `AWS_DEFAULT_REGION`), else the EC2 instance role and region from the instance metadata service
-  (IMDSv2 when the file names its session URL), signing a GetCallerIdentity request.
-
-Workforce identity pools, and other file types, are refused by name. `service_account_key` takes
-only a service-account key; put other credentials in the file `GOOGLE_APPLICATION_CREDENTIALS`
-names.
-
-With `impersonate_service_account`, whichever identity signs in gets one-hour tokens for that
-account from IAM Credentials, and needs Token Creator on it. A credentials file that already
-impersonates an account can't be combined with it.
-
-Whichever identity loads needs to create datasets and tables and run query jobs in the project: the
-`BigQuery Data Editor` and `BigQuery Job User` roles. SQLLoad renews each token two minutes before it
-expires, so a load can outlast any one token. When a step fails, the error names it (the metadata
-server, Google STS, IAM Credentials, or the gcloud login's renewal) and Google's reason.
-
-`sqlload debug` says how each BigQuery connection signs in: the identity, where it came from, and
-the account it impersonates, never a key or token. A file it can't use fails there and in
-`sqlload plan`. It then checks the connection by running a query job, and prints the project and
-the location jobs run in.
-
-Tested live against Google: a service-account key; a Compute Engine VM's and a Cloud Run job's
-service account, from the metadata server; impersonation from a VM; and workload identity
-federation from AWS (keys in the environment, and an EC2 instance role through IMDSv2), and from
-a GitHub Actions OIDC token, read from a URL and from a file. One federated, impersonating load
-outlasted its ten-minute token. A gcloud user login (`authorized_user`, alone or impersonating) and
-federation from Azure are not live-tested: they are tested against a simulated Google, including
-renewal, refused refresh tokens and Azure's metadata request.
+The loading identity needs `BigQuery Data Editor` and `BigQuery Job User` in the project, and,
+with `impersonate_service_account`, Token Creator on that account (not with a credentials file that
+already impersonates one). Tokens are renewed before they expire, so a load can outlast any one. A
+failed sign-in names the step and Google's reason. `sqlload debug` shows how each connection signs
+in, never a key or token, then runs a query job and prints the project and location.
 
 ## A first load
 
-With the [quickstart](/docs/quickstart/#point-it-at-your-own-postgres)'s Postgres database and its `sqlload.toml`, using the
-connection and target above with `default_target = "bq"`:
+With the [quickstart](/docs/quickstart/#point-it-at-your-own-postgres)'s Postgres database, the
+connection above and `default_target = "bq"`:
 
 ```console
 $ sqlload plan -v
@@ -114,80 +84,47 @@ Plan ready  2 selected, 2 objects to create, 2 to load
 to  BigQuery bq
 
 Objects (2)                                         sqlload apply
-├── raw.app__customers                              create table
-│   ├── customer_id int            -> INT64
-│   ├── email       text           -> STRING
-│   ├── country     text           -> STRING
-│   ├── created_at  timestamp_tz   -> TIMESTAMP  (stored as a UTC instant; the offset is not kept)
-│   └── + _sqlload_load_id, _loaded_at
+…
 └── raw.app__orders                                 create table
     ├── order_id    int             -> INT64
     ├── customer_id int             -> INT64
     ├── status      text            -> STRING
     ├── total       decimal(12,2)   -> NUMERIC(12,2)
-    ├── updated_at  timestamp_tz    -> TIMESTAMP  (stored as a UTC instant; the offset is not kept)
+    ├── updated_at  timestamp_tz    -> TIMESTAMP  (stored as a UTC instant; …
     └── + _sqlload_load_id, _loaded_at
 
 Loads (2)                                           sqlload load
-├── raw.app__customers                              merge (unique_key: customer_id ← {primary_key})
-│   ├── source  postgres  app  public.customers
-│   └── route   read as Arrow -> BigQuery takes Arrow
-└── raw.app__orders                                 merge (unique_key: order_id ← {primary_key})
+…
+└── raw.app__orders                                 merge (unique_key: order…
     ├── source  postgres  app  public.orders
     ├── route   read as Arrow -> BigQuery takes Arrow
     └── reads   updated_at: first run, everything
 
 ✓ Plan complete  2 selected, 2 objects to create, 2 to load
-```
 
-```console
 $ sqlload apply
 …
-created  raw.app__customers  6 columns
-created  raw.app__orders     7 columns
-
 $ sqlload load
 …
 loaded  raw.app__customers     50 rows 0.1s
 loaded  raw.app__orders     1,000 rows 0.1s
-
-✓ Completed  2 loaded, 1,050 rows, 0.1s
-└── slowest      raw.app__orders 0.1s
 ```
 
 ## How rows arrive
 
-- **Arrow, through the Storage Write API.** Each batch is converted to the Arrow types BigQuery
-  reads and sent in append requests of at most 9 MiB, spread over up to four pending streams.
-  A value that doesn't fit its column fails the batch; it never loads as NULL.
-- **All or nothing per batch.** Each stream is finalized, its row count is checked against the
-  rows sent, and all of them are committed together. Rows of a stream that is never committed are
-  never visible, so no reader sees part of a batch.
-- **Into a staging table, never the table itself.** Rows stream into a staging table named for the
-  load, `<table>__sqlload_staging_<load id>` (a build table for `replace`). BigQuery refuses
-  streams into a table recreated under the same name for a while afterwards, so SQLLoad never
-  streams into the destination table.
-- **Then one query job.** A query job moves the rows from the staging table into the table. Each
-  job carries a request ID, so a retried request never runs it twice.
+Rows stream into a staging table, `<table>__sqlload_staging_<load id>` (a build table for
+`replace`), never into the table itself. A batch commits whole or not at all, so no reader sees
+part of one. A value that doesn't fit its column fails the batch; it never loads as NULL. One query
+job then moves the rows into the table, and a retried request never runs it twice. A load drops its
+staging tables when it ends; the next load into the dataset drops any that a failed run left once
+they're over a day old.
 
 ## Parquet in Google Cloud Storage
 
 Parquet files in a [`gcs`](/docs/configuration/#gcs) bucket can load without passing through
-SQLLoad: BigQuery queries them where they lie, as temporary external tables, into the staging
-table, in one query job per batch (several for a batch of over 1,000 files or a very long query).
-SQLLoad still lists the files, reads their footers and picks the batch; it checks the jobs' row
-count against the footers, and a batch that differs fails.
-
-BigQuery doesn't report a row's position in its file, so it can't fill `_sqlload_source_row`, the
-row's number in its file. A table that keeps that column, as every files table does by default,
-has SQLLoad read the files instead, and `sqlload plan -v <table>` says why:
-
-```console
-├── route   read parquet into Arrow -> BigQuery takes Arrow
-├── why     SQLLoad reads the files because BigQuery doesn't report a row's position in its file, so it can't fill _sqlload_source_row; to have BigQuery load the files itself, add _sqlload_source_row to exclude_columns; the destination takes Arrow directly
-```
-
-To have BigQuery load them, drop the column:
+SQLLoad: BigQuery queries them where they lie, and a batch whose row count differs from the files'
+footers fails. BigQuery can't fill `_sqlload_source_row`, which every files table keeps by default,
+so exclude it:
 
 ```toml
 [sources.orders]
@@ -202,55 +139,43 @@ exclude_columns = ["_sqlload_source_row"]
 └── route  BigQuery reads directly from gs://example-bucket/orders/ (nothing through the loader)
 ```
 
-Without the row number, a file's rows have no order. That matters only to a `merge`, which
-doesn't load files into BigQuery yet.
+Otherwise SQLLoad reads the files, and `plan -v` says why:
 
-- **BigQuery reads with its own identity.** The query job reads the bucket as the BigQuery
-  connection's service account, not with the `gcs` connection's key. Give that service account
-  `roles/storage.objectViewer` on the bucket. `plan` checks it with a dry run over the first file
-  to load, which bills nothing, and fails naming the fix when BigQuery can't read it.
-- **Every value loads as SQLLoad would load it, or SQLLoad reads the files.** SQLLoad reads them
-  instead when the table masks columns, when the `gcs` connection sets a custom `endpoint`, when
-  a column is a UUID, a list, JSON, a [native type](/docs/concepts/types/), or `decimal(20,0)`
-  (the type of an unsigned 64-bit integer, which BigQuery reads as a signed one), or when a
-  column's name is one BigQuery would change: anything other than letters, digits and
-  underscores starting with a letter or underscore, a name starting with a prefix BigQuery
-  reserves such as `_FILE_`, or two names differing only in case.
-- **Files with different columns load together.** BigQuery takes one file's columns for a whole
-  external table, so each set of files with the same columns gets its own, in the same job.
+```console
+├── route   read parquet into Arrow -> BigQuery takes Arrow
+├── why     SQLLoad reads the files because BigQuery doesn't report a row's position in its file, so it can't fill _sqlload_source_row; to have BigQuery load the files itself, add _sqlload_source_row to exclude_columns; …
+```
+
+BigQuery reads the bucket as the BigQuery connection's service account, not with the `gcs`
+connection's key: give that account `roles/storage.objectViewer` on the bucket. `plan` checks with
+a dry run, which bills nothing, and fails naming the fix.
+
+SQLLoad also reads the files itself for masked columns, a custom `endpoint` on the `gcs`
+connection, a UUID, list, JSON, [native type](/docs/concepts/types/) or `decimal(20,0)` (unsigned
+64-bit) column, or a column name BigQuery would change: one not of letters, digits and
+underscores starting with a letter or underscore, one with a reserved prefix such as `_FILE_`, or
+two differing only in case.
 
 ## Write strategies
 
-Each statement is its own query job and commits on its own. The run record commits after it.
+Each statement is its own query job and commits on its own; the run record commits after it.
 
 | Strategy | Statement |
 |----------|-----------|
 | `append` | One `INSERT ... SELECT` from the staging table. |
 | `merge` | One `MERGE` on the key. |
 | `delete_insert` | One `MERGE` that inserts the batch and deletes the rows it replaces. |
-| `replace` | `CREATE OR REPLACE TABLE ... LIKE` the build table `AS SELECT` from it, so its columns keep their precision, scale and length, such as `NUMERIC(20,2)`. |
+| `replace` | `CREATE OR REPLACE TABLE ... LIKE` the build table `AS SELECT` from it, so columns keep their precision, scale and length, such as `NUMERIC(20,2)`. |
 
-`replace` loads the whole source into a build table, then swaps it in:
+`replace` loads the whole source into a build table and swaps it in at the end, keeping the
+table's [layout](#partitioning-and-clustering). The description comes from the config; labels,
+column descriptions and policy tags set outside SQLLoad are lost. Columns a
+[contract](/docs/concepts/contracts/) or `on_schema_change = "ignore"` leaves out aren't loaded.
 
-```console
-└── raw.app__orders                                 replace
-    ├── source  postgres  app  public.orders
-    ├── route   read as Arrow -> BigQuery takes Arrow
-    └── batch   about 1 GB at a time into a new table, swapped in once at the end
-```
-
-The new table takes its description from the config, so a description set outside SQLLoad is
-lost, as are labels, column descriptions and policy tags. The build table is unpartitioned, as
-the Storage Write API refuses rows of a date partition more than 10 years back or a year ahead;
-the swap lays the table out as the config says, so it keeps its [layout](#partitioning-and-clustering)
-and takes rows of any date.
-A type change that rewrites the table, such as `int` to `float`, keeps the layout too, and each
-column's type, except that a `BIGNUMERIC` whose digits fit a `NUMERIC`, such as `BIGNUMERIC(20,2)`,
-becomes `NUMERIC(20,2)`. In a table with a column whose type SQLLoad can't name again, a `STRUCT`,
-`RANGE`, `GEOGRAPHY`, `INTERVAL` or a `BIGNUMERIC` of more than 38 digits, the rewrite takes its
-types from the query, so its columns lose their precision, scale and length.
-The build table holds only the table's own columns, so a column a
-[contract](/docs/concepts/contracts/) or `on_schema_change = "ignore"` leaves out isn't loaded.
+A type change that rewrites the table, such as `int` to `float`, keeps the layout and column types,
+except that a `BIGNUMERIC` that fits a `NUMERIC` becomes one. A table with a `STRUCT`, `RANGE`,
+`GEOGRAPHY`, `INTERVAL` or `BIGNUMERIC` over 38 digits is rewritten with types from the query, losing
+precision, scale and length.
 
 ## Partitioning and clustering
 
@@ -272,42 +197,25 @@ cluster_by = ["id"]
 | `table_settings` | Only `{ require_partition_filter = true }`, which needs `partition_by`. |
 
 `plan` refuses what BigQuery would, naming the fix, such as a partition column the table doesn't
-load or of another type, or `engine`, `order_by` and `primary_key`, which lay out ClickHouse
-tables. `replace` and `--reload` build the new table with the same layout.
+load or of the wrong type, or ClickHouse's `engine`, `order_by` and `primary_key`.
 
-A table whose config sets no layout keeps the layout it has, so removing `partition_by` and
-`cluster_by` from a config stops SQLLoad managing it. A `replace` of such a table that was
-partitioned or clustered by hand fails, as BigQuery won't replace it with one laid out otherwise;
-set its layout in the config.
+A table whose config sets no layout keeps the one it has: removing `partition_by` and `cluster_by`
+stops SQLLoad managing it. A `replace` of a table partitioned or clustered by hand fails, as
+BigQuery won't replace it with one laid out otherwise; set its layout in the config.
 
 ### Which writes prune
 
-A `merge` scans only the partitions its batch's rows fall in when the partition column is part of
-`unique_key`. So does a `delete_insert` by `replace_key` when `replace_key` holds it. A key's
-rows then always share a partition, so a key's older row can't sit outside the batch's partitions.
-Rows whose partition column is NULL are scanned too. Without the partition column in the key, the
-write scans the whole table, as a key's old row may sit in any partition: a `merge` on `id` of a
-table partitioned by `updated_at` must find the row wherever it was. A `delete_insert` by its
-cursor scans only the range it replaces when the cursor is the partition column.
-
-Tested on 1,000,000 rows (152 MB), loading 200 changed rows that fall in 4 days:
-
-| Write | Bytes processed | Bytes billed |
-|-------|----------------:|-------------:|
-| `merge` on `["id", "day"]`, partitioned by `day`, clustered by `id` | 1.7 MB | 20 MB |
-| the same `merge`, unpartitioned | 152 MB | 152 MB |
-| `delete_insert` on cursor `day`, partitioned by `day` | 0.4 MB | 20 MB |
-| the same `delete_insert`, unpartitioned | 152 MB | 152 MB |
-
-BigQuery bills at least 10 MB for each table a query reads, here the table and its staging table.
-A batch that touches every partition, such as a first load, scans the whole table.
+A `merge` scans only its batch's partitions when `unique_key` holds the partition column, as does
+a `delete_insert` whose `replace_key` holds it, or by a cursor that is the partition column.
+Otherwise the write scans the whole table. Rows with a NULL partition column are always scanned,
+and a batch that touches every partition, such as a first load, scans the whole table.
 
 ### Tables that require a partition filter
 
 A table with `require_partition_filter` loads by `append`, `replace`, `delete_insert` by cursor,
-and `merge` or `delete_insert` by key when the key holds the partition column; every query SQLLoad
-runs on it filters on that column. `plan` refuses a key without it, and `deletes`,
-`checks.max_row_drop`, `newest_by` and `unnest`, whose queries can't filter:
+and `merge` or `delete_insert` by key when the key holds the partition column. `plan` refuses a key
+without it, and `deletes`, `checks.max_row_drop`, `newest_by` and `unnest`, whose queries can't
+filter:
 
 ```console
 └── reason  require_partition_filter: a merge filters on the partition column only when unique_key holds it, and unique_key lacks day; set table_settings.require_partition_filter = false, or add day to unique_key
@@ -315,8 +223,8 @@ runs on it filters on that column. `plan` refuses a key without it, and `deletes
 
 ### A table laid out otherwise
 
-BigQuery can't change a table's partitioning or clustering in place. When the live table is laid
-out otherwise than the layout its config sets, `plan` fails the table:
+BigQuery can't change a table's partitioning or clustering in place, so `plan` fails a table laid
+out otherwise than its config says:
 
 ```console
 Errors (1)
@@ -324,15 +232,9 @@ Errors (1)
     └── reason  the table is unpartitioned, unclustered, but its config lays it out partitioned by DAY of day, unclustered; load with --reload to rebuild it as configured, or change the config to match
 ```
 
-`sqlload load --reload` rebuilds it laid out as configured, and `plan --reload` warns that it
-will. It renames the table to `<table>__sqlload_relayout`, creates the new one from the rebuilt
-rows, then drops the renamed table, so the table is missing for a moment. If the load fails in
-between, the old rows stay in `<table>__sqlload_relayout`.
-
-## Staging cleanup
-
-A load drops its staging and build tables when it ends. When a failed run leaves one behind, the
-next load into that dataset drops it once it's over a day old.
+`sqlload load --reload` rebuilds it as configured, and `plan --reload` warns that it will. The table
+is missing for a moment during the swap. If the load fails then, the old rows stay in
+`<table>__sqlload_relayout`.
 
 ## Types
 
@@ -361,42 +263,22 @@ as a UTC instant without its offset.
 - Records load as `JSON`, not as typed `STRUCT` columns. Columns pinned as
   [`array(T)`](/docs/concepts/types/#arrays) load as `ARRAY<T>`, except `array(timestamp_tz)`.
 - `copy_to_internal_stage` is for Snowflake and is refused here.
-- BigQuery loads Parquet in GCS itself only on a table that excludes `_sqlload_source_row`; see
-  [Parquet in Google Cloud Storage](#parquet-in-google-cloud-storage).
-- A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into BigQuery; `plan` refuses
-  it:
-
-  ```console
-  Errors (1)
-  └── public.customers, public.orders
-      └── reason  kind = "postgres_cdc" loads into DuckDB, Snowflake and Databricks targets, and into files targets as a changelog, in this release; not BigQuery or ClickHouse
-  ```
+- A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into BigQuery; `plan` refuses it.
 
 ## Tested
 
-A local fake BigQuery (OAuth, query jobs, table metadata and the Storage Write API) covers the
-protocol and failure cases: wrong offsets, refused appends and commits, and expired tokens.
+A local fake BigQuery covers the protocol and failure cases: wrong offsets, refused appends and
+commits, and expired tokens. A live round against a real BigQuery project covered:
 
-A live round ran against a real BigQuery project, in one dataset dropped afterwards:
-
-- **Sources and strategies:** Postgres, local Parquet files, Python rows, Python Arrow and
-  `sl.http` JSON pages, each with `append`, `replace`, `delete_insert` and `merge` where `plan`
-  accepts it, 19 tables in all, checked against their sources after every round.
-- **Rounds:** a first load; a re-run; then new and updated rows, an added column, a decimal
-  widened in place from `numeric(20,2)` to `numeric(24,2)` holding a 19-digit value, and a new day
-  of files carrying a new column.
-- **Incremental reads:** cursors on `updated_at`, with NULL cursors included by `merge`.
-- **Contracts:** `contract diff`, `contract diff --source` (an unloaded column reported) and
-  `contract generate`.
-- **A failed load:** a Python table that raised after two batches committed no rows and left no
-  staging table.
-- **Parquet in GCS:** files in two partition folders, with different columns, loaded both by
-  BigQuery itself and by SQLLoad's reader, and the two tables matched value for value: decimals
-  up to 38 digits, timestamps with and without a time zone, dates from year 1, times, floats and
-  16-bit integers. An unsigned 64-bit value above BigQuery's `INT64` range loaded through
-  SQLLoad's reader.
-- **Deletes:** the key scan and tombstone rounds of `deletes` and `deletes_from`, soft and hard,
-  matched on every step, with a key that can't be NULL and with a text key holding a NULL row.
-- **Rebuilds:** the statement a type change that rewrites a table renders, such as `int` to
-  `float`, kept a `NUMERIC(20,2)` column as it was, turned a `BIGNUMERIC(20,2)` made outside
-  SQLLoad into `NUMERIC(20,2)` with its values, and rewrote a table with a `STRUCT` column.
+- **Sign-in:** a service-account key, a VM's and a Cloud Run job's service account, impersonation,
+  and workload identity federation from AWS and from GitHub Actions OIDC, including a load that
+  outlasted its token. A gcloud user login and federation from Azure are tested only against a
+  simulated Google.
+- **Loads:** Postgres, Parquet files, Python and `sl.http` sources under every strategy `plan`
+  accepts, 19 tables checked against their sources over rounds of new and updated rows, added
+  columns and a widened decimal; incremental reads, contracts and `deletes`; a failed load leaving
+  no rows or staging table.
+- **Parquet in GCS:** the same files loaded by BigQuery and by SQLLoad's reader matched value for
+  value.
+- **Rebuilds:** a type change kept `NUMERIC(20,2)`, turned `BIGNUMERIC(20,2)` into `NUMERIC(20,2)`,
+  and rewrote a table with a `STRUCT` column.

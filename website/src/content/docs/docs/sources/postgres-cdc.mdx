@@ -4,35 +4,28 @@ description: "The postgres_cdc source: settings, Databricks and Parquet targets,
 ---
 
 A `postgres_cdc` source captures a Postgres database's changes. The first `sqlload load` copies
-every table under a snapshot. Each later load reads the inserts, updates and deletes committed
-since the last one from a logical replication slot, applies them, and stops. It loads into
-DuckDB, Snowflake and Databricks targets, and into files targets as a changelog.
-
-Most changes to a table's columns carry through while streaming; see [Schema changes](#schema-changes). A table that joins the source is copied on its own, and a
-first snapshot that stopped part-way resumes. `load --follow` keeps streaming. `--reload` refuses
-captured tables on every target (see [Reloading](/docs/guides/postgres-cdc/#reloading)). A load
-into a files target names each table by its folder.
-
-To set one up, and for what the server, user and tables need, follow
-[Capture Postgres changes](/docs/guides/postgres-cdc/).
+every table under a snapshot; each later load applies the inserts, updates and deletes committed
+since, from a logical replication slot, and stops. It loads into DuckDB, Snowflake and Databricks,
+and into files targets as a changelog. To set one up, and for what the server, user and tables
+need, follow [Capture Postgres changes](/docs/guides/postgres-cdc/). This page is the reference.
 
 ## Settings
 
-A `postgres_cdc` source takes a `postgres` connection, `include` and `exclude` patterns, and
-`cdc_mode`, `deletes`, `slot`, `publication` and `batch_interval`. Each is in
-[`sqlload.toml`](/docs/configuration/#postgres-cdc-settings), with its default. Column settings work
-as for other sources. A captured table takes no `write_strategy`, `cursor_column`, `batch_size` or
-`state`, and `merge` matches rows on the primary key.
+A `postgres_cdc` source takes a `postgres` connection, `include` and `exclude`, and `cdc_mode`,
+`deletes`, `slot`, `publication` and `batch_interval`; see
+[Postgres CDC settings](/docs/configuration/#postgres-cdc-settings) for their defaults. Column
+settings work as for other sources. A captured table takes no `write_strategy`, `cursor_column`,
+`batch_size` or `state`; `merge` matches rows on the primary key. `unnest` turns lists in `json`
+and `jsonb` columns into child tables, except into files targets; see
+[Nested data](/docs/concepts/nested-data/).
 
-A table's `unnest` turns the lists in its `json` and `jsonb` columns into child
-tables, except into files targets; see [Nested data](/docs/concepts/nested-data/).
+`--reload` refuses captured tables; `--resnapshot` copies them again (see
+[Reloading](/docs/guides/postgres-cdc/#reloading)).
 
 ## Into Databricks
 
-A `postgres_cdc` source loads into a
-[Databricks target](/docs/targets/databricks/), under `merge` (soft or hard deletes) or
-`changelog`. The snapshot copy, schema changes while streaming, tables joining the source and
-`load --follow` work as for DuckDB and Snowflake. With the setup from
+A [Databricks target](/docs/targets/databricks/) takes `merge` (soft or hard deletes) or
+`changelog`, with everything that works for DuckDB and Snowflake. With the source from
 [the guide](/docs/guides/postgres-cdc/#set-up-a-source):
 
 ```toml
@@ -52,27 +45,9 @@ connection = "lakehouse"
 loader_schema = "raw"
 ```
 
-`plan` shows each table's snapshot copy, then how its changes apply:
-
 ```console
 $ sqlload plan -v
-Plan ready  2 selected, 2 objects to create, 2 to load
-to  Databricks lakehouse
-
-Objects (2)                                         sqlload apply
-├── raw.app__customers                              create table
-│   ├── customer_id int    -> BIGINT
-│   ├── email       text   -> STRING
-│   ├── country     text   -> STRING
-│   └── + _sqlload_lsn, _op, _committed_at, _deleted_at, _load_id, _loaded_at
-└── raw.app__orders                                 create table
-    ├── order_id    int             -> BIGINT
-    ├── customer_id int             -> BIGINT
-    ├── status      text            -> STRING
-    ├── tags        text            -> STRING
-    ├── total       decimal(12,2)   -> DECIMAL(12,2)
-    └── + _sqlload_lsn, _op, _committed_at, _deleted_at, _load_id, _loaded_at
-
+…
 Loads (2)                                           sqlload load
 ├── raw.app__customers                              snapshot copy, then apply changes, soft deletes (key: customer_id)
 │   ├── source  postgres_cdc  app  public.customers  slot sqlload_app
@@ -80,37 +55,20 @@ Loads (2)                                           sqlload load
 └── raw.app__orders                                 snapshot copy, then apply changes, soft deletes (key: order_id)
     ├── source  postgres_cdc  app  public.orders  slot sqlload_app
     └── route   read as Arrow -> Parquet -> PUT to /Volumes/main/raw/stage -> COPY INTO
-
-✓ Plan complete  2 selected, 2 objects to create, 2 to load
+…
 ```
 
-With `cdc_mode = "changelog"` a table shows `snapshot copy, then append changes (changelog)`, and
-with `deletes = "hard"`, `apply changes, hard deletes`.
+With `cdc_mode = "changelog"` a table shows `snapshot copy, then append changes (changelog)`; with
+`deletes = "hard"`, `apply changes, hard deletes`.
 
-Databricks' Statement Execution API commits every statement on its own, so each table's batch is
-written by one statement, after its rows are staged as Parquet in the volume and copied in with
-`COPY INTO`, as each table's `route` shows:
-
-- **`merge`** is one `MERGE` on the key. A truncate in the batch is that `MERGE`'s
-  `WHEN NOT MATCHED BY SOURCE` clause, which marks (soft deletes) or removes (hard deletes) the
-  rows from before it. Readers never see the table emptied between the truncate and the rows
-  after it.
-- **`changelog`** is one `INSERT` of the batch's changes.
-
-As on every target, the slot confirms a batch only after every table it touched has committed,
-and a replay skips the changes a table already holds (see
-[What a load guarantees](#what-a-load-guarantees)).
-
-One case isn't covered by tests: if the `sqlload` process is killed while its `MERGE` or `INSERT`
-is still running on the warehouse, that statement can still finish. The restarted load's replay
-then relies on Delta's conflict detection between the two statements.
+Each table's batch is written by one statement, so readers never see a truncated table emptied. If
+`sqlload` is killed while that statement runs on the warehouse, it may still finish; the restarted
+load's replay then relies on Delta's conflict detection, which the tests don't cover.
 
 ## Into Parquet files
 
-A `postgres_cdc` source loads into a [files target](/docs/targets/files/),
-local or S3, as a changelog. Set `cdc_mode = "changelog"`; `merge` is refused at `plan`, since
-Parquet files can't be updated in place. With the setup from
-[the guide](/docs/guides/postgres-cdc/#set-up-a-source) and a local folder:
+A [files target](/docs/targets/files/), local or S3, takes `cdc_mode = "changelog"`. With the
+source from [the guide](/docs/guides/postgres-cdc/#set-up-a-source) and a local folder:
 
 ```toml
 default_target = "files"
@@ -139,33 +97,9 @@ $ sqlload plan -v
     └── note    each batch of changes adds new files; a snapshot copy (the first load, a table joining the source, or --resnapshot) writes its files, then deletes every older file in the folder
 ```
 
-Every load adds Parquet files to the folder of each table it changed, and names each table by its
-folder. A snapshot copy (the first load, a table joining the source, or `--resnapshot`) writes its
-files, then deletes the folder's older ones. The first load, then the insert, update and delete
-from [step 4](/docs/guides/postgres-cdc/#4-load-the-changes):
-
-```console
-$ sqlload load
-✓ Plan complete  2 to load   (sqlload plan shows the tree)
-
-loaded  lake/app/customers/     50 rows 0.3s
-loaded  lake/app/orders/     1,000 rows 0.3s
-
-✓ Completed  2 loaded, 1,050 rows, 0.3s
-├── slowest      lake/app/customers/ 0.3s
-└── peak memory  66.6 MiB
-$ sqlload load
-✓ Plan complete  2 to load   (sqlload plan shows the tree)
-
-loaded  lake/app/customers/      0 rows 0.3s
-loaded  lake/app/orders/         3 rows 0.3s
-
-✓ Completed  2 loaded, 3 rows, 0.3s
-├── slowest      lake/app/customers/ 0.3s
-└── peak memory  65.3 MiB
-```
-
-Then read the folder with DuckDB:
+Each load adds Parquet files to the folder of each table it changed. After the first load and the
+changes from [step 4](/docs/guides/postgres-cdc/#4-load-the-changes), read the folder with
+`union_by_name`, since files written after a column was added hold it and older ones don't:
 
 ```sql
 SELECT order_id, status, _sqlload_op
@@ -182,27 +116,19 @@ ORDER BY order_id, _sqlload_lsn;
 | 2 | NULL | delete |
 | 1001 | placed | insert |
 
-- **Read with schema merging.** Files written after a column was added hold it, and older ones
-  don't, so read them with `union_by_name = true` as above. Without it, DuckDB takes the columns
-  of the first file and the new column is missing.
-- **Each change is in exactly one row, across crashes.** A replay skips the changes already in a
-  table's committed files. The files of a load that stopped part-way never count, and are deleted
-  at the table's next write.
-- **Snapshot records** are files under the fixed folders of the source's `destination_path`, or
-  else the target's `path`, in `_sqlload/cdc/<source>/<slot>/`. For the default path,
-  `{source}/{table}/`, that's `lake/app/_sqlload/cdc/app/sqlload_app/`. A table's own
-  `destination_path` doesn't move them.
-- **`max_footer_reads`.** A snapshot copy written in more files than the target's
-  `max_footer_reads` (default 100, at about a million rows a file) stops the next `plan` until you
-  raise it.
-- **`--resnapshot`** writes each table's new snapshot, then deletes its older files, so the
-  history goes, and a reader in between sees both. A table that rejoins the source while its
-  folder still holds files is refused: delete the folder to copy it alone, or run
-  `--resnapshot`.
-- **Under `--follow`**, `batch_interval` defaults to `1m`, since each batch adds a file to every
-  table it changed. Nothing compacts the files yet.
+- Each change is in exactly one row, across crashes. Files of a load that stopped part-way never
+  count, and are deleted at the table's next write.
+- A snapshot copy (the plan's `note` line) deletes the folder's history, and a reader in between
+  sees both. One written in more files than the target's `max_footer_reads` (default 100, at about
+  a million rows a file) stops the next `plan` until you raise it.
+- Snapshot records live in `_sqlload/cdc/<source>/<slot>/` under the fixed folders of the source's
+  `destination_path`, else the target's `path`: here `lake/app/_sqlload/cdc/app/sqlload_app/`. A
+  table's own `destination_path` doesn't move them.
+- A table that rejoins the source while its folder holds files is refused: delete the folder, or
+  run `--resnapshot`.
+- Under `--follow`, `batch_interval` defaults to `1m`. Nothing compacts the files.
 
-These are refused at `plan`:
+`merge` and a `{cursor}` placeholder in the path are refused at `plan`:
 
 ```console
 └── app__customers, app__orders
@@ -216,57 +142,44 @@ These are refused at `plan`:
                 placeholder from its path
 ```
 
-`--reload` is refused for a captured table too; `--resnapshot` copies it again (see
-[Reloading](/docs/guides/postgres-cdc/#reloading)).
-
 ## What a load guarantees
 
-- A batch always holds whole transactions.
-- The slot confirms a batch only after every table it touched has committed. A change whose
-  `_sqlload_lsn` a table already holds is skipped. A load that stops part-way is safe to run
-  again: nothing is lost or applied twice.
-- Each table converges to the source as of the last confirmed position. Tables aren't promised to
-  be consistent with each other at every moment.
-- A transaction or batch holding more than about 256 MiB of changes moves them to the system's
-  temporary folder (`TMPDIR`; point it at a disk, not a memory-backed `tmpfs`). Each table is
-  still committed once.
+- A batch holds whole transactions.
+- The slot confirms a batch only after every table it touched has committed, and a change whose
+  `_sqlload_lsn` a table already holds is skipped. A load that stops part-way is safe to run again:
+  nothing is lost or applied twice.
+- Each table converges to the source as of the last confirmed position; tables aren't consistent
+  with each other at every moment.
+- A transaction or batch over about 256 MiB of changes spills to the temporary folder (`TMPDIR`;
+  use a disk, not a memory-backed `tmpfs`).
 
 ## The slot and WAL
 
-Postgres keeps WAL for a slot from the slot's last confirmed position, so WAL builds up between
-loads. Every load confirms what it applied, including a load that found no changes in the source's
-tables, so Postgres can then free that WAL.
-
-To see how much each slot holds, run this in Postgres:
+Postgres keeps WAL from the slot's last confirmed position, so WAL builds up between loads. Every
+load confirms what it applied, even one that found no changes, so Postgres can free it. To see how
+much each slot holds:
 
 ```sql
 SELECT slot_name, wal_status,
-       pg_size_pretty(pg_current_wal_lsn() - confirmed_flush_lsn) AS not_loaded,
+       pg_size_pretty(pg_current_wal_lsn() - confirmed_flush_lsn)
+         AS not_loaded,
        pg_size_pretty(pg_current_wal_lsn() - restart_lsn) AS wal_kept
 FROM pg_replication_slots
 WHERE slot_name LIKE 'sqlload_%';
 ```
 
-After 100,000 inserts and before the next load:
+After a load, `not_loaded` is `0 bytes`; `wal_kept` shrinks at the first load after Postgres's next
+checkpoint.
 
-```console
-  slot_name  | wal_status | not_loaded | wal_kept
--------------+------------+------------+----------
- sqlload_app | reserved   | 15 MB      | 15 MB
-```
-
-After the load, `not_loaded` is `0 bytes`. `wal_kept` shrinks at the first load after Postgres's
-next checkpoint.
-
-If loads stop running, the slot keeps WAL until the disk fills. To cap it, set Postgres's
+If loads stop running, the slot keeps WAL until the disk fills. Cap it with Postgres's
 `max_slot_wal_keep_size`. A slot past the cap is marked `lost`, and the next load stops:
 
 ```console
 failed  raw.app__orders     slot sqlload_app lost WAL it had not confirmed, so changes are missing; run `sqlload load --resnapshot` to drop and recreate it and copy every table again
 ```
 
-SQLLoad never drops a slot on its own, except under `--resnapshot`. When you remove a source, drop
-its slot and publication yourself, or they keep holding WAL:
+SQLLoad drops a slot only under `--resnapshot`. When you remove a source, drop its slot and
+publication yourself, or they keep holding WAL:
 
 ```sql
 SELECT pg_drop_replication_slot('sqlload_app');
@@ -275,19 +188,18 @@ DROP PUBLICATION app_changes;
 
 ## Schema changes
 
-Changes to a source table's columns carry through when the stream carries
-their values. `plan` and `apply` add new columns to the destination, as for other sources (see
+`plan` and `apply` add new columns as for other sources (see
 [`on_schema_change`](/docs/concepts/contracts/)).
 
 | Change in Postgres | What loads |
 |--------------------|------------|
-| A column added without a default | The new column. Rows changed after it was added carry its values. |
-| A column dropped | It stays in the destination with its values; new rows get NULL. A value written just before the drop, in the same load, isn't loaded for it. |
+| A column added without a default | The new column, with values from rows changed after it was added. |
+| A column dropped | It stays with its values; new rows get NULL. A value written just before the drop, in the same load, isn't loaded. |
 | A type `on_schema_change` widens, such as `numeric(12,2)` to `numeric(14,2)` | The widened column, altered in place. |
 
-A change from before a column was added leaves that column out. `merge` keeps the row's current
-value; `changelog` writes NULL and lists the column in `_sqlload_unchanged`. Here a changelog
-table loads three transactions, run one after another:
+A change from before a column was added leaves it out: `merge` keeps the row's current value, and
+`changelog` writes NULL and lists the column in `_sqlload_unchanged`. Three transactions, one after
+another, into a changelog table:
 
 ```sql
 UPDATE customers SET country = 'DE' WHERE customer_id = 3;
@@ -300,29 +212,27 @@ UPDATE customers SET vip = true WHERE customer_id = 3;
 | 3 | DE | NULL | update | `,vip,` |
 | 3 | DE | true | update | NULL |
 
-These stop the load, with `--resnapshot` as the fix, because no change carries the values the
-table now holds:
+These stop the load, with `--resnapshot` as the fix, as no change carries the values the table
+holds:
 
 - a column added with a default, or as an identity or generated column;
 - a renamed column, or one loaded again after it stopped loading;
-- a primary key change under `merge` (a `changelog` table loads it);
-- a column dropped and another added while changes to the dropped one are still unloaded, which
-  the stream can't tell from a rename. Run a load between the two.
+- a primary key change under `merge` (`changelog` loads it);
+- a column dropped and another added while changes to the dropped one are unloaded, which looks like
+  a rename. Run a load between the two.
 
 ```console
 failed  raw.app__customers  column tier of app__customers was added with a default (or as an identity or generated column), which fills existing rows without changes to stream; run `sqlload load --resnapshot` to copy every table again, or exclude the column
 ```
 
-A column added while a load runs stops that load before anything is written; run it again.
-Under [`--follow`](/docs/guides/postgres-cdc/#keep-streaming), it plans again and carries on.
-
-A generated column, or one left out of the publication's column list, never streams, so a table
-that loads one is refused. Add it to `exclude_columns`.
+A column added while a load runs stops it before anything is written; run it again. Under
+[`--follow`](/docs/guides/postgres-cdc/#keep-streaming), it plans again and carries on. A generated
+column, or one left out of the publication's column list, never streams, so a table that loads one
+is refused: add it to `exclude_columns`.
 
 ## Refused at plan
 
-Every table of a source shares its slot, so a source loads whole. Selecting some of its tables is
-refused:
+A source's tables share its slot, so it loads whole. Selecting some of them is refused:
 
 ```console
 $ sqlload load app__orders
@@ -334,7 +244,7 @@ Errors (1)
 …
 ```
 
-A table without a primary key:
+So are a table without a primary key, and a BigQuery or ClickHouse target:
 
 ```console
 Errors (1)
@@ -344,8 +254,6 @@ Errors (1)
                 its updates and deletes); add a primary key, or exclude it
 ```
 
-A BigQuery target:
-
 ```console
 Errors (1)
 └── raw.app__customers, raw.app__orders
@@ -353,24 +261,11 @@ Errors (1)
                 files targets as a changelog, in this release; not BigQuery or ClickHouse
 ```
 
-A files target with `merge`, or a `{cursor}` path: see [Into Parquet files](#into-parquet-files).
+For files targets, see [Into Parquet files](#into-parquet-files).
 
 ## Tested
 
-The test suite runs `postgres_cdc` against real Postgres 15, 16 and 17 in containers. Before
-release, live rounds loaded into DuckDB and into Snowflake (through an S3 external stage), under
-both `merge` and `changelog`, with every table checked against Postgres afterwards. They covered
-the snapshot, inserts, updates that left a TOASTed value out, deletes, a truncate and reinsert in
-one transaction, a slot advancing past changes to unpublished tables, a 30,000-change
-transaction spilled to disk (with the spill limit lowered), and the schema changes
-above.
-
-Live rounds loaded into a Databricks SQL warehouse (2X-Small,
-serverless) and into DuckDB from the same Postgres, and both matched Postgres exactly. They covered
-the snapshot, inserts, an update that left a TOASTed value out, deletes, and a truncate and reinsert
-in one transaction, under `merge` with soft and with hard deletes and under `changelog`. They also
-covered columns added, dropped and widened while streaming, and `load --follow` with a column added
-and a truncate mid-follow. While the follow was idle, the warehouse's query history showed no
-statements for 40 seconds. A live test then covered a load stopped after its first table committed,
-a changelog load stopped before the slot confirmed, and a truncate alone and a truncate with a
-reinsert under soft and hard deletes.
+The test suite runs against Postgres 15, 16 and 17. Live rounds into DuckDB, Snowflake (through an
+S3 external stage) and a Databricks SQL warehouse, under `merge` and `changelog`, matched Postgres
+after snapshots, inserts, updates leaving a TOASTed value out, deletes, truncates, a spilled
+transaction, schema changes, `load --follow` and loads stopped part-way.

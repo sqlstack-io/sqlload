@@ -10,8 +10,8 @@ sidebar:
 This target is in beta: it is tested, but gets less everyday use than the other connectors, so expect rough edges, and please report them in [GitHub issues](https://github.com/sqlstack-io/sqlload/issues).
 
 A Databricks target loads into a Unity Catalog SQL warehouse with `COPY INTO`: from Parquet files in
-S3 where they lie, through an external location, and from Parquet SQLLoad writes to a Unity Catalog
-volume for everything else. There is no `INSERT` fallback.
+S3 where they lie, through an external location, and otherwise from Parquet SQLLoad writes to a
+Unity Catalog volume. There is no `INSERT` fallback.
 
 ## Connection
 
@@ -47,58 +47,50 @@ that the volume lists.
 
 ## How rows arrive
 
-Each batch is written as Parquet to `<volume>/sqlload/<load id>/<batch>/` and loaded with one
-`COPY INTO`. The batch's folder is removed once the `COPY` commits, and also when it fails. The
-next load removes folders a failed run left once they are over a day old; a folder a running load
-is still filling is kept.
+Each batch is written as Parquet to `<volume>/sqlload/<load id>/<batch>/`, loaded with one
+`COPY INTO`, and its folder removed, whether the `COPY` commits or fails. The next load removes
+folders a failed run left once they are a day old.
 
 ### Parquet files in S3
 
 Parquet files of a files source in S3 load straight from the bucket, with no row passing through
-SQLLoad, when a Unity Catalog external location covers their folder. `plan` lists the external
-locations the service principal can see, and checks with `LIST` that it can read a folder holding
-files to load, which needs `READ FILES` on the location it reads through:
+SQLLoad, when a Unity Catalog external location covers their folder and the service principal has
+`READ FILES` on it. `plan` checks it can list the folder:
 
 ```sql
-CREATE EXTERNAL LOCATION lake URL 's3://example-bucket/events/' WITH (STORAGE CREDENTIAL lake_reader);
-GRANT READ FILES ON EXTERNAL LOCATION lake TO `<service principal application id>`;
+CREATE EXTERNAL LOCATION lake URL 's3://example-bucket/events/'
+  WITH (STORAGE CREDENTIAL lake_reader);
+GRANT READ FILES ON EXTERNAL LOCATION lake
+  TO `<service principal application id>`;
 ```
 
 ```text
 route   Databricks COPYs directly from s3://example-bucket/events/ (nothing through the loader)
 ```
 
-Each batch is one `COPY INTO` over its files, and each `COPY` is one transaction. A batch needs
-more than one only when it holds over 1,000 files (the most `FILES` takes, as one partition of a
-`delete_insert` on a partition cursor can) or files holding one column as different types, such as
-a 32-bit integer in one file and a 64-bit one in another, which Databricks won't merge in one
-`COPY`. Every strategy but `append` lands its batches in a staging or build table, so a batch
-publishes whole. An `append` copies straight into the table and commits each `COPY`; when a later
-one fails, or the rows Databricks reports inserting differ from what the files' footers hold, it
-deletes the rows this load wrote from the batch's files before the load fails. The columns SQLLoad
-adds (`_sqlload_source_file`, `_sqlload_source_version`, `_sqlload_source_row`, the load id and
-time) and partition values from the path are filled in the same statement.
+Parquet in S3 that no external location covers fails `plan`, naming the folder and the fix; it
+never goes through SQLLoad instead.
 
-Parquet in S3 that no external location covers fails `plan`, naming the folder and the fix; such
-files never go through SQLLoad instead. Files go through SQLLoad, staged in the volume as below,
-when Databricks can't load them exactly by reading them itself, and `plan` says why, such as for
-CSV and JSON files, a table that masks columns, has checks or flattens objects, a column held in a way a cast
-wouldn't keep exactly (nanoseconds, a type other than the one it loads as), a time, a UUID or a
-list, and files on an S3-compatible endpoint (set on the connection or in `AWS_ENDPOINT` or
-`AWS_ENDPOINT_URL`), which no external location reaches. Files in a local
-folder or over SFTP always go through SQLLoad. `copy_to_internal_stage` is for Snowflake and is
-refused here.
+Each batch is one `COPY INTO`, or more when it holds over 1,000 files or files that hold one column
+as different types, such as 32-bit and 64-bit integers. Every strategy but `append` copies into a
+staging or build table, so a batch publishes whole. An `append` copies straight into the table; if
+a later `COPY` fails, or the rows inserted differ from the files' footers, it deletes this load's
+rows from the batch's files before the load fails.
 
-A Snowflake source with a stage `url` in S3 that an external location covers loads the same way:
-Databricks `COPY`s the files Snowflake unloads, into a staging or build table even for `append`,
-and the batch publishes only when it loads as many rows as Snowflake reported unloading. A `url`
-no external location covers fails `plan`. See
+Files go through SQLLoad, staged in the volume, when Databricks can't load them exactly itself, and
+`plan` says why: CSV and JSON files; a table that masks columns, has checks or flattens objects; a
+column held in a way a cast wouldn't keep exactly (nanoseconds, a type other than the one it loads
+as); a time, a UUID or a list; an S3-compatible endpoint (on the connection or in `AWS_ENDPOINT` or
+`AWS_ENDPOINT_URL`); and files in a local folder or over SFTP. `copy_to_internal_stage` is for
+Snowflake and is refused here.
+
+A Snowflake source with a stage `url` that an external location covers loads the same way, through
+a staging or build table even for `append`; see
 [Databricks and ClickHouse read the files themselves](/docs/sources/snowflake/#databricks-and-clickhouse-read-the-files-themselves).
 
 ## Write strategies
 
-Databricks' Statement Execution API runs every statement in its own transaction, so each write is
-one statement. The run record commits after it.
+Each write is one statement, in its own transaction; the run record commits after it.
 
 | Strategy | Statements |
 |----------|------------|
@@ -109,9 +101,8 @@ one statement. The run record commits after it.
 | `postgres_cdc` | One `MERGE` per table (a truncate in the batch is its `WHEN NOT MATCHED BY SOURCE` clause), or one `INSERT` for a changelog. See [Postgres CDC](/docs/sources/postgres-cdc/#into-databricks). |
 | `deletes`, `deletes_from` | A key scan is one `UPDATE` (soft) or `DELETE` (hard) of the rows whose key the source no longer lists. Tombstones are one `MERGE` (soft) or `DELETE` (hard). See [Rows deleted at the source](/docs/concepts/write-strategies/#rows-deleted-at-the-source). |
 
-`replace` keeps the table's history and grants. Delta has no metadata-only swap, so the rows are
-copied once more by the `CREATE OR REPLACE`; that extra copy is the expected cost of `replace` on
-Databricks.
+`replace` keeps the table's history and grants, and copies the rows once more, as Delta has no
+metadata-only swap.
 
 ## Types
 
@@ -135,15 +126,14 @@ Databricks.
 ¹ Held with a loss, which `plan` notes: the length limit isn't enforced, times and UUIDs are stored
 as text, and `TIMESTAMP` keeps the instant but not the offset.
 
-Added columns use one `ADD COLUMNS`. Widening a type uses Delta's type widening where it applies,
-and rewrites the table where it doesn't, such as an integer becoming a float.
+Widening a type uses Delta's type widening where it applies, and rewrites the table where it
+doesn't, such as an integer becoming a float.
 
 ## Tested live
 
-Every pathway `plan` accepts was run against a real Databricks SQL warehouse (2X-Small) before
-Databricks was marked supported. The same project ran five rounds: a first load, a re-run, a re-run
-with an exclusive cursor, source and schema changes, then the contract commands, with row counts and
-values checked against each source after every round.
+Every pathway `plan` accepts was run against a real Databricks SQL warehouse (2X-Small): a first
+load, a re-run, a re-run with an exclusive cursor, source and schema changes, then the contract
+commands, with row counts and values checked against each source after every round.
 
 | Source | `append` | `replace` | `delete_insert` | `merge` |
 |--------|----------|-----------|-----------------|---------|
@@ -157,18 +147,8 @@ values checked against each source after every round.
 | BigQuery | not run | live | not run | live |
 | Files on an SFTP server (gzip CSV, Parquet) | live | not run | not run | refused at `plan` |
 
-Parquet in S3 copied through an external location was also run live with `append`, `replace` and
-`delete_insert` (a staging table), including files mixing 32-bit and 64-bit integers, each table
-compared row for row, lineage columns included, with the same files loaded through SQLLoad. A
-folder under an external location the service principal can't read failed `plan` with the grant
-to add.
-
-`merge` is refused for files sources on every target. The live rounds also covered incremental
-loads on a cursor, rows with a NULL cursor under `delete_insert`, an added column, widening a
-decimal in place, `contract diff`, `contract diff --source` and `contract generate --write`, and a
-load that failed mid-way, which committed no rows and left the volume's `sqlload/` folder empty.
-
-A later round loaded SQL Server and MySQL through ODBC and a
-BigQuery project under `merge` and `replace`, and gzip CSV and Parquet files from an SFTP server
-under `append`, into one schema. It ran twice, a first load and then source changes (updated and
-new rows, new files), with row counts, keys and sums checked against each source after both.
+Parquet in S3 copied through an external location was run live under `append`, `replace` and
+`delete_insert`, including files mixing 32-bit and 64-bit integers, and compared row for row with
+the same files loaded through SQLLoad. The rounds also covered NULL cursors under `delete_insert`,
+an added column, widening a decimal in place, and a load that failed midway, which committed no
+rows and left the volume's `sqlload/` folder empty.

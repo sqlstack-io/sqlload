@@ -3,9 +3,10 @@ title: "Postgres"
 description: "Load into Postgres: rows sent by binary COPY into a temporary staging table, then one transaction per commit, into tables SQLLoad creates or tables you already have."
 ---
 
-A Postgres target loads into a Postgres database. SQLLoad sends each batch by
-binary `COPY` into a temporary staging table, then applies the write strategy in one transaction.
-It never drops or recreates a table, and it loads tables it didn't create as they are.
+A Postgres target sends each batch by binary `COPY` into a temporary staging table, on a session of
+its own per table, then applies the write strategy in one transaction per commit. A failed commit
+leaves the table as it was. SQLLoad never drops or recreates a table, and loads tables it didn't
+create as they are.
 
 ## Connection
 
@@ -33,29 +34,12 @@ loader_schema = "reporting"
 | `password` | Use `${ENV:NAME}`. |
 | `sslmode`, `sslrootcert`, `sslcert`, `sslkey` | TLS, as libpq takes it. See [TLS](/docs/sources/postgres/#tls). |
 
-The target's `loader_schema` is the schema tables load into; a source's `destination_schema` overrides it. The
-target's `database` overrides the connection's.
+The target's `database` overrides the connection's. `sqlload debug` shows the target's user,
+database, server version and what protects the connection.
 
-`sqlload debug` shows the target's user, database, server version and what protects the
-connection.
-
-## Permissions
-
-The role needs:
-
-- `TEMPORARY` on the database, for the staging tables. Every role has it by default.
-- The rights to write the tables it loads.
-- `CREATE` on the schema, for tables SQLLoad creates.
-- `CREATE` on the database, only when the schema doesn't exist yet. SQLLoad creates a missing
-  schema; an existing one needs nothing more.
-
-## How rows arrive
-
-- **One session per table.** Each table loads on a session of its own.
-- **Binary `COPY` into a temporary table.** Batches go into a temporary staging table on that
-  session. A run that dies takes its temporary table with it.
-- **One transaction per commit.** Each commit applies the write strategy in one transaction. A
-  failed commit rolls back and leaves the table as it was.
+The role needs `TEMPORARY` on the database (every role has it by default), the rights to write the
+tables it loads, `CREATE` on the schema for tables SQLLoad creates, and `CREATE` on the database
+only when the schema doesn't exist yet.
 
 ## Write strategies
 
@@ -66,9 +50,8 @@ The role needs:
 | `delete_insert` | `DELETE` of the range it read, then `INSERT`. |
 | `replace` | `DELETE` of every row, then `INSERT`, in one transaction. |
 
-`replace` empties the table and refills it from the staging table. The table is never dropped or
-recreated, so it keeps its grants, indexes, defaults, triggers and the views that depend on it.
-Readers see the old rows until the commit. `--reload` is refused on Postgres targets.
+`replace` keeps the table, so its grants, indexes, defaults, triggers and dependent views stay.
+Readers see the old rows until the commit. `--reload` is refused.
 
 `merge` needs a valid, non-deferrable unique index or constraint on exactly the `unique_key`
 columns. SQLLoad creates one on tables it creates; on other tables `plan` fails until one exists. A
@@ -76,64 +59,49 @@ key repeated within one commit fails that commit.
 
 ### NULLs in keys
 
-`merge` matches a NULL in a key column with a NULL (see
-[NULLs in keys](/docs/concepts/write-strategies/#nulls-in-keys)). `ON CONFLICT` only does that
-through a unique index created `NULLS NOT DISTINCT`, which Postgres has from version 15. When a key
-column can be NULL (the source doesn't declare it `NOT NULL`, and an existing table doesn't
-either) and `null_keys` is `"match"`:
+`merge` matches a NULL key with a NULL (see
+[NULLs in keys](/docs/concepts/write-strategies/#nulls-in-keys)), which `ON CONFLICT` does only
+through a unique index created `NULLS NOT DISTINCT` (Postgres 15 and later). When a key column can
+be NULL and `null_keys` is `"match"`:
 
-- SQLLoad creates the index on a new table `NULLS NOT DISTINCT`.
-- On Postgres 14 or earlier, `plan` refuses the table, naming the server's version. Set
-  `null_keys = "fail"` to refuse NULL keys instead, make the key columns `NOT NULL` in the source,
-  or upgrade to Postgres 15.
-- On an existing table whose unique index on the key treats NULLs as distinct (most made by
-  hand), `plan` refuses the table, as `ON CONFLICT` would
-  insert a row with a NULL key again on every load. Create one that treats them as equal, then drop
-  the old one, with `ALTER TABLE ... DROP CONSTRAINT` when it backs a primary key or unique
-  constraint, which `DROP INDEX` can't drop. Creating it fails while the table holds copies of a
-  key, which
-  [Removing copies of a key](/docs/concepts/write-strategies/#removing-copies-of-a-key)
-  shows how to remove. `plan` names both statements:
+- On a new table, SQLLoad creates the index `NULLS NOT DISTINCT`.
+- On Postgres 14 or earlier, `plan` refuses the table. Set `null_keys = "fail"`, make the key
+  columns `NOT NULL` in the source or the table, or upgrade.
+- On an existing table whose unique index treats NULLs as distinct, `plan` refuses the table and
+  names the statements that replace it. Drop an index that backs a constraint with
+  `ALTER TABLE ... DROP CONSTRAINT`. Creating the index fails while the table holds copies of a key;
+  see [Removing copies of a key](/docs/concepts/write-strategies/#removing-copies-of-a-key).
 
 ```sql
-CREATE UNIQUE INDEX CONCURRENTLY stock_sqlload_key_nulls ON raw.stock (company, item, site) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX CONCURRENTLY stock_sqlload_key_nulls
+  ON raw.stock (company, item, site) NULLS NOT DISTINCT;
 DROP INDEX raw.stock_sqlload_key;
 ```
 
-A key column the existing table declares `NOT NULL`, such as a primary key's, never holds a NULL,
-so its index needs nothing more, whatever the source declares. A row with a NULL there fails the
-load on the column's `NOT NULL` constraint.
+A key column the table declares `NOT NULL`, such as a primary key's, needs nothing more.
 
 ## Foreign keys
 
-`replace` and `delete_insert` delete rows, so `plan` checks the foreign keys that reference the
-table:
-
-- A foreign key with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` would change the referencing
-  table, so `plan` fails and names it.
-- Any other foreign key checked immediately makes the commit fail while referencing rows point at
-  deleted ones, so `plan` warns about it.
-- A table's foreign key to itself doesn't stop `replace`, which deletes every row.
+`replace` and `delete_insert` delete rows, so `plan` checks foreign keys that reference the table.
+One with `ON DELETE CASCADE`, `SET NULL` or `SET DEFAULT` fails `plan`, as it would change another
+table. Any other one checked immediately gets a warning: the commit fails while referencing rows
+point at deleted ones. A self-reference doesn't stop `replace`.
 
 ## Tables SQLLoad didn't create
 
-A table with no `_sqlload_load_id` column is one SQLLoad didn't create. SQLLoad loads it as it is
-and never alters it:
+A table with no `_sqlload_load_id` column is loaded as it is and never altered:
 
-- It loads only the source columns the table has. `plan` warns about the others, or fails with
+- Only the source columns the table has load. `plan` warns about the others, or fails with
   `on_schema_change = "fail"`. The table's other columns get their defaults.
-- The `_sqlload_*` columns aren't added.
-- A source column loads into the table's column of exactly the name Postgres stores. One that
-  matches only when case is ignored fails `plan`.
-- Values convert to the table's column types as `INSERT` converts them.
-
-A narrower column that refuses what doesn't fit is allowed, such as a smaller integer, a shorter
-`varchar(n)`, or a `numeric` with at least the source's digits after the point. A value too large
-fails the commit. As in any Postgres `INSERT`, text over `n` characters only by trailing spaces
-loses those spaces, and a `character(n)` column pads with spaces.
-
-A column that would round values fails `plan`, such as `real`, `timestamp(3)`, or a `numeric` with
-fewer digits after the point. So does a column of another kind.
+- No `_sqlload_*` columns are added.
+- A source column loads into the column of exactly its name; one that matches only when case is
+  ignored fails `plan`.
+- Values convert as `INSERT` converts them. A narrower column is allowed (a smaller integer, a
+  shorter `varchar(n)`, a `numeric` with at least the source's digits after the point), and a
+  value too large fails the commit; as in any `INSERT`, text over `n` only by trailing spaces loses
+  them, and `character(n)` pads. A column that would round values, such as `real`,
+  `timestamp(3)` or a `numeric` with fewer digits after the point, or one of another kind, fails
+  `plan`.
 
 ## Types
 
@@ -155,27 +123,19 @@ fewer digits after the point. So does a column of another kind.
 | `binary` | `bytea` |
 
 ¹ Held with a loss: `timestamp_tz` is a UTC instant without its offset, and `jsonb` keeps neither
-key order nor duplicate keys.
-
-Postgres arrays arrive as JSON, so they load as `jsonb`.
+key order nor duplicate keys. Postgres arrays load as `jsonb`.
 
 ## Limitations
 
-- `--reload` is refused. To add a column a load needs to a table that has rows, add it with
-  `ALTER TABLE`, then empty the table or fill the column, and load again.
+- `--reload` is refused. To add a column to a table that has rows, add it with `ALTER TABLE`, then
+  empty the table or fill the column, and load again.
 - `copy_to_internal_stage` is for Snowflake and is refused here.
-- A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into a Postgres target; `plan`
-  refuses it.
+- A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into a Postgres target.
 
 ## Tested
 
-Container tests run against Postgres 17. They load Postgres tables into a Postgres target again and
-again under every write strategy: new tables with a unique index for `merge`, arrays as `jsonb`,
-`replace` into a table SQLLoad didn't create, and `replace` keeping a dependent view, a grant and
-the primary key. They cover a value too long for its column failing the commit, no session or
-staging table left behind, and `plan` refusing `--reload`, `merge` without a unique index,
-`ON DELETE CASCADE` and a column that would round values. Against Postgres 15, a `merge` on a key
-with NULLs loads three times and keeps one row per key, through the index SQLLoad creates
-`NULLS NOT DISTINCT`, and `plan` refuses a table whose own index treats NULLs as distinct. Against a TLS-only server, the target
-checks the certificate and host name with `verify-full`, and encrypts without checking with
-`require`, as a source does.
+Container tests against Postgres 17 load into a Postgres target under every write strategy,
+including `replace` into a table SQLLoad didn't create and `replace` keeping a view, a grant and
+the primary key, and check the refusals above. Against Postgres 15, a `merge` on NULL keys keeps
+one row per key over three loads. Against a TLS-only server, `verify-full` and `require` behave as
+for a source.

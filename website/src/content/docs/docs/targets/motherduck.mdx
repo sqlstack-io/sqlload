@@ -9,16 +9,16 @@ sidebar:
 
 This target is in beta: it is tested, but gets less everyday use than the other connectors, so expect rough edges, and please report them in [GitHub issues](https://github.com/sqlstack-io/sqlload/issues).
 
-A MotherDuck target loads into a MotherDuck database with the same SQL, types and write strategies as a
-[DuckDB target](/docs/targets/duckdb/).
+A MotherDuck target loads into a MotherDuck database with the same SQL, types and write strategies
+as a [DuckDB target](/docs/targets/duckdb/), including
+[`deletes` and `deletes_from`](/docs/concepts/write-strategies/#rows-deleted-at-the-source).
 
 ## Install
 
-SQLLoad bundles DuckDB 2.0, and MotherDuck doesn't accept DuckDB 2.0 clients yet: it supports
-DuckDB 1.4.1 to 1.5.6 ([duckdb-versions.json](https://motherduck.com/docs/duckdb-versions.json)).
-So SQLLoad sends a MotherDuck target's SQL to a separate Python process running Python's `duckdb`
-package at a version MotherDuck accepts. The two DuckDB versions never share a process, and every
-other target still uses SQLLoad's own DuckDB.
+SQLLoad bundles DuckDB 2.0, which MotherDuck doesn't accept: it supports DuckDB 1.4.1 to 1.5.6
+([duckdb-versions.json](https://motherduck.com/docs/duckdb-versions.json)). So SQLLoad sends a
+MotherDuck target's SQL to a separate Python process running Python's `duckdb` package. Every other
+target uses SQLLoad's own DuckDB.
 
 Install the `motherduck` extra, which adds `duckdb>=1.4.1,<=1.5.6`, and `pyarrow`, which a
 [MotherDuck source](/docs/sources/motherduck/) reads through:
@@ -29,9 +29,12 @@ uv tool install 'sqlload[motherduck]'
 pip install 'sqlload[motherduck]'
 ```
 
-The `sqlload` command runs that process on its own Python. With `sqlload-cli`, or to use another
-Python, set `SQLLOAD_MOTHERDUCK_PYTHON` to a Python that has `duckdb` 1.4.1 to 1.5.6; without it,
-`sqlload-cli` uses `python3` on `PATH` (`python` on Windows).
+Any command that connects to MotherDuck starts the process on the first of these Pythons, and it
+exits when SQLLoad does, even when SQLLoad is killed:
+
+1. The one `SQLLOAD_MOTHERDUCK_PYTHON` names. Set it for `sqlload-cli`, or to use another Python.
+2. With the `sqlload` command of the Python package, that package's own Python.
+3. Otherwise, `python3` on `PATH` (`python` on Windows).
 
 If the Python can't run, lacks `duckdb`, or has a version MotherDuck refuses, `sqlload debug`,
 `plan` and `load` say so and how to fix it:
@@ -60,21 +63,16 @@ loader_schema = "raw"
 | `token` | A MotherDuck access token. Use `${ENV:NAME}`. Default: the `motherduck_token` or `MOTHERDUCK_TOKEN` environment variable. |
 | `load_method` | How rows reach MotherDuck: `{ type = "local" }` (default) or `{ type = "external_stage", … }`. See [Staging in a bucket](#staging-in-a-bucket). |
 
-A target's `database` overrides the connection's, so one connection can serve, say, a `shop_dev`
-and a `shop` database. The database must exist. MotherDuck attaches the account's other databases
-too, so SQLLoad names every table with its database, and a target that names no database is refused.
-Without a token SQLLoad refuses the connection rather than wait for MotherDuck's browser sign-in.
-The token reaches the separate process over a pipe, never in its command line, and is taken out of
-every error. A `duckdb` connection refuses an `md:` path; use `kind = "motherduck"`. The first
-connection installs MotherDuck's DuckDB extension into `~/.duckdb`, which needs the network once.
+A target's `database` overrides the connection's, so one connection can serve a `shop_dev` and a
+`shop` database. The database must exist. Without a token SQLLoad refuses the connection rather
+than wait for MotherDuck's browser sign-in; the token never appears in a command line or an error.
+A `duckdb` connection refuses an `md:` path; use `kind = "motherduck"`. The first connection
+installs MotherDuck's DuckDB extension into `~/.duckdb`, which needs the network once.
 
 ## How data arrives
 
-SQLLoad gathers the rows into chunks of about 122,880 rows, DuckDB's row group size, however small
-the pages a source yields (an API's pages of 50 rows, say). It writes each chunk to a temporary zstd
-Parquet file on this machine, and the separate process loads it with `COPY` inside the batch's
-transaction, then the file is removed. `VARIANT` columns are typed `JSON` in the file, so they load
-parsed. `plan` names the route for every table:
+SQLLoad writes the rows to temporary zstd Parquet files of about 122,880 rows, however small the
+source's pages, and MotherDuck loads each with `COPY`. `plan` names the route for every table:
 
 ```console
 $ sqlload plan -v
@@ -82,33 +80,35 @@ $ sqlload plan -v
     ├── route   read as Arrow -> zstd Parquet, about 122,880 rows a file -> MotherDuck COPY
 ```
 
+A load that stops partway commits no part of its open batch; the next load picks up from the
+table's committed rows. Under a [memory budget](/docs/cli/load/#memory-budget), an `append` creates
+an empty `_sqlload_unfinished` table beside `_sqlload_runs`; if an append stops partway, the next
+load of that table uses it to remove that append's rows, and warns.
+
 ### Staging in a bucket
 
-With `load_method = { type = "external_stage", … }` on the connection, SQLLoad writes each chunk
-under an S3 or GCS prefix instead, and MotherDuck's servers read the chunks there in the commit
-(`read_parquet` with `MD_RUN = REMOTE`), so this machine only uploads to the bucket. It suits a
-flaky or slow uplink to MotherDuck, a machine beside the bucket, or keeping the loaded files as an
-archive. The default, `{ type = "local" }`, sends the chunks from this machine as above:
+With `load_method = { type = "external_stage", … }`, SQLLoad uploads the files under an S3 or GCS
+prefix instead, and MotherDuck's servers read them there. It suits a slow or flaky uplink to
+MotherDuck, a machine beside the bucket, or keeping the loaded files as an archive.
 
 ```toml
 [connections.shop]
 kind = "motherduck"
 database = "shop"
-load_method = { type = "external_stage", url = "s3://example-bucket/motherduck/" }
+load_method.type = "external_stage"
+load_method.url = "s3://example-bucket/motherduck/"
 ```
 
 | Key | Meaning |
 |-----|---------|
-| `url` | The prefix, `s3://bucket/prefix/` or `gs://bucket/prefix/`. Chunks go in a folder named for the load id, then one for the table. |
+| `url` | The prefix, `s3://bucket/prefix/` or `gs://bucket/prefix/`. Files go in a folder named for the load id, then one for the table. |
 | `connection` | An [`s3`](/docs/configuration/#s3) or [`gcs`](/docs/configuration/#gcs) connection to the bucket, for its region, profile and keys. Required for `gs://`: MotherDuck reads GCS only with the connection's HMAC key. Without it, S3 keys come from the environment, the shared credentials file or the AWS credential chain. |
-| `keep_staged_files` | Keep each chunk once MotherDuck has read it, as an archive of what was sent. Default `false`: SQLLoad removes them. A chunk of a batch that fails before MotherDuck reads it into its table is always removed; on a table loaded through a staging table, such as a `merge`, the chunks are read into the staging table first, so a commit that fails after that keeps them. |
+| `keep_staged_files` | Keep each file once MotherDuck has read it. Default `false`. A batch that fails before MotherDuck reads it removes its files; a `merge` or other staged write that fails at its commit keeps them. |
 
-SQLLoad writes with the bucket's keys, and MotherDuck's servers read with the same keys, as a
-secret that lasts only for the load's session, as for [Parquet files in S3](#parquet-files-in-s3).
-`plan` writes a one-row file under the prefix, has MotherDuck's servers read it, and removes it; it
-fails each table with the fix when either step fails, and never falls back to sending from this
-machine. A custom S3 endpoint is refused, since MotherDuck's servers can't reach it. Each batch
-fails unless MotherDuck reports loading as many rows as the chunks' footers hold. A load that is killed leaves its chunks under its load id; a lifecycle rule on the prefix removes such leftovers:
+MotherDuck reads with the same keys, as a secret that lasts only for the load's session. `plan`
+has MotherDuck read a one-row test file and fails each table with the fix when it can't; it never
+falls back to sending from this machine. A custom S3 endpoint is refused. A killed load leaves its
+files under its load id; add a lifecycle rule on the prefix to remove them.
 
 ```console
 $ sqlload plan -v
@@ -118,17 +118,8 @@ $ sqlload plan -v
 
 ### Parquet files in S3
 
-Parquet files of a files source in S3 load straight from the bucket: MotherDuck's servers read them
-with `read_parquet` (`MD_RUN = REMOTE`), and no row passes through this machine. MotherDuck reads
-the bucket with a secret that lasts only for the load's session, made from the keys SQLLoad finds
-for the [`s3` connection](/docs/configuration/#s3) (the environment, else the shared credentials
-file, else the AWS credential chain resolved on this machine, set again every four minutes as its
-keys may expire); nothing is stored in your MotherDuck account. A secret of your own in MotherDuck
-scoped to a narrower path of the bucket, such as `s3://example-bucket/events/`, wins over it.
-`plan` reads the first file to load on MotherDuck's servers, and fails the table with the fix when
-MotherDuck can't read it. MotherDuck's servers read from their own network, so a bucket whose
-policy only allows your network or VPC endpoint can't load into MotherDuck, and its keys need
-`kms:Decrypt` on a bucket's KMS key:
+Parquet files of a files source in S3 load straight from the bucket: MotherDuck's servers read them,
+and no row passes through this machine.
 
 ```console
 $ sqlload plan
@@ -136,36 +127,30 @@ $ sqlload plan
         └── route  DuckDB reads directly from s3://example-bucket/events/ (nothing through the loader)
 ```
 
+MotherDuck reads with a session-only secret made from the keys SQLLoad finds for the
+[`s3` connection](/docs/configuration/#s3); nothing is stored in your account. A secret of your own
+in MotherDuck scoped to a narrower path, such as `s3://example-bucket/events/`, wins over it. `plan`
+checks MotherDuck can read the first file. MotherDuck reads from its own network, so a bucket whose policy allows only your network or VPC endpoint can't load
+this way, and the keys need `kms:Decrypt` on a bucket's KMS key.
+
 ### Parquet files in GCS
 
-Parquet files in a [`gcs` connection](/docs/configuration/#gcs) with an HMAC key (`hmac_key_id`
-and `hmac_secret`) load the same way: MotherDuck's servers read `gs://` with a session-only secret
-made from that key, and `plan` reads the first file on MotherDuck's servers first. Without an HMAC
-key SQLLoad reads the files, as MotherDuck takes no service-account key. The key's service account
-needs `roles/storage.objectViewer` on the bucket, and MotherDuck's servers read it from their own
-network, so a VPC Service Controls perimeter around the bucket keeps them out.
+Parquet files in a [`gcs` connection](/docs/configuration/#gcs) with an HMAC key (`hmac_key_id` and
+`hmac_secret`) load the same way; without one, SQLLoad reads the files. The key's service account
+needs `roles/storage.objectViewer` on the bucket, and a VPC Service Controls perimeter around the
+bucket keeps MotherDuck out.
 
-The route loads the same values as SQLLoad's reader, and goes through SQLLoad's reader for the
-same reasons as on [DuckDB](/docs/targets/duckdb/), such as CSV or JSON files, masked columns or a
-custom S3 endpoint, which MotherDuck's servers don't reach. Each batch fails unless MotherDuck
-reports inserting as many rows as the files' footers hold. Files in a local folder or over SFTP,
-and a Snowflake source's unloaded files, are read by SQLLoad.
-
-`append`, `merge`, `delete_insert` and `replace` run the same statements as on DuckDB, and so do
-[`deletes` and `deletes_from`](/docs/concepts/write-strategies/#rows-deleted-at-the-source)
-on a `merge` table. Each table
-loads on its own connection in the separate process, so one table's transaction never mixes with
-another's. If the process ends mid-load, the open batch isn't committed, the table fails, and the next
-load picks up from the table's committed rows.
+SQLLoad reads the files itself for the same reasons as on [DuckDB](/docs/targets/duckdb/), such as
+CSV or JSON files, masked columns or a custom S3 endpoint, and for files in a local folder, over
+SFTP, or unloaded by a Snowflake source. On every route, a batch fails unless MotherDuck loads as
+many rows as the files' footers hold.
 
 ### VARIANT columns
 
-`json_type = "variant"` on the target loads `json` columns as `VARIANT`, as on
-[DuckDB](/docs/targets/duckdb/#variant-columns). It needs Python's `duckdb` 1.5 or later in the
-separate process; on 1.4, `plan` fails the table with the fix. MotherDuck's servers run DuckDB 1.5,
-which stores a `VARIANT` column whole rather than splitting its common fields into columns as DuckDB
-2.0 does, so queries on its fields can be much slower than on `JSON`. `plan` and `load` warn on
-each table with `VARIANT` columns, without changing the exit code:
+`json_type = "variant"` loads `json` columns as `VARIANT`, as on
+[DuckDB](/docs/targets/duckdb/#variant-columns). It needs Python's `duckdb` 1.5 or later; on 1.4,
+`plan` fails the table with the fix. MotherDuck runs DuckDB 1.5, which stores `VARIANT` unshredded,
+so `plan` and `load` warn on each such table, without changing the exit code:
 
 ```console
 Warnings (1)
@@ -173,31 +158,14 @@ Warnings (1)
     └── MotherDuck runs DuckDB 1.5, which stores VARIANT unshredded: queries on its fields can be much slower than on JSON until MotherDuck moves to DuckDB 2.0; json_type = "json" keeps JSON
 ```
 
-The warning goes once MotherDuck's `md_version()` reports DuckDB 2.0. When MotherDuck reports no
-version, it goes by the separate process's `duckdb` and says so.
+The warning goes once MotherDuck's `md_version()` reports DuckDB 2.0, or, when it reports none, by
+the separate process's `duckdb`.
 
 ## Tested
 
-- Live, against a MotherDuck account on DuckDB 1.5.6: create, load, every write strategy, an
-  incremental load and a rerun that adds nothing, a new column, every portable type, `json_type = "variant"`
-  with its warning, and dropping the test databases afterwards.
-- Live, Parquet in S3 read on MotherDuck's servers: `append`, `replace`, `delete_insert` on a
-  partition cursor and by `replace_key`, loading at the same time, each compared row for row,
-  lineage columns included, with the same files read by SQLLoad, and a second run. A bucket only
-  this machine may read failed `plan` with the fix.
-- Offline, on every change: every write strategy and portable type loaded through the separate
-  process into a stand-in for MotherDuck and compared with the same load into DuckDB, an incremental
-  rerun, the process ending mid-load, a value MotherDuck rejects, and the setup errors.
-
-## The separate process
-
-Any command that connects to a MotherDuck target, such as `sqlload debug`, `plan` or `load`, starts
-the process itself, on the first of these Pythons:
-
-1. The one `SQLLOAD_MOTHERDUCK_PYTHON` names.
-2. With the `sqlload` command of the Python package, that package's own Python.
-3. Otherwise, `python3` on `PATH` (`python` on Windows).
-
-There's nothing to start, stop or clean up by hand. The process exits when SQLLoad does, including
-when SQLLoad is stopped or killed, and its open transactions roll back, so a stopped load leaves no
-part of a batch behind. DuckDB targets and every other target never start it.
+- Live, on MotherDuck with DuckDB 1.5.6: every write strategy, incremental loads and reruns, a new
+  column, every portable type and `json_type = "variant"`; and Parquet in S3 read on MotherDuck's
+  servers, compared row for row with the same files read by SQLLoad.
+- Offline, on every change: every write strategy and portable type through the separate process
+  into a stand-in for MotherDuck, compared with DuckDB, including the process ending mid-load and
+  the setup errors.
