@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
@@ -17,15 +18,21 @@ const site =
 	undefined;
 
 // The homepage is a static file in public/, so Starlight gives it no canonical link and the sitemap
-// leaves it out. Add both once the build is done, from the same site URL as the docs pages.
+// leaves it out. Add both once the build is done, from the same site URL as the docs pages. Its
+// stylesheet, public/styles.css, keeps its name, so the link gets a version from its content and
+// browsers fetch it again whenever it changes.
 const homepageSiteUrls = {
 	name: 'sqlload-homepage-site-urls',
 	hooks: {
 		'astro:build:done': async ({ dir }) => {
+			const index = new URL('index.html', dir);
+			const version = createHash('sha256').update(await readFile(new URL('styles.css', dir))).digest('hex').slice(0, 8);
+			let html = await readFile(index, 'utf8');
+			if (!html.includes('href="/styles.css"')) throw new Error('index.html no longer links href="/styles.css"');
+			html = html.replace('href="/styles.css"', `href="/styles.css?v=${version}"`);
+			await writeFile(index, html);
 			if (!site) return;
 			const home = new URL('/', site).href;
-			const index = new URL('index.html', dir);
-			const html = await readFile(index, 'utf8');
 			const tags = `<link rel="canonical" href="${home}" />\n\t\t<meta property="og:url" content="${home}" />\n\t</head>`;
 			await writeFile(index, html.replace('</head>', tags));
 			const sitemap = new URL('sitemap-0.xml', dir);
