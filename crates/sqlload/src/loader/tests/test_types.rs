@@ -259,6 +259,13 @@ pub(crate) struct UnloadStoreTestCase {
 }
 
 /// A table's spec, and the most cursor windows its read may be split into.
+pub(crate) struct WindowLineTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) batch: crate::project::models::BatchStep,
+    pub(crate) count: u64,
+    pub(crate) expected_line: &'static str,
+}
+
 pub(crate) struct MostWindowsTestCase {
     pub(crate) description: &'static str,
     pub(crate) spec: fn() -> Result<crate::loader::models::TableSpec, String>,

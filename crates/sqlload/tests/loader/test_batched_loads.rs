@@ -263,7 +263,7 @@ fn given_loads_that_commit_in_batches_when_a_batch_fails_then_earlier_batches_st
                     },
                 ],
                 expected_outcomes: &[
-                    "raw.app__events: Postgres query failed => 1,2 | commits 5 windows of 1day, one commit each, read 4 at once",
+                    "raw.app__events: Postgres query failed => 1,2 | commits 5 windows of 1 day, one commit each, read 4 at once",
                     "ok => 1,2,3,4 2 | note    reads over 4 connections, in one snapshot",
                 ],
             },
@@ -431,7 +431,7 @@ fn given_loads_that_commit_in_batches_when_a_batch_fails_then_earlier_batches_st
                     check_query: IDS,
                     show: "commits ",
                 }],
-                expected_outcomes: &["ok => 1,2 | commits 2 windows of 1day, one commit each"],
+                expected_outcomes: &["ok => 1,2 | commits 2 windows of 1 day, one commit each"],
             },
             BatchedScenarioTestCase {
                 description: "so does one given as RFC 3339; the plan notes the snapshot held open",

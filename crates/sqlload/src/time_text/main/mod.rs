@@ -7,3 +7,5 @@ pub mod parse_date;
 pub mod parse_instant;
 pub mod trimmed_time;
 pub mod utc_date;
+pub mod window_length;
+pub mod window_span;

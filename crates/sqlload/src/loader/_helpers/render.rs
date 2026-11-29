@@ -6,6 +6,8 @@ use crate::row_deletes::main::deletes_note::deletes_note;
 use crate::run_log::models::RunEvent;
 use crate::time_text::main::clock_time::clock_time;
 use crate::time_text::main::trimmed_time::trimmed_time;
+use crate::time_text::main::window_length::window_length;
+use crate::time_text::main::window_span::window_span;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -807,7 +809,7 @@ pub(crate) fn batch_line(table: &TablePlan) -> String {
     let described = match (&table.commits, at_end) {
         (CommitRule::Windows(windows), _) => {
             let step = match spec.batch {
-                Some(BatchStep::Duration(step)) => humantime::format_duration(step).to_string(),
+                Some(BatchStep::Duration(step)) => window_span(step),
                 Some(BatchStep::Integer(step)) => step.to_string(),
                 Some(BatchStep::Whole) | None => String::new(),
             };
@@ -1838,19 +1840,6 @@ fn commits_line(table: &TablePlan, precise: bool) -> Option<String> {
             precise.then(|| batch_line(table))
         }
     }
-}
-
-/// A window's length as people say it: `30-day`, `6-hour`, or as written when it isn't whole days, hours or minutes.
-fn window_length(step: std::time::Duration) -> String {
-    let seconds = step.as_secs();
-    let units = [(86_400, "day"), (3_600, "hour"), (60, "minute")];
-    units
-        .iter()
-        .find(|(size, _)| seconds.is_multiple_of(*size) && seconds >= *size)
-        .map_or_else(
-            || humantime::format_duration(step).to_string(),
-            |(size, unit)| format!("{}-{unit}", seconds / size),
-        )
 }
 
 /// `item`, an `Errors` item for `problem` (a project problem, or a blocked table's reason), as `plan` prints it: a source that could not be read named by the source, with a headline, its driver's message, a fix and what it holds up (`blocks`); a table's problem named as its table lands, with a headline when its reason has a known one, and a fix that changes a setting starting with where the table's settings are written (`at`, as `sqlload.toml:93`).
