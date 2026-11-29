@@ -7,8 +7,8 @@ description: "Show the Kafka exporter's per-partition lag and committed offsets.
 sqlload status
 ```
 
-`sqlload status` shows how far the [Kafka exporter](/docs/kafka/) has got. For each stream
-it prints one line, then one line per partition:
+`sqlload status` shows how far the [Kafka exporter](/docs/kafka/) has got: a line per stream,
+then one per partition.
 
 ```console
 $ sqlload status
@@ -24,8 +24,8 @@ orders__events -> ORDERS__EVENTS (group sqlload-orders__events, lag 3)
 | `of` | The partition's high watermark. |
 | `lag` on a partition | The records between the two. |
 
-With Snowpipe Streaming (`[staging] kind = "none"`), each partition's line also shows the
-channel's committed offset in Snowflake and how many rows it rejected:
+With Snowpipe Streaming (`[staging] kind = "none"` on Snowflake), each partition's line ends
+with the channel's committed offset in Snowflake and the rows it rejected:
 `, channel committed <offset>, rejected rows <count>`.
 
 It takes only the [global options](/docs/cli/#global-options).

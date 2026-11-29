@@ -10,10 +10,9 @@ sqlload logged-state reconcile [SELECT ...] [--yes]
 sqlload logged-state reset     SELECT ... (--to VALUE | --clear) [--yes]
 ```
 
-`sqlload logged-state` shows and corrects the position of Python tables with `state="logged"`:
-tables that keep a position the data can't carry, such as an API sync token, in an append-only run
-log. Most projects never use it, because tables with a `cursor_column` find their position in the
-loaded data. See [Logged state](/docs/concepts/cursors/#logged-state).
+`sqlload logged-state` shows and corrects the position of Python tables with `state="logged"`,
+which keep a position the data can't carry, such as an API sync token, in an append-only run log.
+See [Logged state](/docs/concepts/cursors/#logged-state).
 
 | Command | Does |
 |---------|------|
@@ -32,7 +31,7 @@ loaded data. See [Logged state](/docs/concepts/cursors/#logged-state).
 | `--to <TO>` | `reset` only: the position to read from next. |
 | `--clear` | `reset` only: forget the position. Give `--to` or `--clear`, not both. |
 
-Nothing is ever deleted from the log.
+Every command only appends; nothing is deleted from the log.
 
 ```console
 $ sqlload logged-state show
@@ -45,6 +44,6 @@ $ sqlload logged-state reset shop__events --to 0
 would append  raw.shop__events  reset  - -> -, state 0 (add --yes to append it)
 ```
 
-A record SQLLoad can't read, because it's corrupt or written by a newer version, blocks only its
-own table. `logged-state show` lists it, and a `reset ... --yes` starts a new position after it.
-`load --reload` also starts a logged table over.
+A record SQLLoad can't read, corrupt or written by a newer version, blocks only its own table.
+`show` lists it, and `reset ... --yes` starts a new position after it. `load --reload` also starts
+a logged table over.

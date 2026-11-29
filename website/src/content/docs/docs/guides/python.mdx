@@ -3,61 +3,16 @@ title: "Load from Python and HTTP APIs"
 description: "Turn any API, SaaS or custom source into tables with a Python function, and describe REST APIs that run entirely in Rust."
 ---
 
-Python sources turn any API, SaaS product or custom system into tables:
-
-- **Any source as a table.** A Python function that fetches the data becomes a table, declared
-  with `sl.source` and `@source.table`.
-- **The same loader as every other source.** Python tables take part in `plan`, `apply` and
-  `load`, with the same [write strategies](/docs/concepts/write-strategies/),
-  [cursors](/docs/concepts/cursors/) and [contracts](/docs/concepts/contracts/) as Postgres tables
-  and files.
-
-They need the `sqlload` package ([Install](/docs/install/)); `sqlload-cli` doesn't run them.
-
-This guide sets up Python sources and HTTP APIs. Every function, what a table function yields and
-the context it gets are in the [Python API](/docs/sources/python/).
-
-## REST APIs run in Rust
-
-For a predictable REST API (paginated, fanned out over keys, retried, rows picked out of the JSON)
-describe the job with `sl.http`. Python only describes it; SQLLoad runs it entirely in Rust:
-requests, pages, retries, JSON parsing and conversion to Arrow. No row crosses between Python and
-Rust, so there is no per-row Python cost.
-
-```python
-import sqlload as sl
-
-shop = sl.source("shop", connection="shop", write_strategy="merge")
-api = sl.http(shop)
-
-
-@shop.table(description="Orders, one row per order.", unique_key="order_id")
-def orders(ctx):
-    return api.paginate(
-        "/orders", paginator=sl.page_number("page"), select="$.items"
-    )
-```
-
-The same holds for JSON you already have as bytes: yield `sl.json(data)` or `sl.ndjson(data)`
-and the bytes are parsed in Rust. See [HTTP APIs](#http-apis) below, and the
-[`sl.http` reference](/docs/sources/python/#http-apis).
-
-## Describe the job, or yield the rows
-
-| You have | Yield | Where the work happens |
-|----------|-------|------------------------|
-| A REST API that `sl.http` can describe | An `sl.http` job | Entirely in Rust: requests, pages, parsing, Arrow. |
-| JSON or NDJSON as bytes, such as a response body or a file | `sl.json(data)` or `sl.ndjson(data)` | The bytes cross once; parsing and Arrow conversion run in Rust. |
-| Arrow data: pyarrow, polars or pandas | The table, batch or DataFrame | Python builds it; it crosses as Arrow batches through the Arrow C interface, keeping its types. |
-| Rows built in Python, such as from an SDK | Dicts, or lists of dicts | Python handles every row; SQLLoad types and converts them. |
-
-Pick the first row that fits. Describe the job when `sl.http` covers the API; yield your own rows
-or Arrow data when the source needs Python: an SDK, unusual authentication, or logic between
-requests.
+A Python function that fetches data becomes a table, declared with `sl.source` and
+`@source.table`. Python tables take part in `plan`, `apply` and `load` with the same
+[write strategies](/docs/concepts/write-strategies/), [cursors](/docs/concepts/cursors/) and
+[contracts](/docs/concepts/contracts/) as any other table. They need the `sqlload` package
+([Install](/docs/install/)); `sqlload-cli` doesn't run them. Every function and setting is in the
+[Python API](/docs/sources/python/).
 
 ## Setting up
 
-List the folders holding them in `sqlload.toml`:
+List the folders holding your modules in `sqlload.toml`:
 
 ```toml
 python_paths = ["sources"]
@@ -71,10 +26,6 @@ database = "shop.duckdb"
 connection = "warehouse"
 loader_schema = "raw"
 ```
-
-Every `sqlload.source` and `@source.table` found there joins `plan`, `apply` and `load`. Declaring
-one never runs it: the function runs only when its table loads. `apply` never creates a Python
-table; its first load does.
 
 ```python
 import sqlload as sl
@@ -108,20 +59,30 @@ loaded  raw.shop__orders      2 rows 0.0s
 …
 ```
 
-The table loads into `shop__orders`: `{source}__{table}`, unless the source or table sets
-`table_name`. A `@sl.table` declared without a source keeps its own name. Table names are unique
-across the project.
+- A function runs only when its table loads, never when it is declared. `apply` doesn't create a
+  Python table; its first load does.
+- The table is `{source}__{table}` unless the source or table sets `table_name`. A `@sl.table`
+  without a source keeps its own name. Table names are unique across the project.
+- The description, the destination table's comment, is `description=` or else the docstring; both
+  are optional.
 
-A table's description, its destination table's comment, is `description=`, or else the function's
-docstring. Both are optional.
-Every declaring function and setting is under [Declaring](/docs/sources/python/#declaring) in the
-Python API.
+See [Declaring](/docs/sources/python/#declaring) for every setting.
+
+## Describe the job, or yield the rows
+
+| You have | Yield | Where the work happens |
+|----------|-------|------------------------|
+| A REST API that `sl.http` can describe | An `sl.http` job | Entirely in Rust: requests, pages, parsing, Arrow. No row crosses into Python. |
+| JSON or NDJSON as bytes | `sl.json(data)` or `sl.ndjson(data)` | The bytes cross once; parsing runs in Rust. |
+| Arrow data: pyarrow, polars or pandas | The table, batch or DataFrame | It crosses as Arrow, keeping its types. |
+| Rows built in Python, such as from an SDK | Dicts, or lists of dicts | SQLLoad types and converts every row. |
+
+Pick the first row that fits. Yield your own rows when the source needs Python: an SDK, unusual
+authentication, or logic between requests.
 
 ## HTTP APIs
 
-Describe a REST API with `sl.http`, and every request runs in Rust, as described in
-[Describe the job, or yield the rows](#describe-the-job-or-yield-the-rows). The connection holds
-the base URL and credentials:
+The connection holds the base URL, credentials and what every request shares:
 
 ```toml
 [connections.shop]
@@ -133,10 +94,9 @@ rate_limit = "10/s"
 max_in_flight = 4
 ```
 
-The connection holds what every request to the API shares: `auth`, `rate_limit`, `max_in_flight`
-and `retries` (5 by default). The limits hold across every table in the run, so tables reading the
-same API at once stay under them together. Load one API's tables in one `sqlload load`; separate
-processes don't share the limits. See the [`http` connection](/docs/configuration/#http).
+`rate_limit`, `max_in_flight` and `retries` (5 by default) hold across every table in one
+`sqlload load`, but separate processes don't share them, so load one API's tables in one run. See
+the [`http` connection](/docs/configuration/#http).
 
 ```python
 import sqlload as sl
@@ -157,7 +117,9 @@ def orders(ctx):
 )
 def order_items(ctx):
     order_ids = api.paginate(
-        "/orders", paginator=sl.page_number("page"), select="$.items[*].order_id"
+        "/orders",
+        paginator=sl.page_number("page"),
+        select="$.items[*].order_id",
     )
     return api.fan_out(
         "/orders/{order_id}/items",
@@ -177,19 +139,16 @@ created  raw.shop__order_items  5 columns
 loaded  raw.shop__order_items     10 rows 0.8s
 
 ✓ Completed  2 loaded, 15 rows, 0.9s
-├── slowest      raw.shop__order_items 0.8s
-└── peak memory  102 MiB
+…
 ```
 
-`paginate` reads every page of a path; `fan_out` requests a path once per key, here each order's
-lines. Every function, paginator and auth method, and how requests are retried and checked, are
-under [HTTP APIs](/docs/sources/python/#http-apis) in the Python API.
+`paginate` reads every page of a path; `fan_out` requests a path once per key. Every paginator,
+auth method and retry rule is under [HTTP APIs](/docs/sources/python/#http-apis).
 
 ### Incremental requests
 
-`params` are query parameters sent with every request. Pass `ctx.cursor_value` to ask the API only
-for what changed since the last load. Dates and timestamps are sent as ISO 8601 text. A parameter
-whose value is `None`, as on the first run, is left out:
+Pass `ctx.cursor_value` in `params` to ask only for what changed since the last load. Dates and
+timestamps are sent as ISO 8601 text; a `None` parameter, as on the first run, is left out:
 
 ```python
 @shop.table(
@@ -209,8 +168,8 @@ def orders(ctx):
 
 ### OAuth2
 
-For APIs that issue short-lived access tokens, give the connection a `client_id`
-and `client_secret`, and the job an OAuth2 auth:
+For short-lived access tokens, give the connection a `client_id`, a `client_secret` and an OAuth2
+`auth`. SQLLoad fetches the token and renews it before it expires:
 
 ```toml
 [connections.erp]
@@ -218,13 +177,9 @@ kind = "http"
 base_url = "https://api.example.com/v2"
 client_id = "loader"
 client_secret = "${ENV:ERP_CLIENT_SECRET}"
-auth = { kind = "oauth2_client_credentials", token_url = "https://auth.example.com/oauth/token", scope = "accounts:read" }
+auth.kind = "oauth2_client_credentials"
+auth.token_url = "https://auth.example.com/oauth/token"
+auth.scope = "accounts:read"
 ```
 
-```python
-erp = sl.source("erp", connection="erp", write_strategy="replace")
-api = sl.http(erp)
-```
-
-SQLLoad fetches the token and renews it before it expires. For `oauth2_refresh_token`, how
-tokens are renewed and where secrets go, see [OAuth2](/docs/sources/python/#oauth2).
+For `oauth2_refresh_token` and where secrets go, see [OAuth2](/docs/sources/python/#oauth2).

@@ -3,12 +3,9 @@ title: "Quickstart"
 description: "Create a playground project, load it into DuckDB, change its data and load again; then point SQLLoad at your own Postgres."
 ---
 
-`sqlload playground` writes a project that loads a sample shop into DuckDB. Its source is CSV
-files on disk, so it needs no database, no Docker and no credentials: install SQLLoad
-([Install](/docs/install/)) and run the commands below. They load the shop, change its data, and
-load again, merging only what changed.
-
-The playground loads files. To load a database, with incremental reads by a cursor column, see
+`sqlload playground` writes a project that loads a sample shop from CSV files into DuckDB: no
+database, Docker or credentials needed. [Install](/docs/install/) SQLLoad and run the commands
+below to load the shop, change its data, and load again. To load a database incrementally, see
 [Point it at your own Postgres](#point-it-at-your-own-postgres).
 
 ## Create a playground
@@ -74,12 +71,11 @@ order = "path"
 ```
 
 - `[connections]` say how to reach each system: the `data/` folder, and the DuckDB file
-  `shop.duckdb`, which SQLLoad creates the first time it connects.
+  `shop.duckdb`, created on first connect.
 - `[targets.local]` loads into that file, in schema `raw`.
 - Each `[sources]` entry loads one folder of CSV files into one table. `merge` upserts each new file
-  on its `unique_key`, one file at a time in path order, and later loads skip the files already
-  merged.
-- A table's `description`, when it has one, becomes the table's comment.
+  on its `unique_key`, in path order; later loads skip files already merged.
+- A table's `description` becomes its comment.
 
 ## Check, plan, apply and load
 
@@ -113,11 +109,10 @@ Loads (2)  into DuckDB local                                                    
 ✓ Plan complete  2 objects to create, 2 to load
 ```
 
-Each table gets one line under its source: the write strategy and key, then which files it reads.
-`sqlload plan -v` shows every column's type and the route, files and memory lines too.
+Each table's line shows its write strategy, key and files to read. `sqlload plan -v` adds every
+column's type, the route and memory.
 
-`sqlload apply` creates the tables, and `sqlload load` fills them. `apply` prints the plan first;
-`load` prints the plan's closing line, then a line per table:
+`sqlload apply` creates the tables, and `sqlload load` fills them:
 
 ```console
 $ sqlload apply
@@ -140,13 +135,12 @@ loaded  raw.orders     1,000 rows 0.0s
 └── peak memory  100 MiB
 ```
 
-Each table holds the files' columns and the `_sqlload_*` columns, which record which file and row
-each row came from, and when it loaded.
+Each table holds the files' columns, plus `_sqlload_*` columns recording each row's file, row and
+load time.
 
 ## Change the data and load again
 
-`sqlload playground --change` adds a file of changed orders to `data/orders/`, and prints each
-order it changes:
+`sqlload playground --change` adds a file of changed orders to `data/orders/`:
 
 ```console
 $ sqlload playground --change
@@ -157,7 +151,7 @@ added  data/orders/orders_2026-11-02.csv  1 changed, 1 new
 Run `sqlload load` to merge it.
 ```
 
-`plan` reads only the new file. `customers` has nothing new, so it is skipped:
+`plan` reads only the new file, and skips `customers`:
 
 ```console
 $ sqlload plan
@@ -185,16 +179,15 @@ loaded  raw.orders      2 rows 0.0s
 └── peak memory  90.5 MiB
 ```
 
-Two rows: `merge` updates order 42 in place and adds order 1001. SQLLoad keeps no state file for
-this: the files it merged are recorded in the DuckDB file. Delete `shop.duckdb`, and the next run
-loads everything again.
+`merge` updates order 42 in place and adds order 1001. The merged files are recorded in the DuckDB
+file, not a state file: delete `shop.duckdb`, and the next run loads everything again.
 
 ## Point it at your own Postgres
 
-A project that loads a Postgres database names it as a connection, and reads each table
-incrementally by a cursor column: each run continues from the highest value already loaded.
+A Postgres source can read a table incrementally by a cursor column: each run continues from the
+highest value already loaded.
 
-If you have no Postgres at hand, start one in Docker with some data. Save this as `seed.sql`:
+If you have no Postgres at hand, start one in Docker. Save this as `seed.sql`:
 
 ```sql
 CREATE TABLE customers (
@@ -266,20 +259,16 @@ cursor_column = "updated_at"
 description = "Customers, one row per customer."
 ```
 
-- `[connections]` say how to reach each system. `${ENV:PGPASSWORD}` reads the password from the
-  environment, so it stays out of the file.
-- `[targets.local]` loads into the DuckDB file, in schema `raw`.
+- `${ENV:PGPASSWORD}` reads the password from the environment, so it stays out of the file.
 - `[sources.app]` syncs every table in `public`. Every table needs a `write_strategy`; here the
-  source sets `merge` for all of them, and `unique_key = "{primary_key}"` upserts on each table's
-  primary key.
+  source sets `merge` for all of them, upserting on each table's primary key.
 - `orders` is incremental: each run continues from the highest `updated_at` already loaded.
-- A table's `description`, when it has one, becomes the table's comment.
 
 ```bash
 export PGPASSWORD=secret
 ```
 
-Then check, plan, apply and load as with the playground. `debug` tests the Postgres connection too:
+Then check, plan, apply and load as with the playground:
 
 ```console
 $ sqlload debug
@@ -287,8 +276,6 @@ ok    config  2 connections, 1 targets, 1 sources
 ok    target local  DuckDB v2.0.0
 ok    source app  postgres@postgres, PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1), not encrypted
 ```
-
-`plan` lists the tables it found in Postgres:
 
 ```console
 $ sqlload plan
@@ -307,12 +294,9 @@ Loads (2)  into DuckDB local                                                    
 ✓ Plan complete  2 objects to create, 2 to load
 ```
 
-Tables are named `{source}__{table}` unless you set `table_name`. Each table gets one line under
-its source: the write strategy and key, then where an incremental table's read starts. A line
-shows only what is specific to the table or asks you to act; `sqlload plan -v` shows every
-column's type mapping and the route, commit and memory lines too.
+Tables are named `{source}__{table}` unless you set `table_name`. An incremental table's line also
+shows where its read starts.
 
-`apply` creates the tables, and `load` fills them:
 
 ```console
 $ sqlload apply
@@ -335,15 +319,14 @@ loaded  raw.app__orders     1,000 rows 0.0s
 └── peak memory  91 MiB
 ```
 
-Change one order and add another, here in the Docker container:
+Change one order and add another:
 
 ```bash
 docker exec -i shop-db psql -q -U postgres -c "UPDATE orders SET status = 'refunded', updated_at = now() WHERE order_id = 42; INSERT INTO orders VALUES (1001, 7, 'placed', 99.90, now());"
 ```
 
-Plan only `app__orders`. Its line shows where the read starts: the destination's maximum
-`updated_at`, read from the table itself. `-v` adds the key's source, the column count and how
-the read commits.
+Plan only `app__orders`. The read starts at the destination's maximum `updated_at`, read from the
+table itself:
 
 ```console
 $ sqlload plan app__orders
@@ -369,17 +352,16 @@ loaded  raw.app__orders      3 rows 0.0s
 ```
 
 Three rows: the two changed ones, and the row at the previous maximum, which the cursor includes.
-`merge` updates order 42 in place. SQLLoad keeps no state file for this. Delete the DuckDB file,
-and the next run loads everything again.
+No state file is kept: delete the DuckDB file, and the next run loads everything again.
 
 ## Copy one table
 
-`sqlload copy` loads one table once and needs no `sqlload.toml`, from a folder, a file or a
-database URI. See [`sqlload copy`](/docs/cli/copy/).
+[`sqlload copy`](/docs/cli/copy/) loads one table once from a folder, a file or a database URI,
+with no `sqlload.toml`.
 
 ## Next
 
 - [Projects](/docs/concepts/projects/): how connections, targets and sources fit together.
-- [Load from Python and HTTP APIs](/docs/guides/python/): tables defined in Python, including HTTP APIs.
+- [Load from Python and HTTP APIs](/docs/guides/python/): tables defined in Python.
 - [Snowflake load methods](/docs/targets/snowflake/): how rows and files get into Snowflake.
 - [`sqlload.toml` reference](/docs/configuration/): every key.

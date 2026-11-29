@@ -3,11 +3,11 @@ title: "Kafka exporter configuration"
 description: "Every section and key of the Kafka exporter's sqlload.toml, with defaults."
 ---
 
-The exporter reads `sqlload.toml`. `${ENV:NAME}` is replaced from the environment; `$${` is a
-literal `${`. Unknown keys are refused. Sizes are a number of bytes or text such as `32MB` (10⁶) or
-`32MiB` (2²⁰); durations are text such as `500ms`, `60s`, `5m` or `7d`. The repository's
+The exporter reads `sqlload.toml`; the repository's
 [`sqlload.example.toml`](https://github.com/sqlstack-io/sqlload/blob/main/sqlload.example.toml) sets
-every section.
+every section. `${ENV:NAME}` is replaced from the environment; `$${` is a literal `${`. Unknown keys
+are refused. Sizes are bytes or text such as `32MB` (10⁶) or `32MiB` (2²⁰); durations are text such
+as `500ms`, `60s`, `5m` or `7d`.
 
 ## `[source]`
 
@@ -18,7 +18,7 @@ every section.
 | `include` | required | Topic patterns to export. |
 | `exclude` | none | Topic patterns to leave out. |
 | `consumer_group` | `sqlload-{stream}` | The consumer group template; see [Naming topics](/docs/kafka/naming/#naming). |
-| `start_from` | `latest` | Where a group with no committed offset starts: `earliest` or `latest`. It applies only to a group that has no committed offset: when the committed offset can't be read, the read is retried for 4 minutes and the stream then stops with an error, rather than start from `start_from`, which with `latest` would skip records. |
+| `start_from` | `latest` | Where a group with no committed offset starts: `earliest` or `latest`. A committed offset that can't be read is retried for 4 minutes, then the stream stops. |
 | `discovery_interval` | `5m` | How often new topics are looked for. |
 | `shards` | `1` | How many instances split the streams between them. Each runs with its own `--shard`. |
 | `shard` | `0` | This instance's index below `shards`. `run --shard`, or `SQLLOAD_SHARD`, overrides it. |
@@ -41,9 +41,9 @@ Snowflake:
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `account`, `user` | required | The Snowflake account and user. |
-| `auth` | required | `{ method = "pat", token = "..." }` or `{ method = "key_pair", private_key_file = "..." }`. Browser sign-in (`oauth_authorization_code`) works too, but it needs a person at a terminal, so it doesn't suit a long-running exporter. |
+| `auth` | required | `{ method = "pat", token = "..." }` or `{ method = "key_pair", private_key_file = "..." }`. Browser sign-in (`oauth_authorization_code`) needs a person at a terminal. |
 | `role` | none | The role to use. |
-| `warehouse` | none | Needed for `COPY` loads, `plan` and `apply`, and required with `s3.auto_ingest`, whose loads are confirmed from `COPY_HISTORY`; streaming doesn't use it. |
+| `warehouse` | none | For `COPY` loads, `plan` and `apply`; required with `s3.auto_ingest`. Streaming doesn't use it. |
 | `database`, `schema` | required | Where the tables, stages and pipes go. |
 
 Databricks:
@@ -61,7 +61,7 @@ BigQuery:
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `project` | required | The project the dataset is in; load jobs and queries run there too. |
-| `dataset` | required | Where the tables go. It must exist; `apply` creates tables, not datasets. |
+| `dataset` | required | Where the tables go. It must exist; `apply` doesn't create it. |
 | `location` | required | The dataset's location, such as `EU` or `europe-west2`. |
 | `service_account_key` | required | The service-account key file's JSON text, such as `"${ENV:BIGQUERY_KEY}"`. |
 
@@ -69,7 +69,7 @@ BigQuery:
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `kind` | required | `none` (Snowpipe Streaming, Zerobus Ingest on Databricks, the Storage Write API on BigQuery), `internal` (files on a table stage, in a volume on Databricks, or sent with each load job on BigQuery), `s3` (files in your bucket; not on BigQuery) or `gcs` (BigQuery only: files in your Cloud Storage bucket). See [How rows reach the warehouse](/docs/kafka/run/#how-rows-reach-the-warehouse). |
+| `kind` | required | `none` (streaming), `internal` (a table stage, a volume on Databricks, or with each load job on BigQuery), `s3` (not BigQuery) or `gcs` (BigQuery only). See [How rows reach the warehouse](/docs/kafka/run/#how-rows-reach-the-warehouse). |
 | `load` | `auto` | Snowflake staged files: `snowpipe`, `copy`, or `auto`, which picks Snowpipe with a key pair and `COPY` otherwise. Databricks always uses `COPY INTO`. |
 | `format` | `json`; `parquet` on Databricks and BigQuery | Staged files: `json` (gzip NDJSON) or `parquet` (zstd). Databricks and BigQuery load Parquet only. |
 | `retain` | `7d` | `internal`: how long dated stage or volume folders are kept. |
@@ -77,7 +77,7 @@ BigQuery:
 | `max_pending_files` | `32` | Snowpipe loads: files per stream sent but not committed yet. A full stream pauses its partitions. |
 | `on_load_error` | `halt` | A file Snowpipe reports as failed or partly loaded: `halt` stops the stream without committing it; `skip` logs and counts it, then commits past it. |
 | `pending_check_after` | `5m` | Snowpipe loads: when a file with no report is first checked, in load history and then the stage. With `auto_ingest`, also the shortest time between two `COPY_HISTORY` queries. |
-| `pending_recheck_every` | `10m` | How often it's checked again. Slow loads are never failed. |
+| `pending_recheck_every` | `10m` | How often it's checked again. A slow load never fails. |
 
 With Snowpipe loads, the loading role needs `OPERATE` on each pipe and `MONITOR` to read its load
 reports. Pipes that `sqlload apply` creates are owned by it.
@@ -88,7 +88,7 @@ reports. Pipes that `sqlload apply` creates are owned by it.
 |-----|---------|---------|
 | `bucket`, `region` | required | The bucket and its region. |
 | `prefix` | `""` | The folder under the bucket. |
-| `stage` | required on Snowflake | The external stage on it: a name in the destination schema, or `DATABASE.SCHEMA.NAME`. Databricks reads the bucket through a Unity Catalog external location instead and refuses this key. |
+| `stage` | required on Snowflake | The external stage on it: a name in the destination schema, or `DATABASE.SCHEMA.NAME`. Refused on Databricks. |
 | `path` | `{topic}/date={date}/` | Each file's folder under `prefix`, with `{topic}`, `{table}`, `{stream}`, `{date}` (UTC `YYYY-MM-DD`) and `{hour}` (UTC `HH`). |
 | `endpoint`, `path_style` | none, `false` | For S3-compatible stores. |
 | `auto_ingest` | `false` | Snowflake: load with an auto-ingest pipe on bucket notifications. Needs `destination.warehouse`; see [Auto-ingest](/docs/kafka/run/#auto-ingest). |
@@ -111,9 +111,9 @@ A stream's records become one batch when any limit is reached.
 |-----|---------|---------|
 | `max_bytes` | 32 MiB | Bytes per batch. |
 | `max_rows` | `100000` | Rows per batch. |
-| `max_age` | `60s` | Age of the oldest record in the batch. BigQuery load jobs start at most once a minute per table, so a shorter `max_age` there doesn't load sooner; see [BigQuery](/docs/kafka/run/#bigquery). |
+| `max_age` | `60s` | Age of the oldest record in the batch. BigQuery load jobs start at most once a minute per table; see [BigQuery](/docs/kafka/run/#bigquery). |
 | `max_total_bytes` | 2 GiB | Across every stream; any stream flushes early when it's reached. |
-| `max_request_bytes` | 3,500,000 bytes | Streaming: bytes per request; compressed for Snowpipe Streaming, below its 4 MiB limit, JSON for Zerobus Ingest, and Arrow for the BigQuery Storage Write API, below its 10 MB limit. |
+| `max_request_bytes` | 3,500,000 bytes | Streaming: bytes per request, measured compressed for Snowpipe Streaming (limit 4 MiB), as JSON for Zerobus Ingest, and as Arrow for the BigQuery Storage Write API (limit 10 MB). |
 | `oversized` | `fail` | Streaming: a record larger than one request, `fail` or `skip`. |
 
 ## `[[topics]]`
@@ -149,23 +149,24 @@ Every table has the same columns, filled from each record. On Snowflake:
 | `EXPORTED_AT` | `exported_at` | `TIMESTAMP_TZ` |
 | `DATE` | `date` | `DATE`, the record's UTC date (its timestamp, else the export time) |
 
-On Databricks the names are lower case and the types are `STRING` for `topic`, `key` and `value`,
-`BIGINT` for `kafka_timestamp` and `kafka_offset`, `INT` for `kafka_timestamp_type` and
-`kafka_partition`, `TIMESTAMP` for `exported_at` and `DATE` for `date`. A `VARIANT` column holds the
-parsed JSON value; `MAP`, `STRUCT` and `ARRAY` columns are read from the JSON text. The Kafka
-timestamp is milliseconds since the epoch, so its column must stay `BIGINT`. With Zerobus Ingest, a
-`TIMESTAMP` column taken from the record (`key`, `value` or an unwrapped member) needs RFC 3339 text
-or a date and time without a zone, read as UTC; any other value stops the stream with its topic,
-partition and offset.
+On Databricks and BigQuery the names are lower case, with these types:
 
-On BigQuery the names are lower case and the types are `STRING` for `topic`, `key` and `value`,
-`INT64` for the Kafka timestamp, timestamp type, offset and partition, `TIMESTAMP` for
-`exported_at` and `DATE` for `date`. Columns can only take these types, or another name for
-`INT64` such as `INTEGER`; a config with any other type is refused. A `TIMESTAMP` column can also
-hold the Kafka timestamp, which
-is read as milliseconds. A `TIMESTAMP` or `DATE` column taken from the record needs RFC 3339 text or
-a date and time without a zone, read as UTC; any other value stops the stream, naming the column
-and the value.
+| Column | Databricks | BigQuery |
+|--------|------------|----------|
+| `topic`, `key`, `value` | `STRING` | `STRING` |
+| `kafka_timestamp`, `kafka_offset` | `BIGINT` | `INT64` |
+| `kafka_timestamp_type`, `kafka_partition` | `INT` | `INT64` |
+| `exported_at` | `TIMESTAMP` | `TIMESTAMP` |
+| `date` | `DATE` | `DATE` |
+
+- Databricks: a `VARIANT` column holds the parsed JSON value; `MAP`, `STRUCT` and `ARRAY` columns
+  are read from the JSON text. The Kafka timestamp is milliseconds since the epoch, so its column
+  must stay `BIGINT`. With Zerobus Ingest, a `TIMESTAMP` column taken from the record (`key`,
+  `value` or an unwrapped member) needs RFC 3339 text or a date and time without a zone, read as
+  UTC; any other value stops the stream.
+- BigQuery: columns take only these types, or another name for `INT64` such as `INTEGER`; any
+  other type is refused. A `TIMESTAMP` column can hold the Kafka timestamp, read as milliseconds.
+  A `TIMESTAMP` or `DATE` column taken from the record follows the same rule as Zerobus Ingest.
 
 | Key | Default | Meaning |
 |-----|---------|---------|

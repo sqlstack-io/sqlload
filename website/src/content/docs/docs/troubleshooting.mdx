@@ -3,55 +3,78 @@ title: "Troubleshooting"
 description: "Common errors from plan and load, what they mean, and the fix for each."
 ---
 
-Most problems show up in `sqlload plan`, under `Errors`, with the fix. The table below lists the
-common ones; each message is copied from SQLLoad.
+Most problems show up in `sqlload plan`, under `Errors`, with the fix. These are the common ones.
+
+## Configuration
 
 | Message | Fix |
 |---------|-----|
-| `error: environment variable PGPASSWORD is not set` | Set the variable a `${ENV:NAME}` in `sqlload.toml` refers to. |
+| `error: environment variable PGPASSWORD is not set` | Set the variable a `${ENV:NAME}` in `sqlload.toml` names. |
 | `load_method is required: how should data get into Snowflake?` | Add a `load_method` to the Snowflake connection. See [Snowflake](/docs/targets/snowflake/). |
-| `n_free: numeric without a precision has no fixed scale; pin a type such as "decimal(38,10)" or "text"` | Pin the column in `columns`, such as `columns = { amount = "decimal(38,18)" }`. |
-| `columns "total" is not a column of the source table (names are case-sensitive); did you mean "email"?` | Fix the column name, or move the entry to the right table. |
-| `total has type numeric(12,2), which cannot be read as int` | Pin a type the source column can be read as, usually the same or wider. |
-| `public.events (kind = "postgres"): no write_strategy is set on the table or its source, and SQLLoad doesn't choose one` | Every table needs a `write_strategy`. Add the line the error shows under the source, for all its tables, or under the table's entry. See [Write strategies](/docs/concepts/write-strategies/). |
-| `write_strategy = "merge" needs a unique_key: the key columns, such as unique_key = ["id"], or unique_key = "{primary_key}" ...` | A `merge` table names its key. Set `unique_key` to the columns, or to `"{primary_key}"` for the primary key the source reports. |
-| `items (kind = "odbc"): unique_key = "{primary_key}", but the source reports no primary key for the table. ...` | Name the key columns. An ODBC table whose error adds that `INFORMATION_SCHEMA` lists a primary key has one its driver didn't report; see [MariaDB Connector/ODBC 3.1](/docs/sources/odbc/#mariadb-connectorodbc-31). |
-| `an ODBC fetch may hold 954 MiB, more than the 176 MiB a fetch gets of each table's 703 MiB share of the memory budget; ...` | A warning. Lower `max_batch_memory` on the named source, or raise `memory_limit`. See [Memory](/docs/sources/odbc/#memory). |
-| `the 600 MiB memory budget leaves the tables 11.7 MiB after DuckDB's 488 MiB, under the 64 MiB one table loads in; raise memory_limit to at least 653MiB` | `plan` fails when the [memory budget](/docs/cli/load/#memory-budget) can't hold one table. Raise `memory_limit` or pass `--memory-limit`. |
-| `attachments: the rows of one k value hold 300 MiB of values over 85 KiB, which a delete_insert replaces in one commit, ...; raise memory_limit to at least 23.5GiB` | One key, cursor value or partition holds more large values than DuckDB commits at once. Raise `memory_limit` as named, or choose a finer `replace_key`. See [Large rows in DuckDB](/docs/cli/load/#large-rows-in-duckdb). |
-| `documents: its last row group would hold 366 MiB of strings, 366 MiB of them values over 85 KiB from this load (rows of about 1 MiB each), ...` | DuckDB couldn't checkpoint the table's open row group within its `memory_limit`. Raise `memory_limit` as named. See [Large rows in DuckDB](/docs/cli/load/#large-rows-in-duckdb). |
-| `raw.attachments stopped: the load held 1 GiB of its 1.1 GiB memory budget (91%); ...` | The [watchdog](/docs/cli/load/#the-watchdog) stopped the table holding the most large values at 90% of the budget. Raise `memory_limit`, or lower `batch_size` or `concurrency`. |
-| `stopped: the run held 1.1 GiB of its 1.1 GiB memory budget (96%), and from 95% it stops as no table held large values to stop; ...` | The [watchdog](/docs/cli/load/#the-watchdog) stopped the whole run: the running tables failed, the others didn't start, and the load exited 1, not retryable. Raise `memory_limit`, or lower `concurrency`. |
-| `column body holds a value of 9000 bytes, longer than max_text_size = 8000; ...` | Raise `max_text_size` on the ODBC source, or remove it: a long column is read value by value without it. See [Value sizes](/docs/sources/odbc/#value-sizes). |
+| `n_free: numeric without a precision has no fixed scale; pin a type such as "decimal(38,10)" or "text"` | Pin the column in `columns`, such as `columns = { n_free = "decimal(38,18)" }`. |
+| `columns "total" is not a column of the source table (names are case-sensitive); did you mean "email"?` | Fix the name, or move the entry to the right table. |
+| `total has type numeric(12,2), which cannot be read as int` | Pin a type the column can be read as: usually the same or wider. |
+| `public.events (kind = "postgres"): no write_strategy is set on the table or its source, and SQLLoad doesn't choose one` | Add the line the error shows. See [Write strategies](/docs/concepts/write-strategies/). |
+| `write_strategy = "merge" needs a unique_key: the key columns, such as unique_key = ["id"], or unique_key = "{primary_key}" ...` | Set `unique_key` as the message shows. |
+| `items (kind = "odbc"): unique_key = "{primary_key}", but the source reports no primary key for the table. ...` | Name the key columns. If the error adds that `INFORMATION_SCHEMA` lists a key, see [MariaDB Connector/ODBC 3.1](/docs/sources/odbc/#mariadb-connectorodbc-31). |
+| `cannot connect to Postgres at ...` under `[sources.NAME]` | The source's server is unreachable. Commands that don't [select](/docs/concepts/projects/#selecting-tables) it still run. |
+| `Python source shop uses connection wh, which target dev loads into` | Give the Python source its own connection. |
+| `Python table orders is declared twice (...); table names are unique across the project` | Rename one, or pass `name=` to the decorator. |
+
+## Write strategies and cursors
+
+| Message | Fix |
+|---------|-----|
 | `write_strategy = "replace" reloads the whole table, so it takes no cursor_column` | Remove `cursor_column`, or choose `merge`, `delete_insert` or `append`. |
 | `lookback re-inserts the window on every run with append; use delete_insert (no key needed) or merge` | Change the strategy, or drop `lookback`. |
-| `merge needs a table format to update rows in place; a files target takes append, replace or delete_insert` | Use one of those strategies on a files target. |
-| `... was rewritten in place since it was loaded ...; load it again with --reload, or use delete_insert on a partition cursor` | A files source file changed after it loaded under `append`. Reload, or partition the source. |
+| `write_strategy = "append" cannot follow the date cursor visit_day: ...` | Use `delete_insert` or `merge`. See [append](/docs/concepts/write-strategies/#append). |
+| `append_cursor_inclusive = true reads from the maximum order_id itself, so every run appends the rows at that value again ...` | A warning. Leave `append_cursor_inclusive` unset. |
+| `merge needs a table format to update rows in place; a files target takes append, replace or delete_insert` | Use one of those on a files target. |
+| `... was rewritten in place since it was loaded ...; load it again with --reload, or use delete_insert on a partition cursor` | A source file changed after `append` loaded it. Do as the message says. |
 | `--reload rebuilds ... confirm it in a terminal, or add --yes` | Add `--yes` when running without a terminal. |
+| `the function returned 24 rows outside the window it was asked for, ...` | A Python table's function returned rows its window doesn't hold; the message names the fix. See [Rows outside the window](/docs/concepts/cursors/#rows-outside-the-window). |
+
+## Memory
+
+| Message | Fix |
+|---------|-----|
+| `an ODBC fetch may hold 954 MiB, more than the 176 MiB a fetch gets of each table's 703 MiB share of the memory budget; ...` | A warning. Lower `max_batch_memory` on the source, or raise `memory_limit`. See [Memory](/docs/sources/odbc/#memory). |
+| `the 600 MiB memory budget leaves the tables 11.7 MiB after DuckDB's 488 MiB, under the 64 MiB one table loads in; raise memory_limit to at least 653MiB` | Raise `memory_limit`, or pass `--memory-limit`. See [Memory budget](/docs/cli/load/#memory-budget). |
+| `attachments: the rows of one k value hold 300 MiB of values over 85 KiB, which a delete_insert replaces in one commit, ...; raise memory_limit to at least 23.5GiB` | Raise `memory_limit` as named, or choose a finer `replace_key`. See [Large rows in DuckDB](/docs/cli/load/#large-rows-in-duckdb). |
+| `documents: its last row group would hold 366 MiB of strings, ...` | Raise `memory_limit` as named. See [Large rows in DuckDB](/docs/cli/load/#large-rows-in-duckdb). |
+| `raw.attachments stopped: the load held 1 GiB of its 1.1 GiB memory budget (91%); ...` | The [watchdog](/docs/cli/load/#the-watchdog) stopped the table at 90% of the budget. Raise `memory_limit`, or lower `batch_size` or `concurrency`. |
+| `stopped: the run held 1.1 GiB of its 1.1 GiB memory budget (96%), and from 95% it stops as no table held large values to stop; ...` | The [watchdog](/docs/cli/load/#the-watchdog) stopped the run (exit 1, not retryable). Raise `memory_limit`, or lower `concurrency`. |
+| `column body holds a value of 9000 bytes, longer than max_text_size = 8000; ...` | Raise or remove `max_text_size` on the ODBC source. See [Value sizes](/docs/sources/odbc/#value-sizes). |
+
+## Postgres TLS
+
+See [TLS](/docs/sources/postgres/#tls).
+
+| Message | Fix |
+|---------|-----|
+| `[sources.app] reads legacy-db.example.com:5432 in plain text: ...` | A warning: the server has no TLS, so `sslmode = "prefer"` fell back. Enable TLS and set `sslmode = "verify-full"`, or accept it with `sslmode = "disable"`. |
+| `error performing TLS handshake: invalid peer certificate: UnknownIssuer` | Set `sslrootcert` to the CA that signed the server's certificate. |
+| `invalid peer certificate: certificate not valid for name "..."` | Connect with a host name the certificate lists. |
+| `error performing TLS handshake: server does not support TLS` | `sslmode` requires TLS, which the server lacks. Enable it on the server, or lower `sslmode`. |
+| `sslcert and sslkey must be set together` | Set both, or neither. |
+
+## Postgres changes
+
+| Message | Fix |
+|---------|-----|
+| `Postgres query failed: permission denied for database postgres (SQLSTATE 42501)` | The user can't create the publication. Create it as the tables' owner and set `publication`. See [Requirements](/docs/guides/postgres-cdc/#requirements). |
 | `tags: kind = "postgres_cdc" streams text[] values as the source wrote them ...; pin it with columns = { tags = "text" }, or exclude it` | Pin array and `json` columns to text. See [Postgres changes](/docs/guides/postgres-cdc/#2-write-sqlloadtoml). |
 | `slot sqlload_app is gone ...` or `slot sqlload_app lost WAL it had not confirmed ...` | Run `sqlload load --resnapshot`. See [The slot and WAL](/docs/sources/postgres-cdc/#the-slot-and-wal). |
-| `column tier of app__customers was added with a default ...` or `... now loads column region, which the table already had at its snapshot ...` | A schema change the stream can't carry. Run `sqlload load --resnapshot`. See [Schema changes](/docs/sources/postgres-cdc/#schema-changes). |
-| `publication app_changes does not publish "public"."refunds"; add them with ALTER PUBLICATION ...` | A table joined the source. Add it to the named publication as the tables' owner. See [Adding tables](/docs/guides/postgres-cdc/#adding-tables). |
-| `rows captured before slot sqlload_app was recreated are still in app__refunds ...` | A table rejoined the source. Run `sqlload load --resnapshot`, or drop its destination table and run `sqlload apply`. See [Adding tables](/docs/guides/postgres-cdc/#adding-tables). |
+| `column tier of app__customers was added with a default ...` or `... now loads column region, which the table already had at its snapshot ...` | Run `sqlload load --resnapshot`. See [Schema changes](/docs/sources/postgres-cdc/#schema-changes). |
+| `publication app_changes does not publish "public"."refunds"; add them with ALTER PUBLICATION ...` | Add the table to the publication, as the tables' owner. See [Adding tables](/docs/guides/postgres-cdc/#adding-tables). |
+| `rows captured before slot sqlload_app was recreated are still in app__refunds ...` | Run `sqlload load --resnapshot`, or drop the destination table and run `sqlload apply`. See [Adding tables](/docs/guides/postgres-cdc/#adding-tables). |
 | `a files target takes kind = "postgres_cdc" only with cdc_mode = "changelog" ...` | Set `cdc_mode = "changelog"`. See [Into Parquet files](/docs/sources/postgres-cdc/#into-parquet-files). |
-| `a postgres_cdc table is copied again with --resnapshot, not --reload` | Use `sqlload load --resnapshot` for the captured tables, and `--exclude` the `postgres_cdc` source to reload the others. See [Reloading](/docs/guides/postgres-cdc/#reloading). |
-| `cannot connect to Postgres at ...` under `[sources.NAME]` | That source's server can't be reached. Commands that don't select it still run; see [Selecting tables](/docs/concepts/projects/#selecting-tables). |
-| `load --follow follows one postgres_cdc source and nothing else; ... is not captured, so load them without --follow, or leave them out: --exclude ...` | Select a `postgres_cdc` source, `--exclude` the other tables, or load them without `--follow`. |
-| `load --follow did not start: it follows only when every selected source and table plans ...` | Fix the errors the plan lists above it, or leave them out as the line says: `--exclude` another source, or `exclude` the table under its `postgres_cdc` source. See [Keep streaming](/docs/guides/postgres-cdc/#keep-streaming). |
-| `following stopped: planning again after ... found errors ...` | A table stopped planning while it followed, such as one that lost its primary key. Fix it, or `exclude` it under the source, and load again. Nothing unwritten was confirmed. |
-| `source app does not follow while app__orders is blocked: its tables share one slot ...` | `load --follow` follows a whole `postgres_cdc` source. Select the source, not some of its tables. See [Keep streaming](/docs/guides/postgres-cdc/#keep-streaming). |
+| `a postgres_cdc table is copied again with --resnapshot, not --reload` | Use `--resnapshot` for captured tables, and `--exclude` the source to reload the rest. See [Reloading](/docs/guides/postgres-cdc/#reloading). |
 | `[sources.app] batch_interval must be at least 1s ...` | Set `batch_interval` to `1s` or more. |
-| `Postgres query failed: permission denied for database postgres (SQLSTATE 42501)` | The user can't create the publication. Create it as the tables' owner and name it with `publication`. See [Requirements](/docs/guides/postgres-cdc/#requirements). |
-| `Python source shop uses connection wh, which target dev loads into` | Give the Python source its own connection; table functions never get warehouse credentials. |
-| `Python table orders is declared twice (...); table names are unique across the project` | Rename one of the functions, or pass `name=` to the decorator. |
-| `write_strategy = "append" cannot follow the date cursor visit_day: ...` | `append` refuses a date cursor. Use `delete_insert` or `merge`. See [append](/docs/concepts/write-strategies/#append). |
-| `append_cursor_inclusive = true reads from the maximum order_id itself, so every run appends the rows at that value again ...` | A warning. Leave `append_cursor_inclusive` unset to read after the maximum. |
-| `[sources.app] reads legacy-db.example.com:5432 in plain text: ...` | A warning: the server doesn't offer TLS and `sslmode = "prefer"` fell back. Enable TLS on the server and set `sslmode = "verify-full"`, or set `sslmode = "disable"` to accept it. See [TLS](/docs/sources/postgres/#tls). |
-| `error performing TLS handshake: invalid peer certificate: UnknownIssuer` | The server's certificate isn't signed by a CA SQLLoad trusts. Set `sslrootcert` to its CA. |
-| `invalid peer certificate: certificate not valid for name "..."` | `verify-full` connected to a host the certificate doesn't name. Use the host name in its subject alternative names. |
-| `error performing TLS handshake: server does not support TLS` | `require` or `verify-*` against a server without TLS. |
-| `sslcert and sslkey must be set together` | Set both, or neither. |
-| `the function returned 24 rows outside the window it was asked for, ...` | A Python table's function returned rows its window doesn't hold. The message names the likely cause and its fix: send `ctx.cursor_value` and `ctx.cursor_end` with the request, set `timezone` to the zone the API reads times in, or, for an API that filters by whole days, set `on_cursor_out_of_range = "skip"`. See [Rows outside the window](/docs/concepts/cursors/#rows-outside-the-window). |
+| `load --follow follows one postgres_cdc source and nothing else; ...` | Load the other tables without `--follow`, or `--exclude` them. |
+| `load --follow did not start: it follows only when every selected source and table plans ...` | Fix the errors listed above it, or leave those tables out. See [Keep streaming](/docs/guides/postgres-cdc/#keep-streaming). |
+| `source app does not follow while app__orders is blocked: its tables share one slot ...` | Select the whole source, not some of its tables. |
+| `following stopped: planning again after ... found errors ...` | A table stopped planning, such as one that lost its primary key. Fix or `exclude` it, and load again; no unwritten change was confirmed. |
 
 ## A table is missing from the plan
 
@@ -62,68 +85,48 @@ common ones; each message is copied from SQLLoad.
 
 ## A table loads slower than expected
 
-`plan` shows each table's `route`. `Warnings` name routes that are much slower than the usual one,
-such as `copy_to_internal_stage`, `hmac`-masked files, or `load_method = { type = "insert" }`. For
-files into Snowflake, an external stage over the files' bucket lets Snowflake read them in place.
-See [Load methods](/docs/targets/).
-
-For an ODBC table, `plan`'s `fetch` line says when a table is read value by value, which is slower
-than bulk. See [Memory](/docs/sources/odbc/#memory).
+`Warnings` in `plan` name routes much slower than usual, such as `copy_to_internal_stage`,
+`hmac`-masked files or `load_method = { type = "insert" }`. Files into Snowflake load fastest from
+an external stage over their bucket. See [Load methods](/docs/targets/). On an ODBC source, the
+`fetch` line says when a table is read value by value, which is slower; see
+[Memory](/docs/sources/odbc/#memory).
 
 ## Finding a source that uses too much memory
 
-Every load ends with its peak memory: `peak memory` in the summary, and
-`peak_memory_bytes` in the [JSON report](/docs/cli/load/#results-as-json) and the `run_finished`
-event. It's the peak for the whole run, all tables together, ODBC drivers, DuckDB and Python
-sources included. Under the [Python package](/docs/guides/python/), it includes the Python
-interpreter.
-
-To find the table behind it, run once on Linux with
-[`--memory-per-table`](/docs/cli/load/#peak-memory). It loads one table at a time and gives each
-table's peak:
+Every load reports its [peak memory](/docs/cli/load/#peak-memory). To find the table behind it on
+Linux, `--memory-per-table` loads one table at a time and gives each one's peak:
 
 ```console
 $ sqlload load --memory-per-table
 …
 loaded  raw.customers    500 rows 0.0s  peak memory 79.8 MiB
 loaded  raw.orders     2,000,000 rows 8.5s  peak memory 245 MiB
-
-✓ Completed  2 loaded, 2,000,500 rows, 8.6s
-├── slowest      raw.orders 8.5s
-└── peak memory  245 MiB
+…
 ```
 
-A table's figure includes what the process already held when it started, so compare the tables of
-one run. Then, for the table it names:
+Each figure includes what the process already held, so compare tables within one run. On macOS and
+Windows, load each table on its own (`sqlload load TABLE`). Then:
 
-- Lower [`concurrency`](/docs/configuration/), or pass `--concurrency`, as tables loading at once
-  add up.
-- Set a smaller [`batch_size`](/docs/concepts/cursors/#batches) on a cursor table, so it reads and
-  commits smaller windows, one at a time.
-- On an [ODBC source](/docs/sources/odbc/#memory), lower `max_batch_memory`, its fetch buffer.
-  When wide text or binary columns hold short values, lower `long_column_threshold` so they're read
-  value by value, which holds each value's real size instead of the column's whole width, but is
-  slower.
-
-Run it again with `--memory-per-table` to check. On macOS and Windows, load the table on its own
-(`sqlload load TABLE`) and compare its run's peak with the others'.
+- Lower [`concurrency`](/docs/configuration/), or pass `--concurrency`.
+- Set a smaller [`batch_size`](/docs/concepts/cursors/#batches) on a cursor table.
+- On an [ODBC source](/docs/sources/odbc/#memory), lower `max_batch_memory`, or lower
+  `long_column_threshold` so wide columns of short values are read value by value (slower).
 
 ## A large first load
 
-A cursor table without an ordered read commits once for the whole read. For a large first load,
-set `batch_size` (such as `batch_size = "1d"`) with `cursor_start`, so it commits window by window.
-A `delete_insert`, `append` or `merge` into ClickHouse still publishes once per run (a merge also
-every 10 million rows); split a long first load into runs with `--end-cursor` instead.
-See [Batches](/docs/concepts/cursors/#batches).
+A cursor table without an ordered read commits once for the whole read. Set `batch_size` (such as
+`"1d"`) with `cursor_start` so it commits window by window. ClickHouse publishes a `delete_insert`,
+`append` or `merge` once per run (a merge also every 10 million rows): split a long first load into
+runs with `--end-cursor`. See [Batches](/docs/concepts/cursors/#batches).
 
 ## Starting a table over
 
-`sqlload load --reload --yes TABLE` rebuilds it from the whole source. Deleting the destination
-table works too: SQLLoad keeps no other state, so the next run loads everything again. A
-`postgres_cdc` table starts over with `sqlload load --resnapshot`; see
-[Re-snapshot](/docs/guides/postgres-cdc/#re-snapshot).
+`sqlload load --reload --yes TABLE` rebuilds it from the whole source. Dropping the destination
+table also works, except on a `state="logged"` table, whose position stays in the
+[run log](/docs/concepts/cursors/#logged-state). A `postgres_cdc` table starts over with
+`sqlload load --resnapshot`; see [Re-snapshot](/docs/guides/postgres-cdc/#re-snapshot).
 
 ## More output
 
-`--log-format json` writes structured logs to standard error. `sqlload plan --json` prints the
-plan as one JSON document.
+`--log-format json` writes structured logs to standard error. `sqlload plan --json` prints the plan
+as one JSON document.

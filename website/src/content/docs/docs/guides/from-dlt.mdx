@@ -12,49 +12,48 @@ import filesToml from '../../../../../../packages/sqlload/tests/docs_examples/fr
 import filesTables from '../../../../../../packages/sqlload/tests/docs_examples/from_dlt/filesystem/tables.txt?raw';
 import dltTables from '../../../../../../packages/sqlload/tests/docs_examples/from_dlt/filesystem/tables-dlt.txt?raw';
 
-This guide moves dlt pipelines to SQLLoad: what each dlt idea becomes, a REST API and a folder of
-files carried across, tables that keep the names and row ids dlt gave them, and running loads from
-an orchestrator. Every SQLLoad example on this page is a project
-that SQLLoad's test suite loads twice, and the files example's tables and row ids are checked against
-what dlt 1.32.0 loads from the same files. For how the two differ in design, see
+This guide moves dlt pipelines to SQLLoad. SQLLoad's test suite loads every example here twice,
+and checks the files example's tables and row ids against dlt 1.32.0; links to dlt's docs and
+source are at that version. For how the two differ in design, see
 [SQLLoad, dlt and ingestr](/docs/compared/).
 
 ## What each dlt idea becomes
 
 | dlt | SQLLoad |
 | --- | --- |
-| `dlt.pipeline(destination=..., dataset_name="shop")` | A [target](/docs/configuration/#targets) in `sqlload.toml`, with `loader_schema = "shop"`; a source's `destination_schema` puts its tables in another. There is no pipeline working directory. |
+| `dlt.pipeline(destination=..., dataset_name="shop")` | A [target](/docs/configuration/#targets) with `loader_schema = "shop"`; a source's `destination_schema` overrides it. |
 | `@dlt.source` | `sl.source(...)` in Python, or a `[sources.<name>]` entry for a database or files. |
 | `@dlt.resource` | `@source.table` in Python, or a table of a source. |
-| A resource's table name | `{source}__{table}` by default. `table_name = "{table}"` on the source names it as dlt does. |
+| A resource's table name | `{source}__{table}`; `table_name = "{table}"` on the source keeps dlt's. |
 | `write_disposition="append"` or `"replace"` | `write_strategy = "append"` or `"replace"`. |
 | `write_disposition="merge"` with `primary_key` | `write_strategy = "merge"` with `unique_key`. See [merge](/docs/concepts/write-strategies/#merge). |
-| `dedup_sort = ("updated_at", "desc")` on a merge resource | `newest_by = "updated_at"`. Unlike dlt's, it also applies across loads: a row older than the table's row of its key never overwrites it. See [Repeated keys](/docs/concepts/write-strategies/#repeated-keys). |
-| A sentinel such as `""` filled into a key column that can be empty, as dlt makes `primary_key` columns `NOT NULL` | Not needed: `merge` matches a NULL in a key column with a NULL. See [NULLs in keys](/docs/concepts/write-strategies/#nulls-in-keys). |
-| `merge_key`, dlt's `delete-insert` of the partitions a load holds | `write_strategy = "delete_insert"` with `replace_key` set to the `merge_key` columns: each commit deletes the rows holding a key value it read, then inserts. See [Replacing rows by a key](/docs/concepts/write-strategies/#replacing-rows-by-a-key). Without a `cursor_column`: each load reads the whole source, as `plan` refuses the two together. Where the partition is a cursor range, `cursor_column` alone does it. |
+| `dedup_sort = ("updated_at", "desc")` | `newest_by = "updated_at"`, which also holds across loads. See [Repeated keys](/docs/concepts/write-strategies/#repeated-keys). |
+| A sentinel such as `""` in a key column that can be empty | Not needed: `merge` matches NULL with NULL. See [NULLs in keys](/docs/concepts/write-strategies/#nulls-in-keys). |
+| `merge_key` with the `delete-insert` merge | `write_strategy = "delete_insert"` with `replace_key` set to the `merge_key` columns, and no `cursor_column`: each load reads the whole source and replaces the key values it read. For a cursor-range partition, `cursor_column` alone does it. See [Replacing rows by a key](/docs/concepts/write-strategies/#replacing-rows-by-a-key). |
 | `dlt.sources.incremental("updated_at", initial_value=...)` | `cursor_column = "updated_at"` and `cursor_start`, with `ctx.cursor_value` in a Python table. `lag` is `lookback`. See [Cursors](/docs/concepts/cursors/). |
-| `incremental(..., on_cursor_value_missing=...)` | `null_cursor`: `"include"` is `null_cursor = "include"` and `"exclude"` is `null_cursor = "ignore"`. dlt's default, `"raise"`, raises on a row it reads with no cursor, but its `sql_database` filters later runs with `cursor >= last_value` in SQL, so it never reads those rows to raise on ([helpers.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/sql_database/helpers.py#L196-L207)). SQLLoad's default, `fail`, counts them and fails the load. See [NULL cursor values](/docs/concepts/cursors/#null-cursor-values). |
-| A `sql_database` table's `query_adapter_callback` that adds a `WHERE` | `where = "status <> 'X'"` on the table, or on the source for every table it reads. The table keeps its primary key and cursor. See [Filtering rows](/docs/sources/postgres/#filtering-rows). |
-| Pipeline state (`_dlt_pipeline_state`) | The destination's own maximum of `cursor_column`, read each run. `state = "logged"` keeps a position for the tables that need one. |
+| `incremental(..., on_cursor_value_missing=...)` | `null_cursor`: `"include"` is `"include"`, `"exclude"` is `"ignore"`. dlt's default, `"raise"`, never sees those rows in `sql_database`, which filters later runs with `cursor >= last_value` in SQL ([helpers.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/sql_database/helpers.py#L196-L207)). SQLLoad's default, `fail`, counts them and fails the load. See [NULL cursor values](/docs/concepts/cursors/#null-cursor-values). |
+| `query_adapter_callback` adding a `WHERE` | `where = "status <> 'X'"` on the table or source. See [Filtering rows](/docs/sources/postgres/#filtering-rows). |
+| Pipeline state (`_dlt_pipeline_state`) | The destination's maximum of `cursor_column`, read each run. `state = "logged"` keeps a position for tables that need one. |
 | The stored schema (`_dlt_version`) | The live table, read each run. See [Contracts](/docs/concepts/contracts/). |
-| `max_table_nesting` and child tables | `unnest` and `max_depth`. See [Nested data](/docs/concepts/nested-data/). |
-| `rest_api` | `sl.http`, below. |
-| `filesystem` with a reader | A [files source](/docs/sources/files/), below. |
-| A transformer, or `add_map`, that reshapes each file's rows | A files source's `transform`, an `@sl.transform` function. See [Transforming each file](/docs/sources/files/#transforming-each-file). |
-| `add_map` on a `rest_api` resource, reshaping each page's records | `transform=` on `paginate` or `fan_out`. See [Transforming each page](/docs/sources/python/#transforming-each-page). |
+| `max_table_nesting` and child tables | `max_depth` and `unnest`. See [Nested data](/docs/concepts/nested-data/). |
+| `rest_api` | `sl.http`, [below](#rest-apis-rest_api-to-slhttp). |
+| `filesystem` with a reader | A [files source](/docs/sources/files/), [below](#files-filesystem-to-a-files-source). |
 | `secrets.toml` and `config.toml` | `${ENV:NAME}` in `sqlload.toml`. |
-| `pipeline.run()` from a task | `sqlload load --json`, below. |
+| `pipeline.run()` from a task | `sqlload load --json`, [below](#running-loads-from-an-orchestrator). |
 
 ## REST APIs: rest_api to sl.http
 
-A `rest_api` source like this one, with a bearer token, a JSON next link, an incremental parameter
-and a child resource per order (see dlt's
+This `rest_api` source has a bearer token, a JSON next link, an incremental parameter and a child
+resource per order (see dlt's
 [rest_api docs](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/dlt-ecosystem/verified-sources/rest_api/basic.md)):
 
 ```python
 # dlt, for comparison
 source = rest_api_source({
-    "client": {"base_url": "https://api.example.com/v1", "auth": {"type": "bearer", "token": token}},
+    "client": {
+        "base_url": "https://api.example.com/v1",
+        "auth": {"type": "bearer", "token": token},
+    },
     "resource_defaults": {"write_disposition": "merge", "primary_key": "id"},
     "resources": [
         {
@@ -63,8 +62,13 @@ source = rest_api_source({
                 "path": "orders",
                 "data_selector": "items",
                 "paginator": {"type": "json_link", "next_url_path": "next"},
-                "params": {"updated_after": {"type": "incremental", "cursor_path": "updatedAt",
-                                             "initial_value": "2026-01-01T00:00:00Z"}},
+                "params": {
+                    "updated_after": {
+                        "type": "incremental",
+                        "cursor_path": "updatedAt",
+                        "initial_value": "2026-01-01T00:00:00Z",
+                    },
+                },
             },
         },
         {
@@ -72,14 +76,17 @@ source = rest_api_source({
             "endpoint": {
                 "path": "orders/{resources.orders.id}/payments",
                 "data_selector": "items",
-                "response_actions": [{"status_code": 404, "action": "ignore"}],
+                "response_actions": [
+                    {"status_code": 404, "action": "ignore"},
+                ],
             },
         },
     ],
 })
 ```
 
-becomes a connection and a Python module. Every request runs in Rust; no row passes through Python.
+In SQLLoad it is a connection and a Python module. Every request runs in Rust; no row passes
+through Python.
 
 <Code code={restToml} lang="toml" title="sqlload.toml" />
 
@@ -90,189 +97,151 @@ $ export SHOP_API_URL=https://api.example.com/v1 SHOP_TOKEN=...
 $ sqlload load
 ```
 
-It loads these tables into `shop`, each line a table and its columns:
+It loads these tables into `shop`:
 
 <Code code={restTables} lang="text" title="Tables" wrap />
 
-On the next run, `orders` asks only for orders updated after the newest `updated_at` it holds, and
-merges them on `id`. A merged order keeps its `_dlt_id`, and its lines are replaced by the ones it
-holds now. `payments` reads every order's payments again and merges them on their own `id`.
+Each later run asks only for orders updated after the newest `updated_at` loaded and merges them
+on `id`, replacing their lines. `payments` reads every order's payments again.
 
-How `rest_api` settings map:
+| `rest_api` | `sl.http` |
+| --- | --- |
+| `client.base_url`, credentials | The [`http` connection](/docs/configuration/#http). |
+| `auth` `bearer` | `auth = { kind = "bearer" }` |
+| `auth` `api_key` | `{ kind = "api_key", header = "..." }` or `{ kind = "api_key", query = "..." }` |
+| `auth` `http_basic` | `{ kind = "basic" }` |
+| `auth` `oauth2_client_credentials` | `{ kind = "oauth2_client_credentials", token_url = "..." }` |
+| No auth type for the OAuth2 password grant ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L89-L94)) | `{ kind = "oauth2_password", token_url = "..." }`. See [OAuth2](/docs/sources/python/#oauth2). |
+| Paginator `json_link` | `sl.next_link("$.next")` |
+| `header_link` | `sl.link_header()` |
+| `offset` | `sl.offset(limit=...)` |
+| `page_number` | `sl.page_number()`; add `page_size=` to end at a short page, not an empty one. |
+| `cursor` | `sl.cursor(pointer, param)` |
+| `single_page` | `sl.single()` |
+| `auto`, which guesses one ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L75-L87)) | None: SQLLoad never guesses. Name a paginator. |
+| `data_selector` | `select`, a path from `$`. |
+| An `incremental` parameter | `params={"updated_after": ctx.cursor_value}` with the table's `cursor_column`. Nothing is kept between runs. |
+| A resource resolving another (`{resources.orders.id}`) | `api.fan_out(path, over=...)`, whose `over` is a `paginate` selecting the keys. Fan-outs nest; see [Multi-level fan-out](/docs/sources/python/#multi-level-fan-out). |
+| The parent's keys in a POST body | `api.fan_out(path, over=..., method="POST", json_body={"order": {"id": "{id}"}})`; `batch=1000` sends up to 1,000 keys per request as a list. See [Keys in a POST body](/docs/sources/python/#keys-in-a-post-body). |
+| `method: POST` with a `json` body | `method="POST", json_body={...}`; paginators that page in the body take `location="body"`. See [POST with a JSON body](/docs/sources/python/#post-with-a-json-body). |
+| `add_map` reshaping each record | `transform=`, called once per page with its rows. See [Transforming each page](/docs/sources/python/#transforming-each-page). |
+| `response_actions` ignoring a status | `on_status={404: "skip"}` |
+| `include_from_parent` | `sl.key(name)` in a fan-out's `fields`, or `sl.parent(...)` for a value from an enclosing list. See [Values from around the row](/docs/sources/python/#values-from-around-the-row). |
 
-- `client.base_url`, the credentials and `auth` go in the [`http` connection](/docs/configuration/#http).
-  `bearer` is `auth = { kind = "bearer" }`, `api_key` is `{ kind = "api_key", header = "..." }` or
-  `{ kind = "api_key", query = "..." }`, `http_basic` is `{ kind = "basic" }`, and
-  `oauth2_client_credentials` is `{ kind = "oauth2_client_credentials", token_url = "..." }`. The
-  OAuth2 password grant, which dlt's `rest_api` has no auth type for ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L89-L94)), is
-  `{ kind = "oauth2_password", token_url = "..." }`; see [OAuth2](/docs/sources/python/#oauth2).
-- Paginators: `json_link` is `sl.next_link("$.next")`, `header_link` is `sl.link_header()`,
-  `offset` is `sl.offset(limit=...)`, `page_number` is `sl.page_number()` (add `page_size=` to end at a short page rather than an empty one), `cursor` is
-  `sl.cursor(pointer, param)`, and `single_page` is `sl.single()`. dlt's `auto` guesses one
-  ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L75-L87)); SQLLoad never does.
-- `data_selector` is `select`, as a path from `$`.
-- An `incremental` parameter is `params={"updated_after": ctx.cursor_value}` with the table's
-  `cursor_column`. The value comes from the destination, so nothing needs to be kept between runs.
-- A resource that resolves another (`{resources.orders.id}`) is `api.fan_out(path, over=...)`, whose
-  `over` is a `paginate` selecting the keys. Fan-outs nest as many levels deep as needed; see
-  [Multi-level fan-out](/docs/sources/python/#multi-level-fan-out).
-- A resource whose parent's keys go in a POST body, rather than the path, is
-  `api.fan_out(path, over=..., method="POST", json_body={"order": {"id": "{id}"}})`. `batch=1000`
-  sends up to 1,000 keys per request as a list (`json_body={"ids": "{id}"}`), each batch retried as
-  one request, where dlt needs Python that fetches the keys and yields one request per batch; see
-  [Keys in a POST body](/docs/sources/python/#keys-in-a-post-body).
-- `method: POST` with a `json` body is `method="POST", json_body={...}`, and paginators that page in
-  the body take `location="body"`; see [POST with a JSON body](/docs/sources/python/#post-with-a-json-body).
-- A resource reshaped with `add_map` (each record split, unpivoted or cleaned in Python) is
-  `transform=` on the job: a function called once per page with the page's rows; see
-  [Transforming each page](/docs/sources/python/#transforming-each-page).
-- `response_actions` that ignore a status are `on_status={404: "skip"}`. 429, 5xx and dropped
-  connections are retried, honouring `Retry-After`; `retries` on the connection sets how many times.
-  A limit on the API's request rate or open requests is `rate_limit` or `max_in_flight` on the
-  connection, shared by every resource loading in the run.
-- An API that returns each row as a list of cells, such as a spreadsheet's or an EAM grid's, is
-  `cells=sl.cells(..., name=...)`, whether each cell names its own column or the response lists
-  them; see [Rows of cells](/docs/sources/python/#rows-of-cells).
-- `include_from_parent` is `sl.key(name)` in a fan-out's `fields`. Records an adapter reshapes in
-  Python, such as one flat row per Jira change history with its issue's ID, are a `select` through
-  both lists with `sl.parent`: `select="$.issueChangeLogs[*].changeHistories[*]"` and
-  `fields={"issue_id": sl.parent("$.issueId"), "created": sl.field("$.created", parse="epoch_ms"), ...}`,
-  with `key_path=sl.parent("$.issueId")` to check each history belongs to an issue the request
-  asked for. See [Values from around the row](/docs/sources/python/#values-from-around-the-row).
+429, 5xx and dropped connections are retried, honouring `Retry-After`, up to the connection's
+`retries`. Its `rate_limit` and `max_in_flight` hold across every table in the run. An API that
+returns rows as lists of cells takes [`cells=`](/docs/sources/python/#rows-of-cells).
 
 ## Files: filesystem to a files source
 
-dlt's `filesystem` source with `read_jsonl` and a resource merged on `OrderID` with
-`write_disposition={"disposition": "merge", "strategy": "upsert"}` becomes one `[sources]` entry. Its
+A `filesystem` source with `read_jsonl`, merged on `OrderID` with
+`write_disposition={"disposition": "merge", "strategy": "upsert"}`, is one `[sources]` entry. Its
 table is named after the source:
 
 <Code code={filesToml} lang="toml" title="sqlload.toml" />
 
-- `merge` merges each new file once, oldest modified first, and records it in `_sqlload_runs`, so
-  no file is read twice and none needs `incremental` on its modification date. See
-  [Merging files](/docs/sources/files/#merging-files).
-- `after_load = { move_to = "loaded" }` moves each file once its rows are committed; `"delete"`
-  deletes it. See [Deleting or moving loaded files](/docs/sources/files/#deleting-or-moving-loaded-files).
-- `format` is `parquet`, `csv`, `json`, `ndjson`, `xlsx` or `xml`, and the files can be on S3 or an
-  SFTP server.
-- A `filesystem` source's `file_glob` is `pattern`, which chooses files of any name, such
-  as `pattern = "file_*.txt"`. See [Choosing files](/docs/sources/files/#choosing-files).
-- A CSV reader's `escape_char` is `csv = { escape = "\\" }`, and `quote_char: null` is
-  `csv = { quote = false }`. See [Quotes and escapes](/docs/sources/files/#quotes-and-escapes).
-- An Excel template read as a cell range without a header row, with its own column names
-  (`sheet_range: A:C` and `column_names: [metric, category, value]` in a pipeline's settings), is
-  `xlsx = { range = "A:C", header = false }` and `column_names = ["metric", "category", "value"]`.
-  See [Naming headerless columns](/docs/sources/files/#naming-headerless-columns).
-- A file that needs reshaping before it loads (title rows, a header split over two rows, months
-  across), read in dlt by a custom reader or reshaped by `add_map`, takes a `transform`:
-  a Python function under `python_paths`, decorated with `@sl.transform` and named in `transform`,
-  that gets each file's rows as a `pyarrow.Table` and returns or yields the rows to load. See
-  [Transforming each file](/docs/sources/files/#transforming-each-file).
-  See [Load files](/docs/guides/files/).
+| `filesystem` | Files source |
+| --- | --- |
+| `incremental` on the modification date | Not needed: `merge` merges each new file once, oldest first. See [Merging files](/docs/sources/files/#merging-files). |
+| Moving or deleting files after a load | `after_load = { move_to = "loaded" }` or `"delete"`, once the rows are committed. See [Deleting or moving loaded files](/docs/sources/files/#deleting-or-moving-loaded-files). |
+| A reader | `format`: `parquet`, `csv`, `json`, `ndjson`, `xlsx` or `xml`, from a folder, S3, GCS or SFTP. |
+| `file_glob` | `pattern`, such as `pattern = "file_*.txt"`. See [Choosing files](/docs/sources/files/#choosing-files). |
+| CSV `escape_char`, `quote_char: null` | `csv = { escape = "\\" }`, `csv = { quote = false }`. See [Quotes and escapes](/docs/sources/files/#quotes-and-escapes). |
+| Excel `sheet_range: A:C` and `column_names` without a header row | `xlsx = { range = "A:C", header = false }` and `column_names = [...]`. See [Naming headerless columns](/docs/sources/files/#naming-headerless-columns). |
+| A custom reader or `add_map` for title rows, split headers or months across | A `transform`: an `@sl.transform` function that gets each file as a `pyarrow.Table`. See [Transforming each file](/docs/sources/files/#transforming-each-file). |
+
+For a walkthrough, see [Load files](/docs/guides/files/).
 
 ## Tables that look like dlt's
 
-Three settings make SQLLoad's tables look like the ones dlt made, so the models and queries over
-them keep working:
+Three settings make SQLLoad's tables look like dlt's, so models over them keep working:
 
-- `compat = "dlt"` on the target names the columns a load adds as dlt names them (`_dlt_load_id`,
-  `_dlt_id`, `_dlt_parent_id`, `_dlt_list_idx`, `_dlt_root_id`). Tables, columns and child tables
-  already take dlt's default `snake_case` names (`OrderID` is `order_id`), as `naming` defaults to
-  `snake_case`.
-- `unnest = "all"` makes a child table of every list field, and `flatten = "all"` loads every
-  object's keys as `parent__key` columns, as dlt does. Under `compat = "dlt"`, JSON and NDJSON
-  files default to both (`unnest` on a warehouse); a Python table sets them itself.
-- `max_depth` is dlt's `max_table_nesting`.
+- `compat = "dlt"` on the target names the columns a load adds as dlt does (`_dlt_load_id`,
+  `_dlt_id`, `_dlt_parent_id`, `_dlt_list_idx`, `_dlt_root_id`). Names are already `snake_case`
+  by default (`OrderID` is `order_id`).
+- `unnest = "all"` makes a child table of every list, and `flatten = "all"` loads every object's
+  keys as `parent__key` columns. Under `compat = "dlt"`, JSON and NDJSON files default to both
+  (`unnest` only into a database target); a Python table sets them itself.
+- `max_depth` is `max_table_nesting`.
 
-For the files example above, after its second file, dlt 1.32.0 (with the `upsert` merge) and SQLLoad
-load these tables:
+After the files example's second file, dlt 1.32.0 (with the `upsert` merge) and SQLLoad load:
 
 <Code code={dltTables} lang="text" title="dlt" wrap />
 
 <Code code={filesTables} lang="text" title="SQLLoad" wrap />
 
 The rows and every `_dlt_id`, `_dlt_parent_id`, `_dlt_root_id` and `_dlt_list_idx` are the same.
-SQLLoad adds `_sqlload_loaded_at`, and on a files source the file, version and line each row came
-from. Its child tables also carry `_dlt_load_id`, which dlt writes on root rows only
+SQLLoad adds `_sqlload_loaded_at`, the source file columns, and `_dlt_load_id` on child tables,
+which dlt writes on root rows only
 ([relational.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/normalizers/json/relational.py#L294-L296)).
 
-A table dlt loaded can carry on under SQLLoad with the same settings: the first load adds SQLLoad's
-columns to it and merges into the rows dlt wrote. dlt's default `delete-insert` merge gives root
-rows random ids, where SQLLoad's `merge` (like dlt's `upsert`) derives them from the key
+A table dlt loaded carries on under SQLLoad with the same settings: the first load adds SQLLoad's
+columns and merges into dlt's rows. SQLLoad's `merge`, like dlt's `upsert`, derives root row ids
+from the key, where dlt's default `delete-insert` makes them random
 ([helpers.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/normalizers/json/helpers.py#L107-L120)).
-SQLLoad's merge also finds a merged row's child rows by the id it
-held before, so the items dlt loaded are replaced like any others, and the row keeps its new,
-key-derived id from then on.
-
-How `_dlt_id` is made, and the other ways names can differ, are under
+A merged row's old child rows are still replaced, and the row takes a key-derived id. See
 [Naming](/docs/concepts/nested-data/#naming).
 
 ## A _dlt_loads view
 
-SQLLoad doesn't write `_dlt_loads`, `_dlt_pipeline_state` or `_dlt_version`. Positions come from
-the destination's tables and the schema from the live tables, so neither is needed. For models that
-read `_dlt_loads`, such as a dbt source filtering on `status = 0`, a view over the source's root
-tables gives the same columns. Where dlt loaded the dataset before, its `_dlt_loads` table is
-still there: rename it first, and `UNION ALL` it into the view to keep its loads. Rows dlt wrote
-have no `_sqlload_loaded_at`, so their loads show a NULL `inserted_at` in the view.
+SQLLoad doesn't write `_dlt_loads`, `_dlt_pipeline_state` or `_dlt_version`. For models that read
+`_dlt_loads`, such as a dbt source filtering on `status = 0`, a view over the source's root tables
+gives the same columns. Add a `SELECT` for each root table; child tables need none.
 
 <Code code={loadsSql} lang="sql" title="dlt_loads.sql" />
 
-Add a `SELECT` for each root table of the source. Child tables need none, since every load that
-writes child rows also writes their parents. The same statement works on DuckDB, MotherDuck,
-Postgres, Snowflake, BigQuery and ClickHouse. On BigQuery, `shop` is the dataset; on Snowflake, the
-unquoted names match the upper-case names SQLLoad stores.
+It runs on DuckDB, MotherDuck, Postgres, Snowflake, BigQuery and ClickHouse; on BigQuery, `shop`
+is the dataset. Where dlt loaded the dataset before, rename its `_dlt_loads` table first and
+`UNION ALL` it into the view; rows dlt wrote show a NULL `inserted_at`.
 
-The view differs from dlt's table in what it can know:
+The view differs from dlt's table:
 
-- It lists the loads whose rows are still there. A load whose rows were all replaced, by `replace`
-  or by merging every row again, drops out. In the example above, the first run's `payments` load
-  is gone once the second run merges every payment again.
-- Each table's load in a run has its own `load_id`, a UUID. dlt gives one per run, as a timestamp
-  ([load_package.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/storages/load_package.py#L161-L168)), so order by
-  `inserted_at` rather than by `load_id`.
-- `status` is always 0, since the view sees only committed rows. A load that failed after
-  committing some batches shows with those batches. There is no `schema_version_hash`.
+- It lists only loads whose rows are still there. A load whose rows were all replaced drops out,
+  such as the first run's `payments` load above.
+- Each table's load in a run has its own `load_id`, a UUID, where dlt gives one per run as a
+  timestamp ([load_package.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/storages/load_package.py#L161-L168)).
+  Order by `inserted_at`.
+- `status` is always 0: it sees only committed rows, including those of a load that failed after
+  committing some batches. There is no `schema_version_hash`.
 
 ## Running loads from an orchestrator
 
-A task that ran `pipeline.run()` runs `sqlload load --json` instead, and needs no pipeline folder
-kept between runs, so it can run on workers whose disks are thrown away.
+A task that ran `pipeline.run()` runs `sqlload load --json` instead. Nothing is kept between runs,
+so workers can throw their disks away.
 
-- The exit code says what to do: 0 when every table loaded, 75 when every failure may pass on a
-  second try (connections, throttling, 5xx, locks), and 1 otherwise (configuration, credentials,
-  permissions, data that doesn't fit). Retry on 75 and alert on 1. See
-  [Retrying failed runs](/docs/cli/#retrying-failed-runs).
-- Standard output holds one JSON document, with `ok`, `retryable`, and each table's `status`,
-  `rows` and `error`; logs go to standard error. See [Results as JSON](/docs/cli/load/#results-as-json).
-- A rerun after a failure loads no row twice and loses none: committed batches stay, and the next
-  run carries on from the destination.
+- Exit code 0: every table loaded. 75: every failure may pass on a retry. 1: anything else. Retry
+  on 75 and alert on 1. See [Retrying failed runs](/docs/cli/#retrying-failed-runs).
+- Standard output holds one JSON document; logs go to standard error. See
+  [Results as JSON](/docs/cli/load/#results-as-json).
+- A rerun after a failure loads no row twice and loses none.
+
+See [Prefect and Dagster](/docs/guides/orchestrators/) for recipes.
 
 ## Known differences
 
-Under `compat = "dlt"`, SQLLoad's tables still differ from dlt's in a few ways:
+Under `compat = "dlt"`, SQLLoad's tables still differ from dlt's:
 
 - An object from a Python table stays a JSON column unless the table sets `flatten = "all"`, and
   one from a database's JSON column always does, where dlt flattens it into `parent__key` columns
   ([relational.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/normalizers/json/relational.py#L154-L186)).
   See [Flattening objects](/docs/concepts/nested-data/#flattening-objects).
-- A value that doesn't fit its column's type fails the load, or widens the column as the table's
-  [contract](/docs/concepts/contracts/) allows. dlt adds a variant column such as `amount__v_text`
+- A value that doesn't fit its column fails the load, or widens the column as the
+  [contract](/docs/concepts/contracts/) allows, where dlt adds a variant column such as
+  `amount__v_text`
   ([schema.md](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/general-usage/schema.md#L172-L204)).
 - A field listed in `unnest` is always a child table, even when an XML element appears only once;
-  dlt keeps a single match as a column of the parent, so its schema changes with the data. Models
-  that read dlt's column can read a view over the child table instead, as long as each parent has
-  at most one match (a second one repeats the parent row):
+  dlt keeps a single match as a column of the parent. For models that read it as a column of the parent, a view gives one, as long as each parent has
+  at most one match (a second repeats the parent row):
 
   ```sql
   create view raw.orders_with_customer as
   select o.*, c.name as customer__name, c.email as customer__email
   from raw.orders o
-  left join raw.orders__customer c on c._sqlload_parent_id = o._sqlload_row_id
+  left join raw.orders__customer c
+    on c._sqlload_parent_id = o._sqlload_row_id
   ```
 
   With dlt's names the link columns are `_dlt_parent_id` and `_dlt_id`.
 - Two columns whose names normalise to one are numbered (`order_id`, `order_id_1`), where dlt keeps
-  one of them. See [on_duplicate_names](/docs/concepts/nested-data/#on_duplicate_names).
-
-The full list, with how row ids are derived, is under [Naming](/docs/concepts/nested-data/#naming).
+  one of them. See
+  [on_duplicate_names](/docs/concepts/nested-data/#on_duplicate_names).

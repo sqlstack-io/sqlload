@@ -9,12 +9,12 @@ Each topic exports to a table. `[naming]` decides which, in this order:
 2. The first `[[naming.rules]]` entry whose `match` fits the topic.
 3. The default rule: strip `strip_prefix`, upper-case, `.` becomes `__`, other symbols `_`.
 
-On Databricks and BigQuery the table and volume names are then lower-cased: `shop.orders` exports
-to `shop__orders`.
+On Databricks and BigQuery, table and volume names are then lower case: `shop.orders` exports to
+`shop__orders`.
 
-Several topics can share a table through rules or map entries. If any of them reaches the table
-through the default rule, the configuration fails, so grouping is always on purpose. Topics whose
-names differ only in case or punctuation can't share a table.
+Several topics can share a table through rules or map entries, but not through the default rule:
+that fails the configuration. Topics whose names differ only in case or punctuation can't share a
+table.
 
 ```toml
 [naming]
@@ -29,8 +29,8 @@ table = "{service}__{kind}"
 "shop.legacy-orders" = "ORDERS_V1"
 ```
 
-`tables` shows how topics map to tables before anything connects. With the example configuration
-and a file of topic names:
+[`sqlload tables`](/docs/cli/tables/) shows the result before anything connects. With the
+repository's example configuration and a file of topic names:
 
 ```console
 $ sqlload tables --topics-file topics.txt
@@ -39,15 +39,13 @@ shop.orders_v2.events	ORDERS__EVENTS	orders__events	sqlload-orders__events
 shop.payments_v1.events	PAYMENTS__EVENTS	payments__events	sqlload-payments__events
 ```
 
-`shop.orders.dlq` was in the file too, but matches the example's `exclude`, so it isn't listed.
-
 ## `[naming]`
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `strip_prefix` | none | Removed from the topic before the default rule. |
-| `table_prefix` | `""` | Put in front of every table name. `{stream}` and consumer groups leave it out. |
-| `rules` | none | `[[naming.rules]]` entries, tried in order. `match` is a pattern: `{name}` captures text without dots, `*` matches anything. `table` is a template of the captures, or `skip = true` leaves the topic out. |
+| `table_prefix` | `""` | Put in front of every table name. `{stream}`, and so the default consumer group, leaves it out. |
+| `rules` | none | `[[naming.rules]]` entries, tried in order. `match` is a pattern: `{name}` captures text without dots, `{name*}` any text, dots included, `*` matches anything. `table` is a template of the captures, or `skip = true` leaves the topic out. |
 | `map` | none | Exact topic names to table names. These win over rules. |
 | `unmatched` | `default` | A topic no rule or map entry names: `default` applies the default rule, `fail` stops. |
 | `fallback` | none | The table for topics whose derived name isn't a valid identifier, instead of failing. |

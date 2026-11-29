@@ -3,16 +3,13 @@ title: "Feature Comparison"
 description: "How SQLLoad differs from dlt and ingestr: state, schema, types, and loading large data by bulk copy."
 ---
 
-dlt and ingestr are both good tools. dlt has a large ecosystem of verified sources and a Python
-API many teams know. ingestr loads from a long list of sources with a single command, and is a fast
-native binary. This page sets out where SQLLoad is different, with each claim about the other tools
-taken from their own docs or source at the versions SQLLoad's benchmarks used: **dlt 1.32.0** and
-**ingestr 1.1.82**.
+dlt and ingestr are both good tools: dlt has a large ecosystem of verified sources and a familiar
+Python API, and ingestr loads from many sources with one command, as a fast native binary. This
+page sets out where SQLLoad differs. Each claim about the other tools comes from their own docs or
+source at the versions SQLLoad's benchmarks used: **dlt 1.32.0** and **ingestr 1.1.82**.
 
-SQLLoad is for teams who keep rebuilding the same loading framework, and want one that is free,
-fully open source (Apache-2.0), and built to be maintained.
-
-To move a dlt pipeline to SQLLoad, see [Coming from dlt](/docs/guides/from-dlt/).
+SQLLoad is free and open source (Apache-2.0). To move a dlt pipeline to SQLLoad, see
+[Coming from dlt](/docs/guides/from-dlt/).
 
 | | SQLLoad | dlt 1.32.0 | ingestr 1.1.82 |
 |---|---|---|---|
@@ -28,11 +25,9 @@ To move a dlt pipeline to SQLLoad, see [Coming from dlt](/docs/guides/from-dlt/)
 
 ## State you can delete
 
-SQLLoad keeps nothing outside your destination. An incremental table continues from the
-destination's maximum of its `cursor_column`, and the schema is whatever the live table holds. Drop
-a table, truncate it or add a column by hand, and the next run follows it. Only positions the data
-can't carry, such as an API's sync token, go in an opt-in run log, which is append-only, checked
-against the data on every run, and safe to delete.
+SQLLoad keeps nothing outside your destination: drop a table, truncate it or add a column by hand,
+and the next run follows it. Only positions the data can't carry, such as an API's sync token, go
+in an opt-in run log, which is safe to delete.
 
 dlt keeps a working directory per pipeline, by default in `~/.dlt/pipelines/<pipeline_name>`,
 holding "extracted files, load packages, inferred schemas, execution traces, and the pipeline
@@ -40,8 +35,7 @@ state" ([pipeline.md](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de9182
 At the destination it writes `_dlt_version`, holding the schema as JSON, and `_dlt_pipeline_state`,
 holding the state, which includes incremental cursors
 ([schema/utils.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/common/schema/utils.py#L1347-L1510)).
-Its design lets state survive runners whose disks are thrown away, and dlt restores the local copy
-from the destination on a clean start
+dlt restores the local copy from the destination on a clean start
 ([state.md](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/general-usage/state.md#L63-L82)).
 
 ## Schema from the live table
@@ -55,16 +49,14 @@ When a value can't be coerced into a column's type, dlt adds a variant column su
 ([schema.md](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/general-usage/schema.md#L172-L204)).
 
 SQLLoad reads the live table's columns on every run and diffs them with the source and your
-declarations. A value that doesn't fit an inferred column fails that table with the column, both
-types and the fix; it never creates a second column. `sqlload contract diff` checks declarations
-against live tables in CI. See [Contracts](/docs/concepts/contracts/).
+declarations. A value that doesn't fit an inferred column fails the table with the column, both
+types and the fix, and never creates a second column. See [Contracts](/docs/concepts/contracts/).
 
 ## Types kept exactly
 
 SQLLoad reads Postgres with binary `COPY` and keeps `numeric(p,s)` at its precision and scale,
 `jsonb` as JSON, timestamps with and without time zones apart, and `uuid` and `bytea` as their own
-types. Where a type has no exact form, it asks rather than guesses: `numeric` without a precision
-fails `plan` until you pin a type such as `decimal(38,18)`, and every pinned digit is then kept.
+types. `numeric` without a precision fails `plan` until you pin a type such as `decimal(38,18)`.
 
 - **dlt** reads databases with SQLAlchemy by default, and offers PyArrow, pandas and ConnectorX
   backends. Its docs say that with ConnectorX "decimals may be rounded" and Postgres JSON fields
@@ -78,31 +70,27 @@ fails `plan` until you pin a type such as `decimal(38,18)`, and every pinned dig
 
 ## Large data: let the warehouse bulk-load
 
-The fastest load is rarely reading rows and inserting them. It's letting the warehouse copy files
-in bulk: straight from your bucket or folder when the data is already in files, or from a stage
-filled with Parquet. SQLLoad takes that route wherever it loads the data exactly, and `plan` names
-it for every table.
+The fastest load lets the warehouse copy files in bulk, straight from your bucket or folder, or
+from a stage of Parquet. SQLLoad takes that route wherever it loads the data exactly, and `plan`
+names it for every table.
 
-- **Files already in S3 into Snowflake:** SQLLoad has Snowflake run `COPY` from an external stage
-  over the files' bucket. No row passes through SQLLoad. dlt's filesystem source "reads the files'
+- **Files already in S3 into Snowflake:** Snowflake runs `COPY` from an external stage over the
+  files' bucket, so no row passes through SQLLoad. dlt's filesystem source "reads the files'
   content and yields the records", and its Snowflake destination stages its own load files
   ([filesystem](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/dlt-ecosystem/verified-sources/filesystem/index.md#L35),
   [snowflake.md](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/docs/website/docs/dlt-ecosystem/destinations/snowflake.md#L244)).
   ingestr writes Parquet and uploads it to the table's stage
   ([snowflake.md](https://github.com/bruin-data/ingestr/blob/4af269b2948c919b50da19e26f7db053578163d5/docs/supported-sources/snowflake.md#L94)).
-  In the benchmark, SQLLoad loaded 1M rows of S3 Parquet in 10.30 s against ingestr's 19.47 s,
-  using 0.17 s of CPU.
-- **Parquet into DuckDB:** DuckDB reads the files itself with `read_parquet`. 10M rows from a local
-  folder loaded in 3.20 s against ingestr's 5.85 s.
+- **Parquet into DuckDB:** DuckDB reads the files itself with `read_parquet`.
 - **Rows into Snowflake:** SQLLoad stages Parquet on an external or internal stage and runs `COPY`,
-  committing large loads along the way so a failure keeps what committed.
+  committing large loads along the way.
 
-A route that can't be used fails at `plan` with the fix; SQLLoad never quietly falls back to a
-slower one. See [Load methods](/docs/targets/).
+A route that can't be used fails at `plan` with the fix, never falling back to a slower one. See
+[Load methods](/docs/targets/).
 
 ## Speed
 
 SQLLoad was fastest in every published scenario, into DuckDB and Snowflake, from Postgres, local
-Parquet and S3. See [Benchmarks](/docs/benchmarks/) for every figure, the versions, hardware and
+Parquet and S3. [Benchmarks](/docs/benchmarks/) has every figure with its versions, hardware and
 method.
 
