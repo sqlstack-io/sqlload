@@ -20,8 +20,8 @@ ranges = { locations = "Locations!A:F", codes = "Codes" }
 write_strategy = "replace"
 ```
 
-Share the spreadsheet with the service account's email as a Viewer. SQLLoad asks for read-only
-access to spreadsheets and nothing else.
+Share the spreadsheet with the service account's email as a Viewer. SQLLoad asks only for
+read-only access to spreadsheets.
 
 ## Connection
 
@@ -30,30 +30,24 @@ access to spreadsheets and nothing else.
 | `service_account_json` | The service-account key file's JSON text, normally `${ENV:...}`. |
 | `service_account_json_base64` | The same, base64-encoded, for secret stores that dislike newlines and quotes. |
 | `service_account_file` | A path to the key file. |
-| `client_id`, `client_secret` | An OAuth client, to read as a Google user instead. See [Sign in as a Google user](#sign-in-as-a-google-user). |
+| `client_id`, `client_secret` | An OAuth client, to read as a Google user. See [Sign in as a Google user](#sign-in-as-a-google-user). |
 | `refresh_token` | The Google user's refresh token, for unattended runs. |
 
-Set at most one of the three key settings and `client_id`; `plan` refuses more. With none, SQLLoad
-signs in with the credentials file `GOOGLE_APPLICATION_CREDENTIALS` names: a service-account key,
-an impersonated service account, workload identity federation that impersonates a service account
-(federation alone can't read Sheets, and `plan` refuses it), or a gcloud user login made with the
-Sheets scope (`gcloud auth application-default login --scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/spreadsheets.readonly`).
-See [BigQuery's authentication](/docs/targets/bigquery/#authentication) for each type.
-`sqlload debug` shows who reads each source and how many tabs it sees; the credentials themselves
-never appear.
+Set at most one of the three key settings and `client_id`. With none, SQLLoad uses the credentials
+file `GOOGLE_APPLICATION_CREDENTIALS` names (see
+[BigQuery's authentication](/docs/targets/bigquery/#authentication)). Workload identity federation
+must impersonate a service account, and a gcloud user login needs the Sheets scope:
+`gcloud auth application-default login --scopes=https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/spreadsheets.readonly`.
+`sqlload debug` shows who reads each source and how many tabs it sees.
 
 ## Sign in as a Google user
 
-Status: user OAuth tested against a simulated Google endpoint, not yet against live Google.
-The service-account route above is tested against live Google.
+When a spreadsheet can't be shared with a service account, SQLLoad can read it as a Google user who
+consents once in the browser. This is tested against a simulated Google endpoint, not live Google.
 
-When spreadsheets can't be shared with a service account, SQLLoad can read them as a Google user
-who consents once in the browser. It asks only for the `spreadsheets.readonly` scope.
-
-1. In the Google Cloud console, enable the Google Sheets API. Then create an OAuth client of type
-   **Desktop app** (APIs & Services → Credentials). Its JSON file holds `client_id` and
-   `client_secret`. A desktop app's secret isn't confidential, but keep it out of the repository
-   anyway.
+1. In the Google Cloud console, enable the Google Sheets API and create an OAuth client of type
+   **Desktop app** (APIs & Services → Credentials). Keep its `client_id` and `client_secret` out of
+   the repository.
 2. Set them on the connection:
 
    ```toml
@@ -63,31 +57,21 @@ who consents once in the browser. It asks only for the `spreadsheets.readonly` s
    client_secret = "${ENV:GOOGLE_OAUTH_CLIENT_SECRET}"
    ```
 
-3. Run `sqlload plan` from a terminal. SQLLoad opens the browser at Google's consent page and listens
-   on a local port for the redirect. On a machine without a browser, it prints the address: open it
-   elsewhere, then paste the address the browser ends on. SQLLoad caches the refresh token Google
-   sends in `sqlload/google-tokens.json` below your cache folder (`XDG_CACHE_HOME` or `~/.cache`,
-   or `%LOCALAPPDATA%` on Windows), readable only by you. Later runs on that machine renew access
-   tokens with it.
+3. Run `sqlload plan` from a terminal and consent. Without a browser, it prints the address: open
+   it elsewhere, then paste the address the browser ends on. The refresh token is cached, readable
+   only by you, in `sqlload/google-tokens.json` below your cache folder (`XDG_CACHE_HOME` or
+   `~/.cache`, or `%LOCALAPPDATA%` on Windows), one entry per `"<client_id> <connection>"`.
 
-For scheduled runs on another machine, put the refresh token in a secret and set
-`refresh_token = "${ENV:GOOGLE_REFRESH_TOKEN}"`. SQLLoad then never asks anyone to sign in.
+For scheduled runs elsewhere, copy the entry's `refresh_token` into a secret and set
+`refresh_token = "${ENV:GOOGLE_REFRESH_TOKEN}"`. To sign in as another account, delete the entry
+(or revoke access at [myaccount.google.com/permissions](https://myaccount.google.com/permissions))
+and run `sqlload plan` again.
 
-A run that can't ask anyone to sign in fails at once and says how to: no terminal, `--json`, or
-nothing cached. Google may refuse a refresh token: when it's revoked, when the account's password
-changes, or after 7 days for a client whose consent screen is still in testing. The connection's
-own `refresh_token` then fails the table and names the cause; get a new one by signing in from a
-terminal with `refresh_token` unset. A refused cached token leads to a new consent when a terminal
-is there. These failures exit 1, not 75, as running again unchanged won't fix them. A token endpoint
-that is down or throttling is retried like any other Sheets request, and exits 75 if it stays down.
-
-Share the spreadsheet with the signed-in account, or sign in as an account that can open it.
-
-The cache file holds one entry per OAuth client and connection name, keyed `"<client_id> <connection>"`,
-shared by every project on the machine that uses them. Its `refresh_token` field is the token to copy
-for unattended runs. To sign in as another account, delete that entry (or revoke SQLLoad's access at
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions)) and run `sqlload plan`
-from a terminal again; Google's account chooser then lets you pick the account.
+A run that needs a sign-in but has no terminal, or runs with `--json`, fails at once. Google
+refuses a refresh token that was revoked, after a password change, or after 7 days for a client
+whose consent screen is in testing: a refused `refresh_token` fails the table (sign in again with it
+unset), and a refused cached token asks for consent again on a terminal. These exit 1. A token
+endpoint that stays down exits 75.
 
 ## Source
 
@@ -95,66 +79,56 @@ from a terminal again; Google's account chooser then lets you pick the account.
 |---------|---------|
 | `spreadsheet_id` | The ID in the spreadsheet's URL, between `/d/` and `/edit`. |
 | `ranges` | Tables by name: a tab's name, or an A1 range such as `"Locations!A:F"` or `"'Q4 Report'!B3:H"`. Without it, every tab loads as a table named after it (`Q4 Report` as `q4_report`); empty tabs are left out with a warning. |
-| `header` | `false` when a range has no header row; its columns are then `column_1`, `column_2`, …. Table or source setting. |
-| `header_row` | The range's row holding the header, counting from 1, when title rows sit above it. Table or source setting. |
-| `column_names` | With `header = false`, the columns' names in order, one per column of the range (`A:C` is three), as for [headerless files](/docs/sources/files/#naming-headerless-columns). Another count fails `plan`. Table or source setting. |
+| `header` | `false` when a range has no header row; its columns are then `column_1`, `column_2`, …. |
+| `header_row` | The range's row holding the header, counting from 1, when title rows sit above it. |
+| `column_names` | With `header = false`, one name per column of the range (`A:C` is three), as for [headerless files](/docs/sources/files/#naming-headerless-columns). Another count fails `plan`. |
 
-Per-table settings go under `[sources.<name>.tables.<table>]`, where `<table>` is the name in
-`ranges` (or the tab's table name), as for other sources: `columns`, `unique_key`, `header` and so on.
-With more than one table, a `table_name` template must contain `{table}`. Files settings such as
-`format` are refused. [`constant_columns`](/docs/configuration/#table-settings)
-adds columns with the same value in every row, such as `{ tenant_id = "acme" }`; a sheet column of the
-same name, ignoring case, fails `plan`.
+`header`, `header_row` and `column_names` work on the source or a table. Table settings go under
+`[sources.<name>.tables.<table>]`, by the name in `ranges` or the tab's table name. With more than
+one table, a `table_name` template must contain `{table}`. Files settings such as `format` are
+refused. A [`constant_columns`](/docs/configuration/#table-settings) name that a sheet column also
+has, ignoring case, fails `plan`.
 
 ## Columns and types
 
-- The header row names the columns, under [`naming`](/docs/concepts/nested-data/#naming). A blank
-  header cell between named ones fails `plan` naming the cell (`Locations!C1`). A name the header
-  repeats, ignoring case, is numbered as
-  [`on_duplicate_names`](/docs/concepts/nested-data/#on_duplicate_names) says. A merged header cell names
-  only its first column; the rest count as blank. Cells right of the last named header cell are not
-  loaded, with a warning.
-- Rows with nothing in the header's columns are skipped; a short row is padded with NULLs.
-- Each row has `_sqlload_source_row`, its row number in the sheet, so row 7 in the
-  table is row 7 in Google Sheets and a skipped row leaves a gap. Unlike a file's, it doesn't start
-  at 1. It gives the rows an order, so a value a hand-made sheet writes only on a block's first row
-  (a merged cell) can be filled down in SQL:
+- The header row names the columns, under [`naming`](/docs/concepts/nested-data/#naming) and
+  [`on_duplicate_names`](/docs/concepts/nested-data/#on_duplicate_names). A blank header cell
+  between named ones fails `plan`, naming it (`Locations!C1`); a merged header cell names only its
+  first column. Cells right of the last named header are left out with a warning.
+- Rows empty in the header's columns are skipped; a short row is padded with NULLs.
+- `_sqlload_source_row` holds each row's sheet row number, so a skipped row leaves a gap. Use it to
+  fill a block's first-row value down in SQL:
   `last_value(metric_id ignore nulls) over (order by _sqlload_source_row)`. Leave it out with
-  `exclude_columns`. A header column with the same name fails `plan`. A table with a
-  `transform` doesn't get it.
-- Each column's type comes from every cell in it: TRUE/FALSE as `bool`; whole numbers in a plain
-  format as `int`, other numbers as `float` (currency, percentages and scientific numbers always,
-  even when whole; a percentage as its fraction); cells formatted as dates, dates with times, or
-  times as `date`, `timestamp_ntz` and `time`; text as `text`. Dates and times load as the sheet
-  shows them, wall-clock time in the spreadsheet's time zone, so `timestamp_ntz`. A number typed
-  as text, such as `'00123`, stays text with its zeros.
-- A column mixing kinds loads as `text` as the sheet shows each value, with a `plan` warning. Pin a
-  type in `columns` to load it as another; a cell that does not convert fails the load, naming it.
-- `infer_types = false` loads every column not pinned as `text` as the sheet shows
-  each value (`TRUE`, `2026-01-15`). See
-  [Loading every column as text](/docs/concepts/types/#loading-every-column-as-text).
-- A column keeps the type its table already has when its values fit it: whole numbers in a `float`
-  column, anything in a `text` column, and a column emptied in the sheet. A column first loaded
-  with no values, such as every column of a header-only tab, is `text`; to type it once rows arrive,
-  pin a type in `columns` or run `load --reload`. A whole-number column that later gets a fraction
-  is refused at `plan`, so pin `float` up front where fractions may appear.
-- An empty text, such as a formula's `IFERROR(K9/K8, "")` for a month with no data yet, is an empty
-  cell, as the sheet shows it: it loads NULL and doesn't type its column, so a column of numbers
-  stays numeric.
-- A formula error (`#DIV/0!`, `#N/A`) fails the load naming the cell, rather than loading NULL.
-- A table's `parse` reads text columns as times, and a date-time column's wall-clock times as
-  instants in a time zone, such as `parse = { "Updated At" = { timestamp = "iso", tz = "Europe/Paris" } }`.
-  See [Parsing text into times](/docs/concepts/types/#parsing-text-into-times).
+  `exclude_columns`. A header of that name fails `plan`; a table with a `transform` doesn't get it.
+
+| Cells | Load as |
+|-------|---------|
+| TRUE/FALSE | `bool` |
+| Whole numbers in a plain format | `int` |
+| Other numbers, and currency, percentages (as a fraction) and scientific always | `float` |
+| Dates, dates with times, times | `date`, `timestamp_ntz` (the sheet's wall-clock time), `time` |
+| Text, including a number typed as text (`'00123`) | `text` |
+| A mix of kinds | `text` as the sheet shows it, with a `plan` warning |
+| Empty text, such as `IFERROR(K9/K8, "")` | NULL, not typing the column |
+| A formula error (`#DIV/0!`, `#N/A`) | Fails the load, naming the cell |
+
+- Pin a type in `columns` to load a column as another; a cell that doesn't convert fails the load.
+  `infer_types = false` loads every unpinned column as shown text; see
+  [Loading every column as text](/docs/concepts/types/#loading-every-column-as-text). `parse` reads
+  text as times, or wall-clock times as instants in a zone; see
+  [Parsing text into times](/docs/concepts/types/#parsing-text-into-times).
+- A column keeps its table's type when its values fit, such as whole numbers in a `float` column. A
+  column first loaded empty, as on a header-only tab, is `text`: pin a type, or `load --reload` once
+  rows arrive. A whole-number column that later gets a fraction is refused at `plan`, so pin `float`
+  where fractions may come.
 
 ## Transforming each range
 
-A table can take a [`transform`](/docs/sources/files/#transforming-each-file), as a
-files table does: the name of an `@sl.transform` function on `python_paths`, called as
-`f(rows, ctx)` with the range's rows as a `pyarrow.Table`. It returns or yields the rows to load, as
-dicts, lists of dicts, a `pyarrow.Table`, or a polars or pandas DataFrame. It runs once for each
-range at `plan`, which takes the table's columns from what it returns, and once at each load.
-`ctx.unit` is `"range"`, and `ctx` has `spreadsheet_id`, `sheet` (the tab), `range` (as in
-`ranges`) and `table`.
+A table can take a [`transform`](/docs/sources/files/#transforming-each-file), as a files table
+does: an `@sl.transform` function on `python_paths`, called as `f(rows, ctx)` with the range's rows
+as a `pyarrow.Table`, at `plan` and at each load. It returns the rows to load as the files page
+describes. `ctx.unit` is `"range"`, and `ctx` has `spreadsheet_id`, `sheet` (the tab), `range` (as
+in `ranges`) and `table`.
 
 A report with title rows above its header, a KPI per block and months across, becomes tidy rows:
 
@@ -188,39 +162,32 @@ def kpi_sheet(rows: pa.Table, ctx: sl.TransformContext):
     df["label"] = df["KPI"]
     df["row_kind"] = kpi.map({True: "kpi", False: "measure"})
     df = df[df["metric_id"].notna()]
-    tidy = df.melt(id_vars=["metric_id", "metric", "label", "row_kind"], value_vars=MONTHS,
-                   var_name="month", value_name="value")
+    tidy = df.melt(
+        id_vars=["metric_id", "metric", "label", "row_kind"],
+        value_vars=MONTHS, var_name="month", value_name="value",
+    )
     tidy["value"] = pd.to_numeric(tidy["value"], errors="coerce")
     return tidy.dropna(subset=["value"]).reset_index(drop=True)
 ```
 
-- `header_row` names the header's row, so title rows above it, such as a merged group title, never
-  reach the function; a range starting at the header row (`"KPIs!A2:G"`) does the same. A header
-  cell must still name every column; when it doesn't, use `header = false` with `column_names`.
-- A merged cell's value is in its first cell only; the others arrive empty, so fill them down in the
-  function, as `ffill()` does above.
-- The rows the function gets differ from a table's without one in one way: a number in a column
-  typed `text` (one mixing numbers and notes) is its value, `0.9`, not the text the sheet shows,
-  `90.0%`. A formula error still fails the load, naming the cell.
-- A function that raises, or returns or yields something else, fails the table, naming the function
-  and the range; the table stays as it was. The load report gives each range's transform time.
-- With `merge` or `append`, `plan` shows `transform  changed: 1 range loaded under an earlier
-  version (--reload transforms every range again)` while the table holds rows a range loaded before the file
-  the function is defined in changed; `replace` tables load every row again each run. The version
-  is recorded in `_sqlload_runs`, which `apply` creates, as for
+- Title rows above `header_row`, or above a range starting at the header (`"KPIs!A2:G"`), never
+  reach the function. Every column still needs a header cell, or use `header = false` with
+  `column_names`.
+- A merged cell's value is in its first cell only; fill it down, as `ffill()` does.
+- A number in a `text` column arrives as its value, `0.9`, not as shown, `90.0%`.
+- A function that raises or returns something else fails the table, naming the function and the
+  range; the table stays as it was.
+- Under `merge` or `append`, when the function's file changes, `plan` shows `transform  changed: 1
+  range loaded under an earlier version (--reload transforms every range again)`, as for
   [files](/docs/sources/files/#changing-a-transform).
 
 ## Writing
 
-A sheet has no column to read after, so its tables usually take `write_strategy = "replace"` and
-reload whole each run; every table needs a `write_strategy`, from the source or its entry. `merge`
-on `unique_key` columns (a sheet reports no primary key, so not `"{primary_key}"`) and `append` (a
-snapshot each run) also work; `cursor_column`,
-`delete_insert` and `batch_size` are refused at `plan`, and so is a `merge` whose key repeats in the
-sheet, naming both rows. Each table goes through the target's usual staging and swap, so a failed
-read leaves the table as it was.
+Every table needs a `write_strategy`, usually `replace`, since a sheet has no column to read after.
+`merge` on named `unique_key` columns (a sheet has no primary key) and `append` (a snapshot each
+run) also work. `cursor_column`, `delete_insert` and `batch_size` are refused at `plan`, as is a
+`merge` whose key repeats in the sheet, naming both rows. A failed read leaves the table as it was.
 
-`plan` reads each range, or the whole spreadsheet once when there are no `ranges`; `load` plans the
-same way, then reads each table's tab or range in one request and
-holds it in memory, which suits reference sheets up to a few hundred thousand cells. Reads that hit
-Sheets' per-minute quota are retried for about a minute and a half.
+`load` reads each table's range in one request and holds it in memory, which suits reference sheets
+up to a few hundred thousand cells. Reads that hit Sheets' per-minute quota are retried for about a
+minute and a half.

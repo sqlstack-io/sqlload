@@ -1,6 +1,6 @@
 ---
 title: "Postgres"
-description: "The postgres source: connection settings, choosing tables and columns, masking, how each table is read, TLS modes and SSH tunnels."
+description: "The postgres source: connection settings, choosing tables, how each table is read, TLS modes and SSH tunnels."
 ---
 
 A Postgres source loads the tables of one database that match its `include` patterns, one table
@@ -39,130 +39,31 @@ use the same connection.
 
 ## Choosing tables
 
-`include` and `exclude` are `schema.table` patterns (`*` matches any text). A table must match an
-`include` pattern and no `exclude` pattern. A `[sources.app.tables."schema.table"]` entry sets
-options for one table; on its own, it doesn't add the table.
-
-Every table needs a `write_strategy`, from its entry or the source, so a new table that `include`
-matches takes the source's. A `merge` table needs a `unique_key`: its columns, or
-`"{primary_key}"` for each table's primary key, which fails `plan` for a table without one. See
-[Write strategies](/docs/concepts/write-strategies/).
-
-`new_tables` says what happens when a table that matches `include` appears after the source's
-first load:
-
-| `new_tables` | A new table |
-|--------------|-------------|
-| `sync` (default) | Loads like the others. |
-| `skip` | Is left out until `include` names it exactly, such as `include = ["public.*", "public.refunds"]`. |
-| `fail` | Stops the plan. |
-
-The first load is the one before any of the source's tables exists in the destination, whichever
-tables are selected. Tables present then count as approved. A table that didn't load then, such as
-one a problem blocked, counts as new afterwards, so name it exactly in `include`.
+`include` and `exclude` are `schema.table` patterns, such as `public.*`. `new_tables`, column
+settings and masks are under [Choosing tables](/docs/sources/#choosing-tables) and
+[Choosing columns](/docs/sources/#choosing-columns).
 
 ## Filtering rows
 
-`where` narrows a table to the rows that match a condition, written in Postgres SQL:
-
-```toml
-[sources.app]
-where = "tenant_id = 42"
-
-[sources.app.tables."public.orders"]
-where = "tenant_id = 42 AND status <> 'void'"
-```
-
-SQLLoad ANDs it into every `SELECT` it reads the table with, next to the cursor filter: cursor
-reads, `batch_size` windows, `--reload`, `replace`, and the key scan of `load --sync-deletes`. The
-table keeps its primary key, so `unique_key = "{primary_key}"` still works, and the database can
-use its indexes. On a source it applies to every table `include` matches; a table's own `where`
-replaces it. `plan` checks the condition on the source, counting no rows (`AND 1 = 0`) and shows it on a `filter` line, so a typo
-fails `plan`, naming the table.
-
-A row that later stops matching isn't removed from a `merge`, `append` or `delete_insert` table; it
-stops being updated. `replace` drops it, and so does `deletes` with `load --sync-deletes` (see
-[Rows deleted at the source](/docs/concepts/write-strategies/#rows-deleted-at-the-source)).
-
-
-## Choosing columns
-
-| Setting | Effect |
-|---------|--------|
-| `exclude_columns` | Column patterns to leave out. |
-| `allow_columns` | Column patterns kept even when `exclude_columns` matches them. |
-| `skip_tables_with_columns` | Leave out any table that has a column matching one of these patterns. |
-| `mask` (per table) | Keep a column but replace its values with `hash` (SHA-256 hex) or `hmac` (HMAC-SHA256 hex, keyed by the source's `mask_key`). |
-
-```console
-$ sqlload plan -v
-Plan ready  1 selected, 1 object to create, 1 to load, 1 skipped
-to  DuckDB local
-
-Objects (1)                                         sqlload apply
-└── raw.app__customers                              create table
-    ├── customer_id int    -> BIGINT
-    ├── email       text   -> VARCHAR
-    ├── country     text   -> VARCHAR
-    ├── + _sqlload_load_id, _loaded_at
-    ├── excluded  created_at (exclude_columns *_at)
-    └── masked  email (hmac)
-
-Loads (1)                                           sqlload load
-└── raw.app__customers                              replace
-    ├── source  postgres  app  public.customers
-    └── route   read as Arrow -> DuckDB takes Arrow
-
-Skipped (1)
-└── raw.app__orders
-    └── reason  has column total, which matches skip_tables_with_columns
-
-✓ Plan complete  1 selected, 1 object to create, 1 to load, 1 skipped
-```
-
-That plan comes from this source:
-
-```toml
-[sources.app]
-kind = "postgres"
-connection = "app"
-destination = "local"
-include = ["public.*"]
-exclude_columns = ["*_at"]
-allow_columns = ["updated_at"]
-skip_tables_with_columns = ["total"]
-mask_key = "${ENV:MASK_KEY}"
-write_strategy = "replace"
-
-[sources.app.tables."public.customers"]
-description = "Customers."
-mask = { email = "hmac" }
-```
-
-`hash` is the same everywhere, but anyone can recompute it, so guessable values such as emails can
-be recovered. Use `hmac` for personal data. A masked column can't be the `cursor_column` or part of
-the `unique_key`.
+`where` is a condition in Postgres SQL, such as `where = "tenant_id = 42 AND status <> 'void'"`.
+See [Filtering rows](/docs/sources/#filtering-rows).
 
 ## How Postgres is read
 
-SQLLoad reads each table with binary `COPY` into Arrow. A table whose `cursor_column` leads an
-index is read in cursor order and commits about every 1 GB, between distinct cursor values.
-`batch_size = "none"` opts out, for tables where the ordered read is slower than a scan. Windows
-of a [`batch_size`](/docs/concepts/cursors/#batches) are all read in one `REPEATABLE READ`
-snapshot, so a row moving between windows is read once. That snapshot stays open for the whole
-table load: it counts towards `idle_in_transaction_session_timeout`, and vacuum can't remove rows
-it can still see. Use a larger `batch_size` or a narrower range if either matters.
-
-`numeric` without a precision has no fixed scale, so `plan` asks you to pin a type for it, such as
-`columns = { amount = "decimal(38,10)" }`. Postgres arrays load as JSON. See
-[Types](/docs/concepts/types/).
+- A table whose `cursor_column` (not a text one) leads an index commits along the way, in cursor
+  order; see [Batches](/docs/concepts/cursors/#batches).
+- The windows of a `batch_size` are read in one `REPEATABLE READ` snapshot, held open for the whole
+  table load. It counts towards `idle_in_transaction_session_timeout`, and vacuum can't remove rows
+  it can still see. Use a larger `batch_size` or a narrower range if either matters.
+- `numeric` without a precision needs a pinned type, such as
+  `columns = { amount = "decimal(38,10)" }`, and arrays load as JSON. See
+  [Postgres source types](/docs/concepts/types/#postgres-source-types).
 
 ## TLS
 
-A Postgres connection takes libpq's TLS settings. They apply to `postgres` and
-[`postgres_cdc`](/docs/sources/postgres-cdc/) sources alike, replication included, and to
-[Postgres targets](/docs/targets/postgres/). To set them up and check them, see
-[Connect over TLS](/docs/guides/postgres/#connect-over-tls).
+A Postgres connection takes libpq's TLS settings, for `postgres` and
+[`postgres_cdc`](/docs/sources/postgres-cdc/) sources and [Postgres targets](/docs/targets/postgres/)
+alike. To set them up, see [Connect over TLS](/docs/guides/postgres/#connect-over-tls).
 
 | `sslmode` | Encrypts | Checks the certificate |
 |-----------|----------|------------------------|
@@ -172,69 +73,41 @@ A Postgres connection takes libpq's TLS settings. They apply to `postgres` and
 | `verify-ca` | Always | Signed by a trusted CA |
 | `verify-full` | Always | Signed by a trusted CA, for the host connected to |
 
-`require` and the `verify-*` modes refuse a server without TLS rather than fall back to plain text.
+`require` and the `verify-*` modes refuse a server without TLS. `prefer` falls back to plain text
+when the server refuses TLS or the handshake fails, and a Unix socket host never uses TLS. Only
+`verify-full`, or `verify-ca` on a private network, keeps out a man in the middle.
+
 `sslrootcert` names CA certificates (PEM) to trust. `sslcert` and `sslkey` give a client
-certificate and its private key; set both or neither.
+certificate and its private key; set both or neither. Where SQLLoad differs from libpq:
 
-Where SQLLoad differs from libpq:
-
-- `verify-ca` and `verify-full` without `sslrootcert` trust the public CA roots built into SQLLoad,
-  not the operating system's store or `~/.postgresql/root.crt`. A server whose certificate comes
-  from a private CA, such as Amazon RDS and Aurora or a company CA, needs `sslrootcert`: for RDS,
-  the region's certificate bundle from AWS.
+- Without `sslrootcert`, the `verify-*` modes trust the public CA roots built into SQLLoad, not the
+  operating system's store or `~/.postgresql/root.crt`. A private CA, such as Amazon RDS and
+  Aurora's or a company's, needs `sslrootcert`: for RDS, the region's certificate bundle from AWS.
 - `verify-full` matches the host only against the certificate's subject alternative names, never
   its common name.
 - A self-signed server certificate marked as a CA, as `openssl req -x509` makes by default, can't
   be its own `sslrootcert`. Sign the server certificate with a separate CA and give that CA.
 - Certificate paths are relative to the directory SQLLoad runs in, not to `sqlload.toml`.
 
-As in libpq, `prefer` falls back to plain text when the server refuses TLS or the handshake fails,
-and a Unix socket host never uses TLS. SCRAM sign-in over TLS binds to the server's certificate, as
-libpq does by default. That stops an attacker who only relays the password exchange, but not one
-who changes how the client signs in. Only `verify-full`, or `verify-ca` on a private network, keeps
-a man in the middle out.
-
-### Replication sessions on Windows
-
-A `postgres_cdc` source's replication client speaks plain text only, so its session reaches the
-database through a relay inside SQLLoad, which adds TLS and the SSH tunnel. On Linux and macOS the
-relay is a Unix socket in a folder only your user can enter. On Windows the replication client can
-only connect over TCP, so the relay listens on a random port on 127.0.0.1, for at most 30 seconds.
-
-- Any local process can connect to that port. SQLLoad makes a random secret for each session and
-  relays only the connection whose startup message carries it. It drops every other connection
-  before a byte of it reaches the database, gives each one 5 seconds to send its startup message,
-  and closes the port once its own client is in. The database never sees the secret.
-- What remains: between the replication client and the relay, the sign-in exchange and then every
-  replicated row cross the loopback interface in plain text. SCRAM never sends the password
-  itself, but row data can be read by anyone who can capture loopback traffic. On Windows that
-  takes an administrator, who could also read SQLLoad's memory.
-- From the relay to the database, the connection is encrypted as the TLS settings above say.
+On Windows, a `postgres_cdc` source's replication rows cross the loopback interface in plain text
+on their way to SQLLoad's TLS relay, readable by an administrator who captures loopback traffic.
 
 ## SSH tunnels
 
-A connection with an `ssh` table reaches the database through a bastion host. `host`
-and `port` are then the database as the bastion sees it. To set one up, see
+A connection with an `ssh` table reaches the database through a bastion host, and `host` and
+`port` are the database as the bastion sees it. To set one up, see
 [Connect through an SSH tunnel](/docs/guides/postgres/#connect-through-an-ssh-tunnel).
 
-- SQLLoad opens the tunnel itself, with no `ssh` program needed. It keeps one session to the
-  bastion per run, shared by every table, and closes it when the run ends. Direct reads use the
-  tunnel in process. A `postgres_cdc` source's replication session reaches it through a Unix
-  socket in a folder only your user can enter, or on Windows through a loopback port guarded by a
-  secret (see [Replication sessions on Windows](#replication-sessions-on-windows)).
-- It signs in with `private_key_file` (with `private_key_passphrase` if the key has one), or with
-  each key ssh-agent holds when no file is set. `password` signs in when no key file
-  is set.
-- On Windows, ssh-agent is the pipe `SSH_AUTH_SOCK` names, or else the OpenSSH agent service's
-  (`\\.\pipe\openssh-ssh-agent`). Windows ssh-agent (OpenSSH agent pipe): compiles and
-  unit-tested, not live-tested. Key-file and password sign-in run the same code as on Linux and
-  macOS, but on Windows they're not covered by an end-to-end test: no Windows test goes through a
-  bastion.
+- SQLLoad opens the tunnel itself, with no `ssh` program needed: one session to the bastion per
+  run, shared by every table.
+- It signs in with `private_key_file` when set (and `private_key_passphrase` if the key has one),
+  else with `password` when set, else with the keys ssh-agent holds; it doesn't fall back. On Windows, ssh-agent is the pipe
+  `SSH_AUTH_SOCK` names, or the OpenSSH agent service's (`\\.\pipe\openssh-ssh-agent`); tunnels on
+  Windows aren't covered by an end-to-end test.
 - The bastion's host key must be in `known_hosts` (`~/.ssh/known_hosts` by default). An unknown or
   changed key fails with its SHA256 fingerprint and the fix; a key is never accepted on first use.
 - TLS still runs end to end with the database, so `verify-full` checks the database's own name.
-- Keepalives every 15 seconds hold idle tunnels open through long reads and `load --follow`.
-  When the tunnel drops, the table fails with an error that names the tunnel. A
-  `postgres_cdc` source resumes from its slot on the next run.
-- `postgres` and `postgres_cdc` sources only for now: a Python source that names the connection
-  gets its settings but no tunnel. Copy URIs, jump chains and `~/.ssh/config` aren't supported.
+- Keepalives every 15 seconds hold idle tunnels open through long reads and `load --follow`. When
+  the tunnel drops, the table fails with an error that names the tunnel; a `postgres_cdc` source
+  resumes from its slot on the next run.
+- A Python source that names the connection gets its settings but no tunnel. Copy URIs, jump chains and `~/.ssh/config` aren't supported.

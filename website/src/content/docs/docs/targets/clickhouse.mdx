@@ -3,10 +3,9 @@ title: "ClickHouse"
 description: "Load into a self-hosted ClickHouse server: rows sent as Arrow over HTTP into a staging table, then published by swapping in whole tables or partitions."
 ---
 
-A ClickHouse target loads into one self-hosted ClickHouse server over its HTTP interface.
-SQLLoad sends each batch as Arrow into a staging table. The rows reach the table
-only when the load publishes them, by swapping in a whole table or whole partitions. Parquet files
-in S3 skip SQLLoad: ClickHouse reads them itself.
+A ClickHouse target loads into one self-hosted ClickHouse server over its HTTP interface. Each
+batch goes as Arrow into a staging table, and reaches the table only when the load publishes it by
+swapping in a whole table or whole partitions. ClickHouse reads Parquet files in S3 itself.
 
 ## Connection
 
@@ -32,27 +31,23 @@ loader_schema = "raw"
 | `password` | The user's password. Use `${ENV:NAME}`. |
 | `secure` | `true` for HTTPS. Default: `false`. |
 
-The target's `loader_schema` is the ClickHouse database tables load into; a source's
-`destination_schema` overrides it. ClickHouse has no level above its databases, so a ClickHouse target takes no
-`database`, and `plan` refuses one. `sqlload apply` creates the database when it doesn't exist.
-
-SQLLoad is tested against ClickHouse 25.3, 25.8 and 26.10.
+`loader_schema` is the ClickHouse database tables load into; a source's `destination_schema`
+overrides it. `plan` refuses a `database` key, as ClickHouse has no level above databases.
+`sqlload apply` creates the database when it doesn't exist. `sqlload debug` checks the connection
+and prints the user, the server's version and its time zone.
 
 ## Permissions
 
-SQLLoad creates databases and tables, inserts into its staging tables, moves partitions between
-tables (`ATTACH PARTITION`, `REPLACE PARTITION`, `DROP PARTITION`), deletes rows from its own copies
-of tables (`DELETE FROM`, or `ALTER TABLE ... DELETE`), exchanges, renames and drops tables, and
-reads files with the `s3` table function. The user needs the grants for these in the target's
-databases, and a profile that lets it set settings per query (not `readonly = 1`, and no
-constraint fixing `async_insert` on).
-
-`sqlload debug` checks the connection, and prints the user, the server's version and its time zone.
+The user needs grants in the target's databases to create databases and tables, insert, move
+partitions (`ATTACH`, `REPLACE` and `DROP PARTITION`), delete rows (`DELETE FROM` or
+`ALTER TABLE ... DELETE`), exchange, rename and drop tables, and read with the `s3` table function.
+Its profile must let it set settings per query: not `readonly = 1`, and no constraint fixing
+`async_insert` on.
 
 ## Table layout
 
-A table SQLLoad creates is laid out by these settings, on a source for all its tables or on one
-table. They use SQLBuild's names for ClickHouse:
+These settings lay out a table SQLLoad creates, on a source for all its tables or on one table.
+They use SQLBuild's names:
 
 ```toml
 [sources.app.tables."public.orders"]
@@ -65,137 +60,89 @@ order_by = ["customer_id", "order_id"]
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `engine` | `MergeTree` | The table engine, with its arguments. Only engines of the `MergeTree` family on one server; `plan` refuses others. Every column SQLLoad creates is `Nullable` (other than a `native(...)` pin), and ClickHouse refuses a `Nullable` version column, so give `ReplacingMergeTree` no version argument. |
-| `order_by` | a `merge` table's `unique_key`; another table's `unique_key` if it sets one, else the primary key its source reports; else unsorted | The sorting key: an expression or a list of them. |
+| `engine` | `MergeTree` | The table engine, with its arguments. Only `MergeTree`-family engines on one server. ClickHouse refuses a `Nullable` version column, so give `ReplacingMergeTree` no version argument. |
+| `order_by` | a `merge` table's `unique_key`; another table's `unique_key` if it sets one, else the source's primary key; else unsorted | The sorting key: an expression or a list of them. |
 | `partition_by` | none | The partitioning expression. |
 | `primary_key` | none | The primary key, a prefix of `order_by`. |
 | `table_settings` | none | Table settings by name. A table's settings are added to its source's, the table's value winning. |
 
-Every loaded column is `Nullable`, so a table with a sorting, partitioning or primary key gets
-`allow_nullable_key = 1` unless `table_settings` sets it. `plan` refuses `cluster_by`, which
-clusters BigQuery tables. Targets other than ClickHouse and
-[BigQuery](/docs/targets/bigquery/#partitioning-and-clustering) refuse these settings at `plan`.
+Every loaded column is `Nullable` (other than a `native(...)` pin), so a table with a key gets
+`allow_nullable_key = 1` unless `table_settings` sets it. `plan` refuses BigQuery's `cluster_by`,
+and targets other than ClickHouse and
+[BigQuery](/docs/targets/bigquery/#partitioning-and-clustering) refuse these settings.
 
-The layout applies when SQLLoad creates a table. `--reload` keeps the table's layout: to lay an
-existing table out again, drop it and load. ClickHouse can't change the type of a column in the
-sorting or partition key, so a key column whose source type widens fails the load.
+The layout applies only when SQLLoad creates a table; `--reload` keeps it. To lay a table out again,
+drop it and load. ClickHouse can't change the type of a sorting or partition key column, so a key
+column whose source type widens fails the load.
 
 ## How rows arrive
 
-- **zstd-compressed Arrow over HTTP, into a staging table.** Rows go into a staging table named for
-  the load (a build table for `replace`), never into the table itself, and each insert writes its
-  rows before it returns (`async_insert = 0`).
-- **One swap per publish.** ClickHouse has no transactions, so each publish is one swap of a whole
-  table or of whole partitions. It's atomic in an `Atomic` database, ClickHouse's default. A load
-  killed at any point leaves the table as it was or fully published, and the next run converges.
-- **Not atomic in an `Ordinary` database.** A database that can't exchange tables swaps with one
-  `RENAME TABLE`, which ClickHouse doesn't make atomic. Readers can briefly find no table, and a
-  server failing mid-rename can leave the old table under the build table's name.
-- **Never by `INSERT` into the table.** Rows arrive by swapping parts, so materialized views on a
-  loaded table see none of them. Build them from the table instead.
+Rows go as zstd-compressed Arrow into a staging table (a build table for `replace`), and each
+insert writes its rows before it returns. Each publish is one swap, atomic in an `Atomic` database,
+ClickHouse's default: a load stopped at any point leaves the table as it was or fully published,
+and the next run converges. In an `Ordinary` database the swap is a `RENAME TABLE`, which isn't
+atomic: readers can briefly find no table.
+
+Rows never arrive by `INSERT` into the table, so materialized views on it see none of them. Build
+them from the table instead.
 
 ## Files ClickHouse reads itself
 
-A files source of Parquet in S3 skips SQLLoad. ClickHouse reads each file with `s3()` into the
+A files source of Parquet in S3 skips SQLLoad: ClickHouse reads each file with `s3()` into the
 staging table, and `plan` shows the route as `ClickHouse reads directly from s3://...`.
 
-- ClickHouse signs its reads with the credentials SQLLoad reads S3 with. They're sent as query
-  parameters, never in the SQL. With `AWS_SKIP_SIGNATURE=true`, the reads are unsigned.
-- The server must reach the bucket, or the S3 connection's `endpoint`, or `AWS_ENDPOINT_URL_S3`.
+- ClickHouse signs its reads with the credentials SQLLoad reads S3 with, sent as query parameters,
+  never in the SQL. With `AWS_SKIP_SIGNATURE=true` the reads are unsigned.
+- The server must reach the bucket, the S3 connection's `endpoint` or `AWS_ENDPOINT_URL_S3`.
 - A signed read's statement must stay under ClickHouse's `http_max_field_value_size`: 128 KiB by
   default, about 1,800 columns.
-- Hive folder values are converted as SQLLoad's reader converts them, so a value that doesn't fit
-  its type fails the load.
-- A batch's files load only if ClickHouse writes exactly as many rows as their footers hold.
+- A folder value that doesn't fit its type fails the load, and a batch loads only if ClickHouse
+  writes as many rows as the files' footers hold.
 
-SQLLoad reads the files itself and sends Arrow instead when ClickHouse wouldn't load them exactly:
+SQLLoad reads the files itself when ClickHouse wouldn't load them exactly: formats other than
+Parquet, local folders, masked columns, a column loaded as another type than the files hold,
+nanosecond or epoch timestamps, times of day, or a path that reads as a glob.
 
-- another format (CSV, JSON, NDJSON), or files in a local folder;
-- masked columns;
-- a column loaded as a different type than the files hold;
-- nanosecond or epoch timestamps;
-- times of day, which ClickHouse reads from Parquet as timestamps;
-- a path that reads as a glob.
-
-A Snowflake source with a stage `url` in S3 skips SQLLoad the same way: ClickHouse reads the files
-Snowflake unloads, one `s3()` insert per file, and the batch publishes only when it loads as many
-rows as Snowflake reported unloading. See
+A Snowflake source with a stage `url` in S3 skips SQLLoad too; see
 [Databricks and ClickHouse read the files themselves](/docs/sources/snowflake/#databricks-and-clickhouse-read-the-files-themselves).
 
 ## Write strategies
 
 | Strategy | Publishes |
 |----------|-----------|
-| `append` | Attaches the new rows' partition to the table. Rows in several partitions are attached to a copy of the table, which is exchanged in. |
+| `append` | Attaches the new rows' partition to the table. Rows in several partitions go into a copy of the table, which is exchanged in. |
 | `merge` | Rewrites each partition holding a matched key or a new row. |
 | `delete_insert` | Rewrites each partition holding the cursor range it read. |
 | `replace` | Builds a new table and swaps it in with `EXCHANGE TABLES`. `--reload` does the same. |
 
-`merge` and `delete_insert` publish whole partitions. On ClickHouse 25.5 and later, the touched
-partitions are hard-linked into a copy of the table, so no kept row is copied. The rows being
-replaced are deleted from the copy with a lightweight `DELETE`, and the new rows are attached.
-Before 25.5, or where the user's profile fixes how a `DELETE` marks rows to another mode, the
-touched partitions are rebuilt in the copy from their kept rows instead. Either way, one partition
-is then swapped in with `REPLACE PARTITION`, or dropped with `DROP PARTITION` when none of its rows
-remain. Several are exchanged in at once with the rest of the table.
+`merge` matches rows on `unique_key` exactly, so readers need no `FINAL`. It replaces whole rows,
+so a column dropped at the source is `NULL` on the rows it updates.
 
-Rows a lightweight `DELETE` removes are hidden from readers straight away and removed from disk
-when ClickHouse next merges the parts. Until then, `system.parts.rows` and
-`system.tables.total_rows` still count them.
+A publish rewrites the partitions it touches, so partition large tables by the column new rows
+arrive on; an unpartitioned table is one partition. On 25.5 and later, unless the user's profile
+pins `lightweight_delete_mode`, it deletes with a lightweight `DELETE`: the rows it removes stay
+counted in `system.parts.rows` and `system.tables.total_rows`, though hidden from readers, until
+ClickHouse next merges the parts. Where a lightweight `DELETE` is refused, as on a table with
+projections, it uses `ALTER TABLE ... DELETE`, which rewrites the touched parts.
 
-On 25.5 and later, where a lightweight `DELETE` is refused, as on a table with projections whose
-`lightweight_mutation_projection_mode` is `throw` (the default), SQLLoad deletes with
-`ALTER TABLE ... DELETE` instead, which rewrites the touched parts.
+`append`, `merge` and `delete_insert` publish once per run, even when they read in windows
+(`batch_size`) or [in cursor order](/docs/concepts/cursors/#batches), so readers never see part of
+a run. A run stopped partway publishes nothing after its last commit; split a long backfill into
+several runs with `--end-cursor`. Exceptions:
+
+- A `merge` also commits at the end of the window or batch in which 10 million rows are waiting;
+  keep `batch_size` windows well under that. With `on_duplicate_keys = "fail"` it commits each
+  batch, and without a cursor about every 1 GB. Within a run it keeps the last row read of each
+  key, or the newest by `newest_by`.
+- A files source commits each batch of partitions as it goes.
 
 SQLLoad must be the only writer of the tables it loads. Rows another writer adds while a load
-publishes can be lost, and a lightweight `UPDATE` run on the table is undone or refused by the next
-publish, as it lives in a patch part that moving partitions does not carry.
+publishes can be lost, and the next publish undoes or refuses a lightweight `UPDATE` run on the
+table.
 
-`delete_insert`, `append` and `merge` publish once per run. Read in windows
-(`batch_size`) or [in cursor order](/docs/concepts/cursors/#batches), they stage everything they
-read and publish it in one commit at the end; a `merge` also commits every 10 million waiting rows
-(below). Readers see the table as it was at the last commit or after the next one, never part way,
-and a partition several batches share is rewritten once per commit. `batch_size` then splits only
-the reads. A run stopped part way publishes nothing after its last commit, and the next run reads
-those rows again, so split a long backfill into several runs with `--end-cursor`. A files source
-still commits each batch of partitions as it goes.
-
-A `merge` keeps the last row read of each key in the run, or the newest by `newest_by`, so a key
-updated between two windows lands once, in its latest version. Matching the run's keys holds them
-in one set on the server, about 90 bytes a key, so a merge also commits at the end of the window or
-batch in which 10 million rows are waiting. A single window holding more rows than that is still
-matched at once, so keep `batch_size` windows well under it. With
-`on_duplicate_keys = "fail"` a merge commits each batch, since a key updated during the read would
-be read twice and fail the load. A `merge` without a cursor commits about every 1 GB.
-
-`merge` matches rows on `unique_key` exactly, so readers need no `FINAL`. It replaces whole rows,
-so a column the source no longer has is `NULL` on the rows it updates.
-
-On 25.5 and later, a publish costs about as much as the rows it replaces and adds, plus a scan of
-the touched partitions to find the rows to delete and a new hard-linked version of each part in the
-copy. Before 25.5 it costs as much as the touched partitions. An unpartitioned table is one
-partition. Partition large tables by the column new rows arrive on.
-
-The rows of an `append`, `merge` or `delete_insert` go into the table ordered by its partition key,
-so a load makes about one part per partition it fills rather than one per partition for every
-million rows. Sorting holds the rows a publish adds in memory on the server, and a `delete_insert`
-publishes a whole run at once: about 1.5 GiB for 5 million rows of four columns, and about 1.6 GiB
-for 20 million narrower rows, each over 1,000 daily partitions. ClickHouse sorts on disk instead
-only once the sort reaches half the memory the server and user have free when it starts, not by a
-per-query `max_memory_usage`. Where the sort runs out of memory, SQLLoad inserts the rows unsorted
-instead: more parts, which ClickHouse merges in the background.
-
-`replace` and `--reload` into a partitioned table send their rows to an unpartitioned
-table sorted by the partition key, then move them into the new table with one `INSERT ... SELECT`
-ordered by that key, just before the swap. Sent straight into partitions, every insert of about a
-million rows would make one part per partition it fills: 20 million rows over 1,000 daily
-partitions made about 60,000 parts and failed on the server's file system, and a large enough load
-reaches `max_parts_in_total`. Sorted, the same load makes about one part per partition. The cost is
-that every row is written twice on the server, and the move holds about 1 to 2 GiB of server
-memory, which grows with the stage's part count, not its rows (from 5 million to 80 million rows it
-stayed in that range). Where the move runs out of memory, the rows are inserted unsorted instead. An
-unpartitioned table takes its rows directly, and so does one whose partition key reads a
-column the load doesn't send, or that sets a `PRIMARY KEY` or `SAMPLE BY`.
+Rows are sorted by the partition key on the server, making about one part per partition; that
+takes server memory, and where it runs out they're inserted unsorted, as more parts. `replace` and
+`--reload` into a partitioned table write each row twice on the server to sort it.
 
 ## Types
 
@@ -220,15 +167,14 @@ Every column is `Nullable`, as `plan` shows: `int` is `Nullable(Int64)`.
 
 ¹ Held with a loss: `varchar` lengths aren't enforced; `time` and `json` are stored as text;
 `timestamp_tz` is a UTC instant without its offset; `timestamp_ntz` is shown in the server's time
-zone. `date` and both timestamps hold values from 1900 to 2299, and a date outside them fails the
+zone. `date` and both timestamps hold values from 1900 to 2299, and a value outside them fails the
 load.
 
 Pin `native("JSON")` or `native("LowCardinality(String)")` on a text column in `columns` to use
-those types. A native type is used exactly as written.
+those types, exactly as written.
 
-An existing table's narrower types (`Int32`, `UInt16`, `Float32`, `Date`, `DateTime`,
-`DateTime64(3)`) would wrap or cut wider values without an error, so `plan` reports them as
-incompatible rather than load into them.
+`plan` reports an existing table's narrower types (`Int32`, `UInt16`, `Float32`, `Date`,
+`DateTime`, `DateTime64(3)`) as incompatible, since they would wrap or cut wider values silently.
 
 ## Limitations
 
@@ -242,10 +188,8 @@ incompatible rather than load into them.
 ## Tested
 
 Container tests run against ClickHouse 25.3, 25.8 and 26.10 and an S3-compatible store. They load
-Postgres tables again and again under every write strategy: tables created with their layout, every
-portable type, `merge` moving a row between partitions with no `FINAL` needed, `delete_insert`
-emptying a partition whose rows were deleted upstream, `replace` by exchange and by
-renames, a new source column, and no staging tables left behind. ClickHouse reads Parquet files in
-S3 itself; a time column goes through SQLLoad, and a folder value too large for its type fails the
-load. Loads and file reads stopped at every statement, then run again, never leave a table half
-published.
+Postgres tables repeatedly under every write strategy: layouts, every portable type, `merge` moving
+a row between partitions without `FINAL`, `delete_insert` emptying a partition, `replace` by
+exchange and by renames, a new source column, and no staging tables left behind. ClickHouse reads
+Parquet in S3 itself. Loads and file reads stopped at every statement, then run again, never leave
+a table half published.

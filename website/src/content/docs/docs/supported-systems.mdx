@@ -9,14 +9,14 @@ description: "What SQLLoad reads and writes, by which route, and how each is tes
 |--------|---------|---------|
 | Postgres | Tables, by `include` patterns | Binary `COPY` into Arrow, over TLS when the connection's `sslmode` asks |
 | Postgres changes (`postgres_cdc`) | Inserts, updates and deletes of tables, by `include` patterns | A snapshot, then a logical replication slot (`pgoutput`), in whole transactions. See [Postgres changes](/docs/sources/postgres-cdc/). |
-| Snowflake | Tables and views, by `include` patterns, and query results | Parquet unloaded with `COPY INTO` to the user stage or an S3 stage, then read by SQLLoad, or by DuckDB, Databricks or ClickHouse themselves from an S3 stage. A Snowflake target selects or copies the rows inside Snowflake when it writes through the source's connection, or its external stage covers the unload; see [Snowflake loads the rows itself](/docs/sources/snowflake/#snowflake-loads-the-rows-itself). See [Snowflake](/docs/sources/snowflake/). |
-| Databases with an ODBC driver: SQL Server, MySQL, MariaDB, OpenEdge and others | Tables and views, by `include` patterns, and query results | The driver, as Arrow. Tested with psqlODBC, Microsoft ODBC Driver 18 for SQL Server and MySQL Connector/ODBC; MariaDB Connector/ODBC and OpenEdge are checked by hand. See [ODBC](/docs/sources/odbc/#drivers). |
-| BigQuery (beta) | Tables and views, by `include` patterns, and query results | The Storage Read API, as Arrow in parallel streams; views and queries through a query job. A BigQuery target on the source's connection selects the rows itself; see [BigQuery loads the rows itself](/docs/sources/bigquery/#bigquery-loads-the-rows-itself). See [BigQuery](/docs/sources/bigquery/). |
-| Databricks (beta) | Tables and views, by `include` patterns, and query results | One `SELECT` on the SQL warehouse, its result downloaded as Arrow files in parallel through the Statement Execution API's links. See [Databricks](/docs/sources/databricks/). |
+| Snowflake | Tables and views, by `include` patterns, and query results | Parquet unloaded with `COPY INTO` to the user stage or an S3 stage, then read by SQLLoad, or by DuckDB, Databricks or ClickHouse from S3; a Snowflake target loads the rows inside Snowflake. See [Snowflake](/docs/sources/snowflake/). |
+| Databases with an ODBC driver: SQL Server, MySQL, MariaDB, OpenEdge and others | Tables and views, by `include` patterns, and query results | The driver, as Arrow. See [ODBC](/docs/sources/odbc/#drivers). |
+| BigQuery (beta) | Tables and views, by `include` patterns, and query results | The Storage Read API, as Arrow in parallel streams; views and queries through a query job. A BigQuery target on the same connection selects the rows itself. See [BigQuery](/docs/sources/bigquery/). |
+| Databricks (beta) | Tables and views, by `include` patterns, and query results | One `SELECT` on the SQL warehouse, its result downloaded as Arrow in parallel. See [Databricks](/docs/sources/databricks/). |
 | DuckDB | Tables and views of a database file, by `include` patterns, and query results | One `SELECT` on a read-only connection, streamed as Arrow. See [DuckDB](/docs/sources/duckdb/). |
-| MotherDuck (beta) | Tables and views of one database, by `include` patterns, and query results | One `SELECT` run by a separate DuckDB 1.5 process (`sqlload[motherduck]`), its Arrow batches handed over one at a time. See [MotherDuck](/docs/sources/motherduck/). |
+| MotherDuck (beta) | Tables and views of one database, by `include` patterns, and query results | One `SELECT` run by a separate DuckDB 1.5 process (`sqlload[motherduck]`), as Arrow. See [MotherDuck](/docs/sources/motherduck/). |
 | Files in S3 | Parquet, CSV, JSON, NDJSON, Excel (xlsx) and XML; gzip or zstd for text formats; ZIP archives of any of them; any file name through `pattern`. See [Files](/docs/sources/files/#excel-xml-and-zip-files). | The destination itself where it can load them exactly, otherwise SQLLoad's reader |
-| Files in Google Cloud Storage | As for S3 | As for S3; DuckDB and MotherDuck read Parquet themselves with an HMAC key, and BigQuery with its own service account. See [`gcs`](/docs/configuration/#gcs). |
+| Files in Google Cloud Storage | As for S3 | As for S3. See [`gcs`](/docs/configuration/#gcs). |
 | Files in a local folder | As for S3 | As for S3 |
 | Files on an SFTP server | As for S3 | SQLLoad's reader, over SFTP. See [Files](/docs/sources/files/#files-on-an-sftp-server). |
 | Google Sheets | Tabs or A1 ranges, values typed by their cells | The Sheets API with a service-account key, into Arrow. See [Google Sheets](/docs/sources/google-sheets/). |
@@ -28,14 +28,14 @@ description: "What SQLLoad reads and writes, by which route, and how each is tes
 
 | Destination | Write strategies | How data arrives |
 |-------------|------------------|------------------|
-| Snowflake | `append`, `merge`, `delete_insert`, `replace` | Parquet staged on an external, user, table or named stage, then `COPY`; or Snowpipe Streaming, or `INSERT`, by `load_method`. Files under an external stage load with `COPY` directly. |
-| BigQuery (beta) | `append`, `merge`, `delete_insert`, `replace` | Arrow streamed through the Storage Write API into a staging table, then one query job per write; Parquet in GCS, on a table that excludes `_sqlload_source_row`, queried by BigQuery where it lies. See [BigQuery](/docs/targets/bigquery/). |
-| Databricks (beta) | `append`, `merge`, `delete_insert`, `replace` | Parquet in S3 copied where it lies through a Unity Catalog external location; everything else staged as Parquet in a volume, then `COPY INTO`; one statement per write. |
-| ClickHouse, one self-hosted server | `append`, `merge`, `delete_insert`, `replace` | Arrow over HTTP into a staging table, published by swapping in a whole table or whole partitions; Parquet in S3 read by ClickHouse with `s3()`. No clusters, replicated or distributed tables; ClickHouse Cloud is untested. See [ClickHouse](/docs/targets/clickhouse/). |
+| Snowflake | `append`, `merge`, `delete_insert`, `replace` | Parquet staged, then `COPY`; or Snowpipe Streaming, or `INSERT`, by `load_method`. Files under an external stage load with `COPY` directly. See [Snowflake](/docs/targets/snowflake/). |
+| BigQuery (beta) | `append`, `merge`, `delete_insert`, `replace` | Arrow streamed into a staging table, then one query job per write; Parquet in GCS queried where it lies. See [BigQuery](/docs/targets/bigquery/). |
+| Databricks (beta) | `append`, `merge`, `delete_insert`, `replace` | `COPY INTO` from Parquet in S3 where it lies, or staged as Parquet in a volume. See [Databricks](/docs/targets/databricks/). |
+| ClickHouse, one self-hosted server | `append`, `merge`, `delete_insert`, `replace` | Arrow into a staging table, swapped in by table or partition; Parquet in S3 read with `s3()`. No clusters, replicated or distributed tables; ClickHouse Cloud is untested. See [ClickHouse](/docs/targets/clickhouse/). |
 | Postgres | `append`, `merge`, `delete_insert`, `replace` | Binary `COPY` into a temporary staging table, then one transaction per commit. See [Postgres](/docs/targets/postgres/). |
-| DuckDB | `append`, `merge`, `delete_insert`, `replace` | Arrow appends; Parquet files read by DuckDB with `read_parquet`. |
-| MotherDuck (beta) | `append`, `merge`, `delete_insert`, `replace` | Batches inserted by a separate DuckDB 1.5 process (`sqlload[motherduck]`), as MotherDuck doesn't accept DuckDB 2.0 clients yet; Parquet in S3, and in GCS with an HMAC key, is read on MotherDuck's servers, other files by SQLLoad. See [MotherDuck](/docs/targets/motherduck/). |
-| Parquet or CSV files in S3 | `append`, `delete_insert`, `replace` | Parquet written by SQLLoad, zstd-compressed; or CSV: plain, gzip or zstd. |
+| DuckDB | `append`, `merge`, `delete_insert`, `replace` | Arrow appends; Parquet files read by DuckDB with `read_parquet`. See [DuckDB](/docs/targets/duckdb/). |
+| MotherDuck (beta) | `append`, `merge`, `delete_insert`, `replace` | Batches inserted by a separate DuckDB 1.5 process (`sqlload[motherduck]`); Parquet in S3, or in GCS with an HMAC key, read on MotherDuck's servers. See [MotherDuck](/docs/targets/motherduck/). |
+| Parquet or CSV files in S3 | `append`, `delete_insert`, `replace` | Parquet written by SQLLoad, zstd-compressed; or CSV: plain, gzip or zstd. See [Files](/docs/targets/files/). |
 | Parquet or CSV files in Google Cloud Storage | As for S3 | As for S3 |
 | Parquet or CSV files in a local folder | As for S3; `replace` swaps the folder in one rename | As for S3 |
 
@@ -56,14 +56,9 @@ description: "What SQLLoad reads and writes, by which route, and how each is tes
 | Google Sheets | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | Python | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 
-A MotherDuck target (beta) takes every source a DuckDB target
-takes, untested, through SQLLoad, except a files source's Parquet in S3, which MotherDuck's servers
-read themselves.
-
-A files source loads into a files target, read and rewritten
-by SQLLoad. `merge` isn't available for files sources or files
-targets. Google Sheets tables reach every target through the same Arrow path; the tests load
-them into DuckDB.
+A MotherDuck target (beta) takes every source a DuckDB target takes. Through SQLLoad these are
+untested, except a files source's Parquet in S3, which MotherDuck's servers read themselves. `merge` isn't available for files sources or files targets. Google Sheets tests load into
+DuckDB.
 
 ## Testing
 
@@ -72,22 +67,21 @@ them into DuckDB.
 | Postgres | Real Postgres in containers, as a source and as a target. `postgres_cdc` on Postgres 15, 16 and 17, plus live loads into DuckDB, Snowflake and Databricks. See [Postgres](/docs/targets/postgres/#tested). |
 | ClickHouse | Real ClickHouse 25.3, 25.8 and 26.10 in containers, with an S3-compatible store for the files it reads itself. See [ClickHouse](/docs/targets/clickhouse/#tested). |
 | DuckDB | Real, in process, as a source and a target. |
-| MotherDuck | Live against a MotherDuck account on DuckDB 1.5.6: every write strategy, an incremental load and rerun, a new column and every portable type. Offline, every change loads through the separate process into a stand-in for MotherDuck and compares with DuckDB. As a source, live and offline: tables, a query table, `where`, `exclude_columns` and a cursor merge into DuckDB. See [MotherDuck](/docs/targets/motherduck/#tested). |
+| MotherDuck | Live against a MotherDuck account on DuckDB 1.5.6, as a target and a source, and offline against a stand-in compared with DuckDB. See [MotherDuck](/docs/targets/motherduck/#tested). |
 | ODBC | psqlODBC against real Postgres in containers, into DuckDB, plus a live round from SQL Server and MySQL into Databricks. |
-| Databricks source | A fake Statement Execution API in tests (catalog discovery, result files in several chunks, an expired link fetched again, cursor reads, no token on downloads), plus a live round from a real SQL warehouse into DuckDB, Parquet files, Postgres and ClickHouse: tables, a view, a windowed query table, merges and every column shape. See [Databricks](/docs/sources/databricks/#tested). |
-| BigQuery source | A fake Storage Read API in tests (parallel streams, a broken stream resumed, cursor filters), and live loads from a sandbox project into DuckDB: tables, views, query tables, and integer, timestamp, text, `NUMERIC` and `BIGNUMERIC` cursors, plus a live round into Databricks, and live loads into BigQuery on the same connection (append by cursor, merge, a view replaced) whose tables match SQLLoad's reader row for row. |
+| Databricks source | A fake Statement Execution API, plus a live round from a real SQL warehouse into DuckDB, Parquet files, Postgres and ClickHouse. See [Databricks](/docs/sources/databricks/#tested). |
+| BigQuery source | A fake Storage Read API, plus live loads from a real project into DuckDB, Databricks and BigQuery on the same connection. |
 | S3 | A real S3-compatible store in containers; benchmarks against AWS S3. |
 | Local files | Real files in temporary folders. |
-| SFTP | OpenSSH's SFTP server in a container, into DuckDB: new and rewritten files, gzip CSV and Parquet, key and password sign-in, and unknown or changed host keys refused, plus a live round into Databricks. |
+| SFTP | OpenSSH's SFTP server in a container, into DuckDB, plus a live round into Databricks. |
 | Kafka | Redpanda in containers. The exporter into Databricks was tested live on all three routes (Zerobus Ingest, a volume and S3), with a restart mid-run. |
-| Google Sheets | A local fake Sheets API (OAuth, tabs and A1 ranges, refused tokens), plus a live smoke test on a real spreadsheet with generic contents. |
+| Google Sheets | A local fake Sheets API, plus a live smoke test on a real spreadsheet. |
 | Snowflake | A local fake for protocol and failure tests, plus live tests on a real Snowflake account. |
-| BigQuery | A local fake (OAuth, query jobs, table metadata, the Storage Write API) for protocol and failure tests, plus live tests on a real BigQuery project. See [BigQuery](/docs/targets/bigquery/#tested). |
-| Databricks | A local fake workspace (OAuth, statements, the volume) for protocol and failure tests, plus live tests of every pathway on a real SQL warehouse. See [Databricks](/docs/targets/databricks/#tested-live). |
+| BigQuery | A local fake for protocol and failure tests, plus live tests on a real BigQuery project. See [BigQuery](/docs/targets/bigquery/#tested). |
+| Databricks | A local fake workspace for protocol and failure tests, plus live tests of every pathway on a real SQL warehouse. See [Databricks](/docs/targets/databricks/#tested-live). |
 
 ## Platforms
 
 The `sqlload` and `sqlload-cli` packages are released for Linux (x86_64 and aarch64, glibc 2.28 or
-newer), macOS 11 or newer (arm64 and Intel x86_64) and Windows 10 or Windows Server 2019 or newer
-(x86_64). The `sqlload` package needs CPython 3.10 or newer. See
-[Install](/docs/install/).
+newer), macOS 11 or newer (arm64 and x86_64) and Windows 10 or Windows Server 2019 or newer
+(x86_64). The `sqlload` package needs CPython 3.10 or newer. See [Install](/docs/install/).
