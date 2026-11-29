@@ -38,35 +38,27 @@ write_strategy = "merge"
 unique_key = "{primary_key}"
 ```
 
-Python sources are declared in Python instead, in the folders `python_paths` lists. See
+Secrets come from the environment through `${ENV:NAME}`. Python sources are declared in Python, in
+the folders `python_paths` lists, and their tables' settings live in the decorator. See
 [Load from Python and HTTP APIs](/docs/guides/python/).
-
-Each setting has one home. Connections live in `sqlload.toml`, with secrets from the environment
-through `${ENV:NAME}`. A table's behaviour lives where its source is declared: `sqlload.toml` for
-Postgres and files sources, the decorator for Python ones.
 
 ## Plan, apply, load
 
 | Command | Does |
 |---------|------|
 | `sqlload plan` | Reads the sources' and destinations' catalogs and prints what `apply` and `load` would do. Changes nothing. |
-| `sqlload apply` | Creates or changes destination tables, as the plan shows. Never loads data. |
+| `sqlload apply` | Creates or changes destination tables, as the plan shows, such as to grant access before data arrives. Never loads data. |
 | `sqlload load` | Loads the selected tables. Creates any table that doesn't exist yet. |
 
-`apply` and `load` plan first. `apply` prints the plan, and `load` its closing line with any errors
-and warnings, so the output always shows what ran and why. One
-broken table doesn't stop the others. A table the plan lists under `Errors` is left out, and a
-table whose load fails gets a `failed` line. Every other table still loads, and the command exits
+`apply` and `load` plan first. One broken table doesn't stop the others: a table under `Errors` is
+left out, a table whose load fails gets a `failed` line, the rest still load, and the command exits
 1.
-
-Use `plan` in review, `apply` when you want tables in place before data arrives (to grant access,
-say), and `load` on a schedule.
 
 ## Selecting tables
 
 `plan`, `apply`, `load` and `contract` take selectors, positionally or with `--select`/`-s`, and
-`--exclude` to leave tables out. A selector is a source name, a destination table name, or a
-source's `schema.table`:
+`--exclude`. A selector is a source name, a destination table name, or a source's `schema.table`.
+With none, every table is selected:
 
 ```bash
 sqlload load app                    # every table of source app
@@ -75,13 +67,10 @@ sqlload load public.orders          # the same table, by its source name
 sqlload load app --exclude app__customers
 ```
 
-With no selector, every table is selected.
-
-A source's problems, such as a refused setting, a Postgres server it can't reach, or an invalid
-`include` pattern, fail only commands that select something from it. `sqlload load
-shop` still loads while another source's server is down; a bare `sqlload load` loads the rest,
-prints the problem under `Errors`, and exits 75, as running it again may get past an unreachable
-server. When the connection's settings read `${ENV:NAME}` variables, `fix` names them:
+A source's problem, such as a refused setting, an unreachable server or an invalid `include`
+pattern, fails only commands that select from it. A bare `sqlload load` loads the other sources,
+lists the problem under `Errors`, and exits 1, or 75 when every problem may pass on a rerun, such as
+an unreachable server. `fix` names the `${ENV:NAME}` variables the connection reads:
 
 ```console
 $ sqlload load
@@ -104,13 +93,12 @@ Destination tables are named from a template with `{source}`, `{schema}` and `{t
 | Python | `{source}__{table}` | `shop__orders` |
 | Files | `{source}` (a files source is one table) | `events` |
 
-Set `table_name` on the source, or `name` on one table, to change it. The table goes into the
-source's `destination_schema`, or the target's `loader_schema`.
+Set `table_name` on the source, or `name` on one table, to change it. Tables go into the source's
+`destination_schema`, else the target's `loader_schema`.
 
 ## Descriptions
 
-A table's description becomes the destination table's comment. Descriptions are optional: a table
-without one loads with no comment.
+A table's optional description becomes the destination table's comment.
 
 | Table | Description from |
 |-------|------------------|
@@ -120,7 +108,7 @@ without one loads with no comment.
 
 ## Columns SQLLoad adds
 
-Every loaded table gets columns that say where each row came from:
+Every loaded table gets columns that say where each row came from, after its own columns:
 
 | Column | On | Holds |
 |--------|----|-------|
@@ -128,34 +116,26 @@ Every loaded table gets columns that say where each row came from:
 | `_sqlload_loaded_at` | every table | When that load ran. |
 | `_sqlload_source_file` | files sources | The file the row came from. |
 | `_sqlload_source_version` | files sources | The file's version when it was loaded. |
-| `_sqlload_source_row` | files sources | The row's number in its file, from 1. BigQuery doesn't report a row's position in its file, so a BigQuery table that writes it has SQLLoad read the files; [exclude it](/docs/targets/bigquery/#parquet-in-google-cloud-storage) to have BigQuery load them itself. |
-| `_sqlload_source_row` | Google Sheets tables | The row's number in the sheet, as Google Sheets numbers it: a range starting at `A3` starts at 3, and a skipped empty row leaves a gap. Not on a table with a `transform`. |
+| `_sqlload_source_row` | files sources | The row's number in its file, from 1. On BigQuery it makes SQLLoad read the files; [exclude it](/docs/targets/bigquery/#parquet-in-google-cloud-storage) to let BigQuery load them. |
+| `_sqlload_source_row` | Google Sheets tables | The sheet's row number: a range from `A3` starts at 3, and a skipped empty row leaves a gap. Not with a `transform`. |
 
-They come after the table's own columns when SQLLoad creates the table. A Python table planned
-from its data is created at its first commit, with every column its rows brought by then, when its
-rows load through a staging table: `merge`, `delete_insert`, and an `append` with checks, logged
-state or child tables. An `append` written straight into the table, and a `replace`, create it at
-the first batch. A column first seen after the table exists, such as on a later page of a direct
-`append`, in a later `batch_size` window, after a commit of about 1 GB, or on a later run, is added
-after SQLLoad's columns: column order follows the order columns arrived in, and
-`sqlload load --reload` rebuilds the table with SQLLoad's columns last.
-
-`plan` lists them as `+ _sqlload_load_id, _loaded_at`. Files sources use `_sqlload_source_file`
-to load each file once under `append`. SQLLoad's own columns never count as differences in
-[`sqlload contract`](/docs/cli/contract/).
+A column that first appears after the table exists, such as on a later run, is added after
+SQLLoad's columns; `sqlload load --reload` rebuilds the table with SQLLoad's columns last. `plan`
+lists them as `+ _sqlload_load_id, _loaded_at`. Files sources use `_sqlload_source_file` to load
+each file once under `append`. [`sqlload contract`](/docs/cli/contract/) ignores them.
 
 ## Concurrency
 
-Tables load at the same time, up to `concurrency` in `sqlload.toml` or `--concurrency N`, 4 by
-default. One table's batches always commit one at a time.
+Up to `concurrency` tables (in `sqlload.toml`, or `--concurrency N`; 4 by default) load at once. One
+table's batches commit one at a time.
 
 ## What SQLLoad keeps
 
-Nothing outside your destination. There's no local state folder and no stored copy of the schema:
+Nothing outside your destination: no local state folder and no stored schema.
 
-- **Schema:** read from the live destination table each run, or from the columns you declare. See
+- **Schema:** read from the destination table each run, or from the columns you declare. See
   [Contracts](/docs/concepts/contracts/).
 - **Position:** the destination's maximum of the table's `cursor_column`. See
   [Cursors](/docs/concepts/cursors/).
-- **Logged state**, only for tables that opt in with `state = "logged"`: an append-only run log in
-  the destination. Deleting it is safe: the next run reads as a stateless one would.
+- **Logged state**, for tables with `state = "logged"`: an append-only run log in the destination.
+  Deleting it is safe; the next run reads as a stateless one would.

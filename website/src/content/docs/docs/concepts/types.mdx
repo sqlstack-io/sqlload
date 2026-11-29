@@ -3,9 +3,8 @@ title: "Types"
 description: "SQLLoad's portable column types, how each maps to Snowflake, Databricks, BigQuery, ClickHouse, Postgres, DuckDB and Parquet, and how source types are read."
 ---
 
-SQLLoad reasons about columns in a small set of portable types. You write them in `columns`, `plan`
-shows them next to each warehouse type, and one table can load into different warehouses with the
-same declarations.
+SQLLoad describes columns in a small set of portable types. You write them in `columns`, `plan`
+shows them next to each warehouse type, and the same declarations work for every destination.
 
 ```toml
 [sources.app.tables."public.orders"]
@@ -34,17 +33,14 @@ columns = { total = "decimal(18,2)", closes_at = "timestamp_tz" }
 | `native("...")` | passed through | passed through | passed through | passed through | passed through | passed through | not available |
 | `array(T)` ³ | `ARRAY` ¹ | `ARRAY<T>` | `ARRAY<T>` ¹ | `Array(T)` ¹ | `T[]` | `T[]` | `List(T)` |
 
-¹ Held with a loss, which `plan` notes: Snowflake stores `smallint` as a 38-digit integer and `uuid`
-as text; Databricks doesn't enforce `varchar` lengths, stores `time` and `uuid` as text, and keeps
-`timestamp_tz` as an instant without its offset; BigQuery stores `smallint` as a 64-bit integer,
-`uuid` as text, and `timestamp_tz` as a UTC instant without its offset; ClickHouse doesn't enforce
-`varchar` lengths, stores `time` and `json` as text, keeps `timestamp_tz` as a UTC instant without
-its offset, shows `timestamp_ntz` in the server's time zone, and holds dates and timestamps from
-1900 to 2299; Postgres keeps `timestamp_tz` as a UTC instant without its offset, and its `jsonb`
-keeps neither key order nor duplicate keys; DuckDB doesn't enforce `varchar` lengths, and stores
-`timestamp_tz` as a UTC instant without its offset.
+¹ Held with a loss, which `plan` notes. Besides what the table shows, `timestamp_tz` keeps its
+instant but not its offset; ClickHouse holds dates and timestamps from 1900 to 2299 (a date outside
+fails the load) and shows `timestamp_ntz` in the server's time zone; Postgres `jsonb` keeps neither
+key order nor duplicate keys. For ClickHouse's JSON type, pin `native("JSON")`.
 
-² `BIGNUMERIC(p,s)` for more than 29 digits before the point or a scale over 9.
+² `BIGNUMERIC(p,s)` for more than 29 digits before the point or a scale over 9. `decimal(p,p)` is
+created as `NUMERIC(p+1,p)`, as `NUMERIC` keeps a digit before the point, and reads back as
+`decimal(p+1,p)`.
 
 ³ See [Arrays](#arrays).
 
@@ -52,24 +48,18 @@ keeps neither key order nor duplicate keys; DuckDB doesn't enforce `varchar` len
 
 Every ClickHouse column is `Nullable`, such as `Nullable(Int64)`.
 
-`native("GEOGRAPHY")` passes a warehouse-only type through unchanged. SQLLoad doesn't widen or
-convert such columns. Files targets can't hold one: `plan` fails
-on a native type pinned in `columns` instead of the load failing. A files source's
-`partition_columns`, `path_columns` and `constant_columns` can't be native for any target, and
-`plan` refuses them too; neither can any source's
-`constant_columns`.
+`native("GEOGRAPHY")` passes a warehouse type through unchanged; SQLLoad doesn't widen or convert
+it. `plan` refuses a native type for a files target, for any source's `constant_columns`, and for a
+files source's `partition_columns` and `path_columns`.
 
 ## Arrays
 
-`array(T)` is a list of values of one portable type, such as
-`array(int)` or `array(decimal(10,2))`. `T` is one of `bool`, `smallint`, `int`, `float`,
-`decimal(p,s)`, `text`, `date`, `timestamp_tz`, `timestamp_ntz` or `uuid`. Arrays of arrays,
-`json` or other types are refused.
+`array(T)` is a list of one portable type, such as `array(int)` or `array(decimal(10,2))`. `T` is
+`bool`, `smallint`, `int`, `float`, `decimal(p,s)`, `text`, `date`, `timestamp_tz`,
+`timestamp_ntz` or `uuid`; anything else, including nested arrays, is refused.
 
-An array column is always one you pin in `columns`. Without a pin, lists still load as `json`.
-Pinning an array over a column that already holds `json` fails `plan` on every destination, as
-for any type the column can't hold. That includes a Snowflake
-`VARIANT` column; recreate it with `--reload`.
+You pin an array in `columns`; without a pin, lists load as `json`. Pinning an array over a column
+that already holds `json` (a Snowflake `VARIANT` too) fails `plan`; recreate it with `--reload`.
 
 ```toml
 [sources.app.tables."public.items"]
@@ -77,40 +67,26 @@ description = "Items, one row per item."
 columns = { tags = "array(text)", prices = "array(decimal(10,2))" }
 ```
 
-Each destination stores an array in its own array type:
-
 | Destination | Stored as | What it can't hold |
 |-------------|-----------|--------------------|
 | DuckDB, Postgres | `T[]` | Nothing; NULL arrays, empty arrays and NULL elements stay apart. |
 | Databricks | `ARRAY<T>` | Nothing. |
 | Parquet | `List(T)` | Nothing. |
-| ClickHouse | `Array(Nullable(T))` | NULL arrays: a NULL array loads as an empty one. |
-| BigQuery | `ARRAY<T>` | NULLs: a NULL array loads as an empty one, and a NULL element fails the load. `array(timestamp_tz)` is refused; use `array(timestamp_ntz)`. |
-| Snowflake | `ARRAY` | Typed elements: each one is a JSON value, so decimals, dates, timestamps and uuids are strings, such as `"1.50"`. |
+| ClickHouse | `Array(Nullable(T))` | NULL arrays: they load empty. |
+| BigQuery | `ARRAY<T>` | NULLs: a NULL array loads empty; a NULL element fails the load. `array(timestamp_tz)` is refused; use `array(timestamp_ntz)`. |
+| Snowflake | `ARRAY` | Typed elements: each is a JSON value, so decimals, dates, timestamps and uuids are strings, such as `"1.50"`. NaN and infinities fail the load; pin `array(text)`. |
 
-Arrays come from:
-
-- Postgres array columns, such as `bigint[]` or `numeric(10,2)[]`.
-- Parquet list columns, and JSON arrays in CSV and JSON files (as the JSON text of a CSV field).
-- Python lists, in dicts or in Arrow data.
-
-A value that doesn't convert to `T`, such as `"abc"` in an `array(int)`, fails the load rather than
-loading as NULL. Elements convert as a pinned column of `T` would, so an element that
-`T` can't hold exactly fails the load, naming it: `1.5` in an `array(int)`, or `1.239` in an
-`array(decimal(10,2))`, from JSON text, Python lists, Arrow lists or Parquet lists alike. A value that isn't a list or a JSON array fails. A list column of Python Arrow data (pyarrow, polars, pandas) pinned as an array
-converts as a Parquet list does, so NaN and infinities in an `array(float)` keep their values, and
-so do those in the lists of Python dicts. In Arrow lists that load as `json`, and in the
-Arrow batches of a table that mixes dicts and Arrow data, they load as NULL elements; a dict's list
-that loads as `json` fails the load instead, as JSON can't hold them (see
-[NaN and infinities](/docs/sources/python/#nan-and-infinities)). Into Snowflake, NaN and infinities
-in a pinned Parquet list fail the load, and so do those in a pinned Arrow list, and
-those from dicts. Partition columns, path and constant columns, and Postgres change capture don't take
-arrays.
+Postgres arrays, Parquet lists, JSON arrays (in JSON files or CSV fields) and Python lists can all
+be pinned as arrays. Each element converts as a pinned column of `T` would: one that doesn't fit
+exactly, such as `"abc"` or `1.5` in an `array(int)`, fails the load, naming it, and so does a
+value that isn't a list. For NaN and infinities from Python, see
+[NaN and infinities](/docs/sources/python/#nan-and-infinities). Partition, path and constant
+columns, and Postgres change capture, don't take arrays.
 
 ## Names SQLLoad accepts
 
 Type names are parsed strictly. An unknown or malformed name fails `plan` with the nearest valid
-one.
+one. These aliases mean the same everywhere:
 
 | Written | Means |
 |---------|-------|
@@ -119,52 +95,31 @@ one.
 | `string`, `varchar`, `character varying` | `text` |
 | `double`, `double precision` | `float` |
 | `numeric(p,s)` | `decimal(p,s)` |
-| `timestamp with time zone`, `timestamp without time zone`, `datetime` | `timestamp_tz`, `timestamp_ntz`, `timestamp_ntz` |
+| `timestamp with time zone` | `timestamp_tz` |
+| `timestamp without time zone`, `datetime` | `timestamp_ntz` |
 | `varbinary` | `binary` |
 
-Warehouse-specific names, such as Snowflake's `NUMBER` or `VARIANT` or Postgres's `jsonb`, are
-accepted only when every destination of the table is that warehouse.
+`decimal` needs a precision, such as `decimal(18,2)`; `decimal(10)` is `decimal(10,0)`.
+
+A warehouse's own names, such as Snowflake's `NUMBER` or Postgres's `jsonb`, work only when every
+destination of the table is that warehouse, and mean the portable type they hold: Snowflake's
+`NUMBER(38,0)` is `decimal(38,0)`, not `int`, and `ARRAY` is `json`. Declare arrays as `array(T)`,
+and ClickHouse and Parquet columns by their portable type, not `Nullable(...)` or an Arrow type.
 
 ### Names each warehouse reads its own way
 
-`TIMESTAMP` and BigQuery's `BIGNUMERIC(p,s)` mean different types in different warehouses. Such a
-name is accepted when every destination of the table reads it as the same type:
-
-| Written | Snowflake | Databricks | BigQuery | Postgres | DuckDB |
-|---------|-----------|------------|----------|----------|--------|
-| `timestamp`, `timestamp(n)` | refused ⁵ | `timestamp_tz` | `timestamp_tz` | `timestamp_ntz` | `timestamp_ntz` |
-| `bignumeric(p,s)`, `bignumeric(p)` | refused | refused | `decimal(p,s)`, p up to 38 | refused | refused |
-
-⁵ Snowflake's `TIMESTAMP` follows the account's `TIMESTAMP_TYPE_MAPPING`, so it has no fixed type.
-
-A `BIGNUMERIC` without a precision is BigQuery's `BIGNUMERIC(76.76,38)`, which has more digits than
-any `decimal`, so it is refused everywhere. On a table whose destinations disagree, the error names
-each one's reading:
+`timestamp` is `timestamp_tz` in BigQuery and Databricks and `timestamp_ntz` in Postgres and
+DuckDB; Snowflake (which follows the account's `TIMESTAMP_TYPE_MAPPING`) and other destinations
+refuse it. It works when all of a table's destinations read it alike; otherwise:
 
 ```text
 "TIMESTAMP" is timestamp_tz in BigQuery, but timestamp_ntz in DuckDB and Postgres; use "timestamp_tz" (with a time zone) or "timestamp_ntz" (without)
 ```
 
-### Declaring the types SQLLoad creates
+`bignumeric(p,s)` is `decimal(p,s)`, with p up to 38, for BigQuery only. A `BIGNUMERIC` without a
+precision has more digits than any `decimal`, so it is refused.
 
-The type SQLLoad creates in a warehouse, written as a column's declared type for a table loading
-only into that warehouse, reads back as the same portable type, apart from these:
-
-| Warehouse | Type | Created as | Reads back as | Why |
-|-----------|------|------------|---------------|-----|
-| Snowflake | `smallint`, `int` | `NUMBER(38,0)` | `decimal(38,0)` | Snowflake's integers are all `NUMBER(38,0)` |
-| Snowflake | `uuid` | `VARCHAR(36)` | `varchar(36)` | stored as text |
-| DuckDB, Databricks | `varchar(n)` | `VARCHAR`, `STRING` | `text` | the length isn't enforced |
-| Databricks | `time`, `uuid` | `STRING` | `text` | stored as text |
-| BigQuery | `smallint` | `INT64` | `int` | BigQuery's only integer is `INT64` |
-| BigQuery | `uuid` | `STRING` | `text` | stored as text |
-| BigQuery | `decimal(p,p)` | `NUMERIC(p+1,p)` | `decimal(p+1,p)` | `NUMERIC` keeps a digit before the point |
-
-SQLLoad creates each ClickHouse column as `Nullable(...)`, which a declaration doesn't take, and
-Parquet columns as Arrow types; declare the portable type for those. An array is declared as
-`array(T)` for every warehouse.
-
-Some names are rejected because they mean different things in different places:
+### Refused names
 
 | Name | Use instead |
 |------|-------------|
@@ -173,44 +128,37 @@ Some names are rejected because they mean different things in different places:
 | `tinyint` | `smallint` |
 | `char`, `character` | `text` or `varchar(n)` (they pad with spaces) |
 
-`decimal` needs a precision and a scale, such as `decimal(18,2)`.
-
 ## Postgres source types
 
 | Postgres | Portable type |
 |----------|---------------|
-| `boolean` | `bool` |
-| `smallint` | `smallint` |
+| `boolean`, `smallint`, `text`, `varchar(n)`, `date`, `time`, `uuid` | The same type |
 | `integer`, `bigint`, `oid` | `int` |
 | `real`, `double precision` | `float` |
 | `numeric(p,s)` | `decimal(p,s)` |
-| `numeric` without a precision | Pin a type, such as `decimal(38,10)` or `text`; `plan` asks for one. |
-| `text` | `text` |
-| `varchar(n)` | `varchar(n)` |
-| `date`, `time` | `date`, `time` |
+| `numeric` without a precision | None: `plan` asks you to pin one, such as `decimal(38,10)` or `text`. |
 | `timestamp`, `timestamptz` | `timestamp_ntz`, `timestamp_tz` |
 | `json`, `jsonb` | `json` |
-| `uuid` | `uuid` |
 | `bytea` | `binary` |
-| arrays | `json`; `array(T)` when pinned |
-| other types (enums, `interval`, network types, `timetz`, extension types) | `text` |
+| arrays | `json`, or `array(T)` when pinned |
+| others (enums, `interval`, network types, `timetz`, extensions) | `text` |
 
-Columns pinned in `columns` are read as the pinned type, when the source type can be read that way.
+A pinned column is read as its pinned type, when the source type can be read that way.
 
 ## Python and files
 
-Python values are typed as described in the [Python API](/docs/sources/python/#types);
-NaN and infinite floats in dicts keep their values, as Postgres and Parquet floats do (see
-[NaN and infinities](/docs/sources/python/#nan-and-infinities)). Parquet columns
+Python values are typed as the [Python API](/docs/sources/python/#types) describes. Parquet columns
 keep their Arrow types. CSV and JSON columns are inferred from a sample of records; pin any you
-want typed differently.
+want typed differently. On every source, a value a pinned `decimal(p,s)` or integer can't hold
+exactly, such as `12.345` in `decimal(10,2)`, fails the read, naming the column and value, rather
+than rounding.
 
 ### Loading every column as text
 
-`infer_types = false` on a source or table loads every column SQLLoad would infer as
-`text`. Use it for codes that are numeric in some rows and not in others, such as `1099999500115812`
-and `16ZN102RSC`, or that must keep their leading zeros. Columns pinned in `columns` keep their
-types:
+`infer_types = false` on a source or table loads every column SQLLoad would infer as `text`: from
+files other than Parquet, Google Sheets, and dict rows of Python tables and transforms. Use it
+for codes that are numeric in some rows and not others, such as `1099999500115812` and
+`16ZN102RSC`, or that must keep leading zeros. Pinned columns keep their types:
 
 ```toml
 [sources.products]
@@ -223,36 +171,24 @@ infer_types = false
 columns = { price = "decimal(18,2)", updated = "date" }
 ```
 
-Each value is the text a column pinned `text` gets: a CSV field exactly as written, the text a
-Google Sheets cell shows, a JSON number as written in the file, and a Python dict value as its text
-(`true`, `1.5`, a string as it is). Objects and lists stay `json`, so `flatten` and `unnest` work
-as usual, and the child tables `unnest` makes infer their columns. Files may disagree on a
-column's type, since every one loads as `text`.
-
-It applies to CSV, JSON, NDJSON, Excel and XML files, Google Sheets, and the dict rows of Python
-tables and transforms. Parquet files, Arrow tables and DataFrames, and database sources already
-carry declared types and keep them. `plan` says it on the table's `schema` line:
+Each value loads as written: a CSV field, a Google Sheets cell's shown text, a JSON number, a
+Python dict value such as `true` or `1.5`. Objects and lists stay `json`, so `flatten` and `unnest`
+work as usual (`unnest` child tables still infer). It applies to CSV, JSON, NDJSON, Excel and XML
+files, Google Sheets, and Python dict rows; Parquet, Arrow data and databases keep their types.
+`plan` shows it on the `schema` line:
 
 ```console
     ├── schema  every column text except columns pinned, objects and lists (infer_types = false)
 ```
 
-Turning it on for a table that exists changes its inferred columns to `text`, a type change that
-`plan` shows column by column and that runs as
-[`type_change_rebuild`](/docs/concepts/contracts/#changes-that-rebuild-a-table) allows. Values
-already loaded become their text in the warehouse, so `123` stays `123`; later loads keep a
-field's leading zeros.
-
-A value that a pinned `decimal(p,s)` or integer type can't hold exactly fails the read,
-naming the column and the value, on every source: `12.345` pinned `decimal(10,2)` and `1.5` pinned
-`int` fail rather than load as `12.35` and `1`. Pin a type that holds every value, such as a wider
-scale or `text`.
+On an existing table, the inferred columns change to `text` as
+[`type_change_rebuild`](/docs/concepts/contracts/#changes-that-rebuild-a-table) allows; values
+already loaded become their text.
 
 ## Parsing text into times
 
-A table's `parse` reads text columns as times, on every source: files, Google Sheets,
-databases, Python tables and `sl.http` jobs. Each column lists the formats its values may be in.
-Each value takes the first format that reads it.
+A table's `parse` reads text columns as times, on every source. Each column lists its formats;
+each value takes the first that reads it.
 
 ```toml
 [sources.orders]
@@ -264,79 +200,55 @@ description = "Orders, one file a month."
 write_strategy = "append"
 timezone = "Europe/Paris"
 
-[sources.orders.tables.orders]
-parse = { "Updated At" = { timestamp = ["iso", "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y"] }, due = { date = "%d.%m.%Y", on_error = "null" } }
+[sources.orders.tables.orders.parse]
+"Updated At".timestamp = [
+    "iso", "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y",
+]
+due = { date = "%d.%m.%Y", on_error = "null" }
 ```
-
-`plan` shows each parsed column, its formats in the order they're tried, and the zone that times
-without an offset are read in:
 
 ```text
 Loads (1)                                           sqlload load
 └── raw.orders                                      append
-    ├── source  files  ./drop/orders/  csv, compression by file name
-    ├── route   read csv into Arrow -> DuckDB takes Arrow
-    ├── columns 3, 1 named by snake_case: Updated At -> updated_at
+    …
     ├── parse   due         date from "%d.%m.%Y"; a value no format reads loads NULL
     │           updated_at  timestamp_tz from iso, "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y"; times without an offset in Europe/Paris (the source's timezone)
     …
 ```
 
-These rows load as the UTC instants below. Paris moved its clocks from 02:00 to 03:00 on
-29 March 2026:
-
-| `Updated At` in the file | `updated_at` |
-| --- | --- |
-| `2026-03-29T01:30:00` | `2026-03-29 00:30:00+00` |
-| `03/29/2026 03:30:00` | `2026-03-29 01:30:00+00` |
-| `03/29/2026 12:00` | `2026-03-29 10:00:00+00` |
-| `03/30/2026` | `2026-03-29 22:00:00+00` |
-| `2026-03-29T09:00:00Z` | `2026-03-29 09:00:00+00` |
-
-Each entry takes one of these:
-
 | Key | Meaning |
 | --- | --- |
-| `timestamp` | A format, or a list of formats tried in turn. The column loads as `timestamp_tz`, stored as UTC. |
-| `date` | A format, or a list of formats tried in turn. The column loads as `date`. |
+| `timestamp` | A format, or a list tried in turn. Loads as `timestamp_tz`, stored as UTC. |
+| `date` | A format, or a list tried in turn. Loads as `date`. |
 | `tz` | With `timestamp`: the IANA zone, such as `"Europe/Paris"`, of times without an offset. |
-| `on_error` | `"fail"` (default) or `"null"`: what a value that no format reads does. |
+| `on_error` | `"fail"` (default) or `"null"`: what a value no format reads does. |
 
-The whole entry may also be `"epoch_s"`, `"epoch_ms"` or `"epoch_us"`, such as
-`parse = { created = "epoch_ms" }`, for a number or numeric text counting from 1970-01-01 UTC.
+A format is one of:
 
-A format is one of these:
+- `"iso"`: ISO 8601, a date, then optionally `T` or a space and `HH:MM`, `HH:MM:SS` or
+  `HH:MM:SS.ffffff`, then optionally `Z` or an offset (`+01:00`, `+0100`, `+01`). Under `date`, it
+  reads `YYYY-MM-DD` only.
+- A strftime format, such as `"%m/%d/%Y %H:%M"`. Write a fraction of a second as `%.f`; Python's
+  `%f` is refused, and so is `%s` (write `"epoch_s"`). An offset is `%z`, or `%#z` to take `Z` too.
+- `"epoch_s"`, `"epoch_ms"` or `"epoch_us"`: a number or numeric text counting from 1970-01-01
+  UTC. It may be in a `timestamp` list or the whole entry, as in `parse = { created = "epoch_ms" }`.
 
-- `"iso"` reads ISO 8601 text: a date, then optionally a `T` or a space and `HH:MM`,
-  `HH:MM:SS` or `HH:MM:SS.ffffff`, then optionally `Z` or an offset such as `+01:00`, `+0100` or
-  `+01`. A date alone is midnight. Under `date`, `"iso"` reads `YYYY-MM-DD` only.
-- A strftime format, such as `"%m/%d/%Y %H:%M"`. A fraction of a second is `%.f`, as in
-  `"%H:%M:%S%.f"`. Python's `%f` is refused, and so is `%s`: write `"epoch_s"` for seconds since
-  the epoch. A format with an offset uses `%z`, or `%#z` to take `Z` too.
-- `"epoch_s"`, `"epoch_ms"` or `"epoch_us"`, in a `timestamp` list.
+A time without an offset is read in the column's `tz`, else the table's or source's `timezone`,
+else UTC; `plan` names which. Above, `2026-03-29T01:30:00` loads as `2026-03-29 00:30:00+00` and
+`03/30/2026` as `2026-03-29 22:00:00+00` (a date alone is midnight). A value with an offset keeps
+its instant, whatever `tz` says. A time the clocks skip, such as 02:30 in Paris on 29 March 2026,
+fails (or loads NULL with `on_error = "null"`); a time that happens twice takes the earlier
+instant.
 
-A time without an offset is read in the column's `tz`, else in the table's or source's `timezone`,
-else in UTC. `plan` names which one applies: `its tz`, `the table's timezone`,
-`the source's timezone`, or `the default, as neither tz nor timezone is set`. A value with an
-offset keeps its instant, whatever `tz` says. A date-only format gives midnight in the zone.
-
-Where the clocks change:
-
-- A time the clocks skip, such as 02:30 in Paris on 29 March 2026, doesn't convert. It fails, or
-  loads NULL with `on_error = "null"`.
-- A time that happens twice, when the clocks go back, takes the earlier instant.
-
-A value that no format reads fails the load, naming the row, the column and the value. In a files
-source, the row is named by its file and its row there:
+A value no format reads fails the load, naming the row, the column and the value:
 
 ```text
 failed  raw.orders  2026-03.csv: ./drop/orders/2026-03.csv row 3: column due holds "soon", which is not a date in the format "%d.%m.%Y"; fix the value, or set on_error = "null" in its parse to load NULL
 ```
 
-`parse` keys name a column by its loaded name or by its name in the source, as `columns` keys do.
-It runs after `transform`, `flatten`, [naming and `rename`](/docs/concepts/nested-data/#naming),
-on the columns as they load. `plan` fails on a key that names no column, on a column that is also
-pinned in `columns`, on a format it can't read, and on a zone that isn't an IANA zone:
+A `parse` key is a column's loaded or source name, as in `columns`. It applies after `transform`,
+`flatten`, [naming and `rename`](/docs/concepts/nested-data/#naming). `plan` refuses an unknown
+column, one also pinned in `columns`, an unreadable format, and a zone that isn't IANA:
 
 ```text
 Errors (3)
@@ -349,12 +261,10 @@ Errors (3)
 ```
 
 `parse` reads text, and numbers with an epoch format. A column the source already types as a date
-or a time without a zone, such as a Python `datetime`, fails the load; drop its `parse`. Text with
-an offset that a Python table or an `sl.http` job yields arrives as `timestamp_tz` already, and
-keeps its instant. Number formats such as `1,234.5` belong in a
+or time has nothing to parse: `plan` refuses it on a database source, and the load fails on a
+Python `datetime`. Drop its `parse`. Number formats such as `1,234.5` belong in a
 [transform](/docs/sources/files/#transforming-each-file).
 
-A Python table takes the same entries, as `@source.table(parse={...}, timezone="Europe/Paris")`.
-An `sl.http` job's [`sl.field(parse=...)`](/docs/sources/python/#fields) takes them for one field.
-
-A files table with `parse` is read by SQLLoad, never by the destination itself.
+A Python table takes the same entries as `@source.table(parse={...}, timezone="Europe/Paris")`; an
+`sl.http` job's [`sl.field(parse=...)`](/docs/sources/python/#fields) takes them for one field. A
+files table with `parse` is read by SQLLoad, never by the destination itself.

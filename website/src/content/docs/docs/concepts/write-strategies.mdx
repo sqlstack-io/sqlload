@@ -3,9 +3,8 @@ title: "Write strategies"
 description: "append, merge, delete_insert and replace: how each writes rows and what it needs."
 ---
 
-`write_strategy` says how a load writes rows into the destination table. Set it on a source, for
-all its tables, or per table; a table's own setting overrides its source's. Every table needs one:
-SQLLoad doesn't choose a strategy for you.
+`write_strategy` says how a load writes rows into the destination table. Set it on a source for all
+its tables, or on a table to override the source. Every table needs one.
 
 | Strategy | Writes | Needs |
 |----------|--------|-------|
@@ -13,9 +12,6 @@ SQLLoad doesn't choose a strategy for you.
 | `merge` | Updates rows whose `unique_key` matches, inserts the rest. | A `unique_key`: columns, or `"{primary_key}"`. |
 | `delete_insert` | Deletes the cursor range it read, or the rows holding a `replace_key` value it read, then inserts the rows. | A `cursor_column` or a `replace_key`, not both. |
 | `replace` | Builds a new table from the whole source, and swaps it in at the end. | No `cursor_column`. |
-
-A strategy set on a source covers every table it matches, including those `include` patterns
-find, so one source can mix full reloads with incremental tables:
 
 ```toml
 [sources.erp]
@@ -28,15 +24,9 @@ write_strategy = "replace"
 write_strategy = "merge"
 cursor_column = "updated_at"
 unique_key = ["company_no", "item_no"]
-
-[sources.erp.tables."pub.order_line"]
-write_strategy = "merge"
-cursor_column = "last_modified"
-unique_key = "{primary_key}"
 ```
 
-`plan` refuses a table that neither it nor its source gives a `write_strategy`, and a
-`merge` table without a `unique_key`, naming the table and the lines to add:
+`plan` refuses a table with no `write_strategy`, or a `merge` without a `unique_key`:
 
 ```console
 $ sqlload plan
@@ -52,21 +42,14 @@ Errors (1)
                 version
 ```
 
-`plan` shows each table's strategy next to its name, with its key or cursor, such as
-`merge (unique_key: order_id)`, `delete_insert (cursor: dt)` or
-`delete_insert (replace_key: le_version; NULLs in keys match)`. A key from `"{primary_key}"`
-shows where it came from, as in `merge (unique_key: order_no, line_no ← {primary_key})`.
+`plan` shows each table's strategy with its key or cursor, such as
+`merge (unique_key: order_no, line_no ← {primary_key})`.
 
 ## append
 
 Each run inserts what it reads. With a `cursor_column`, it reads strictly after the destination's
-maximum, so a run with no new rows inserts nothing. A row that arrives later with a value at or
-below the maximum is not picked up; when that can happen, use `delete_insert` (no key needed) or
-`merge` with a `lookback`. The first run reads from `cursor_start`, including it.
-
-`append_cursor_inclusive = true` reads from the maximum itself instead, as SQLBuild does by
-default. Each run then inserts the rows at the maximum again, and
-`plan` warns about it.
+maximum (the first run from `cursor_start`, inclusive), so a row arriving later at or below the
+maximum is never read. When that can happen, use `delete_insert` or `merge` with a `lookback`.
 
 ```toml
 [sources.app.tables."public.events"]
@@ -75,79 +58,41 @@ write_strategy = "append"
 cursor_column = "event_id"
 ```
 
-`append` refuses a date cursor: rows added later to the last day would be lost, or, read
-inclusively, the whole day would be inserted again on every run. Use `delete_insert`, which
-replaces the last day. A files source is exempt, since it skips the files it already loaded
-rather than reading after the cursor.
-
-`append` takes no `lookback`, which would insert the window again on every run. Use `merge` or
-`delete_insert` for that.
-
-A files source under `append` loads each file once, by `_sqlload_source_file`.
+- `append_cursor_inclusive = true` reads from the maximum itself, inserting its rows again on every
+  run. `plan` warns.
+- `append` refuses a date cursor, which would lose rows added later to the last day; use
+  `delete_insert`. Files sources are exempt.
+- `append` takes no `lookback`, which would insert the window again on every run.
+- A files source loads each file once.
 
 ## merge
 
-`merge` upserts on `unique_key`, which every `merge` table sets: a column or a list of columns,
+`merge` upserts on `unique_key`: a column, a list such as `["order_id", "line_no"]`, or
+`"{primary_key}"`, the primary key the source reports. Without a `cursor_column` it reads the
+whole table on every run.
 
-```toml
-unique_key = ["order_id", "line_no"]
-```
-
-or `"{primary_key}"`, the primary key the source reports for each table:
-
-```toml
-unique_key = "{primary_key}"
-```
-
-`"{primary_key}"` takes only the reported primary key, never a unique constraint, and stands for
-the whole key, so it can't be listed with other columns. A table whose source reports no primary
-key fails `plan`; for an ODBC source, the error names the keys the database's `INFORMATION_SCHEMA`
-lists, which shows a driver whose key lookup is wrong. Python, files and Google Sheets sources
-report no keys, so they refuse `"{primary_key}"`: name the columns. A table entry's columns
-override its source's `"{primary_key}"`. A table that doesn't merge ignores its source's `"{primary_key}"`, so one
-source can set it for its `merge` tables while others `replace` or `append`, with or without a key.
-
-With a `cursor_column`, `merge` reads from the destination's maximum (minus any `lookback`);
-without one, it reads the whole table each run.
-
-`merge` isn't available for files targets. A files source merges one file at a time; see
-[Merging files](/docs/sources/files/#merging-files).
+- `"{primary_key}"` takes only a reported primary key, never a unique constraint, and can't be
+  listed with other columns. A table without one fails `plan`. Python, files and Google Sheets
+  sources report none: name the columns.
+- A table that doesn't merge ignores its source's `"{primary_key}"`.
+- Files targets don't take `merge`. A files source merges one file at a time; see
+  [Merging files](/docs/sources/files/#merging-files).
 
 ### Repeated keys
 
-When the rows of one commit hold a `unique_key` value more than
-once, `merge` keeps one row for each value. The destination never gets the key twice, and the load
-never fails on the warehouse's own error about it.
+When one commit holds a `unique_key` value more than once, `merge` keeps one row for it. A NULL in
+a key column counts as a value.
 
-- Without `newest_by`, the row read last wins, and every row overwrites the table's row of its
-  key: the last one the source returned, or of files, the last row of the newest file holding it.
-- `newest_by = "updated_at"` names the column whose higher value is the newer version
-  of a row. Of a commit's rows sharing a key, the newest wins; a NULL loses to any value, and a tie
-  goes to the row read later. It also applies against the table: a row only overwrites the table's
-  row of its key when it isn't older, so older data arriving late, such as a file coming back or a
-  later `batch_size` window, never replaces newer data. A tie overwrites, any value overwrites a
-  NULL, and a NULL never overwrites a value. The load says how many keys it left alone, as in
-  `(12 older rows skipped: newest_by updated_at)`.
-- `newest_by = ["mod_date", "mod_time"]` compares in order, for sources that keep a change's date
-  and time in two columns: the first column decides, and the next breaks a tie. NULLs follow the
-  same rule in each column, two NULLs tying and moving on to the next.
-- `newest_by` columns can't be in the key, masked, JSON or an array, or repeated, and need a
-  `merge` table. A higher value is always newer, so `newest_by` takes no direction.
-- `plan` also refuses a `newest_by` column of a native type the target's documentation
-  says it can't order, or orders inconsistently: `ARRAY`, `STRUCT`, `GEOGRAPHY`, `JSON` and graph
-  types on BigQuery, `MAP`, `VARIANT` and `OBJECT` on Databricks, semi-structured `VARIANT`,
-  `OBJECT` and `ARRAY` on Snowflake, `Variant` and `Dynamic` on ClickHouse, and `json` and `xml` on
-  Postgres. Pin a portable type for it in `columns`, or name another column. A Python table's
-  `newest_by` column is checked once its rows give it a type, and at the latest when the last rows
-  are in.
-- A NULL in a key column counts as a value: rows whose keys hold the same values and
-  NULLs in the same columns are collapsed like any other repeat, by the same rule.
-- `on_duplicate_keys = "fail"` refuses a commit that repeats a key instead, naming the key's
-  columns and examples, before it writes the commit's rows. Commits before it stay. It
-  compares NULLs in the key too.
-- Set on a source, both apply to its `merge` tables only. A table that sets one of them drops the
-  other from its source, so a table can choose `"fail"` under a source's `newest_by`, or the
-  reverse.
+| Setting | Which row wins |
+|---------|----------------|
+| Default | The row read last; of files, the last row of the newest file holding it. |
+| `newest_by = "updated_at"` | The highest value; a NULL loses, and a tie goes to the row read later. |
+| `newest_by = ["mod_date", "mod_time"]` | Compared in order: the next column breaks a tie. |
+| `on_duplicate_keys = "fail"` | None: the commit fails before it writes, naming examples. Earlier commits stay. |
+
+`newest_by` also applies against the table: a row overwrites its key's row only when it isn't
+older, so late, older data never replaces newer data. A tie overwrites; a NULL never overwrites a
+value. The load reports what it left alone, as in `(12 older rows skipped: newest_by updated_at)`.
 
 ```toml
 [sources.app.tables."public.readings"]
@@ -156,34 +101,20 @@ unique_key = ["sensor_id"]
 newest_by = "read_at"
 ```
 
-The plan line names the rule when it isn't the default, as in
-`merge (unique_key: sensor_id; newest by read_at)`, `newest by mod_date, then mod_time`, or
-`merge (unique_key: sensor_id; repeated keys fail)`.
+- Higher `newest_by` values are newer. Its columns can't be key columns, masked, JSON, arrays or
+  repeated, or a native type the target can't order, such as a variant: pin a portable type in
+  `columns`.
+- Set on a source, `newest_by` and `on_duplicate_keys` apply to its `merge` tables only. A table that
+  sets one drops the other from its source.
 
 ### NULLs in keys
 
-`merge` matches a NULL in a key column with a NULL. A row keyed
-`("acme", "bolt", NULL)` on `unique_key = ["company", "item", "site"]` updates the row the table
-holds for that key, and a commit holding it twice keeps one, as [Repeated keys](#repeated-keys)
-says.
+`merge` matches a NULL in a key column with a NULL. A row keyed `("acme", "bolt", NULL)` on
+`unique_key = ["company", "item", "site"]` updates the table's row of that key, and `plan` shows
+`merge (unique_key: company, item, site; NULLs in keys match)`.
 
-Each target compares a key column that can be NULL its own way, and one the source declares
-`NOT NULL` with plain `=`:
-
-| Target | A key column that can be NULL |
-|--------|-------------------------------|
-| DuckDB, MotherDuck, Snowflake | `IS NOT DISTINCT FROM` |
-| BigQuery | `(a = b OR (a IS NULL AND b IS NULL))`, which BigQuery still runs as a hash join |
-| Databricks | `<=>` |
-| ClickHouse | the key's `IN` lists the column as `isNull(k), ifNull(k, <the type's default>)` |
-| Postgres | `ON CONFLICT` on a unique index created `NULLS NOT DISTINCT`; joins use `(a = b OR (a IS NULL AND b IS NULL))`, which can use an index on the key |
-
-`null_keys` chooses what a NULL in a key column does:
-
-- `"match"` (the default) matches it as above.
-- `"fail"` refuses a commit holding a NULL in a key column, naming the columns and example keys,
-  before it writes the commit's rows. Commits before it stay. Set on a source, it applies to its
-  `merge` tables only.
+`null_keys = "fail"` refuses a commit holding a NULL in a key column instead, before it writes;
+earlier commits stay. Set on a source, it applies to its `merge` tables only.
 
 ```toml
 [sources.erp.tables."pub.stock"]
@@ -192,27 +123,16 @@ unique_key = ["company", "item", "site"]
 null_keys = "fail"
 ```
 
-When a key column can be NULL, the plan line says so:
-`merge (unique_key: company, item, site; NULLs in keys match)`.
+`plan` refuses a `"{primary_key}"` key with a column that can be NULL, naming it, since such rows
+may be different rows: name the `unique_key` columns instead. This refuses most BigQuery tables.
 
-A key from `"{primary_key}"` must be `NOT NULL` in every column. A source that lets a key column
-hold NULLs (such as an ODBC driver that reports a unique index on a nullable column as the
-primary key) can hold several rows with a NULL there that are different rows, and matching
-NULLs would merge them into one. `plan` refuses such a table, naming the column; name the
-`unique_key` columns instead. This also refuses most BigQuery tables, whose primary keys are
-`NOT ENFORCED` and whose key columns are usually `NULLABLE`.
-
-On a [Postgres target](/docs/targets/postgres/#nulls-in-keys), matching NULLs needs Postgres 15
-or later.
+A [Postgres target](/docs/targets/postgres/#nulls-in-keys) needs Postgres 15 or later to match NULLs.
 
 #### Removing copies of a key
 
-A table, such as one another tool wrote, may already hold several copies of a row whose key has a
-NULL. They
-stay: the next load's row matches every copy and updates them all, so they hold the same values
-but are still separate rows. Remove them once, with `sqlload load app__stock --reload` (not on a
-Postgres target, which SQLLoad never rebuilds), or by deleting all but the copy from the newest
-load (`_sqlload_load_id` is a random id, so order by `_sqlload_loaded_at`). On DuckDB:
+A table another tool wrote may hold several copies of a key with a NULL; each load updates them
+all. Remove them once with `sqlload load app__stock --reload` (not on a
+Postgres target), or keep only the newest copy by `_sqlload_loaded_at`. On DuckDB:
 
 ```sql
 DELETE FROM raw.app__stock
@@ -230,47 +150,32 @@ WHERE rowid IN (
 );
 ```
 
-`PARTITION BY` puts NULLs together, so each key, NULLs included, keeps one row.
-
 ### Rows deleted at the source
 
-`deletes` makes a `merge` table drop or mark the rows whose key the source no
-longer holds. A merge alone never sees a deleted row: its key just stops arriving. Postgres,
-ODBC, Snowflake and BigQuery sources take it; files, Python and Google Sheets sources, which can't
-list every key, don't.
+A merge never sees a deleted row: its key just stops arriving. `deletes` makes a `merge` table mark
+or drop the rows whose key the source no longer holds.
 
 ```toml
 [sources.erp.tables."pub.stock_item"]
 write_strategy = "merge"
 cursor_column = "updated_at"
 unique_key = ["company_no", "item_no"]
-deletes = "soft"            # or "hard"; unset, rows are never marked
+deletes = "soft"            # or "hard"
 checks = { max_row_drop = "10%" }
 ```
 
-A plain `load` only merges. `sqlload load --sync-deletes` merges, then reads every key of the
-source table (from its `sql` query, when it has one) and marks the table's rows of the keys it
-didn't read. Your orchestrator decides how often to scan, such as a load every 15 minutes and a
-nightly `--sync-deletes`, so SQLLoad keeps no schedule.
+A plain `load` only merges. `sqlload load --sync-deletes` then reads every key of the source table
+(or its `sql` query) and marks the rows of keys it didn't read; run it as often as you need, such
+as nightly.
 
-- `soft` sets `_sqlload_deleted_at` to the time the scan started, the column
-  [`postgres_cdc`](/docs/sources/postgres-cdc/) sets. When a key comes back, the merge clears it.
-  The table gets the column when it first loads with `deletes = "soft"`.
-- `hard` removes the row.
-- Only rows loaded before the key read started are marked (`_sqlload_loaded_at` earlier than the
-  scan's start), so a row a concurrent load writes while the scan reads is never marked.
-- The scan marks at most `checks.max_row_drop` of the table's rows (those not already marked), or
-  5% without it. A scan that would mark more, as an empty view or a changed permission would,
-  fails the table and marks nothing.
-- `--sync-deletes` fails `plan` when none of the selected tables sets `deletes`.
-- A table with `unnest`, or one sharing its destination with other tables through
-  `constant_columns`, can't take `deletes`.
-- `deletes` and `deletes_from` load only into DuckDB, Postgres, Snowflake,
-  MotherDuck, BigQuery and Databricks, the targets their mark
-  statements have run on. `plan` refuses them on ClickHouse and files targets rather than run
-  untested statements.
-
-`plan` shows the cost on the table's line, and the result shows how many rows were marked:
+- `soft` sets `_sqlload_deleted_at` to when the scan started, and a merge clears it when the key
+  comes back. `hard` removes the row.
+- A scan marks at most `checks.max_row_drop` of the table, 5% by default. One that would mark more,
+  as an empty view or a changed permission would, fails the table and marks nothing.
+- Files, Python and Google Sheets sources can't list every key, so they don't take `deletes`.
+- `deletes` loads into DuckDB, MotherDuck, Postgres, Snowflake, BigQuery and Databricks, not
+  ClickHouse or files targets.
+- A table with `unnest`, or sharing its destination through `constant_columns`, can't take it.
 
 ```console
 $ sqlload plan -v --sync-deletes
@@ -284,8 +189,8 @@ loaded  raw.erp__stock_item  1,204 rows (key scan of 48,112 keys: 37 rows soft-d
 
 #### Deletes from a tombstone table
 
-A table too big to scan can take its deletes from a table where the source records them, such as
-one a trigger or the application writes each deleted key into, with the time:
+A table too big to scan can take its deletes from a source table that records each deleted key with
+the time, such as one a trigger writes:
 
 ```toml
 [sources.erp.tables."pub.stock_item"]
@@ -296,34 +201,9 @@ deletes = "soft"
 deletes_from = { table = "audit.deleted_items", cursor_column = "deleted_at" }
 ```
 
-- Every load, with no flag, loads the new tombstones into a table of their own beside the merged
-  one, `<table>__sqlload_deletes`: only the `unique_key` columns and `deleted_at`, read from where
-  the last load stopped, as for any `cursor_column`. It loads by `delete_insert`, so the
-  range a load reads again replaces its rows rather than repeating them. `plan` lists it like any
-  other table. It keeps every tombstone; trim it yourself if it grows too big.
-- The tombstone table loads first. Then, once the merge commits, the rows whose key a tombstone
-  holds, deleted at or after the row's own `cursor_column` (a coalesced one's first non-NULL
-  column), are marked as `deletes` says. A tombstone read in a run marks rows in that run.
-  `deletes = "soft"` sets `_sqlload_deleted_at` to the latest such tombstone's time.
-- A key deleted and then created again stays: its row's cursor is after the tombstone. A row
-  arriving late, after its tombstone loaded, is marked by the next load, as every tombstone is
-  checked each time. Marking again changes nothing.
-- A marked row the merge reads again, such as one at the cursor's maximum, is written by the merge
-  and marked again in the same load, with the same time. Between the two it shows as live: under
-  `deletes = "hard"` it is back in the table from the merge's commit until the mark's. This happens
-  only while the source still holds a row its own tombstone says is deleted, such as a late row.
-- Tombstones are read from the latest `deleted_at` already loaded. A tombstone that becomes
-  visible later with an earlier time, such as one written by a long transaction, is read only
-  with a `lookback` that reaches it:
-  `deletes_from = { table = "audit.deleted_items", cursor_column = "deleted_at", lookback = "1h" }`
-  reads the last hour again on every load. Set it longer than the source's longest transaction.
-- `plan` fails when `deleted_at` and the table's `cursor_column` don't compare
-  exactly: both must be timestamps with a time zone, both dates or timestamps without one, both
-  numbers, or both text.
-- The tombstone table must hold every `unique_key` column, under the same names; `plan` fails
-  otherwise. `deletes_from` needs `deletes` and a `cursor_column`, and the tombstone table can't
-  also be listed under `tables`. Under `deletes = "soft"` its `cursor_column` must be a timestamp;
-  `hard` takes any column that compares with the table's cursor, such as a sequence number.
+Every load first loads new tombstones into `<table>__sqlload_deletes`, by `delete_insert`. After the
+merge commits, it marks the rows whose key has a tombstone at or after the row's own cursor value,
+so a key deleted and created again stays. Every tombstone is checked on every load.
 
 ```console
 $ sqlload plan -v
@@ -336,16 +216,20 @@ $ sqlload load
 loaded  raw.erp__stock_item  1,204 rows (tombstones: 12 rows soft-deleted)  2.1s
 ```
 
-On a [`postgres_cdc`](/docs/sources/postgres-cdc/) source, `deletes` is how captured deletes are
-applied instead, `soft` by default.
+- A tombstone committed late with an earlier time, such as by a long transaction, is read only with
+  a `lookback` in `deletes_from` that reaches it, such as `lookback = "1h"`.
+- `deletes_from` needs `deletes` and a `cursor_column`. Under `soft`, `_sqlload_deleted_at` is the
+  latest matching tombstone's time.
+- The tombstone table must hold every `unique_key` column under the same names, and can't also be
+  listed under `tables`. Its copy keeps every tombstone: trim it yourself.
+- `deleted_at` must compare exactly with the table's `cursor_column`: both timestamps with a time
+  zone, both dates or timestamps without, both numbers, or both text. Under `soft`, a timestamp.
 
 ## delete_insert
 
-`delete_insert` replaces a cursor range: it deletes rows in the range it read, `[start, end)`, then
-inserts the rows. It needs a `cursor_column` and no key, so it suits tables without one, and
-`lookback` windows that re-read recent data. A row updated after it was loaded is loaded again
-beside its old version unless the old one is in the range, so set it only where rows don't change
-or a `lookback` covers their changes:
+`delete_insert` deletes the cursor range it read, `[start, end)`, then inserts the rows. It needs no
+key, so it suits keyless tables and `lookback` windows. A row updated after it loaded is loaded
+again beside its old version unless the old one is in the range.
 
 ```toml
 [sources.app.tables."public.page_views"]
@@ -355,19 +239,14 @@ cursor_column = "viewed_at"
 lookback = "2h"
 ```
 
-To replace a fixed window around today on every run, such as 7 days back to 7 days ahead, see
-[Reload a window](/docs/guides/reload-a-window/).
-
-On a files source partitioned by the cursor, it replaces whole partitions, and never splits one
-across commits. A file that changed since it loaded but whose partition lies below the range a load
-reads fails the table rather than being skipped; see
+To replace a fixed window around today, see [Reload a window](/docs/guides/reload-a-window/). On a
+files source partitioned by the cursor, it replaces whole partitions; see
 [Which files load](/docs/sources/files/#which-files-load).
 
 ### Replacing rows by a key
 
-`replace_key` names columns whose values `delete_insert` replaces whole. Each commit
-deletes every row holding a `replace_key` value that its rows hold, then inserts its rows, in one
-transaction. The key need not be unique: a value usually has many rows. Rows of other values stay.
+With `replace_key`, each commit deletes every row holding a key value its rows hold, then inserts
+its rows, in one transaction. Rows of other values stay.
 
 ```toml
 [sources.finance.tables."le"]
@@ -375,72 +254,43 @@ write_strategy = "delete_insert"
 replace_key = ["le_version"]
 ```
 
-A load of `LE-FY27-P01` with lines A and B, into a table holding P01 with lines A, B and C and
-P02, leaves P01 with A and B at the new amounts, and P02 as it was.
+Loading `LE-FY27-P01` with lines A and B, into a table holding P01 with lines A, B and C and P02,
+leaves P01 with A and B at the new amounts, and P02 as it was.
 
-- Without a `cursor_column`, a database or Python source reads every row on each run. A files
-  source reads only new or changed files; see
-  [Replacing rows by a key](/docs/sources/files/#replacing-rows-by-a-key).
-- A `cursor_column` is refused with `replace_key`: a run would read only the rows of a value inside
-  its cursor range, while its commit deletes every row of that value, so the rows outside the range
-  would be lost. Drop `cursor_column`, so each run reads the whole source, or use `merge`. A
-  `cursor_column` set on the source applies to its `replace_key` tables too, and is refused there:
-  set the cursor on each table that uses it instead.
-- A NULL in a `replace_key` column matches a NULL, as in [NULLs in keys](#nulls-in-keys).
-  `null_keys = "fail"` refuses a commit holding one instead.
-- `load --json` lists the values each table replaced in
-  [`replaced_keys`](/docs/cli/load/#results-as-json).
+- A database or Python source reads every row on each run. A files source reads only new or changed
+  files; see [Replacing rows by a key](/docs/sources/files/#replacing-rows-by-a-key).
+- A NULL in a `replace_key` column matches a NULL; `null_keys = "fail"` refuses one instead.
+- `load --json` lists the values replaced in [`replaced_keys`](/docs/cli/load/#results-as-json).
 
-`plan` refuses a table where `replace_key` doesn't apply, naming the fix:
+`plan` refuses `replace_key`:
 
-| Setting | Why it's refused |
-|---------|------------------|
-| `replace_key` with `merge`, `append` or `replace` | Only `delete_insert` deletes by it. |
-| A `replace_key` column the table doesn't load | It names no column of the table. |
-| `delete_insert` with neither `cursor_column` nor `replace_key` | It has nothing to replace. |
-| `replace_key` with a `cursor_column` | The cursor reads part of a value's rows, and the commit deletes all of them. |
-| `replace_key` on a files target | A files target replaces partition folders, not rows. |
-| `replace_key` with `unnest` | Child tables aren't replaced with their rows yet. |
-
-Each target deletes the rows of the staged keys its own way:
-
-| Target | The delete |
-|--------|------------|
-| DuckDB, MotherDuck, Snowflake, Postgres | `DELETE FROM t AS __target USING (SELECT DISTINCT key …) AS __source WHERE …`, then `INSERT`, in one transaction |
-| BigQuery, Databricks | One `MERGE` that inserts every staged row and deletes the rows matching each distinct staged key |
-| ClickHouse | The delta's partition publish displaces the rows whose key is in the delta |
+| With | Why |
+|------|-----|
+| A `cursor_column`, including one set on the source | The read returns part of a value's rows, and the commit deletes all of them. Drop the cursor, or use `merge`. |
+| A files target | It replaces partition folders. |
+| `unnest` | Child tables aren't replaced with their rows. |
 
 ## replace
 
-`replace` rebuilds the table from the whole source on every run. It writes a new table, about 1 GB
-at a time, and swaps it in once at the end, so readers see the old table until then.
+`replace` rebuilds the table from the whole source on every run, and swaps the new table in at the
+end, so readers see the old one until then.
 
 - A Python table that yields no rows into a table that has rows fails rather than emptying it. Set
-  `allow_empty=True` on the table or source when an empty result is real.
-- On a files target, the new files are written first and the older ones deleted after.
-- On a [Postgres target](/docs/targets/postgres/#write-strategies), the table is emptied and
-  refilled in one transaction instead, so it keeps its grants, indexes and dependent views.
+  `allow_empty=True` when an empty result is real.
+- A [Postgres target](/docs/targets/postgres/#write-strategies) empties and refills the table in one
+  transaction instead, keeping its grants, indexes and views.
 
 ## Reloading a table
 
-`--reload` rebuilds the selected tables from the whole source, with their current columns and
-types, whatever their strategy. On a terminal `load --reload` shows the plan and asks first;
-elsewhere it needs `--yes`:
-
-```console
-$ sqlload load --reload app__customers
-error: --reload rebuilds app__customers from the whole source, replacing what they hold; confirm it in a terminal, or add --yes
-```
-
-A `postgres_cdc` table is copied again with `--resnapshot` instead; `--reload` refuses it. See
-[Reloading](/docs/guides/postgres-cdc/#reloading). `--reload` is refused on
-[Postgres targets](/docs/targets/postgres/), which SQLLoad never drops or recreates.
+`--reload` rebuilds the selected tables from the whole source, whatever their strategy, after
+confirmation or with `--yes`. Postgres targets and `postgres_cdc` tables refuse it. See
+[Reloading](/docs/cli/load/#reloading).
 
 ## Several tenants in one table
 
-[`constant_columns`](/docs/configuration/#table-settings) gives
-every row of a table the same values, so one table can hold several sources' copies of the same
-data, such as one API pulled for each customer. Put the constant in the `unique_key`:
+[`constant_columns`](/docs/configuration/#table-settings) gives every row of a table the same values,
+so several sources can load into one table, such as one database per customer. Put the constant in
+the `unique_key`:
 
 ```toml
 [sources.acme]
@@ -464,35 +314,16 @@ unique_key = ["tenant_id", "order_id"]
 cursor_column = "updated_at"
 ```
 
-Both load into `orders`, and each tenant's merge only matches its own rows. Each tenant's cursor
-reads from the maximum of its own rows, `WHERE tenant_id = 'acme'`, so a tenant whose data is
-older than another's still loads it, and a tenant's first load reads from its `cursor_start`.
-Within one run, tables that share a destination load one at a time. Separate runs at the same
-time (one per tenant, for example) don't wait for each other, so run them one after another.
-Tables sharing a destination must differ in the value of at least one constant column, and a
-`merge` table in one that is in its `unique_key`. Their cursors are scoped only while they share
-it: adding a constant column to a table that already holds rows leaves those rows `NULL` in it, so
-the next run of a shared table starts from its `cursor_start` again. When a source can't be read
-(its database is down, say), SQLLoad can't tell which tables share with it, so every table with
-`constant_columns` reads its cursor within its own values for that run, and `plan` warns.
+Both load into `orders`. Each tenant's merge matches only its own rows, and its cursor reads from
+the maximum of its own rows.
 
-A value is a string (`text`), an integer, a float, a boolean, a TOML date or date and time, or
-`{ value = "7", type = "int" }` for any other type. A table entry's `constant_columns` replaces its
-source's, and `${ENV:NAME}` works in the values. The columns are added before `merge`, checks and
-`unique_key` see the rows, so they can be in either; they can't be the `cursor_column`.
-
-`plan` refuses, when tables with `constant_columns` share a destination table:
-
-- `replace` or `delete_insert` on any of them, and `--reload`, which would remove the other
-  tenants' rows;
-- a `merge` whose `unique_key` holds no constant column, which could overwrite them;
-- `state = "logged"`, whose position is kept per destination table.
-
-A source that already has a column of a constant's name, ignoring case, fails `plan`, naming it,
-before anything is written; exclude the source's column to load the constant instead. A Python
-table that yields such a field fails the same way. Files sources are the exception: a column in
-the files with the same name is replaced, as it always has been, and `plan` notes it. Files
-tenants sharing a destination need their files in distinct locations: which files are already
-loaded is read from the whole destination table. `postgres_cdc` sources refuse `constant_columns`.
+- Tables sharing a destination must differ in at least one constant column. `plan` refuses
+  `replace`, `delete_insert`, `--reload`, `deletes`, `state = "logged"`, and a `merge` whose
+  `unique_key` holds no constant column.
+- Separate runs into a shared table don't wait for each other: don't overlap them.
+- Rows loaded before a constant was added hold `NULL` in it, so the next run starts again from
+  `cursor_start`.
+- A constant can't be the `cursor_column`. Files tenants sharing a destination need their files in
+  distinct locations.
 
 See [Cursors](/docs/concepts/cursors/) for how a run decides what to read.

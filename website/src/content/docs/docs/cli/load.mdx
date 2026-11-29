@@ -230,7 +230,7 @@ time as well. How the pieces commit depends on the table:
   `batch_size`.
 - An `append` that stops between its pieces, even by a crash, leaves a marker; the next `load` of
   that table removes that load's rows before it loads, so it reads them again. See
-  [Unfinished appends](/docs/concepts/cursors/#unfinished-appends).
+  [Batches](/docs/concepts/cursors/#batches).
 
 SQLLoad turns DuckDB's automatic checkpoint off during a load, since one that runs out of memory
 leaves the database unusable. Instead it checkpoints after a piece as needed, and after each table
