@@ -4,56 +4,48 @@ description: "unique, not_null, min_rows and max_row_drop: checks on the rows a 
 ---
 
 A table's `checks` run on the rows a load has staged, before they reach the table. A failed check
-publishes none of the commit's rows.
+fails the table, and none of the commit's rows are published.
 
 ```toml
 [sources.app.tables."public.customers"]
 description = "Customers, one row per customer."
 write_strategy = "replace"
-checks = { unique = ["customer_id"], not_null = ["customer_id", "email"], min_rows = 1, max_row_drop = "20%" }
+
+[sources.app.tables."public.customers".checks]
+unique = ["customer_id"]
+not_null = ["customer_id", "email"]
+min_rows = 1
+max_row_drop = "20%"
 ```
 
 | Check | Passes when | Strategies |
 |-------|-------------|------------|
-| `unique` | No two rows share these columns' values. Rows with a NULL in them are skipped, as in SQL; add the columns to `not_null` to forbid NULLs too. | All |
+| `unique` | No two rows share these columns' values. Rows with a NULL in them are skipped; add the columns to `not_null` to forbid NULLs. | All |
 | `not_null` | None of these columns holds a NULL. | All |
 | `min_rows` | At least this many rows are loaded. | `replace` |
-| `max_row_drop` | The table loses at most this share of its rows, compared with what it holds now. A whole percentage from `"0%"` to `"100%"`. On a `merge` with `deletes` the most a key scan marks. | `replace`, `merge` with `deletes` |
-| `warn` | A list of the checks above that only log their failure, such as `warn = ["max_row_drop"]`. | |
+| `max_row_drop` | The table loses at most this whole percentage of its rows, from `"0%"` to `"100%"`. Not checked on the first load. | `replace`, and `merge` with [`deletes`](/docs/concepts/write-strategies/#rows-deleted-at-the-source), where it caps what a key scan marks (5% by default) |
+| `warn` | Lists checks above that only log their failure and publish anyway, such as `warn = ["max_row_drop"]`. It can name only checks the table sets. | |
 
 ## When a check fails
 
-A failed check fails the table with the counts, and up to five repeated keys for `unique`. The
-commit publishes none of its rows: the table keeps what it held, and the staging table is dropped.
-The table's error names each failed check:
+The table's error names each failed check, with counts, and up to five repeated keys for `unique`.
+The table keeps what it held:
 
 ```text
 checks.unique failed: 1 value of (customer_id) appears in more than one row, such as (2); nothing was published
 ```
 
-A check listed in `warn` logs its failure and publishes the rows anyway. `warn` can only name
-checks the table sets.
-
-## Batches
-
-Each commit is checked by itself. A load that commits batch by batch (`append`, `merge`,
-`delete_insert`) checks each batch, and a failing batch leaves the batches committed before it in
-place. The message then says how many rows earlier commits published.
-
-`min_rows` and `max_row_drop` describe the whole table, so only `replace`, which commits once,
-takes them. `plan` fails for them under another strategy, except `max_row_drop` on a `merge` with
-[`deletes`](/docs/concepts/write-strategies/#rows-deleted-at-the-source), where it limits what
-each key scan marks (5% when unset). `max_row_drop` has nothing to compare
-with on the first load, when the table doesn't exist yet.
+Each commit is checked by itself. Under `append`, `merge` and `delete_insert`, which commit batch
+by batch, a failing batch leaves the batches before it in place, and the message says how many rows
+they published. `min_rows` and `max_row_drop` describe the whole table, so `plan` refuses them
+under these strategies, except as above.
 
 ## Where checks apply
 
-- The columns the checks name must be loaded columns, matched ignoring case. `plan` fails for one
-  the table doesn't load.
-- A source can set `checks` for all its tables. A table's own `checks` replaces the source's whole
-  block, as other settings do.
-- [Python tables](/docs/sources/python/#settings) take the same setting, as `checks=`.
+- A source's `checks` apply to all its tables. A table's own `checks` replaces the whole block.
+- [Python tables](/docs/sources/python/#settings) take `checks=`.
+- Named columns must be loaded columns, matched ignoring case; `plan` fails otherwise.
 - Tables with checks always stage their rows. A files source the destination would read directly
-  goes through SQLLoad instead, which is slower, and `plan` warns about it.
+  goes through SQLLoad instead, which is slower, and `plan` warns.
 - [Files targets](/docs/targets/files/) and [`postgres_cdc`](/docs/sources/postgres-cdc/) sources
   take no checks.

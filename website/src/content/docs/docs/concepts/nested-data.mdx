@@ -3,8 +3,8 @@ title: "Nested data"
 description: "List fields as child tables with unnest, objects as columns with flatten: how child rows link to their parents, what each write strategy does with them, what unnest = \"all\" and flatten = \"all\" choose, and how names load."
 ---
 
-`unnest` turns list fields into child tables, the way dlt does. A
-field that isn't unnested stays a JSON column.
+`unnest` turns list fields into child tables, the way dlt does. A field that isn't unnested, or
+[flattened](#flattening-objects), stays a JSON column.
 
 ```toml
 [sources.orders.tables.orders]
@@ -13,159 +13,103 @@ unnest = ["items", "items.parts", "tags"]
 
 With this, `{"id": 1, "items": [{"sku": "a", "parts": [1, 2]}], "tags": ["x"]}` loads:
 
-- `orders`: `id`, without `items` and `tags`, and an id for each row in `_sqlload_row_id`.
-- `orders__items`: one row per item (`sku`), with `_sqlload_parent_id` (its order's row id),
-  `_sqlload_list_idx` (its place in the list, from 0) and its own `_sqlload_row_id`.
-- `orders__items__parts` and `orders__tags`: a list of scalars gives a `value` column. A list
-  inside a list gives its item a `list` field, a level further down.
+| Table | Columns |
+|-------|---------|
+| `orders` | `id` and `_sqlload_row_id`, without `items` and `tags` |
+| `orders__items` | `sku`, `_sqlload_parent_id` (its order's row id), `_sqlload_list_idx` (its place in the list, from 0) and its own `_sqlload_row_id` |
+| `orders__items__parts`, `orders__tags` | `value`, as each is a list of scalars, with the same link columns |
 
-Each child row also carries the load's `_sqlload_load_id` and `_sqlload_loaded_at`. A NULL, missing
-or empty list gives no child rows. Child tables take their columns from their rows, as a Python
-table does, and follow `on_schema_change` like any other table.
+A list inside a list gives its item a `list` field, a level down. Child rows also carry
+`_sqlload_load_id` and `_sqlload_loaded_at`. A NULL, missing or empty list gives no child rows.
+Child tables take their columns from their rows and follow `on_schema_change`.
 
 ## Settings
 
-Set in a table entry:
-
-- `unnest`: the dotted paths of the list fields, each with its parent's path also listed (`items`
-  before `items.parts`). Or `"all"`, described below.
-- `max_depth`: how many levels of child tables to make at most, 1000 by default. A list deeper than
-  that stays JSON in its parent. It limits [`flatten`](#flattening-objects) too.
-- `columns`: a child table's column is named by its dotted path, such as
-  `"items.sku" = "text"`, to pin its type. Under `contract = "enforced"`, each child table loads
-  only the columns named so, with its id and link columns, and leaves out the rest. These keys
-  aren't checked against the data, since a field may be missing from the first rows: a misspelled
-  one is ignored, and under `contract = "enforced"` the field it meant is left out.
-- `row_id` (also on a source): every table with `unnest` gives its rows an id, so it can't be
-  `false`.
+| Setting | Meaning |
+|---------|---------|
+| `unnest` | Dotted paths of list fields, each with its parent listed too (`items` before `items.parts`), or `"all"`. |
+| `max_depth` | The most levels of child tables, 1000 by default. A deeper list stays JSON in its parent. It limits `flatten` too. |
+| `columns` | Pins a child table's column by its dotted path, such as `"items.sku" = "text"`. Under `contract = "enforced"`, a child table loads only the columns pinned so, plus its id and link columns. These keys aren't checked against the data, so a misspelled one is ignored, and under `enforced` the field it meant is left out. |
+| `row_id` | Always on with `unnest`; `row_id = false` fails `plan`. |
 
 ## Write strategies
 
-- `append`: each run's child rows link to that run's rows.
-- `replace` and `--reload`: child tables are replaced with their parent. A child table no row
-  reaches any more is emptied.
-- `merge`: a row's id comes from its `unique_key`, so a merged row keeps its id and its items carry
-  it in `_sqlload_root_id`. At each commit, the merged rows' items are deleted from every child
-  table, then their new items are inserted. A row whose list shrank, emptied or went missing keeps
-  only what it holds now. When a commit repeats a key, only the kept row's items load (see
-  [Repeated keys](/docs/concepts/write-strategies/#repeated-keys)). A merged row
-  whose id didn't come from its key, as one dlt loaded with its `delete-insert` merge, also
-  loses the items its child rows tie to its old id in `_sqlload_root_id` (`_dlt_root_id`). Child
-  rows an `append` loaded hold no root id, so they stay when the table later switches to `merge`.
-- `delete_insert`: each row's items carry its id in `_sqlload_root_id`. Before a
-  commit deletes its window or partitions from the parent, the items of the rows it deletes leave
-  every child table, then the commit's new items are inserted. As under `merge`, a failure between
-  the two leaves those rows without items until a rerun loads the window again.
+| Strategy | Child tables |
+|----------|--------------|
+| `append` | Each run's child rows link to that run's rows. |
+| `replace`, `--reload` | Replaced with their parent. A child table no row reaches any more is emptied. |
+| `merge` | A row's id comes from its `unique_key`; its items carry it in `_sqlload_root_id`. Each commit replaces the merged rows' items, so a list that shrank or went missing keeps only what it holds now. With [repeated keys](/docs/concepts/write-strategies/#repeated-keys), only the kept row's items load. Items an `append` loaded have no root id and stay. |
+| `delete_insert` | Items carry their row's id in `_sqlload_root_id` and leave with the rows a commit deletes. |
 
-Child tables load into DuckDB, MotherDuck, Postgres, BigQuery, Snowflake, ClickHouse and
-Databricks targets. Databricks child
-tables are staged and copied in as their parent is; so far they are tested against a stand-in for
-the Databricks API, not a live warehouse.
-`state = "logged"` and `contract = "enforced"` tables write child tables. A logged
-table's child rows commit just before the commit that records its state. When that commit fails, a
-rerun reads from the state last recorded and loads those rows and their items again. Under
-`append` and `delete_insert`, whose row ids are random, the failed commit's child rows stay behind
-with a parent id no row holds, so a join on the parent id never shows them. Under `merge` a row's
-id comes from its key, so the rerun clears those items and loads them once.
+Child tables are written before their parent, after its `checks` pass. A load that fails between
+the two can leave child rows with no parent, or merged rows without items, until a rerun, so join
+child rows to their parent by `_sqlload_parent_id`.
 
-Files targets write child tables, each in a folder of its own beside its parent's
-(`orders__items/` beside `orders/`), under `append` and `replace` with the paths to unnest listed.
-The target's `path` names the folder by `{table}` and is not partitioned by the cursor. `"all"`,
-`merge` and `delete_insert` are refused on files targets. Each commit stores the child tables'
-files before its parent's, so a failure between the two leaves files whose parent rows are not
-there, which a join by `_sqlload_parent_id` leaves out.
+### Where child tables load
 
-`postgres_cdc` sources write child tables, except into files targets, from a `json` or
-`jsonb` column whose values are lists. Each row's id is the hash of its key (in a
-changelog, of the change's `_sqlload_lsn`, `_sqlload_seq` and key), in the snapshot as in the
-changes. Each captured insert or update replaces its row's items, and a delete removes them under
-`deletes = "hard"`; under soft deletes a deleted row keeps its items, as it keeps its row. An
-update that left a TOASTed list out, unchanged, keeps the row's items. A changelog's change rows
-each get their own items. A batch replayed after a stop before the slot confirmed it writes the
-same items again rather than more.
-
-ClickHouse has no transactions, so its child tables are published the way their parent is: by
-swapping in whole tables or whole partitions. Under `merge`, the merged rows' old items leave each
-child table in a partition publish of their own, and the new items are then added. Child tables
-are created with ClickHouse's default engine and no sorting key or partitions, whatever layout
-their parent sets, so each such publish rebuilds the whole child table.
-
-A commit's checks (`checks`, and `on_duplicate_keys = "fail"` under `merge`) run on the parent's
-rows before any child table is written, so a refused commit leaves the child tables as they were.
-Each commit then writes the child tables before their parent. If a load fails between the two, child
-tables can hold rows whose parent row was never committed, or under `merge`, a merged row's old
-items can be gone before its new ones land. A rerun loads those rows again and puts them right.
-Join child rows to their parent by `_sqlload_parent_id` rather than reading child tables on their
-own.
-
-On a files source, SQLLoad reads each file itself to split its rows, rather than having the
-warehouse read the files directly. Loads with `unnest` are slower than without it.
+- **Warehouses**: DuckDB, MotherDuck, Postgres, BigQuery, Snowflake, ClickHouse and Databricks
+  (Databricks tested against a stand-in for its API only). ClickHouse child tables have no sorting
+  key or partitions, so each publish rebuilds the whole child table.
+- **Files targets**: each child table in its own folder (`orders__items/` beside `orders/`), under
+  `append` or `replace` with listed paths. The `path` must use `{table}` and not the cursor.
+- **`postgres_cdc` sources**, except into files targets, unnest `json` and `jsonb` lists. An insert
+  or update replaces its row's items; a hard delete removes them. An update that leaves a TOASTed
+  list out keeps them.
+- **Files sources**: SQLLoad splits the rows itself, so loads with `unnest` are slower.
 
 ## unnest = "all"
 
-`unnest = "all"` unnests every list field, at every level down to `max_depth`:
+`unnest = "all"` unnests every list field, down to `max_depth`. Not on files targets.
 
-- A field becomes a child table when the values seen so far are lists, from the sampled files or a
-  Python table's first rows. An object stays a JSON column.
-- NULL, missing and empty values decide nothing. A field that held only those in what was sampled
-  isn't unnested until a list appears in it, and then gets its child table.
-- Once a field is a child table, a later value that is neither a list nor NULL fails the load,
-  naming the field. Its rows are never stored as JSON or dropped. To keep such a field as JSON, list
-  the paths to unnest without it.
-- A field with a child table from an earlier load stays one. A table counts as one only when it is
-  named `<table>__<field>` and has a parent-id column (`_sqlload_parent_id` or `_dlt_parent_id`,
-  whatever the `compat`), and is not another table's child table (`orders__notes__items` when a
-  table `orders__notes` holds no parent-id column). Other tables
-  named so, such as a plain `orders__notes` beside `orders`, are left as they are.
-- A list field first seen after a table's first load is a new child table, which
-  `on_schema_change` decides: `append_new_columns` creates it, `ignore` leaves its items out with a
-  warning, and `fail` stops the load.
+- A field becomes a child table when its values so far, from the sampled files or a Python table's
+  first rows, are lists. NULL, missing and empty values decide nothing. Objects stay JSON.
+- After that, a value that is neither a list nor NULL fails the load, naming the field. To keep a
+  field as JSON, list the paths instead.
+- A field with a child table from an earlier load (`<table>__<field>` with a parent-id column)
+  stays one.
+- A new list field follows `on_schema_change`: `ignore` leaves its items out with a warning.
 
 ## Flattening objects
 
-`flatten` loads an object's keys as columns of their own, named `<object>__<key>`. An object it
-doesn't flatten stays one JSON column (`VARIANT` on Snowflake). It works on every source whose rows
-hold objects: Python tables and their `sl.http` jobs, JSON and NDJSON files, and a files or Google
-Sheets table with a [`transform`](/docs/sources/files/#transforming-each-file), whose output it
-flattens. Any other source fails `plan`.
-
-`flatten` takes the same shape as `unnest`: dotted paths, or `"all"`.
+`flatten` loads an object's keys as columns named `<object>__<key>`. It takes dotted paths, or
+`"all"` for every object down to `max_depth`. An object it doesn't flatten stays one JSON column
+(`VARIANT` on Snowflake).
 
 ```toml
 [sources.orders.tables.orders]
 unnest  = ["items"]
-flatten = ["customer", "customer.address", "items.dimensions"]   # paths reach inside unnested items
+# paths reach inside unnested items
+flatten = ["customer", "customer.address", "items.dimensions"]
 ```
 
-- A path's parent must be flattened or unnested too (`customer` before `customer.address`).
-- `"all"` flattens every object at every level, down to `max_depth`. An object field that a later
-  load brings becomes new columns, which `on_schema_change` decides.
-- A path or name may use the source's spelling or the loaded one (`LineTotals` or `line_totals`).
-- A NULL or missing object leaves its columns NULL. Lists are never flattened; `unnest` makes them
-  child tables.
-- Flattened names keep the `parent__key` form, and then go through [`naming`](#naming)
-  (`customer__address__city`).
+- It works on Python tables and their `sl.http` jobs, JSON and NDJSON files, and the output of a
+  [`transform`](/docs/sources/files/#transforming-each-file). Any other source fails `plan`.
+- A path's parent must be flattened or unnested too. A path may use the source's spelling or the
+  loaded one (`LineTotals` or `line_totals`).
+- A NULL or missing object leaves its columns NULL. Lists are never flattened.
+- Names go through [`naming`](#naming) after joining (`customer__address__city`).
+- The load fails when a listed path holds a scalar or a list, or a key's column clashes with
+  another column.
+- Turning `flatten` on for a table that holds the object as JSON leaves that column NULL from then
+  on.
 
-Under `"all"`, `plan` lists each object it flattens, with its column count and first keys, and the
-nested columns it keeps as JSON. It warns once when an object looks like a map whose keys are data
-(more than 20 keys, or most of them holding a digit or not a plain name):
+Under `"all"`, `plan` lists each object it flattens (on a Python table, objects flatten at load)
+and warns when one looks like a map whose keys are data: more than 20 keys, or most holding a digit
+or not a plain name.
 
 ```text
     ├── flatten every object, 1000 levels down at most
     │           customer          → 3 columns (name, address__city, …)
-    │           customer.address  → 2 columns (city, zip)
     │           line_totals       → 3 columns (sku_14, sku_99, …)
     │           ⚠ an object whose keys are data adds a column per key on every load;
     │             keep it as one column with columns = { line_totals = "json" }
 ```
 
-A list of paths names its objects with no warning. On a Python table, `plan` can't see the rows, so
-it says the objects flatten as rows arrive at load.
-
 ### Keeping an object whole
 
-A map whose keys are data (`"line_totals": {"sku-14": 12.5}`) makes one column per key. Pin it as
-`json` to keep it, and everything under it, as one column:
+Pin such a map as `json` to keep it, and everything under it, as one column; `plan` shows
+`kept as JSON: line_totals`. A `mask`, or an `exclude_columns` or `allow_columns` name (not a
+pattern), on an object also keeps it whole.
 
 ```toml
 [sources.orders.tables.orders]
@@ -173,122 +117,96 @@ flatten = "all"
 columns = { line_totals = "json" }
 ```
 
-The pinned object leaves the list, and `plan` shows `kept as JSON: line_totals`. An object a `mask`,
-or an `exclude_columns` or `allow_columns` name (not a pattern) names is kept whole too, so the
-setting applies to all of it. Pinning a flattened object as any other type fails `plan`:
+`plan` fails on a listed path that is kept whole, on an `exclude_columns` or `allow_columns` pattern
+that matches an object but none of its columns, and on any other pin of a flattened object:
 
 ```console
 columns line_totals = "text": flatten replaces line_totals with its keys' columns; pin it "json" to keep it whole
 ```
 
-`plan` also fails on a listed path that a json pin, mask or name keeps whole, and on an
-`exclude_columns` or `allow_columns` pattern that matches an object but none of its columns. Under
-`"all"`, where a Python table's objects only show as it loads, such an `exclude_columns` pattern
-fails the load instead. The load also fails when a listed path holds a scalar or a list, or when a
-key's column is also a field of the rows or comes from another object.
-
-Turning `flatten` on for a table that already holds the object as a JSON column leaves that column
-NULL from then on, next to the new key columns.
-
 ## Naming
 
-Every table and column loads under a name the warehouse takes without quoting.
-`naming` chooses the case, `rename` names columns yourself, `on_duplicate_names` decides what
-happens when two columns end up with one name, and `compat` chooses the names of the columns a load
-adds. Each is set on a source or a table, and `naming` and `compat` also on the target; the closest
-one wins.
-
-Each column's name goes through these steps in turn: its source name, then `naming`, then `rename`,
-then `on_duplicate_names`. For a CSV file whose header is `Order ID,OrderDate,Qty,Qty,Unit Price`,
-with `rename = { "Order ID" = "order_ref" }`, `plan` shows:
+Every table and column loads under a name the warehouse takes without quoting. A column's name
+goes through `naming`, `rename`, then `on_duplicate_names`; `compat` names the columns a load adds.
+Set each on a source or table, `naming` and `compat` also on the target; the closest wins. For a
+CSV header `Order ID,OrderDate,Qty,Qty,Unit Price` with
+`rename = { "Order ID" = "order_ref" }`:
 
 ```console
 $ sqlload plan -v
 …
-Objects (1)                                         sqlload apply
 └── raw.erp                                         create table
     ├── order_ref  int     -> BIGINT
     ├── order_date text    -> VARCHAR
     ├── qty        int     -> BIGINT
     ├── qty_1      int     -> BIGINT
     ├── unit_price float   -> DOUBLE
-    └── + _sqlload_source_file, _source_version, _source_row, _load_id, _loaded_at
-
-Loads (1)                                           sqlload load
-└── raw.erp                                         append
-    ├── source  files  ./drop/  csv, compression by file name
-    ├── route   read csv into Arrow -> DuckDB takes Arrow
+…
     ├── columns 5, 3 named by snake_case: OrderDate -> order_date, Qty -> qty, ...
     ├── names   Order ID -> order_ref (rename)
     │           Qty (column 4) -> qty_1 (numbered)
 …
 ```
 
-The `columns` line counts the columns `naming` alone changed and shows the first few. The `names`
-lines list every column `rename` named or numbering numbered, since those names depend on the
-columns' order. `load` prints the same `names` lines under each table, and its
-[JSON result](/docs/cli/load/#results-as-json) gives them in each table's `names`.
+`load` prints the same `names` lines, and its [JSON result](/docs/cli/load/#results-as-json) gives
+them in each table's `names`.
 
 ### naming
 
-- `snake_case`, the default, names tables and columns as dlt's default `snake_case` naming does:
-  `Orders-V2` loads as `orders_v2`, `OrderID` as `order_id` and `Unit Price` as `unit_price`. A
-  name longer than the destination allows (63 characters on Postgres) is shortened with a tag, as
-  dlt shortens it.
-- `source` keeps the source's names, quoting them where the warehouse needs it. Table names made
-  from a `table_name` template are in lower case.
+| Value | Names |
+|-------|-------|
+| `snake_case` (default) | As dlt's default: `Orders-V2` → `orders_v2`, `OrderID` → `order_id`. A name too long for the destination (63 characters on Postgres) is shortened with a tag, as dlt does. |
+| `source` | The source's names, quoted where needed. Table names from a `table_name` template are lower case. |
 
-Settings may name a column either way (`unique_key = ["OrderID"]` or `["order_id"]`), and `plan`
-shows the loaded name, and so may `flatten` paths. Any other spelling, including another case
-(`orderid`), fails `plan`, which suggests the nearest column in both spellings: `unique_key column
-"orderid" is not a column of the table; did you mean OrderID (loads as order_id)?`.
-`exclude_columns`, `allow_columns` and `skip_tables_with_columns` match the source's own names: a
-Python table's fields as yielded (`accessToken`, or `api_secret__key` once flattened), before naming
-changes them. A Python table's `ctx.cursor_column` is the cursor's loaded name (`updated_at` for a
-field yielded as `UpdatedAt`). The target schema keeps the name it is given.
+Settings and `flatten` paths may name a column either way (`["OrderID"]` or `["order_id"]`). Any
+other spelling fails `plan`:
+
+```console
+unique_key column "orderid" is not a column of the table; did you mean OrderID (loads as order_id)?
+```
+
+`exclude_columns`, `allow_columns` and `skip_tables_with_columns` match source names (`accessToken`,
+or `api_secret__key` once flattened). A Python table's `ctx.cursor_column` is the loaded name. The
+target schema keeps the name it is given.
 
 ### rename
 
-`rename` is a map of source names to loaded names, or the name of a Python function:
-
-```toml
-[sources.erp.tables.orders]
-rename = { "Order ID" = "order_ref" }   # a map; a key is the source name or the snake_case one
-```
+`rename` is a map of source names (or their snake_case form) to loaded names, or the name of a
+Python function:
 
 ```toml
 python_paths = ["renames"]
 
 [sources.erp.tables.orders]
-rename = "erp_names"                    # a function registered with @sl.rename
+rename = "erp_names"            # or a map: { "Order ID" = "order_ref" }
 ```
 
 ```python
 import sqlload as sl
 
-@sl.rename                     # registered as "erp_names", the function's name
+# registered as "erp_names"; @sl.rename("erp") picks another name
+@sl.rename
 def erp_names(columns, ctx):
-    return {c.position: "qty_returned" for c in columns if c.source == "Qty" and c.position > 2}
+    return {
+        c.position: "qty_returned"
+        for c in columns
+        if c.source == "Qty" and c.position > 2
+    }
 ```
 
-- The function gets every column in order, each an `sl.Column` with its `position` (from 1), its
-  `source` name and its `default` name (after `naming`), and `ctx`, an `sl.RenameContext` with the
-  `source` and the `table`. It returns only the names it changes, keyed by position, so it can tell
-  two repeated headers apart. It runs once per table at `plan` and at `load`.
-- `@sl.rename("erp")` registers a function under another name. Functions are found on
-  `python_paths`, the same way Python sources are. A Python table may pass the function itself:
-  `@shop.table(rename=erp_names)`.
-- `plan` fails on a name no function has, listing the registered ones, and on a name two functions
-  have, naming both files:
+- The function gets each column as an `sl.Column` (`position` from 1, `source`, and `default`, the
+  name after `naming`) and `ctx` (`source`, `table`). It returns only the names it changes, by
+  position.
+- Functions are found on `python_paths`, or passed directly: `@shop.table(rename=erp_names)`. They
+  run only in the `sqlload` Python package's command (`uv tool install sqlload`), not the
+  standalone binary.
+- `plan` fails on a name no function or two functions have:
 
   ```console
   rename erp_names: 2 functions are registered as erp_names, in renames/erp.py (erp_names) and renames/other.py (other_names); give one another name with @sl.rename("...")
   ```
 
-- A function `rename` runs only in the `sqlload` Python package's command (`uv tool install
-  sqlload`); the standalone binary fails `plan` and asks for a map instead.
-- A rename that gives a column a name another column has fails `plan`, whatever
-  `on_duplicate_names` says:
+- A rename to another column's name fails `plan`, whatever `on_duplicate_names` says:
 
   ```console
   rename gives column "Qty" the name order_id, which column "Order ID" loads as too; give each a name of its own
@@ -296,51 +214,39 @@ def erp_names(columns, ctx):
 
 ### on_duplicate_names
 
-`on_duplicate_names` decides what happens when columns meet under one name, ignoring case: a
-header repeated in a file or sheet, or names that collide after `naming` (`OrderID` and
-`Order ID`).
+Decides what happens when columns meet under one name, ignoring case: a repeated header, or names
+that meet after `naming` (`OrderID` and `Order ID`).
 
-- `number`, the default, keeps the first column's name and numbers the others `_1`, `_2`, …,
-  skipping names the table already has: a header `qty, qty_1, qty` loads as `qty, qty_1, qty_2`.
-- `fail` stops the plan, naming the columns:
-
-  ```console
-  columns "OrderID" and "Order ID" both load as order_id; give them names of their own with rename, or set on_duplicate_names = "number"
-  ```
-
-The order of the numbers on a new table:
-
-- A repeated header is numbered by its place: the first `Qty` keeps `qty`, the next is `qty_1`.
-- Different source names are numbered in the order of their names, not their places, so files
-  that list the columns in another order load each into the same column. `Order ID` sorts before
-  `OrderID`, so `Order ID` keeps `order_id` and `OrderID` loads as `order_id_1`.
-
-Once a table exists, a number stays with the source name it was given to. The table's run log
-records them, for every kind of table, `state = "logged"` Python tables included. A later file that
-adds `ORDER_ID`, which sorts first, gets the next free number, `order_id_2`, and the other two keep
-their columns. A clash on a column the table has, when no load recorded which source name it holds,
-fails rather than number the columns afresh. When the source name a numbered column holds is gone
-and another one would take its column, `plan` fails rather than load other data into it:
+| Value | Effect |
+|-------|--------|
+| `number` (default) | The first keeps the name; the others get `_1`, `_2`, …, skipping names the table has: `qty, qty_1, qty` loads as `qty, qty_1, qty_2`. |
+| `fail` | `plan` fails, naming the columns. |
 
 ```console
-Errors (1)
-└── raw.orders
+columns "OrderID" and "Order ID" both load as order_id; give them names of their own with rename, or set on_duplicate_names = "number"
+```
+
+On a new table, a repeated header is numbered by its place, and different source names by
+sorting them, so files with columns in another order load the same way: `Order ID` keeps
+`order_id`, `OrderID` gets `order_id_1`.
+
+Once a table exists, its run log keeps each number with its source name, and a newcomer such as
+`ORDER_ID` takes the next free number. A clash on a column no load recorded fails. So does a
+numbered column whose source name is gone when another would take it:
+
+```console
     └── reason  orders: column order_id holds "Order ID" from earlier loads, which the source no longer has, and "ORDER_ID" would now load into it; give "ORDER_ID" a name of its own with rename, or rename it to order_id if it is the same column under a new name
 ```
 
-`--reload` rebuilds the table and numbers it afresh, and its record replaces the earlier ones.
-
-A Python table's fields are named as they arrive. A field that first shows in a later batch keeps
-clear of the names earlier batches gave, taking the next free number.
+`--reload` numbers the table afresh.
 
 ### compat
 
-`compat` chooses the names of the columns a load adds and of the child tables `unnest` makes.
-`sqlload`, the default, uses SQLLoad's own. `dlt` uses the ones dlt gives them, so tables a dlt
-pipeline loaded can carry on under SQLLoad. `compat` doesn't change the case of the source's
-names; `naming`'s default already matches dlt's.
+`compat` names the columns a load adds and the child tables `unnest` makes. `dlt` uses dlt's
+names, so tables a dlt pipeline loaded can carry on under SQLLoad. It doesn't change source names;
+`naming`'s default already matches dlt.
 
-| What it holds | `compat = "sqlload"` | `compat = "dlt"` |
+| What it holds | `compat = "sqlload"` (default) | `compat = "dlt"` |
 | --- | --- | --- |
 | The load that wrote the row | `_sqlload_load_id` | `_dlt_load_id` |
 | When that load started | `_sqlload_loaded_at` | `_sqlload_loaded_at` (dlt has none) |
@@ -349,28 +255,19 @@ names; `naming`'s default already matches dlt's.
 | A child row's place in its list, from 0 | `_sqlload_list_idx` | `_dlt_list_idx` |
 | A child row's root row, under `merge` | `_sqlload_root_id` | `_dlt_root_id` |
 
-Under `compat = "dlt"`, `plan` refuses `row_id = false`. Row ids are made as dlt makes them: random
-for a root row; under `merge`, a hash of the `unique_key`, as dlt's `upsert` merge gives it (its
-default `delete-insert` merge gives random ones); and for a child row a hash of its parent's id, its
-table and its place in the list, so a merged row's children keep their ids on every load. dlt's own
-tables (`_dlt_loads`, `_dlt_pipeline_state`, `_dlt_version`) are not written.
+Under `dlt`, `row_id = false` fails `plan`. Ids are made as dlt makes them, a merged row's from its
+`unique_key` as dlt's `upsert` merge does. dlt's own tables (`_dlt_loads`, `_dlt_pipeline_state`,
+`_dlt_version`) are not written.
 
-Where SQLLoad and dlt still differ under `compat = "dlt"`:
+Where SQLLoad still differs from dlt under `compat = "dlt"`:
 
-- Two columns whose names meet after `naming` (`OrderID` and `Order ID`) are numbered, as above;
-  dlt keeps the last value of a row it is given as a dictionary. Two keys of one child item that
-  meet still stop the load, naming both. Two tables of one source whose names meet (`order-items`
-  and `order_items`) stop the plan; give one its own `name`. A `postgres_cdc` source loads under
-  the same names too, its snapshot and change stream matching each column by the source's
-  spelling.
-
-- JSON and NDJSON files default to dlt's shape: `flatten = "all"` and, on a warehouse,
-  `unnest = "all"`. A table's own `flatten` or `unnest` replaces the default; `[]` turns it off. An object from a
-  Python table or a database's JSON column stays a JSON column unless its table sets
-  [`flatten`](#flattening-objects).
-  - A flattened object's keys are columns like any other: a key first seen after the sampled
-    rows fails the load, naming its column (`customer__vip`); pin it in `columns` to load it.
-- A field that is only NULL in the sampled rows is a text column, beside the `parent__key`
-  columns of its objects; dlt makes no column for it.
-- A field listed in `unnest` always goes to its child table, even when an XML element appears
-  only once; dlt keeps a single match as a column of the parent.
+- Columns whose names meet are numbered; dlt keeps the last value. Two keys of one child item that
+  meet stop the load, and two tables (`order-items`, `order_items`) stop the plan; give one its own
+  `name`.
+- JSON and NDJSON files default to `flatten = "all"` and, on a warehouse, `unnest = "all"`; a
+  table's own setting replaces it, and `[]` turns it off. A flattened key first seen after the
+  sampled rows fails the load, naming its column (`customer__vip`); pin it in `columns`.
+- Python tables and database JSON columns flatten only with `flatten`.
+- A field only NULL in the sampled rows is a text column; dlt makes none.
+- A field in `unnest` always goes to its child table, even when an XML element appears once; dlt
+  keeps a single match as a parent column.
