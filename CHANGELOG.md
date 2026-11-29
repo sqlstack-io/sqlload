@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.89.2](https://github.com/sqlstack-io/sqlload/compare/v0.89.1...v0.89.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **plan:** say batch windows as a count of days, hours or minutes ([#386](https://github.com/sqlstack-io/sqlload/issues/386)) ([514ed37](https://github.com/sqlstack-io/sqlload/commit/514ed3709be87de8593c38221b644712c932bf15))
+
+
+### Documentation
+
+* shorten the CLI, guide, Kafka and overview pages ([#385](https://github.com/sqlstack-io/sqlload/issues/385)) ([6f4d95f](https://github.com/sqlstack-io/sqlload/commit/6f4d95ffc8c46623cc31146a9da980f724fe3250))
+* shorten the concept pages and the sqlload.toml reference ([#383](https://github.com/sqlstack-io/sqlload/issues/383)) ([300cea9](https://github.com/sqlstack-io/sqlload/commit/300cea98be4433309e5dd2d5842e250de3c84d8f))
+* shorten the source and target pages ([#384](https://github.com/sqlstack-io/sqlload/issues/384)) ([9a443b0](https://github.com/sqlstack-io/sqlload/commit/9a443b0b6ed24d4fdadd2f64c447da6fe5636a06))
+* **website:** calmer homepage copy ([#381](https://github.com/sqlstack-io/sqlload/issues/381)) ([0fabeb0](https://github.com/sqlstack-io/sqlload/commit/0fabeb04daa2df7a44231a871d79c3da595cd923))
+* **website:** simpler dark social card ([#379](https://github.com/sqlstack-io/sqlload/issues/379)) ([3be4915](https://github.com/sqlstack-io/sqlload/commit/3be4915bd354b81b0442a7e62eef285bbce3dbf7))
+* **website:** version the homepage stylesheet link ([#382](https://github.com/sqlstack-io/sqlload/issues/382)) ([5af8ced](https://github.com/sqlstack-io/sqlload/commit/5af8ceda331a1c715ea9bf665bc13c10dfb338e9))
+
 ## [0.89.1](https://github.com/sqlstack-io/sqlload/compare/v0.89.0...v0.89.1) (2026-11-27)
 
 
