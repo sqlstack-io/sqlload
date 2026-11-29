@@ -22,7 +22,8 @@ which also has peak memory for every run and the commands to reproduce them.
 | Parquet in S3 into Snowflake, 100M rows | 134.4&nbsp;s | ingestr 182.3&nbsp;s | 1.36x |
 
 Wall time is the median of 5 runs, or of 3 at 100M rows. dlt was slower than both in every scenario
-it ran.
+it ran. The homepage charts are the `pg_snowflake` and 100M-row `files_snowflake`
+runs under [Into Snowflake](#into-snowflake).
 
 Into Snowflake from Parquet in S3, SQLLoad's default route for Parquet in S3 is warehouse-direct: Snowflake runs `COPY` on the files itself, so no row passes through SQLLoad, which is why it uses under a second of CPU and no disk. ingestr streams every row through its own process. Both ran on their defaults, so the comparison is fair, but the memory and CPU gap is a different route, not the same work done more cheaply. At 100M rows SQLLoad peaked at 54&nbsp;MiB of memory
 and used no disk; ingestr peaked at 3,836&nbsp;MiB and spilled 5.7&nbsp;GiB to its temporary folder,
@@ -104,13 +105,13 @@ files in S3 itself.
 
 `pg_snowflake`, 1,000,000 rows
 
-| Loader | Wall | CPU (user+sys) | Wall vs SQLLoad |
-|--------|-----:|---------------:|----------------:|
-| sqlload | 14.56&nbsp;s | 1.01&nbsp;s | 1.00x |
-| sqlload (external stage) | 15.57&nbsp;s | 1.06&nbsp;s | 1.07x |
-| dlt (pyarrow) | 31.02&nbsp;s | 5.56&nbsp;s | 2.13x |
-| dlt (connectorx) | 29.36&nbsp;s | 3.77&nbsp;s | 2.02x |
-| ingestr | 16.38&nbsp;s | 3.99&nbsp;s | 1.12x |
+| Loader | Wall | CPU (user+sys) | Peak memory | Wall vs SQLLoad |
+|--------|-----:|---------------:|------------:|----------------:|
+| sqlload | 14.56&nbsp;s | 1.01&nbsp;s | 131&nbsp;MiB | 1.00x |
+| sqlload (external stage) | 15.57&nbsp;s | 1.06&nbsp;s | 132&nbsp;MiB | 1.07x |
+| dlt (pyarrow) | 31.02&nbsp;s | 5.56&nbsp;s | 305&nbsp;MiB | 2.13x |
+| dlt (connectorx) | 29.36&nbsp;s | 3.77&nbsp;s | 341&nbsp;MiB | 2.02x |
+| ingestr | 16.38&nbsp;s | 3.99&nbsp;s | 495&nbsp;MiB | 1.12x |
 
 `pg_wide_snowflake`, 100,000 rows
 
@@ -138,6 +139,15 @@ files in S3 itself.
 |--------|-----:|---------------:|----------------:|
 | sqlload (direct) | 10.30&nbsp;s | 0.17&nbsp;s | 1.00x |
 | ingestr | 19.47&nbsp;s | 4.41&nbsp;s | 1.89x |
+
+`files_snowflake`, 100,000,000 rows of Parquet in S3, median of 3 runs on 18 November 2026
+
+| Loader | Wall | CPU (user+sys) | Peak memory | Peak disk | Wall vs SQLLoad |
+|--------|-----:|---------------:|------------:|----------:|----------------:|
+| sqlload (direct) | 134.41&nbsp;s | 0.84&nbsp;s | 54&nbsp;MiB | 0&nbsp;MiB | 1.00x |
+| ingestr | 182.32&nbsp;s | 161.97&nbsp;s | 3,836&nbsp;MiB | 5,801&nbsp;MiB | 1.36x |
+
+dlt wasn't run at 100M rows.
 
 ## Running them yourself
 

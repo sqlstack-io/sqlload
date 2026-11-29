@@ -298,6 +298,11 @@ pre {
 	letter-spacing: -0.015em;
 }
 
+/* Each phrase stays on one line, so the tagline wraps between them. */
+.tagline span {
+	white-space: nowrap;
+}
+
 .lede {
 	max-width: 62ch;
 	margin: 20px 0 0;
@@ -1194,10 +1199,6 @@ footer a {
 	font-family: var(--font-mono);
 	font-size: 12px;
 	white-space: nowrap;
-}
-
-.speed .caption {
-	margin-top: 20px;
 }
 
 @media (max-width: 880px) {
