@@ -1,13 +1,19 @@
+use std::time::Duration;
+
+use crate::adapters::contract::models::WriteMode;
+use crate::batch_plan::models::{WindowPlan, WindowStep};
+use crate::loader::_helpers::render::batch_line;
 use crate::loader::_helpers::table_plan::blocked_table;
 use crate::loader::main::render_plan::render_plan;
-use crate::loader::models::{ProjectPlan, PythonTable, SkippedTable};
+use crate::loader::models::{CommitRule, ProjectPlan, PythonTable, SkippedTable};
 use crate::loader::tests::helpers::{
     merge_failing_repeats, merge_newest, python_spec, replace_mode, streamed_route, unload_spec,
     unload_store,
 };
 use crate::loader::tests::test_types::{
-    ModedTable, MostWindowsTestCase, PlanLinesTestCase, UnloadStoreTestCase,
+    ModedTable, MostWindowsTestCase, PlanLinesTestCase, UnloadStoreTestCase, WindowLineTestCase,
 };
+use crate::project::models::BatchStep;
 
 #[test]
 fn given_tables_when_printing_the_plan_without_verbose_then_only_their_own_lines_show_grouped_by_source()
@@ -146,6 +152,60 @@ fn given_a_table_when_splitting_its_read_into_windows_then_an_unloaded_table_tak
                 .map(|spec| spec.most_windows())
                 .map_err(|_| "no spec"),
             test_case.expected_most,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_table_read_in_windows_when_printing_its_commits_line_then_the_window_reads_as_a_count_of_units()
+ {
+    let test_cases = [
+        WindowLineTestCase {
+            description: "days, with a space and a plural",
+            batch: BatchStep::Duration(Duration::from_secs(7 * 86_400)),
+            count: 11,
+            expected_line: "11 windows of 7 days, one commit each",
+        },
+        WindowLineTestCase {
+            description: "one day is singular",
+            batch: BatchStep::Duration(Duration::from_secs(86_400)),
+            count: 1,
+            expected_line: "1 window of 1 day, one commit each",
+        },
+        WindowLineTestCase {
+            description: "hours",
+            batch: BatchStep::Duration(Duration::from_secs(6 * 3_600)),
+            count: 4,
+            expected_line: "4 windows of 6 hours, one commit each",
+        },
+        WindowLineTestCase {
+            description: "an integer batch_size is a number of cursor units",
+            batch: BatchStep::Integer(50_000),
+            count: 4,
+            expected_line: "4 windows of 50000, one commit each",
+        },
+    ];
+    for test_case in test_cases {
+        let mut spec = python_spec("{}").expect("spec");
+        spec.batch = Some(test_case.batch);
+        let mut table = blocked_table(&spec, Vec::new());
+        table.mode = WriteMode::Merge {
+            unique_key: vec!["id".to_owned()],
+            dedupe: None,
+            not_null_keys: Vec::new(),
+        };
+        table.commits = CommitRule::Windows(WindowPlan {
+            start: "0".to_owned(),
+            end: "1".to_owned(),
+            step: WindowStep::Integer(1),
+            inclusive: true,
+            count: test_case.count,
+        });
+        assert_eq!(
+            batch_line(&table),
+            test_case.expected_line,
             "{}",
             test_case.description
         );

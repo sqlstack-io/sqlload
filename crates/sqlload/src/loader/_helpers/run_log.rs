@@ -1098,7 +1098,7 @@ pub(crate) async fn merge_ledger(
     };
     if !sql_adapter(spec.warehouse).merges_files() {
         return Ok(Err(format!(
-            "{} from a files source loads into DuckDB and Postgres targets so far, not {}; use append, or delete_insert on a partition cursor",
+            "{} from a files source loads only into DuckDB, MotherDuck and Postgres targets, not {}; use append, or delete_insert on a partition cursor",
             spec.strategy, spec.warehouse
         )));
     }

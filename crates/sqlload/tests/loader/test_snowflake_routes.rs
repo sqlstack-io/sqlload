@@ -499,7 +499,7 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             files: RouteFiles::Bucket,
             file_set: with_text,
             prepare: integration,
-            expected_error: "merge from a files source loads into DuckDB and Postgres targets so far, not Snowflake",
+            expected_error: "merge from a files source loads only into DuckDB, MotherDuck and Postgres targets, not Snowflake",
             expected_unsent: &["SHA2(", "MERGE INTO"],
             ..BASE
         },

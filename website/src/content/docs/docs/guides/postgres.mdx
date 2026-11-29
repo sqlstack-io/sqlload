@@ -133,7 +133,7 @@ $ sqlload plan -v app__page_views
 └── raw.app__page_views                             delete_insert (cursor: viewed_at)
     ├── source  postgres  app  public.page_views
     ├── reads   viewed_at >= 2026-10-01 00:00:00.000+00 (first run, from cursor_start)
-    ├── commits 7 windows of 7days, one commit each
+    ├── commits 7 windows of 7 days, one commit each
     ├── route   read as Arrow -> DuckDB takes Arrow
     └── note    windows are read in one REPEATABLE READ snapshot, held open on the source for the whole table load (mind idle_in_transaction_session_timeout and vacuum)
 …
