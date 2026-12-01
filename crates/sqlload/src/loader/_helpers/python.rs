@@ -40,9 +40,9 @@ use crate::loader::_helpers::publish::replaces_roots;
 use crate::loader::_helpers::publish::staged_columns;
 use crate::loader::_helpers::resolve::{KnownNames, host_rename, resolve_known};
 use crate::loader::_helpers::run_log::{log_empty_run, record_numbered, run_entry};
-use crate::loader::_helpers::specs::is_child_column;
 use crate::loader::_helpers::specs::null_cursor_problem;
 use crate::loader::_helpers::specs::python_missing;
+use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_parses};
 use crate::loader::_helpers::table_plan::append_problem;
 use crate::loader::_helpers::table_plan::change_lines;
 use crate::loader::_helpers::table_plan::replan_columns;
@@ -108,7 +108,6 @@ use crate::schema_plan::models::DesiredColumn;
 use crate::schema_plan::models::LiveColumn;
 use crate::schema_plan::models::SchemaPlan;
 use crate::schema_plan::models::TableAction;
-use crate::similar_names::main::close_name::close_name;
 use arrow_array::Array;
 use arrow_array::BooleanArray;
 use arrow_array::RecordBatch;
@@ -433,38 +432,39 @@ pub(crate) fn inferred_table(
     }
 }
 
-/// Why the declared `columns`, `mask` and `parse` keys do not match the data: a key that names no column but is close to one (a different case or a typo), or a masked column the data lacks while it has rows; masking must never miss the real column.
-pub(crate) fn declared_problems(spec: &TableSpec, data: &YieldedData<'_>) -> Vec<String> {
-    let names: Vec<&str> = data
-        .schema
-        .fields()
-        .iter()
+/// The declared columns of `load`'s table that no field of `data` is, which it creates as declared; or why its `columns`, `mask` and `parse` keys don't match the fields (see [`declared_fields`]), each named as it arrives and as it loads (`names`).
+fn declared_unseen(
+    load: &PythonLoad<'_>,
+    data: &YieldedData<'_>,
+    names: &NameMemo,
+) -> Result<Vec<String>, LoaderError> {
+    let spec = &load.table.spec;
+    let overrides = (load.project.sources.get(&spec.source_name))
+        .and_then(|source| source.tables.get(&spec.source_table.qualified_name()))
+        .cloned()
+        .unwrap_or_default();
+    let in_data: BTreeSet<&str> = (data.schema.fields().iter())
         .map(|field| field.name().as_str())
-        .filter(|name| !is_metadata(spec.compat, name))
         .collect();
-    let keys = spec
-        .pinned
-        .keys()
-        .filter(|key| !spec.masked.columns.contains_key(*key))
-        .map(|key| ("columns", key))
-        .chain(spec.masked.columns.keys().map(|key| ("mask", key)))
-        .chain(spec.parses.keys().map(|key| ("parse", key)));
-    let mut problems: Vec<String> = Vec::new();
-    for (setting, key) in keys {
-        if names.contains(&key.as_str()) {
-            continue;
-        }
-        match (close_name(key, names.iter().copied()), setting) {
-            (Some(close), _) => problems.push(format!(
-                "{setting} key {key} names no column of the data; did you mean {close}?"
-            )),
-            (None, "mask") if data.rows > 0 => {
-                problems.push(format!("mask {key} names no column of the data"));
-            }
-            (None, _) => {}
-        }
-    }
-    problems
+    let shown = |loaded: &str| in_data.contains(loaded);
+    let fields: Vec<(&str, &str, bool)> = (names.seen.iter())
+        .filter_map(|arrived| Some((arrived.as_str(), names.loaded.get(arrived)?.as_str())))
+        .filter(|(_, loaded)| !is_metadata(spec.compat, loaded))
+        .map(|(arrived, loaded)| (arrived, loaded, shown(loaded)))
+        .collect();
+    let planned: BTreeMap<String, String> = (spec.names.columns.iter())
+        .map(|column| (column.source.clone(), column.loaded.clone()))
+        .collect();
+    let named = declared_fields(&overrides, &fields, &planned, data.rows)
+        .map_err(|problems| LoaderError::Invalid(problems.join("; ")))?;
+    let seen: BTreeSet<&str> = (named.iter())
+        .filter_map(|key| Some(planned.get(key)?.as_str()))
+        .collect();
+    Ok((spec.python.iter())
+        .flat_map(|python| &python.declared)
+        .filter(|name| !seen.contains(name.as_str()))
+        .cloned()
+        .collect())
 }
 
 /// The live table's type of column `name`, if it has one.
@@ -925,8 +925,8 @@ impl PythonFeed {
         self.check_flattened(&batch)?;
         let batch = self.named(load, batch).await?;
         let zone = self.table.spec.timezone.map_or(Tz::UTC, |(zone, _)| zone);
-        let batch = parsed_batch(&batch, &self.table.spec.parses, zone, self.rows)
-            .map_err(LoaderError::Invalid)?;
+        let parses = loaded_parses(&self.table.spec, &self.names);
+        let batch = parsed_batch(&batch, &parses, zone, self.rows).map_err(LoaderError::Invalid)?;
         let merged = merge_schema(&self.merged, &batch.schema());
         self.rows += batch.num_rows() as u64;
         let chosen = match (&self.table.spec.unnest, &mut self.table.spec.python) {
@@ -1119,15 +1119,7 @@ async fn replan(
     destination: &Destination,
 ) -> Result<TablePlan, LoaderError> {
     let spec = &planned.spec;
-    let problems = declared_problems(spec, data);
-    if !problems.is_empty() {
-        return Err(LoaderError::Invalid(problems.join("; ")));
-    }
-    let declared = spec
-        .python
-        .as_ref()
-        .map(|python| python.declared.clone())
-        .unwrap_or_default();
+    let declared = declared_unseen(load, data, names)?;
     let table = inferred_table(
         (&load.table.spec.source_table, load.table.spec.compat),
         &declared,

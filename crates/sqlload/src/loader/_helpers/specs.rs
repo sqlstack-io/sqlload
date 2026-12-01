@@ -6,6 +6,7 @@ use arrow_schema::{DataType, Schema};
 use crate::adapters::contract::models::{TableName, WriteMode};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::bigquery_source::constants::BIGQUERY_SOURCE;
+use crate::column_parse::models::ColumnParse;
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::main::is_variant::is_variant;
 use crate::column_types::main::parse_type::parse_type;
@@ -17,7 +18,7 @@ use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::FileColumn;
 use crate::files_source::models::{FilesTable, PathValues, SourceFormat, StoredRead, TextChecks};
 use crate::load_naming::main::loaded_name::loaded_name;
-use crate::load_naming::models::{LoadedNames, NameRules, Naming};
+use crate::load_naming::models::{LoadedNames, NameMemo, NameRules, Naming};
 use crate::loader::_helpers::destination::read_as_text;
 use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
@@ -161,6 +162,83 @@ fn column_reference_problems(table: &SourceTable, overrides: &TableOverride) -> 
     keys.filter(|(_, key)| !names.contains(&key.as_str()))
         .map(|(setting, key)| unknown_column(setting, key, &names))
         .collect()
+}
+
+/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed (each as it arrives, as it loads, and whether the data has it typed yet): a key names a field when it is exactly either name. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (another case, a typo, or one `planned` would name as a field loads); and a mask naming none while there are `rows`, so masking never misses the real column.
+pub(crate) fn declared_fields(
+    overrides: &TableOverride,
+    fields: &[(&str, &str, bool)],
+    planned: &BTreeMap<String, String>,
+    rows: u64,
+) -> Result<BTreeSet<String>, Vec<String>> {
+    let own = |key: &&String| !is_child_column(key, overrides);
+    let keys = (overrides.columns.keys().filter(own))
+        .filter(|key| !overrides.mask.contains_key(*key))
+        .map(|key| ("columns", key))
+        .chain(overrides.mask.keys().filter(own).map(|key| ("mask", key)))
+        .chain(overrides.parse.keys().filter(own).map(|key| ("parse", key)));
+    let shown: Vec<&(&str, &str, bool)> = fields.iter().filter(|(_, _, typed)| *typed).collect();
+    let candidates: Vec<&str> = (shown.iter().map(|(_, loaded, _)| *loaded))
+        .chain(shown.iter().map(|(arrived, _, _)| *arrived))
+        .collect();
+    let (mut named, mut problems) = (BTreeSet::new(), Vec::new());
+    for (setting, key) in keys {
+        let matched: Vec<&(&str, &str, bool)> = (fields.iter())
+            .filter(|(arrived, loaded, _)| arrived == key || loaded == key)
+            .collect();
+        let typed = matched.iter().filter(|(_, _, typed)| *typed).count();
+        let close = close_name(key, candidates.iter().copied()).or_else(|| {
+            let loaded = planned.get(key)?.as_str();
+            candidates.contains(&loaded).then_some(loaded)
+        });
+        match (matched.len(), typed, close, setting) {
+            (2.., _, _, _) => problems.push(ambiguous_key(setting, key, &matched)),
+            (_, 1, _, _) => {
+                named.insert(key.clone());
+            }
+            (_, _, Some(close), _) => problems.push(format!(
+                "{setting} key {key} names no column of the data; did you mean {close}?"
+            )),
+            (_, _, None, "mask") if rows > 0 => {
+                problems.push(format!("mask {key} names no column of the data"));
+            }
+            _ => {}
+        }
+    }
+    match problems.is_empty() {
+        true => Ok(named),
+        false => Err(problems),
+    }
+}
+
+/// Why `setting`'s `key` can't load: it is a name of each of the `matched` fields (as they arrive and as they load).
+fn ambiguous_key(setting: &str, key: &str, matched: &[&(&str, &str, bool)]) -> String {
+    let columns: Vec<String> = (matched.iter())
+        .map(|(arrived, loaded, _)| format!("{arrived} (loads as {loaded})"))
+        .collect();
+    let others: Vec<&str> = (matched.iter())
+        .map(|(arrived, loaded, _)| match *arrived == key {
+            true => *loaded,
+            false => *arrived,
+        })
+        .collect();
+    format!(
+        "{setting} key {key} names more than one column: {}; write it as {} to name one, or tell them apart with rename",
+        columns.join(" and "),
+        others.join(" or ")
+    )
+}
+
+/// `spec`'s parses, each also keyed by the name its column loads as in the data so far (`names`), so a key written as a field's source name parses it from the first batch, which is parsed before the table is planned for the data, even when a `rename` function names the field.
+pub(crate) fn loaded_parses(spec: &TableSpec, names: &NameMemo) -> BTreeMap<String, ColumnParse> {
+    let mut parses = spec.parses.clone();
+    for column in &spec.names.columns {
+        let parse = spec.parses.get(&column.loaded);
+        if let (Some(parse), Some(loaded)) = (parse, names.loaded.get(&column.source)) {
+            parses.insert(loaded.clone(), parse.clone());
+        }
+    }
+    parses
 }
 
 /// A problem for each `parse` key naming a column a database's catalog already types as a date or a time, which holds no text to parse; files, Sheets and Python columns are typed from their values, and read as text where they are parsed.
