@@ -1037,10 +1037,10 @@ def test_given_a_rename_function_and_a_parse_key_by_source_name_when_loading_the
 	def erp(columns, ctx):
 	    return {c.position: "renamed" for c in columns if c.source == "at_T"}
 
-	shop.table(description='Test table.', write_strategy='append', rename='erp', parse={'at_T': {'date': '%Y-%m-%d'}})(rows)
+	shop.table(description='Test table.', write_strategy='append', rename='erp', parse={'at_T': {'date': '%d/%m/%Y'}})(rows)
 	"""
 	project = make_project(tmp_path, DUCKDB_PROJECT, tables)
-	give(project, "rows", [{"at_T": "2026-11-01"}])
+	give(project, "rows", [{"at_T": "01/11/2026"}])
 	load(project)
 	assert query(project, "SELECT renamed FROM RAW.shop__rows") == [(date(2026, 11, 1),)]
 

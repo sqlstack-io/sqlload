@@ -42,7 +42,7 @@ use crate::loader::_helpers::resolve::{KnownNames, host_rename, resolve_known};
 use crate::loader::_helpers::run_log::{log_empty_run, record_numbered, run_entry};
 use crate::loader::_helpers::specs::null_cursor_problem;
 use crate::loader::_helpers::specs::python_missing;
-use crate::loader::_helpers::specs::{declared_fields, is_child_column};
+use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_parses};
 use crate::loader::_helpers::table_plan::append_problem;
 use crate::loader::_helpers::table_plan::change_lines;
 use crate::loader::_helpers::table_plan::replan_columns;
@@ -925,8 +925,8 @@ impl PythonFeed {
         self.check_flattened(&batch)?;
         let batch = self.named(load, batch).await?;
         let zone = self.table.spec.timezone.map_or(Tz::UTC, |(zone, _)| zone);
-        let batch = parsed_batch(&batch, &self.table.spec.parses, zone, self.rows)
-            .map_err(LoaderError::Invalid)?;
+        let parses = loaded_parses(&self.table.spec, &self.names);
+        let batch = parsed_batch(&batch, &parses, zone, self.rows).map_err(LoaderError::Invalid)?;
         let merged = merge_schema(&self.merged, &batch.schema());
         self.rows += batch.num_rows() as u64;
         let chosen = match (&self.table.spec.unnest, &mut self.table.spec.python) {

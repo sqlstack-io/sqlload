@@ -6,6 +6,7 @@ use arrow_schema::{DataType, Schema};
 use crate::adapters::contract::models::{TableName, WriteMode};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::bigquery_source::constants::BIGQUERY_SOURCE;
+use crate::column_parse::models::ColumnParse;
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::main::is_variant::is_variant;
 use crate::column_types::main::parse_type::parse_type;
@@ -17,7 +18,7 @@ use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::FileColumn;
 use crate::files_source::models::{FilesTable, PathValues, SourceFormat, StoredRead, TextChecks};
 use crate::load_naming::main::loaded_name::loaded_name;
-use crate::load_naming::models::{LoadedNames, NameRules, Naming};
+use crate::load_naming::models::{LoadedNames, NameMemo, NameRules, Naming};
 use crate::loader::_helpers::destination::read_as_text;
 use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
@@ -226,6 +227,18 @@ fn ambiguous_key(setting: &str, key: &str, matched: &[&(&str, &str, bool)]) -> S
         columns.join(" and "),
         others.join(" or ")
     )
+}
+
+/// `spec`'s parses, each also keyed by the name its column loads as in the data so far (`names`), so a key written as a field's source name parses it from the first batch, which is parsed before the table is planned for the data, even when a `rename` function names the field.
+pub(crate) fn loaded_parses(spec: &TableSpec, names: &NameMemo) -> BTreeMap<String, ColumnParse> {
+    let mut parses = spec.parses.clone();
+    for column in &spec.names.columns {
+        let parse = spec.parses.get(&column.loaded);
+        if let (Some(parse), Some(loaded)) = (parse, names.loaded.get(&column.source)) {
+            parses.insert(loaded.clone(), parse.clone());
+        }
+    }
+    parses
 }
 
 /// A problem for each `parse` key naming a column a database's catalog already types as a date or a time, which holds no text to parse; files, Sheets and Python columns are typed from their values, and read as text where they are parsed.
