@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.90.0](https://github.com/sqlstack-io/sqlload/compare/v0.89.2...v0.90.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **python:** a Python table's columns, mask or parse key that is one field's source name and another field's loaded name fails the load instead of applying to the field of that source name. Write it as the other name of the field you mean, or tell the fields apart with rename. A key that is neither name of any field, such as Email for a field that arrives as email, fails with the nearest name instead of applying through naming's spelling of it.
+
+### Bug Fixes
+
+* **python:** match declared keys to a field by its source or loaded name, and fail when a key names two ([59329ca](https://github.com/sqlstack-io/sqlload/commit/59329ca78f37b484868afa9ca4dbcb70c529363c))
+
 ## [0.89.2](https://github.com/sqlstack-io/sqlload/compare/v0.89.1...v0.89.2) (2026-11-29)
 
 
