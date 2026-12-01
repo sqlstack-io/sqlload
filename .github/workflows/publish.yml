@@ -7,6 +7,11 @@ on:
         description: "Release tag to publish, for example v0.1.0"
         required: true
         type: string
+      maturin_fallback:
+        description: "Test the maturin fallback: make maturin-action's download fail, build every wheel and sdist with maturin from PyPI, and publish nothing"
+        required: false
+        type: boolean
+        default: false
   # A pull request changing how wheels are built builds and smoke-tests them all, and publishes
   # nothing.
   pull_request:
@@ -17,6 +22,7 @@ on:
       - .github/scripts/build_unixodbc.sh
       - .github/scripts/unixodbc_source.sh
       - .github/scripts/assert_sdist_sources.sh
+      - .github/scripts/maturin_from_pypi.sh
       - .github/scripts/assert_wheel_notices.sh
       - .github/scripts/smoke_odbc_wheel.py
       - .github/scripts/smoke_mysql_odbc_wheel.sh
@@ -36,6 +42,12 @@ concurrency:
 
 permissions:
   contents: read
+
+# The maturin every build uses. maturin-action downloads it from GitHub releases, which sometimes
+# fails (in the manylinux container, curl gets a short error body and tar rejects it); each build
+# then builds again with this version from PyPI (.github/scripts/maturin_from_pypi.sh).
+env:
+  MATURIN_VERSION: "1.16.0"
 
 jobs:
   release-tag:
@@ -116,6 +128,13 @@ jobs:
     # maturin-action passes SCCACHE_* into the manylinux container.
     env:
       SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      # The manylinux image the Linux wheels build in, and what runs in it before the build: the
+      # vendored OpenSSL build runs Perl's Configure, which needs modules the image leaves out, and
+      # unixODBC reads /etc, where distribution drivers register.
+      MANYLINUX: "2_28"
+      LINUX_BEFORE_SCRIPT: |
+        dnf install -y perl-IPC-Cmd perl-Time-Piece
+        bash "$GITHUB_WORKSPACE/.github/scripts/build_unixodbc.sh" /usr /etc /usr/lib64 "/usr/lib/$(uname -m)-linux-gnu/odbc:/usr/lib/$(uname -m)-linux-gnu:/usr/lib64/odbc:/usr/lib64"
     strategy:
       fail-fast: false
       matrix:
@@ -230,7 +249,9 @@ jobs:
             echo "::warning::sccache unavailable, building without it"
           fi
       - name: Build CLI wheel
+        id: cli-wheel
         if: contains(matrix.package.builds, 'cli')
+        continue-on-error: true
         uses: PyO3/maturin-action@v1
         env:
           CFLAGS: ${{ matrix.platform.arch_flags }}
@@ -241,16 +262,15 @@ jobs:
           # unixODBC into the Linux and macOS wheels; Windows uses odbc32.dll.
           args: --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
           target: ${{ matrix.platform.target }}
-          manylinux: "2_28"
+          manylinux: ${{ env.MANYLINUX }}
+          maturin-version: ${{ inputs.maturin_fallback && '0.0.0-forced-download-failure' || env.MATURIN_VERSION }}
           sccache: ${{ steps.sccache.outputs.usable == 'true' }}
           working-directory: packages/sqlload-cli
-          # The vendored OpenSSL build runs Perl's Configure, which needs modules the
-          # manylinux image leaves out. unixODBC reads /etc, where distribution drivers register.
-          before-script-linux: |
-            dnf install -y perl-IPC-Cmd perl-Time-Piece
-            bash "$GITHUB_WORKSPACE/.github/scripts/build_unixodbc.sh" /usr /etc /usr/lib64 "/usr/lib/$(uname -m)-linux-gnu/odbc:/usr/lib/$(uname -m)-linux-gnu:/usr/lib64/odbc:/usr/lib64"
+          before-script-linux: ${{ env.LINUX_BEFORE_SCRIPT }}
       - name: Build Python extension wheel
+        id: python-wheel
         if: contains(matrix.package.builds, 'python')
+        continue-on-error: true
         uses: PyO3/maturin-action@v1
         env:
           CFLAGS: ${{ matrix.platform.arch_flags }}
@@ -259,12 +279,38 @@ jobs:
           command: build
           args: --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
           target: ${{ matrix.platform.target }}
-          manylinux: "2_28"
+          manylinux: ${{ env.MANYLINUX }}
+          maturin-version: ${{ inputs.maturin_fallback && '0.0.0-forced-download-failure' || env.MATURIN_VERSION }}
           sccache: ${{ steps.sccache.outputs.usable == 'true' }}
           working-directory: packages/sqlload
-          before-script-linux: |
-            dnf install -y perl-IPC-Cmd perl-Time-Piece
-            bash "$GITHUB_WORKSPACE/.github/scripts/build_unixodbc.sh" /usr /etc /usr/lib64 "/usr/lib/$(uname -m)-linux-gnu/odbc:/usr/lib/$(uname -m)-linux-gnu:/usr/lib64/odbc:/usr/lib64"
+          before-script-linux: ${{ env.LINUX_BEFORE_SCRIPT }}
+      # The release tag's checkout may predate the fallback script, so it comes from this workflow's commit.
+      - name: Check out the maturin fallback
+        if: steps.cli-wheel.outcome == 'failure' || steps.python-wheel.outcome == 'failure'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .maturin-fallback
+          sparse-checkout: .github/scripts/maturin_from_pypi.sh
+          sparse-checkout-cone-mode: false
+      - name: Build CLI wheel with maturin from PyPI
+        if: steps.cli-wheel.outcome == 'failure'
+        shell: bash
+        working-directory: packages/sqlload-cli
+        env:
+          CFLAGS: ${{ matrix.platform.arch_flags }}
+          LDFLAGS: ${{ matrix.platform.arch_flags }}
+          TARGET: ${{ matrix.platform.target }}
+        run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" build --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
+      - name: Build Python extension wheel with maturin from PyPI
+        if: steps.python-wheel.outcome == 'failure'
+        shell: bash
+        working-directory: packages/sqlload
+        env:
+          CFLAGS: ${{ matrix.platform.arch_flags }}
+          LDFLAGS: ${{ matrix.platform.arch_flags }}
+          TARGET: ${{ matrix.platform.target }}
+        run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" build --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
       - name: Assert the CLI wheel's tag
         if: contains(matrix.package.builds, 'cli')
         shell: bash
@@ -401,17 +447,39 @@ jobs:
       - name: Fetch unixODBC's source for the sdists
         run: bash .github/scripts/unixodbc_source.sh packages/sqlload packages/sqlload-cli
       - name: Build Python extension sdist
+        id: python-sdist
+        continue-on-error: true
         uses: PyO3/maturin-action@v1
         with:
           command: sdist
           args: --out ../../dist
+          maturin-version: ${{ inputs.maturin_fallback && '0.0.0-forced-download-failure' || env.MATURIN_VERSION }}
           working-directory: packages/sqlload
       - name: Build native CLI sdist
+        id: cli-sdist
+        continue-on-error: true
         uses: PyO3/maturin-action@v1
         with:
           command: sdist
           args: --out ../../dist
+          maturin-version: ${{ inputs.maturin_fallback && '0.0.0-forced-download-failure' || env.MATURIN_VERSION }}
           working-directory: packages/sqlload-cli
+      - name: Check out the maturin fallback
+        if: steps.python-sdist.outcome == 'failure' || steps.cli-sdist.outcome == 'failure'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .maturin-fallback
+          sparse-checkout: .github/scripts/maturin_from_pypi.sh
+          sparse-checkout-cone-mode: false
+      - name: Build Python extension sdist with maturin from PyPI
+        if: steps.python-sdist.outcome == 'failure'
+        working-directory: packages/sqlload
+        run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" sdist --out ../../dist
+      - name: Build native CLI sdist with maturin from PyPI
+        if: steps.cli-sdist.outcome == 'failure'
+        working-directory: packages/sqlload-cli
+        run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" sdist --out ../../dist
       - name: Assert every sdist carries unixODBC's source, unchanged
         run: bash .github/scripts/assert_sdist_sources.sh dist
       - uses: actions/upload-artifact@v5
@@ -421,7 +489,7 @@ jobs:
 
   pypi:
     name: Publish to PyPI
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.maturin_fallback
     needs:
       - release-tag
       - wheels
@@ -477,7 +545,7 @@ jobs:
 
   crates:
     name: Publish to crates.io
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.maturin_fallback
     needs:
       - release-tag
       - wheels
