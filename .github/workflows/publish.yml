@@ -301,6 +301,9 @@ jobs:
           CFLAGS: ${{ matrix.platform.arch_flags }}
           LDFLAGS: ${{ matrix.platform.arch_flags }}
           TARGET: ${{ matrix.platform.target }}
+          # On a macOS host the action exports sccache to later steps once its download worked; the
+          # fallback builds without it, as sccache may be what failed.
+          RUSTC_WRAPPER: ""
         run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" build --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
       - name: Build Python extension wheel with maturin from PyPI
         if: steps.python-wheel.outcome == 'failure'
@@ -310,6 +313,9 @@ jobs:
           CFLAGS: ${{ matrix.platform.arch_flags }}
           LDFLAGS: ${{ matrix.platform.arch_flags }}
           TARGET: ${{ matrix.platform.target }}
+          # On a macOS host the action exports sccache to later steps once its download worked; the
+          # fallback builds without it, as sccache may be what failed.
+          RUSTC_WRAPPER: ""
         run: bash "$GITHUB_WORKSPACE/.maturin-fallback/.github/scripts/maturin_from_pypi.sh" build --release --out ../../dist --features odbc ${{ runner.os != 'Windows' && '--auditwheel=repair' || '' }}
       - name: Assert the CLI wheel's tag
         if: contains(matrix.package.builds, 'cli')
