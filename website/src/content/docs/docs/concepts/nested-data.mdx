@@ -165,6 +165,10 @@ other spelling fails `plan`:
 unique_key column "orderid" is not a column of the table; did you mean OrderID (loads as order_id)?
 ```
 
+A Python table's `columns`, `mask` and `parse` keys fail when one is the source name of one field
+and the loaded name of another (`Name` and `name` both arrive, and `name` loads as `name_1`). Write
+the key as the other name of the field you mean, or tell the fields apart with `rename`.
+
 `exclude_columns`, `allow_columns` and `skip_tables_with_columns` match source names (`accessToken`,
 or `api_secret__key` once flattened). A Python table's `ctx.cursor_column` is the loaded name. The
 target schema keeps the name it is given.

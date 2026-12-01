@@ -163,6 +163,65 @@ fn column_reference_problems(table: &SourceTable, overrides: &TableOverride) -> 
         .collect()
 }
 
+/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed, each as it arrives and as it loads: a key names a field when it is exactly either name. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (another case, a typo); and a mask naming none while there are `rows`, so masking never misses the real column.
+pub(crate) fn declared_fields(
+    overrides: &TableOverride,
+    fields: &[(&str, &str)],
+    rows: u64,
+) -> Result<BTreeSet<String>, Vec<String>> {
+    let own = |key: &&String| !is_child_column(key, overrides);
+    let keys = (overrides.columns.keys().filter(own))
+        .filter(|key| !overrides.mask.contains_key(*key))
+        .map(|key| ("columns", key))
+        .chain(overrides.mask.keys().filter(own).map(|key| ("mask", key)))
+        .chain(overrides.parse.keys().filter(own).map(|key| ("parse", key)));
+    let candidates: Vec<&str> = (fields.iter().map(|(_, loaded)| *loaded))
+        .chain(fields.iter().map(|(arrived, _)| *arrived))
+        .collect();
+    let (mut named, mut problems) = (BTreeSet::new(), Vec::new());
+    for (setting, key) in keys {
+        let matched: Vec<&(&str, &str)> = (fields.iter())
+            .filter(|(arrived, loaded)| arrived == key || loaded == key)
+            .collect();
+        let close = close_name(key, candidates.iter().copied());
+        match (matched.as_slice(), close, setting) {
+            ([_], _, _) => {
+                named.insert(key.clone());
+            }
+            ([_, _, ..], _, _) => problems.push(ambiguous_key(setting, key, &matched)),
+            ([], Some(close), _) => problems.push(format!(
+                "{setting} key {key} names no column of the data; did you mean {close}?"
+            )),
+            ([], None, "mask") if rows > 0 => {
+                problems.push(format!("mask {key} names no column of the data"));
+            }
+            ([], None, _) => {}
+        }
+    }
+    match problems.is_empty() {
+        true => Ok(named),
+        false => Err(problems),
+    }
+}
+
+/// Why `setting`'s `key` can't load: it is a name of each of the `matched` fields (as they arrive and as they load).
+fn ambiguous_key(setting: &str, key: &str, matched: &[&(&str, &str)]) -> String {
+    let columns: Vec<String> = (matched.iter())
+        .map(|(arrived, loaded)| format!("{arrived} (loads as {loaded})"))
+        .collect();
+    let others: Vec<&str> = (matched.iter())
+        .map(|(arrived, loaded)| match *arrived == key {
+            true => *loaded,
+            false => *arrived,
+        })
+        .collect();
+    format!(
+        "{setting} key {key} names more than one column: {}; write it as {} to name one, or tell them apart with rename",
+        columns.join(" and "),
+        others.join(" or ")
+    )
+}
+
 /// A problem for each `parse` key naming a column a database's catalog already types as a date or a time, which holds no text to parse; files, Sheets and Python columns are typed from their values, and read as text where they are parsed.
 fn typed_parse_problems(
     kind: SourceKind,

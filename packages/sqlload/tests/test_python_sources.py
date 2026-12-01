@@ -212,14 +212,6 @@ def test_given_a_reload_whose_fields_need_no_numbers_when_loading_again_then_the
 	assert query(project, 'SELECT order_id, order_id_1 FROM "RAW"."shop__rows" ORDER BY order_id') == [(7, 8), (9, 10)]
 
 
-def test_given_a_setting_naming_a_field_whose_name_another_field_loads_as_when_loading_then_it_applies_to_the_field_it_names(tmp_path: Path) -> None:
-	project = make_project(tmp_path, DUCKDB_PROJECT, "shop.table(description='Test table.', columns={'name': 'smallint'})(rows)\n")
-	give(project, "rows", [{"Name": "Ann", "name": 7}])
-	load(project)
-	assert query(project, 'SELECT name, name_1 FROM "RAW"."shop__rows"') == [("Ann", 7)]
-	assert query(project, "SELECT data_type FROM information_schema.columns WHERE table_name = 'shop__rows' AND column_name = 'name_1'") == [("SMALLINT",)]
-
-
 def test_given_a_rename_map_and_a_pin_on_a_child_tables_key_of_the_same_name_when_loading_then_the_pin_applies_to_the_child_column(tmp_path: Path) -> None:
 	project = make_project(tmp_path, DUCKDB_PROJECT, "shop.table(description='Test table.', unnest=['items'], rename={'SKU': 'product_code'}, columns={'items.SKU': 'smallint'})(rows)\n")
 	give(project, "rows", [{"id": 1, "SKU": 9, "items": [{"SKU": 5}]}])
@@ -998,6 +990,72 @@ def test_given_a_declared_key_the_data_does_not_have_when_loading_then_the_table
 	done = sqlload(project, "load")
 	assert done.returncode == 1
 	assert message in done.stdout + done.stderr, done.stderr
+	assert query(project, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'shop__rows'") == [(0,)]
+
+
+@pytest.mark.parametrize(
+	("settings", "rows", "expected"),
+	[
+		("columns={'x_p': 'double'}", [{"x_P": 1}], [("x_p", "DOUBLE")]),
+		("columns={'x_P': 'double'}", [{"x_P": 1}], [("x_p", "DOUBLE")]),
+		("parse={'at_T': {'date': '%Y-%m-%d'}}", [{"at_T": "2026-11-01"}], [("at_t", "DATE")]),
+		("parse={'at_t': {'date': '%Y-%m-%d'}}", [{"at_T": "2026-11-01"}], [("at_t", "DATE")]),
+		("rename={'x_P': 'renamed'}, columns={'renamed': 'double'}", [{"x_P": 1}], [("renamed", "DOUBLE")]),
+		("columns={'a_b_1': 'double'}", [{"a_B": "1", "a_b": 2}], [("a_b", "VARCHAR"), ("a_b_1", "DOUBLE")]),
+	],
+	ids=["loaded name", "source name", "parse by source name", "parse by loaded name", "renamed name", "numbered name"],
+)
+def test_given_a_declared_key_naming_a_column_by_its_source_or_loaded_name_when_loading_then_it_applies(
+	tmp_path: Path, settings: str, rows: list[dict[str, Any]], expected: list[tuple[str, str]]
+) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', write_strategy='append', {settings})(rows)\n")
+	give(project, "rows", rows)
+	load(project)
+	columns = query(project, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'shop__rows' AND column_name NOT LIKE '_sqlload%' ORDER BY ordinal_position")
+	assert columns == expected
+
+
+@pytest.mark.parametrize("key", ["x_P", "renamed"], ids=["source name", "renamed name"])
+def test_given_a_rename_function_and_a_declared_key_when_loading_then_only_the_renamed_column_is_created(tmp_path: Path, key: str) -> None:
+	tables = f"""
+	@sl.rename
+	def erp(columns, ctx):
+	    return {{c.position: "renamed" for c in columns if c.source == "x_P"}}
+
+	shop.table(description='Test table.', write_strategy='append', rename='erp', columns={{'{key}': 'double'}})(rows)
+	"""
+	project = make_project(tmp_path, DUCKDB_PROJECT, tables)
+	give(project, "rows", [{"x_P": 1}])
+	load(project)
+	columns = query(project, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'shop__rows' AND column_name NOT LIKE '_sqlload%'")
+	assert columns == [("renamed", "DOUBLE")]
+
+
+def test_given_a_mask_naming_a_column_by_its_loaded_name_when_loading_then_the_column_is_masked(tmp_path: Path) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, "shop.table(description='Test table.', write_strategy='append', mask={'e_mail': 'hash'})(rows)\n")
+	give(project, "rows", [{"id": 1, "E_Mail": "a@example.com"}])
+	load(project)
+	[(value,)] = query(project, "SELECT e_mail FROM RAW.shop__rows")
+	assert value != "a@example.com" and "@" not in value
+
+
+@pytest.mark.parametrize(
+	("settings", "rows", "message"),
+	[
+		("columns={'x_q': 'double'}", [{"x_P": 1}], "columns key x_q names no column of the data; did you mean x_p?"),
+		("columns={'a_b': 'double'}", [{"a_B": "1", "a_b": 2}], "columns key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename"),
+		("mask={'a_b': 'hash'}", [{"a_B": "1", "a_b": "2"}], "mask key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename"),
+	],
+	ids=["typo", "columns key of two columns", "mask key of two columns"],
+)
+def test_given_a_declared_key_naming_no_column_or_two_when_loading_then_the_table_fails(
+	tmp_path: Path, settings: str, rows: list[dict[str, Any]], message: str
+) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', write_strategy='append', {settings})(rows)\n")
+	give(project, "rows", rows)
+	done = sqlload(project, "load")
+	assert done.returncode == 1
+	assert message in done.stdout + done.stderr, done.stdout + done.stderr
 	assert query(project, "SELECT count(*) FROM information_schema.tables WHERE table_name = 'shop__rows'") == [(0,)]
 
 

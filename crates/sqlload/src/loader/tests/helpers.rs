@@ -13,9 +13,10 @@ use crate::files_source::models::{FilesEncoding, FilesRead, FilesTable, TextChec
 use crate::http::errors::ApiError;
 use crate::loader::_helpers::python::child_paths;
 use crate::loader::_helpers::python::{
-    YieldedData, declared_problems, inferred_table, python_tables, source_spelling,
+    YieldedData, inferred_table, python_tables, source_spelling,
 };
 use crate::loader::_helpers::resolve::resolve_tables;
+use crate::loader::_helpers::specs::declared_fields;
 use crate::loader::_helpers::table_plan::reader_offer;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform};
@@ -144,8 +145,8 @@ pub(crate) fn spelling(test_case: &SourceSpellingTestCase) -> Result<String, Str
     Ok(source_spelling(test_case.stored, &spec))
 }
 
-/// The spec of Python table `t` with `settings` (the host's JSON) and a description, loading into DuckDB.
-pub(crate) fn python_spec(settings: &str) -> Result<TableSpec, String> {
+/// A project of one Python source `s` whose table `t` has `settings` (the host's JSON) and a description, loading into DuckDB.
+fn python_project(settings: &str) -> Result<crate::project::models::ProjectConfig, String> {
     let mut settings: serde_json::Value =
         serde_json::from_str(settings).map_err(|error| error.to_string())?;
     settings["description"] = serde_json::Value::from("Table t.");
@@ -154,12 +155,17 @@ pub(crate) fn python_spec(settings: &str) -> Result<TableSpec, String> {
     );
     let python: Vec<PythonSource> =
         serde_json::from_str(&sources).map_err(|error| error.to_string())?;
-    let project = parse_python_project(
+    parse_python_project(
         "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n",
         &|_| None,
         (&python, std::collections::BTreeMap::new()),
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())
+}
+
+/// The spec of Python table `t` with `settings` (the host's JSON) and a description, loading into DuckDB.
+pub(crate) fn python_spec(settings: &str) -> Result<TableSpec, String> {
+    let project = python_project(settings)?;
     let source = &project.sources["s"];
     let resolved = resolve_tables(&project, "s", &python_tables(source));
     resolved
@@ -169,23 +175,17 @@ pub(crate) fn python_spec(settings: &str) -> Result<TableSpec, String> {
         .ok_or_else(|| format!("no spec: {:?}", resolved.problems))
 }
 
-/// The problems of the declared keys against data with `columns` (all text) and `rows`.
+/// The problems of the declared keys against `rows` of data with `columns`, each `arrived>loaded`, or one name for both.
 pub(crate) fn problems_for(test_case: &DeclaredProblemsTestCase) -> Result<String, String> {
-    let spec = python_spec(test_case.settings)?;
-    let schema = Schema::new(
-        test_case
-            .columns
-            .iter()
-            .map(|name| Field::new(*name, DataType::Utf8, true))
-            .collect::<Vec<Field>>(),
-    );
-    let data = YieldedData {
-        schema: &schema,
-        null_columns: &BTreeSet::new(),
-        settled: true,
-        rows: test_case.rows,
-    };
-    Ok(declared_problems(&spec, &data).join("; "))
+    let project = python_project(test_case.settings)?;
+    let overrides = &project.sources["s"].tables["t"];
+    let fields: Vec<(&str, &str)> = (test_case.columns.iter())
+        .map(|column| column.split_once('>').unwrap_or((column, column)))
+        .collect();
+    Ok(declared_fields(overrides, &fields, test_case.rows)
+        .err()
+        .unwrap_or_default()
+        .join("; "))
 }
 
 /// `specs` as plan items.

@@ -171,6 +171,20 @@ fn given_declared_keys_when_the_data_lacks_them_then_close_names_and_missing_mas
             expected_problems: "columns key totl names no column of the data; did you mean total?",
         },
         DeclaredProblemsTestCase {
+            description: "a key that is one field's source name and another's loaded name names two columns, so it fails rather than guess",
+            settings: r#"{"columns": {"a_b": "double"}}"#,
+            columns: &["a_B>a_b", "a_b>a_b_1"],
+            rows: 1,
+            expected_problems: "columns key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename",
+        },
+        DeclaredProblemsTestCase {
+            description: "a key matches a field by its source name or its loaded name, and a typo of either is a near miss",
+            settings: r#"{"columns": {"x_P": "double", "y_q": "int", "z_x": "int"}}"#,
+            columns: &["x_P>x_p", "y_Q>y_q", "z_R>z_r"],
+            rows: 1,
+            expected_problems: "columns key z_x names no column of the data; did you mean z_r?",
+        },
+        DeclaredProblemsTestCase {
             description: "a masked column the data does not have fails while there are rows",
             settings: r#"{"mask": {"ssn": "hash"}}"#,
             columns: &["id"],
