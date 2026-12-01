@@ -179,13 +179,22 @@ pub(crate) fn python_spec(settings: &str) -> Result<TableSpec, String> {
 pub(crate) fn problems_for(test_case: &DeclaredProblemsTestCase) -> Result<String, String> {
     let project = python_project(test_case.settings)?;
     let overrides = &project.sources["s"].tables["t"];
-    let fields: Vec<(&str, &str)> = (test_case.columns.iter())
-        .map(|column| column.split_once('>').unwrap_or((column, column)))
+    let planned: std::collections::BTreeMap<String, String> = (python_spec(test_case.settings)?)
+        .names
+        .columns
+        .into_iter()
+        .map(|column| (column.source, column.loaded))
         .collect();
-    Ok(declared_fields(overrides, &fields, test_case.rows)
-        .err()
-        .unwrap_or_default()
-        .join("; "))
+    let fields: Vec<(&str, &str, bool)> = (test_case.columns.iter())
+        .map(|column| column.split_once('>').unwrap_or((column, column)))
+        .map(|(arrived, loaded)| (arrived, loaded, true))
+        .collect();
+    Ok(
+        declared_fields(overrides, &fields, &planned, test_case.rows)
+            .err()
+            .unwrap_or_default()
+            .join("; "),
+    )
 }
 
 /// `specs` as plan items.

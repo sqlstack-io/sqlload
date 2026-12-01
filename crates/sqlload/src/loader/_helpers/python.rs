@@ -446,22 +446,23 @@ fn declared_unseen(
     let in_data: BTreeSet<&str> = (data.schema.fields().iter())
         .map(|field| field.name().as_str())
         .collect();
-    let shown =
-        |loaded: &String| !is_metadata(spec.compat, loaded) && in_data.contains(loaded.as_str());
-    let fields: Vec<(&str, &str)> = (names.seen.iter())
-        .filter_map(|arrived| Some((arrived, names.loaded.get(arrived)?)))
-        .filter(|(_, loaded)| shown(loaded))
-        .map(|(arrived, loaded)| (arrived.as_str(), loaded.as_str()))
+    let shown = |loaded: &str| in_data.contains(loaded);
+    let fields: Vec<(&str, &str, bool)> = (names.seen.iter())
+        .filter_map(|arrived| Some((arrived.as_str(), names.loaded.get(arrived)?.as_str())))
+        .filter(|(_, loaded)| !is_metadata(spec.compat, loaded))
+        .map(|(arrived, loaded)| (arrived, loaded, shown(loaded)))
         .collect();
-    let named = declared_fields(&overrides, &fields, data.rows)
+    let planned: BTreeMap<String, String> = (spec.names.columns.iter())
+        .map(|column| (column.source.clone(), column.loaded.clone()))
+        .collect();
+    let named = declared_fields(&overrides, &fields, &planned, data.rows)
         .map_err(|problems| LoaderError::Invalid(problems.join("; ")))?;
-    let unseen: BTreeSet<&str> = (spec.names.columns.iter())
-        .filter(|column| !named.contains(&column.source))
-        .map(|column| column.loaded.as_str())
+    let seen: BTreeSet<&str> = (named.iter())
+        .filter_map(|key| Some(planned.get(key)?.as_str()))
         .collect();
     Ok((spec.python.iter())
         .flat_map(|python| &python.declared)
-        .filter(|name| unseen.contains(name.as_str()))
+        .filter(|name| !seen.contains(name.as_str()))
         .cloned()
         .collect())
 }

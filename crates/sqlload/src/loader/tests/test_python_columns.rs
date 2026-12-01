@@ -185,6 +185,13 @@ fn given_declared_keys_when_the_data_lacks_them_then_close_names_and_missing_mas
             expected_problems: "columns key z_x names no column of the data; did you mean z_r?",
         },
         DeclaredProblemsTestCase {
+            description: "a key naming a field only as naming would spell it, neither its source nor its loaded name, is a near miss however many edits away",
+            settings: r#"{"columns": {"OrderIDNumberValue": "int"}}"#,
+            columns: &["order_id_number_value"],
+            rows: 1,
+            expected_problems: "columns key OrderIDNumberValue names no column of the data; did you mean order_id_number_value?",
+        },
+        DeclaredProblemsTestCase {
             description: "a masked column the data does not have fails while there are rows",
             settings: r#"{"mask": {"ssn": "hash"}}"#,
             columns: &["id"],

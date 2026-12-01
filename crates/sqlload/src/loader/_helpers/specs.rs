@@ -163,10 +163,11 @@ fn column_reference_problems(table: &SourceTable, overrides: &TableOverride) -> 
         .collect()
 }
 
-/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed, each as it arrives and as it loads: a key names a field when it is exactly either name. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (another case, a typo); and a mask naming none while there are `rows`, so masking never misses the real column.
+/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed (each as it arrives, as it loads, and whether the data has it typed yet): a key names a field when it is exactly either name. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (another case, a typo, or one `planned` would name as a field loads); and a mask naming none while there are `rows`, so masking never misses the real column.
 pub(crate) fn declared_fields(
     overrides: &TableOverride,
-    fields: &[(&str, &str)],
+    fields: &[(&str, &str, bool)],
+    planned: &BTreeMap<String, String>,
     rows: u64,
 ) -> Result<BTreeSet<String>, Vec<String>> {
     let own = |key: &&String| !is_child_column(key, overrides);
@@ -175,27 +176,32 @@ pub(crate) fn declared_fields(
         .map(|key| ("columns", key))
         .chain(overrides.mask.keys().filter(own).map(|key| ("mask", key)))
         .chain(overrides.parse.keys().filter(own).map(|key| ("parse", key)));
-    let candidates: Vec<&str> = (fields.iter().map(|(_, loaded)| *loaded))
-        .chain(fields.iter().map(|(arrived, _)| *arrived))
+    let shown: Vec<&(&str, &str, bool)> = fields.iter().filter(|(_, _, typed)| *typed).collect();
+    let candidates: Vec<&str> = (shown.iter().map(|(_, loaded, _)| *loaded))
+        .chain(shown.iter().map(|(arrived, _, _)| *arrived))
         .collect();
     let (mut named, mut problems) = (BTreeSet::new(), Vec::new());
     for (setting, key) in keys {
-        let matched: Vec<&(&str, &str)> = (fields.iter())
-            .filter(|(arrived, loaded)| arrived == key || loaded == key)
+        let matched: Vec<&(&str, &str, bool)> = (fields.iter())
+            .filter(|(arrived, loaded, _)| arrived == key || loaded == key)
             .collect();
-        let close = close_name(key, candidates.iter().copied());
-        match (matched.as_slice(), close, setting) {
-            ([_], _, _) => {
+        let typed = matched.iter().filter(|(_, _, typed)| *typed).count();
+        let close = close_name(key, candidates.iter().copied()).or_else(|| {
+            let loaded = planned.get(key)?.as_str();
+            candidates.contains(&loaded).then_some(loaded)
+        });
+        match (matched.len(), typed, close, setting) {
+            (2.., _, _, _) => problems.push(ambiguous_key(setting, key, &matched)),
+            (_, 1, _, _) => {
                 named.insert(key.clone());
             }
-            ([_, _, ..], _, _) => problems.push(ambiguous_key(setting, key, &matched)),
-            ([], Some(close), _) => problems.push(format!(
+            (_, _, Some(close), _) => problems.push(format!(
                 "{setting} key {key} names no column of the data; did you mean {close}?"
             )),
-            ([], None, "mask") if rows > 0 => {
+            (_, _, None, "mask") if rows > 0 => {
                 problems.push(format!("mask {key} names no column of the data"));
             }
-            ([], None, _) => {}
+            _ => {}
         }
     }
     match problems.is_empty() {
@@ -205,12 +211,12 @@ pub(crate) fn declared_fields(
 }
 
 /// Why `setting`'s `key` can't load: it is a name of each of the `matched` fields (as they arrive and as they load).
-fn ambiguous_key(setting: &str, key: &str, matched: &[&(&str, &str)]) -> String {
+fn ambiguous_key(setting: &str, key: &str, matched: &[&(&str, &str, bool)]) -> String {
     let columns: Vec<String> = (matched.iter())
-        .map(|(arrived, loaded)| format!("{arrived} (loads as {loaded})"))
+        .map(|(arrived, loaded, _)| format!("{arrived} (loads as {loaded})"))
         .collect();
     let others: Vec<&str> = (matched.iter())
-        .map(|(arrived, loaded)| match *arrived == key {
+        .map(|(arrived, loaded, _)| match *arrived == key {
             true => *loaded,
             false => *arrived,
         })

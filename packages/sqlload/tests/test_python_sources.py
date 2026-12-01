@@ -1031,6 +1031,28 @@ def test_given_a_rename_function_and_a_declared_key_when_loading_then_only_the_r
 	assert columns == [("renamed", "DOUBLE")]
 
 
+def test_given_a_rename_function_and_a_parse_key_by_source_name_when_loading_then_every_row_is_parsed(tmp_path: Path) -> None:
+	tables = """
+	@sl.rename
+	def erp(columns, ctx):
+	    return {c.position: "renamed" for c in columns if c.source == "at_T"}
+
+	shop.table(description='Test table.', write_strategy='append', rename='erp', parse={'at_T': {'date': '%Y-%m-%d'}})(rows)
+	"""
+	project = make_project(tmp_path, DUCKDB_PROJECT, tables)
+	give(project, "rows", [{"at_T": "2026-11-01"}])
+	load(project)
+	assert query(project, "SELECT renamed FROM RAW.shop__rows") == [(date(2026, 11, 1),)]
+
+
+def test_given_a_declared_column_exclude_columns_drops_when_loading_then_the_rest_loads(tmp_path: Path) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, "shop.table(description='Test table.', write_strategy='append', columns={'secret_note': 'text', 'id': 'smallint'}, exclude_columns=['secret*'])(rows)\n")
+	give(project, "rows", [{"id": 1, "secret_note": "x"}])
+	load(project)
+	columns = query(project, "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'shop__rows' AND column_name NOT LIKE '_sqlload%'")
+	assert columns == [("id", "SMALLINT")]
+
+
 def test_given_a_mask_naming_a_column_by_its_loaded_name_when_loading_then_the_column_is_masked(tmp_path: Path) -> None:
 	project = make_project(tmp_path, DUCKDB_PROJECT, "shop.table(description='Test table.', write_strategy='append', mask={'e_mail': 'hash'})(rows)\n")
 	give(project, "rows", [{"id": 1, "E_Mail": "a@example.com"}])
@@ -1045,8 +1067,9 @@ def test_given_a_mask_naming_a_column_by_its_loaded_name_when_loading_then_the_c
 		("columns={'x_q': 'double'}", [{"x_P": 1}], "columns key x_q names no column of the data; did you mean x_p?"),
 		("columns={'a_b': 'double'}", [{"a_B": "1", "a_b": 2}], "columns key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename"),
 		("mask={'a_b': 'hash'}", [{"a_B": "1", "a_b": "2"}], "mask key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename"),
+		("mask={'a_b': 'hash'}", [{"a_B": "1", "a_b": None}], "mask key a_b names more than one column: a_B (loads as a_b) and a_b (loads as a_b_1); write it as a_B or a_b_1 to name one, or tell them apart with rename"),
 	],
-	ids=["typo", "columns key of two columns", "mask key of two columns"],
+	ids=["typo", "columns key of two columns", "mask key of two columns", "mask key of two columns, one only NULL"],
 )
 def test_given_a_declared_key_naming_no_column_or_two_when_loading_then_the_table_fails(
 	tmp_path: Path, settings: str, rows: list[dict[str, Any]], message: str
