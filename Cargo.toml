@@ -122,6 +122,12 @@ debug = false
 [profile.release]
 strip = "symbols"
 
+# The published wheels (publish.yml): one codegen unit per crate makes the binaries smaller. Other
+# release builds, such as the benchmarks' (which inherit release), keep Cargo's default 16.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+
 # Callgrind attributes instructions by symbol, so benchmarks keep theirs.
 [profile.bench]
 strip = "none"
