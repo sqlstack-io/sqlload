@@ -77,7 +77,8 @@ verify: check-ci test
 bench-perf:
 	cargo bench -p sqlload-benches --bench hot_paths --quiet -- $(BENCH_ARGS)
 
-# The sqlload wheel, built from this tree with release settings, in the harness's environment, with the sqlload-api it
+# The sqlload wheel, built from this tree with the release profile (the published wheels' dist profile only adds one
+# codegen unit per crate, which builds slower), in the harness's environment, with the sqlload-api it
 # pins installed from this tree too (it reaches PyPI only with the release).
 bench-wheel:
 	cd benchmarks && uv sync --quiet --locked $(BENCH_GROUPS)
