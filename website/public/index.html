@@ -607,7 +607,7 @@ loaded  raw.orders  1,000 rows 0.1s
 				new ResizeObserver(function () { layout(); draw(); }).observe(root);
 				new IntersectionObserver(function (e) { onScreen = e[e.length - 1].isIntersecting; wake(); }).observe(root);
 				// The mono font can arrive after the first layout and change how tall each pane is.
-				if (document.fonts) document.fonts.ready.then(layout);
+				if (document.fonts) document.fonts.ready.then(function () { layout(); draw(); });
 				new MutationObserver(function () { colours(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 				document.addEventListener('visibilitychange', wake);
 				reduced.addEventListener('change', wake);
