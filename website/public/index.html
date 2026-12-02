@@ -59,7 +59,6 @@
 				<div class="hero-text">
 					<p class="eyebrow">Rust-powered · Free and open source · Apache-2.0</p>
 					<h1>Loads you can trust.</h1>
-					<p class="tagline"><span>Exact types.</span> <span>Bounded memory.</span> <span>No hidden state.</span></p>
 					<p class="lede">See every type, refusal and memory limit before any data moves, then carry on from what your warehouse already holds.</p>
 					<div class="actions">
 						<div class="install">
@@ -71,7 +70,7 @@
 						<a class="button" href="https://github.com/sqlstack-io/sqlload">View on GitHub</a>
 					</div>
 				</div>
-<div class="hero-visual hv-tabs" data-tabs><div class="hv-tablist" role="tablist" aria-label="SQLLoad output"><button type="button" role="tab" id="tab-types" aria-controls="pane-types" aria-selected="true" data-tab="types">Exact types</button><button type="button" role="tab" id="tab-refusals" aria-controls="pane-refusals" aria-selected="false" data-tab="refusals">Clear refusals</button><button type="button" role="tab" id="tab-memory" aria-controls="pane-memory" aria-selected="false" data-tab="memory">Memory budget</button><button type="button" role="tab" id="tab-state" aria-controls="pane-state" aria-selected="false" data-tab="state">No hidden state</button></div><div class="hv-panes"><pre class="terminal hv-pane" role="tabpanel" id="pane-types" aria-labelledby="tab-types" data-pane="types"><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan -v</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Objects (3)                                         sqlload apply</span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:4ch">├── raw.app__orders                                 create table</span><span class="ln" style="--hang:20ch">│   ├── order_id    int             -&gt; BIGINT</span><span class="ln" style="--hang:8ch">│   ├── customer_id int             -&gt; BIGINT</span><span class="ln" style="--hang:20ch">│   ├── status      text            -&gt; VARCHAR</span><span class="ln" style="--hang:20ch">│   ├── total       decimal(12,2)   -&gt; <span class="ok">DECIMAL(12,2)</span></span><span class="ln" style="--hang:20ch">│   ├── currency    text            -&gt; VARCHAR</span><span class="ln" style="--hang:20ch">│   ├── items       int             -&gt; BIGINT</span><span class="ln" style="--hang:20ch">│   ├── created_at  timestamp_tz    -&gt; TIMESTAMP WITH TIME ZONE  <span class="dim">(stored as a UTC instant; the offset is not kept)</span></span><span class="ln" style="--hang:20ch">│   ├── updated_at  timestamp_tz    -&gt; TIMESTAMP WITH TIME ZONE  <span class="dim">(stored as a UTC instant; the offset is not kept)</span></span><span class="ln" style="--hang:8ch">│   └── + _sqlload_load_id, _loaded_at</span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cm"># the source changes total to numeric(14,4)</span></span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:9ch">altered  raw.app__orders     widen  total decimal(12,2) -&gt; <span class="ok">decimal(14,4) (DECIMAL(14,4))  in place</span></span><span class="ln" style="--hang:8ch">loaded  raw.app__orders         4,023 rows 0.4s</span></pre><pre class="terminal hv-pane" role="tabpanel" id="pane-refusals" aria-labelledby="tab-refusals" data-pane="refusals" hidden><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load</span></span><span class="ln" style="--hang:0ch"><span class="ok">✓</span> Connected   local DuckDB · app PostgreSQL   0.03s</span><span class="ln" style="--hang:0ch"><span class="ok">✓</span> Discovered  3 tables in 2 sources   0.02s</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch">Errors (2)</span><span class="ln" style="--hang:4ch">├── raw.app__customers</span><span class="ln" style="--hang:16ch">│   └── reason  <span class="bad">cursor_column column "updatedat" is not a column of the table; did you mean updated_at?</span></span><span class="ln" style="--hang:4ch">└── raw.app__orders</span><span class="ln" style="--hang:16ch">    └── reason  <span class="bad">total is decimal(14,4) in the table but float in the source; pin a type the table can hold, for example columns = { total = "decimal(14,4)" }</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="bad">✗ Plan failed  1 to load, 2 errors</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:8ch">loaded  raw.events  1,000,000 rows 0.9s</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="bad">✗ Completed with failures  1 loaded, 2 not loaded (plan errors above), 1,000,000 rows, 1.1s</span></span><span class="ln" style="--hang:4ch">├── slowest      raw.events 0.9s</span><span class="ln" style="--hang:4ch">└── peak memory  365 MiB</span></pre><pre class="terminal hv-pane" role="tabpanel" id="pane-memory" aria-labelledby="tab-memory" data-pane="memory" hidden><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan -v --memory-limit 600MiB</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:8ch">memory  600 MiB budget (--memory-limit); 36.7 MiB held before loading; DuckDB 488 MiB (memory_limit 244 MiB, 2 threads); 75 MiB per table, <span class="warn">1 at once (concurrency 4 doesn't fit)</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch"><span class="ok">✓ Plan complete  3 selected, 3 to load</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load --memory-limit 512MiB</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Errors (1)</span><span class="ln" style="--hang:4ch">└── project</span><span class="ln" style="--hang:16ch">    └── reason  <span class="bad">the 512 MiB memory budget leaves the tables 0 bytes after DuckDB's 488 MiB, under the 64 MiB one table loads in; raise memory_limit to at least 589MiB</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="bad">✗ Plan failed  3 to load, 1 error</span></span></pre><pre class="terminal hv-pane" role="tabpanel" id="pane-state" aria-labelledby="tab-state" data-pane="state" hidden><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Loads (3)  into DuckDB local                                                    sqlload load</span><span class="ln" style="--hang:4ch">├── app postgres  into raw</span><span class="ln" style="--hang:20ch">│   ├── customers   merge on customer_id   updated_at ≥ 2026-10-19 22:57:03+00 <span class="ok">(max)</span></span><span class="ln" style="--hang:20ch">│   └── orders      merge on order_id      updated_at ≥ 2026-11-18 09:04:03+00 <span class="ok">(max)</span></span><span class="ln" style="--hang:18ch">│       └── note  reads over 2 connections, in one snapshot</span><span class="ln" style="--hang:4ch">└── events lake/events/  into raw</span><span class="ln" style="--hang:20ch">    └── events      delete_insert on dt    dt ≥ 2026-11-16 <span class="ok">(max)</span> · 1 new of 3 files</span><span class="ln" style="--hang:19ch">        └── route  DuckDB reads directly from lake/events/ (nothing through the loader)</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:8ch">loaded  raw.app__customers         42 rows 0.1s</span><span class="ln" style="--hang:8ch">loaded  raw.app__orders         4,007 rows 0.4s</span><span class="ln" style="--hang:8ch">loaded  raw.events          1,000,000 rows 0.8s</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="ok">✓ Completed  3 loaded, 1,004,049 rows, 1.0s</span></span><span class="ln" style="--hang:4ch">├── slowest      raw.events 0.8s</span><span class="ln" style="--hang:4ch">└── peak memory  <span class="ok">358 MiB</span></span></pre></div></div>
+<div class="hero-visual hv-discs" data-discs><div class="load-mark" data-load-mark role="tablist" aria-label="What SQLLoad promises" aria-orientation="vertical"><button type="button" class="disc-label" role="tab" id="tab-types" aria-controls="pane-types" aria-selected="false" tabindex="-1" style="top: var(--disc0-y, 34%)">Exact types</button><button type="button" class="disc-label" role="tab" id="tab-memory" aria-controls="pane-memory" aria-selected="false" tabindex="-1" style="top: var(--disc1-y, 50%)">Bounded memory</button><button type="button" class="disc-label" role="tab" id="tab-state" aria-controls="pane-state" aria-selected="true" tabindex="0" style="top: var(--disc2-y, 66%)">No hidden state</button></div><div class="hv-window"><div class="hv-bar" aria-hidden="true"><i></i><i></i><i></i><span>sqlload</span></div><div class="hv-panes"><pre class="terminal" role="tabpanel" id="pane-types" aria-labelledby="tab-types" hidden><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan -v</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Objects (3)                                         sqlload apply</span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:4ch">├── raw.app__orders                                 create table</span><span class="ln" style="--hang:20ch">│   ├── order_id    int             -&gt; BIGINT</span><span class="ln" style="--hang:8ch">│   ├── customer_id int             -&gt; BIGINT</span><span class="ln" style="--hang:20ch">│   ├── status      text            -&gt; VARCHAR</span><span class="ln" style="--hang:20ch">│   ├── total       decimal(12,2)   -&gt; <span class="ok">DECIMAL(12,2)</span></span><span class="ln" style="--hang:20ch">│   ├── currency    text            -&gt; VARCHAR</span><span class="ln" style="--hang:20ch">│   ├── items       int             -&gt; BIGINT</span><span class="ln" style="--hang:20ch">│   ├── created_at  timestamp_tz    -&gt; TIMESTAMP WITH TIME ZONE  <span class="dim">(stored as a UTC instant; the offset is not kept)</span></span><span class="ln" style="--hang:20ch">│   ├── updated_at  timestamp_tz    -&gt; TIMESTAMP WITH TIME ZONE  <span class="dim">(stored as a UTC instant; the offset is not kept)</span></span><span class="ln" style="--hang:8ch">│   └── + _sqlload_load_id, _loaded_at</span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cm"># the source changes total to numeric(14,4)</span></span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:9ch">altered  raw.app__orders     widen  total decimal(12,2) -&gt; <span class="ok">decimal(14,4) (DECIMAL(14,4))  in place</span></span><span class="ln" style="--hang:8ch">loaded  raw.app__orders         4,023 rows 0.4s</span></pre><pre class="terminal" role="tabpanel" id="pane-memory" aria-labelledby="tab-memory" hidden><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan -v --memory-limit 600MiB</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:8ch">memory  600 MiB budget (--memory-limit); 36.7 MiB held before loading; DuckDB 488 MiB (memory_limit 244 MiB, 2 threads); 75 MiB per table, <span class="warn">1 at once (concurrency 4 doesn't fit)</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch"><span class="ok">✓ Plan complete  3 selected, 3 to load</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load --memory-limit 512MiB</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Errors (1)</span><span class="ln" style="--hang:4ch">└── project</span><span class="ln" style="--hang:16ch">    └── reason  <span class="bad">the 512 MiB memory budget leaves the tables 0 bytes after DuckDB's 488 MiB, under the 64 MiB one table loads in; raise memory_limit to at least 589MiB</span></span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="bad">✗ Plan failed  3 to load, 1 error</span></span></pre><pre class="terminal" role="tabpanel" id="pane-state" aria-labelledby="tab-state"><span class="ln" style="--hang:0ch"><span class="cmd">sqlload plan</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:0ch">Loads (3)  into DuckDB local                                                    sqlload load</span><span class="ln" style="--hang:4ch">├── app postgres  into raw</span><span class="ln" style="--hang:20ch">│   ├── customers   merge on customer_id   updated_at ≥ 2026-10-19 22:57:03+00 <span class="ok">(max)</span></span><span class="ln" style="--hang:20ch">│   └── orders      merge on order_id      updated_at ≥ 2026-11-18 09:04:03+00 <span class="ok">(max)</span></span><span class="ln" style="--hang:18ch">│       └── note  reads over 2 connections, in one snapshot</span><span class="ln" style="--hang:4ch">└── events lake/events/  into raw</span><span class="ln" style="--hang:20ch">    └── events      delete_insert on dt    dt ≥ 2026-11-16 <span class="ok">(max)</span> · 1 new of 3 files</span><span class="ln" style="--hang:19ch">        └── route  DuckDB reads directly from lake/events/ (nothing through the loader)</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="cmd">sqlload load</span></span><span class="ln" style="--hang:0ch"><span class="dim">…</span></span><span class="ln" style="--hang:8ch">loaded  raw.app__customers         42 rows 0.1s</span><span class="ln" style="--hang:8ch">loaded  raw.app__orders         4,007 rows 0.4s</span><span class="ln" style="--hang:8ch">loaded  raw.events          1,000,000 rows 0.8s</span><span class="ln" style="--hang:0ch"> </span><span class="ln" style="--hang:0ch"><span class="ok">✓ Completed  3 loaded, 1,004,049 rows, 1.0s</span></span><span class="ln" style="--hang:4ch">├── slowest      raw.events 0.8s</span><span class="ln" style="--hang:4ch">└── peak memory  <span class="ok">358 MiB</span></span></pre></div></div></div>
 			</div>
 
 			<section class="speed" aria-labelledby="speed-title">
@@ -366,59 +365,279 @@ loaded  raw.orders  1,000 rows 0.1s
 			});
 		</script>
 		<script>
-			// Option D hero tabs. The tabs rotate every 6 s until the reader clicks or uses the arrow keys,
-			// pause while the pointer is over the panel, and don't rotate with prefers-reduced-motion.
+			// Hero: the SQLLoad mark in dots, turning slowly, with speed lines streaming into it. Each disc
+			// is one promise, and the lit disc picks the output below it. The discs take turns until the
+			// reader points at one, and stop for good once they click, tap or use the arrow keys. A tap on
+			// the mark sends a ripple through the dots. With prefers-reduced-motion nothing moves or types.
 			(function () {
-				var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-				document.querySelectorAll('[data-tabs]').forEach(function (box) {
-					var tabs = Array.prototype.slice.call(box.querySelectorAll('[role=tab]'));
-					var auto = !reduce;
-					var idx = 0;
-					var timer;
-					function show(k) {
-						tabs.forEach(function (t, i) {
-							var on = t.dataset.tab === k;
-							if (on) idx = i;
-							t.setAttribute('aria-selected', on ? 'true' : 'false');
-							t.tabIndex = on ? 0 : -1;
-							box.querySelector('[data-pane="' + t.dataset.tab + '"]').hidden = !on;
+				var box = document.querySelector('[data-discs]');
+				if (!box) return;
+				var root = box.querySelector('[data-load-mark]');
+				var tabs = Array.prototype.slice.call(root.querySelectorAll('[role=tab]'));
+				var panes = tabs.map(function (t) { return document.getElementById(t.getAttribute('aria-controls')); });
+				var holder = box.querySelector('.hv-panes');
+				var reduced = matchMedia('(prefers-reduced-motion: reduce)');
+				var canvas = document.createElement('canvas');
+				canvas.setAttribute('aria-hidden', 'true');
+				root.prepend(canvas);
+				var ctx = canvas.getContext('2d');
+
+				var TILT = 0.42, SIN = Math.sin(TILT), COS = Math.cos(TILT);
+				var HEIGHT = 0.3, GAP = 0.09, SPOKES = 104, ROWS = 6, RINGS = 6, TURN = 40, HOLD = 6000;
+				var LIGHT = [-0.62, -0.55, 0.56].map(function (c, i, v) { return c / Math.hypot(v[0], v[1], v[2]); });
+				var discs = [0, 1, 2].map(function (i) { return { top: -(3 * HEIGHT + 2 * GAP) / 2 + i * (HEIGHT + GAP), glow: 0, target: 0 }; });
+				var w = 0, h = 0, dpr = 1, scale = 0, cx = 0, cy = 0, angle = 0.6, flow = 0;
+				var last = 0, now = 0, since = 0, frame = 0, onScreen = true;
+				var active = -1, auto = true, held = false, typing = 0;
+				var ripples = [];
+				var accent, ink, bg;
+
+				function rgb(value) {
+					var hex = value.trim().replace('#', '');
+					if (hex.length === 3) hex = hex.replace(/./g, '$&$&');
+					var n = parseInt(hex, 16);
+					return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+				}
+				function mix(a, b, t) { return a.map(function (c, i) { return Math.round(c + (b[i] - c) * t); }); }
+				function colours() {
+					var s = getComputedStyle(document.documentElement);
+					accent = rgb(s.getPropertyValue('--primary'));
+					ink = rgb(s.getPropertyValue('--foreground'));
+					bg = rgb(s.getPropertyValue('--background'));
+				}
+				function layout() {
+					w = root.clientWidth; h = root.clientHeight;
+					if (!w) return;
+					dpr = Math.min(devicePixelRatio || 1, 2);
+					canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+					// On a phone the stack is relatively bigger, so its three labels have room between them.
+					scale = Math.min(w * (w < 560 ? 0.2 : 0.15), h * 0.42); cx = w * 0.3; cy = h * 0.5;
+					root.style.setProperty('--disc-right', cx + scale + 'px');
+					discs.forEach(function (d, i) { root.style.setProperty('--disc' + i + '-y', cy + scale * (d.top + HEIGHT / 2) * COS + 'px'); });
+					// The output box keeps room for its tallest pane, so switching panes never moves the page.
+					var tallest = 0;
+					panes.forEach(function (p) { var was = p.hidden; p.hidden = false; tallest = Math.max(tallest, p.offsetHeight); p.hidden = was; });
+					box.style.setProperty('--panes-max', tallest + 'px');
+					if (active >= 0) holder.style.height = panes[active].offsetHeight + 'px';
+				}
+				// Dots on a passing ripple swell and are pushed outwards from where the tap landed.
+				function dots(points, size, colour, alpha) {
+					var band = scale * 0.22, live = [];
+					ripples.forEach(function (q) {
+						var age = (now - q.t) / 1000;
+						if (age < 1.6) live.push({ x: q.x, y: q.y, r: age * scale * 2.6, fade: 1 - age / 1.6 });
+					});
+					ctx.beginPath();
+					for (var p = 0; p < points.length; p += 2) {
+						var x = points[p], y = points[p + 1], k = 0;
+						for (var j = 0; j < live.length; j += 1) {
+							var q = live[j], dx = x - q.x, dy = y - q.y, d = Math.hypot(dx, dy) || 1;
+							var push = Math.exp(-Math.pow((d - q.r) / band, 2)) * q.fade;
+							if (push < 0.01) continue;
+							x += (dx / d) * push * scale * 0.07; y += (dy / d) * push * scale * 0.07; k += push;
+						}
+						var r = size * (1 + 1.3 * Math.min(1, k));
+						ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
+					}
+					ctx.globalAlpha = alpha; ctx.fillStyle = 'rgb(' + colour + ')'; ctx.fill(); ctx.globalAlpha = 1;
+				}
+				function draw() {
+					if (!w) return;
+					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+					ctx.clearRect(0, 0, w, h);
+					var dot = scale / 150;
+					// Speed lines: dots flowing right into the middle of each disc, longest at the bottom.
+					discs.forEach(function (d, i) {
+						var y = cy + scale * (d.top + HEIGHT / 2) * COS, end = cx - scale * 1.04, length = scale * (0.55 + 0.35 * i);
+						var gap = dot * 5.2, colour = mix(ink, accent, Math.max(0.35, d.glow)), lit = 0.35 + 0.65 * Math.max(0.4, d.glow);
+						for (var x = end - length + ((flow * gap) % gap); x < end; x += gap) {
+							var t = (x - (end - length)) / length;
+							dots([x, y], dot * (0.5 + 1.1 * t), colour, Math.min(1, t * 1.3) * lit);
+						}
+						dots([end - length - gap * 1.6, y], dot * 1.5, colour, 0.5 * Math.max(0.4, d.glow));
+					});
+					for (var i = 2; i >= 0; i -= 1) {
+						var d = discs[i], r = scale * (i === 2 ? 1 : 0.97);
+						var topY = cy + scale * d.top * COS, botY = cy + scale * (d.top + HEIGHT) * COS;
+						// Fill the disc first, so the dots of the discs behind don't show through.
+						ctx.beginPath();
+						ctx.ellipse(cx, topY, r, r * SIN, 0, Math.PI, Math.PI * 2);
+						ctx.lineTo(cx + r, botY);
+						ctx.ellipse(cx, botY, r, r * SIN, 0, 0, Math.PI);
+						ctx.closePath();
+						ctx.fillStyle = 'rgb(' + bg + ')'; ctx.fill();
+						var colour = mix(mix(ink, bg, 0.35), accent, d.glow), buckets = [[], [], [], [], []];
+						var add = function (x, y, light) { buckets[Math.min(4, Math.floor(light * 5))].push(x, y); };
+						for (var s = 0; s < SPOKES; s += 1) {
+							var th = (s / SPOKES) * Math.PI * 2 + angle, nx = Math.cos(th), nz = Math.sin(th);
+							if (nz < -0.05) continue;
+							var light = 0.2 + 0.8 * Math.max(0, nx * LIGHT[0] + nz * LIGHT[2]);
+							for (var row = 0; row < ROWS; row += 1) add(cx + r * nx, cy + scale * (d.top + ((row + 0.5) / ROWS) * HEIGHT) * COS + r * nz * SIN, light);
+						}
+						var cap = 0.25 + 0.75 * Math.max(0, -LIGHT[1]);
+						for (var ring = 1; ring <= RINGS; ring += 1) {
+							var rho = ring / RINGS, n = Math.round(SPOKES * rho);
+							for (var s2 = 0; s2 < n; s2 += 1) {
+								var th2 = (s2 / n) * Math.PI * 2 + angle, nx2 = Math.cos(th2), nz2 = Math.sin(th2);
+								add(cx + r * rho * nx2, topY + r * rho * nz2 * SIN, cap * (0.75 + (0.25 * rho * (nx2 * LIGHT[0] + nz2 * LIGHT[2] + 1)) / 2));
+							}
+						}
+						buckets.forEach(function (pts, b) {
+							if (!pts.length) return;
+							var l = (b + 0.5) / 5;
+							dots(pts, dot * (0.45 + 1.1 * l) * (1 + 0.2 * d.glow), colour, Math.min(1, (0.3 + 0.7 * l) * (0.55 + 0.45 * d.glow)));
 						});
 					}
-					function tick() {
-						if (!auto) return;
-						timer = setTimeout(function () {
-							show(tabs[(idx + 1) % tabs.length].dataset.tab);
-							tick();
-						}, 6000);
+				}
+				// Which disc is under a point. The top disc is drawn last, so it wins where two overlap.
+				function discAt(x, y) {
+					for (var i = 0; i < 3; i += 1) {
+						var d = discs[i], r = scale * (i === 2 ? 1 : 0.97), dx = x - cx;
+						if (Math.abs(dx) > r) continue;
+						var e = r * SIN * Math.sqrt(1 - (dx / r) * (dx / r));
+						if (y >= cy + scale * d.top * COS - e && y <= cy + scale * (d.top + HEIGHT) * COS + e) return i;
 					}
-					function stop() {
-						auto = false;
-						clearTimeout(timer);
+					return -1;
+				}
+				// Commands type, then their output lines appear, as in a terminal.
+				function play(pane) {
+					var run = (typing += 1);
+					var lines = Array.prototype.slice.call(pane.querySelectorAll('.ln'));
+					if (reduced.matches) return lines.forEach(function (l) { l.style.visibility = ''; });
+					lines.forEach(function (l) { l.style.visibility = 'hidden'; });
+					var k = 0;
+					(function next() {
+						if (run !== typing || k >= lines.length) return;
+						var line = lines[k++], cmd = line.querySelector('.cmd');
+						line.style.visibility = '';
+						if (!cmd) return setTimeout(next, line.textContent.trim() === '…' ? 380 : 55);
+						var text = cmd.dataset.text || (cmd.dataset.text = cmd.textContent), c = 0;
+						cmd.textContent = '';
+						(function type() {
+							if (run !== typing) return (cmd.textContent = text);
+							cmd.textContent = text.slice(0, (c += 1));
+							setTimeout(c < text.length ? type : next, c < text.length ? 26 : 360);
+						})();
+					})();
+				}
+				function show(i) {
+					if (i === active) return;
+					if (active >= 0) {
+						var old = panes[active].querySelector('.cmd[data-text]');
+						if (old) old.textContent = old.dataset.text;
 					}
-					tabs.forEach(function (t, i) {
-						t.addEventListener('click', function () {
-							stop();
-							show(t.dataset.tab);
-						});
-						t.addEventListener('keydown', function (e) {
-							var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-							if (!d) return;
-							stop();
-							var n = tabs[(i + d + tabs.length) % tabs.length];
-							show(n.dataset.tab);
-							n.focus();
-						});
+					active = i; since = 0;
+					discs.forEach(function (d, k) { d.target = k === i ? 1 : 0; });
+					tabs.forEach(function (t, k) {
+						t.setAttribute('aria-selected', String(k === i));
+						t.tabIndex = k === i ? 0 : -1;
+						panes[k].hidden = k !== i;
 					});
-					box.addEventListener('mouseenter', function () {
-						clearTimeout(timer);
+					holder.style.height = panes[i].offsetHeight + 'px';
+					play(panes[i]);
+					wake();
+				}
+				function stop() { auto = false; }
+				function tick(t) {
+					frame = 0;
+					var dt = last ? Math.min(t - last, 100) : 0;
+					last = now = t;
+					var moving = !reduced.matches && onScreen && !document.hidden;
+					if (moving) { angle += (dt / 1000) * ((Math.PI * 2) / TURN); flow += dt / 260; }
+					if (moving && auto && !held && (since += dt) > HOLD) show((active + 1) % 3);
+					while (ripples.length && t - ripples[0].t > 1600) ripples.shift();
+					var settling = false;
+					discs.forEach(function (d) {
+						d.glow += (d.target - d.glow) * (reduced.matches ? 1 : Math.min(1, dt / 180));
+						if (Math.abs(d.target - d.glow) > 0.01) settling = true;
 					});
-					box.addEventListener('mouseleave', function () {
-						clearTimeout(timer);
-						tick();
+					draw();
+					if (moving || settling || ripples.length) frame = requestAnimationFrame(tick);
+					else last = 0;
+				}
+				function wake() { if (!frame) frame = requestAnimationFrame(tick); }
+
+				tabs.forEach(function (t, i) {
+					t.addEventListener('mouseenter', function () { held = true; show(i); });
+					t.addEventListener('mouseleave', function () { held = false; });
+					t.addEventListener('click', function () { stop(); show(i); });
+					t.addEventListener('keydown', function (e) {
+						var step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+						if (!step) return;
+						e.preventDefault(); stop();
+						var n = (i + step + 3) % 3;
+						show(n); tabs[n].focus();
 					});
-					show(tabs[0].dataset.tab);
-					tick();
 				});
+				canvas.addEventListener('pointermove', function (e) {
+					var b = canvas.getBoundingClientRect(), i = discAt(e.clientX - b.left, e.clientY - b.top);
+					canvas.style.cursor = i < 0 ? '' : 'pointer';
+					held = i >= 0;
+					if (i >= 0 && e.pointerType === 'mouse') show(i);
+				});
+				canvas.addEventListener('pointerleave', function () { held = false; });
+				canvas.addEventListener('pointerdown', function (e) {
+					var b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, i = discAt(x, y);
+					if (i >= 0) { stop(); show(i); }
+					if (reduced.matches) return;
+					ripples.push({ x: x, y: y, t: performance.now() });
+					if (ripples.length > 4) ripples.shift();
+					wake();
+				});
+				new ResizeObserver(function () { layout(); draw(); }).observe(root);
+				new IntersectionObserver(function (e) { onScreen = e[0].isIntersecting; wake(); }).observe(root);
+				new MutationObserver(function () { colours(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+				document.addEventListener('visibilitychange', wake);
+				reduced.addEventListener('change', wake);
+				colours(); layout();
+				show(2);
+				box.classList.add('is-ready');
+			})();
+		</script>
+		<script>
+			// On wide screens the walkthrough shows one step at a time, picked from a list of all five.
+			(function () {
+				var steps = document.querySelector('.steps');
+				if (!steps) return;
+				var stepper = document.createElement('div');
+				stepper.className = 'stepper';
+				var nav = document.createElement('nav');
+				nav.className = 'step-nav';
+				nav.setAttribute('aria-label', 'Walkthrough steps');
+				var pairs = [];
+				function show(step) {
+					pairs.forEach(function (pair) {
+						var on = pair[1] === step;
+						pair[1].classList.toggle('is-active', on);
+						if (on) pair[0].setAttribute('aria-current', 'step');
+						else pair[0].removeAttribute('aria-current');
+						pair[0].setAttribute('aria-expanded', String(on));
+					});
+				}
+				Array.prototype.forEach.call(steps.querySelectorAll('.step'), function (el) {
+					var button = document.createElement('button');
+					button.type = 'button';
+					var n = document.createElement('span');
+					n.className = 'n';
+					var label = el.querySelector('.num').textContent.split('·');
+					n.textContent = label[0].trim();
+					var t = document.createElement('span');
+					t.textContent = label[1].trim();
+					button.append(n, t);
+					el.id = el.id || 'step-' + label[0].trim();
+					el.tabIndex = -1;
+					button.setAttribute('aria-controls', el.id);
+					button.addEventListener('click', function () {
+						show(el);
+						// Screen readers follow focus to the step that just appeared.
+						el.focus({ preventScroll: true });
+					});
+					nav.append(button);
+					pairs.push([button, el]);
+				});
+				steps.before(stepper);
+				stepper.append(nav, steps);
+				show(pairs[0][1]);
 			})();
 		</script>
 	</body>

@@ -291,18 +291,6 @@ pre {
 	letter-spacing: -0.035em;
 }
 
-.tagline {
-	margin: 24px 0 0;
-	font-size: clamp(20px, 2.4vw, 26px);
-	font-weight: 550;
-	letter-spacing: -0.015em;
-}
-
-/* Each phrase stays on one line, so the tagline wraps between them. */
-.tagline span {
-	white-space: nowrap;
-}
-
 .lede {
 	max-width: 62ch;
 	margin: 20px 0 0;
@@ -872,7 +860,8 @@ footer a {
 	margin-top: 0;
 }
 
-/* Hero: the headline beside tabs of real sqlload output. */
+/* Hero: the headline beside the SQLLoad mark. Its three discs are tabs that pick the output under
+   it (index.html script). */
 .hero {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
@@ -880,18 +869,114 @@ footer a {
 	align-items: start;
 }
 
-.hero-visual {
-	font-family: var(--font-mono);
-}
-
 .hero h1 {
 	text-wrap: balance;
 }
 
-/* The panel starts level with the headline and is as tall as its tallest tab. */
-.hero .hero-visual {
-	align-self: start;
-	margin-top: 42px;
+/* The script sets --panes-max to the tallest pane, so the hero keeps its height when the output
+   switches; the window itself fits the pane it shows. */
+.hv-discs {
+	--mark-height: 270px;
+	display: grid;
+	align-content: start;
+	min-height: calc(var(--mark-height) + var(--panes-max, 0px) + 36px);
+}
+
+.load-mark {
+	position: relative;
+	height: var(--mark-height);
+}
+
+.load-mark canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.disc-label {
+	position: absolute;
+	left: calc(var(--disc-right, 45%) + 30px);
+	padding: 4px 0;
+	border: 0;
+	background: none;
+	color: var(--muted-foreground);
+	font: 500 18px var(--font-sans);
+	white-space: nowrap;
+	cursor: pointer;
+	transform: translateY(-50%);
+}
+
+.disc-label::before {
+	content: '';
+	position: absolute;
+	left: -26px;
+	top: 50%;
+	width: 18px;
+	border-top: 1px dotted currentColor;
+}
+
+.disc-label:hover,
+.disc-label[aria-selected='true'] {
+	color: var(--foreground);
+}
+
+.disc-label[aria-selected='true']::before {
+	border-color: var(--primary);
+}
+
+.disc-label:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 4px;
+}
+
+.hv-window {
+	overflow: hidden;
+	border: 1px solid var(--panel-border);
+	border-radius: var(--radius);
+	background: var(--code-bg);
+	font-family: var(--font-mono);
+}
+
+.hv-bar {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 34px;
+	padding: 0 14px;
+	border-bottom: 1px solid var(--inner-line);
+	color: var(--muted-foreground);
+	font-size: 11px;
+}
+
+.hv-bar i {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--inner-line);
+}
+
+.hv-bar span {
+	margin-left: 8px;
+}
+
+.hv-panes {
+	overflow: hidden;
+}
+
+.hv-discs.is-ready .hv-panes {
+	transition: height 0.3s ease;
+}
+
+.hv-panes > pre {
+	margin: 0;
+	border: 0;
+	white-space: normal;
+	font-size: 10.5px;
+	line-height: 1.9;
+	padding: 22px 16px 22px 20px;
+	background: transparent;
 }
 
 /* One span per terminal line. Long lines wrap under their label (`reason  `, `memory  `) instead
@@ -904,99 +989,32 @@ footer a {
 	min-height: 1lh;
 }
 
-/* Tabs */
-.hv-tabs {
-	display: flex;
-	flex-direction: column;
-	border: 1px solid var(--panel-border);
-	border-left: 1px solid var(--inner-line);
-	border-radius: var(--radius);
-	background: var(--code-bg);
+@media (prefers-reduced-motion: reduce) {
+	.hv-discs.is-ready .hv-panes {
+		transition: none;
+	}
 }
 
-.hv-tablist {
-	display: flex;
-	gap: 2px;
-	padding: 0 12px;
-	border-bottom: 1px solid var(--inner-line);
-	overflow-x: auto;
-	scrollbar-width: none;
-}
-
-.hv-tablist button {
-	position: relative;
-	flex: none;
-	padding: 12px 12px 11px;
-	border: 0;
-	background: none;
-	color: var(--muted-foreground);
-	font: 500 12px/1 var(--font-mono);
-	cursor: pointer;
-}
-
-.hv-tablist button:hover,
-.hv-tablist button[aria-selected='true'] {
-	color: var(--foreground);
-}
-
-.hv-tablist button[aria-selected='true']::after {
-	content: '';
-	position: absolute;
-	left: 12px;
-	right: 12px;
-	bottom: -1px;
-	height: 2px;
-	background: var(--primary);
-}
-
-/* All panes share one grid cell, so the panel is as tall as the tallest tab and never jumps.
-   Hidden panes keep their space (visibility, not display). */
-.hv-panes {
-	display: grid;
-	flex: 1;
-}
-
-.hv-panes > pre {
-	grid-area: 1 / 1;
-	border: 0;
-	white-space: normal;
-	font-size: 10.5px;
-	line-height: 1.9;
-	padding: 22px 16px 22px 20px;
-	background: transparent;
-}
-
-.hv-panes > pre[hidden] {
-	display: block;
-	visibility: hidden;
-}
-
-/* Below 1200px the text column grows taller than the output, so the panel moves under it. */
+/* Below 1200px the text column grows taller than the output, so the mark and output move under it. */
 @media (max-width: 1199px) {
 	.hero {
 		grid-template-columns: minmax(0, 1fr);
 	}
-
-	.hero .hero-visual {
-		margin-top: 8px;
-		width: 100%;
-	}
 }
 
 @media (max-width: 620px) {
-	/* Every tab stays visible: they wrap onto a second row instead of scrolling. */
-	.hv-tablist {
-		flex-wrap: wrap;
-		padding: 0 8px;
+	.hv-discs {
+		--mark-height: 170px;
 	}
 
-	.hv-tablist button {
-		padding: 11px 8px 10px;
+	.disc-label {
+		left: calc(var(--disc-right, 45%) + 24px);
+		font-size: 14px;
 	}
 
-	.hv-tablist button[aria-selected='true']::after {
-		left: 8px;
-		right: 8px;
+	.disc-label::before {
+		left: -20px;
+		width: 14px;
 	}
 
 	.hv-panes > pre {
@@ -1205,5 +1223,90 @@ footer a {
 	.speed-rows {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 24px;
+	}
+}
+
+/* Step panel: on wide screens, a list of the steps beside one step at a time (index.html script).
+   The panel fits the widest step's output (93 columns), so short output doesn't sit in an empty box. */
+.step-nav {
+	display: none;
+}
+
+@media (min-width: 881px) {
+	.stepper {
+		display: grid;
+		grid-template-columns: 240px minmax(0, 760px);
+		gap: 32px;
+		align-items: start;
+	}
+
+	.stepper .terminal {
+		border-left: none;
+		border-top: 1px solid var(--inner-line);
+		font-size: 12.5px;
+	}
+
+	.stepper .step-text p {
+		max-width: 62ch;
+	}
+
+	.step-nav {
+		position: sticky;
+		top: 105px;
+		display: grid;
+		gap: 2px;
+	}
+
+	.step-nav button {
+		display: flex;
+		gap: 12px;
+		align-items: baseline;
+		padding: 8px 12px;
+		border: 0;
+		border-left: 2px solid var(--inner-line);
+		background: none;
+		color: var(--muted-foreground);
+		font: inherit;
+		font-size: 15px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.step-nav button:hover {
+		color: var(--foreground);
+	}
+
+	.step-nav button[aria-current] {
+		border-left-color: var(--primary);
+		color: var(--foreground);
+		font-weight: 600;
+	}
+
+	.step-nav .n {
+		color: var(--primary);
+		font-family: var(--font-mono);
+		font-size: 13px;
+		font-weight: 500;
+	}
+
+	.stepper .steps {
+		display: grid;
+	}
+
+	/* Every step shares one cell, so the panel keeps the tallest step's height and the page below
+	   never moves when the step changes. */
+	.stepper .step {
+		grid-area: 1 / 1;
+		grid-template-columns: 1fr;
+		align-self: start;
+		visibility: hidden;
+	}
+
+	.stepper .step.is-active {
+		visibility: visible;
+	}
+
+	.stepper .step:focus {
+		outline: none;
 	}
 }
