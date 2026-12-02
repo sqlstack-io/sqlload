@@ -366,8 +366,9 @@ loaded  raw.orders  1,000 rows 0.1s
 		</script>
 		<script>
 			// Hero: the SQLLoad mark in dots, turning slowly, with speed lines streaming into it. Each disc
-			// is one promise, and the lit disc picks the output below it. The discs take turns until the
-			// reader points at one, and stop for good once they click, tap or use the arrow keys. A tap on
+			// is one promise, and the lit disc picks the output below it. The discs take turns, pausing
+			// while the pointer is over the mark or the output; pointing at a disc picks it. A click, tap,
+			// focus or arrow key stops the turns for good, so the reader's pick stays. A click or tap on
 			// the mark sends a ripple through the dots. With prefers-reduced-motion nothing moves or types.
 			(function () {
 				var box = document.querySelector('[data-discs]');
@@ -381,6 +382,8 @@ loaded  raw.orders  1,000 rows 0.1s
 				canvas.setAttribute('aria-hidden', 'true');
 				root.prepend(canvas);
 				var ctx = canvas.getContext('2d');
+				// Without this script the mark stays hidden (CSS), and the hero shows the state pane alone.
+				box.classList.add('is-ready');
 
 				var TILT = 0.42, SIN = Math.sin(TILT), COS = Math.cos(TILT);
 				var HEIGHT = 0.3, GAP = 0.09, SPOKES = 104, ROWS = 6, RINGS = 6, TURN = 40, HOLD = 6000;
@@ -538,6 +541,7 @@ loaded  raw.orders  1,000 rows 0.1s
 					wake();
 				}
 				function stop() { auto = false; }
+				function pick(i) { stop(); show(i); }
 				function tick(t) {
 					frame = 0;
 					var dt = last ? Math.min(t - last, 100) : 0;
@@ -557,10 +561,12 @@ loaded  raw.orders  1,000 rows 0.1s
 				}
 				function wake() { if (!frame) frame = requestAnimationFrame(tick); }
 
+				box.addEventListener('mouseenter', function () { held = true; });
+				box.addEventListener('mouseleave', function () { held = false; since = 0; });
+				root.addEventListener('focusin', stop);
 				tabs.forEach(function (t, i) {
-					t.addEventListener('mouseenter', function () { held = true; show(i); });
-					t.addEventListener('mouseleave', function () { held = false; });
-					t.addEventListener('click', function () { stop(); show(i); });
+					t.addEventListener('mouseenter', function () { if (auto) show(i); });
+					t.addEventListener('click', function () { pick(i); });
 					t.addEventListener('keydown', function (e) {
 						var step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
 						if (!step) return;
@@ -572,26 +578,27 @@ loaded  raw.orders  1,000 rows 0.1s
 				canvas.addEventListener('pointermove', function (e) {
 					var b = canvas.getBoundingClientRect(), i = discAt(e.clientX - b.left, e.clientY - b.top);
 					canvas.style.cursor = i < 0 ? '' : 'pointer';
-					held = i >= 0;
-					if (i >= 0 && e.pointerType === 'mouse') show(i);
+					if (i >= 0 && auto && e.pointerType === 'mouse') show(i);
 				});
-				canvas.addEventListener('pointerleave', function () { held = false; });
-				canvas.addEventListener('pointerdown', function (e) {
+				// On click rather than pointerdown, so a swipe that starts on the mark scrolls the page
+				// without picking a disc.
+				canvas.addEventListener('click', function (e) {
 					var b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, i = discAt(x, y);
-					if (i >= 0) { stop(); show(i); }
+					if (i >= 0) pick(i);
 					if (reduced.matches) return;
 					ripples.push({ x: x, y: y, t: performance.now() });
 					if (ripples.length > 4) ripples.shift();
 					wake();
 				});
 				new ResizeObserver(function () { layout(); draw(); }).observe(root);
-				new IntersectionObserver(function (e) { onScreen = e[0].isIntersecting; wake(); }).observe(root);
+				new IntersectionObserver(function (e) { onScreen = e[e.length - 1].isIntersecting; wake(); }).observe(root);
+				// The mono font can arrive after the first layout and change how tall each pane is.
+				if (document.fonts) document.fonts.ready.then(layout);
 				new MutationObserver(function () { colours(); draw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 				document.addEventListener('visibilitychange', wake);
 				reduced.addEventListener('change', wake);
 				colours(); layout();
 				show(2);
-				box.classList.add('is-ready');
 			})();
 		</script>
 		<script>
