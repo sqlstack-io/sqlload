@@ -448,8 +448,7 @@ loaded  raw.orders  1,000 rows 0.1s
 					});
 					for (var i = 2; i >= 0; i -= 1) {
 						var d = discs[i], r = scale * (i === 2 ? 1 : 0.97);
-						// Towards the labels a knocked disc eases to a stop short of their dashes.
-						var room = scale - r + 8, x0 = cx + (d.o.x > 0 ? room * Math.tanh(d.o.x / room) : d.o.x), y0 = cy + d.o.y;
+						var x0 = cx + d.o.x, y0 = cy + d.o.y;
 						var topY = y0 + scale * d.top * COS, botY = y0 + scale * (d.top + HEIGHT) * COS;
 						// Fill the disc first, so the dots of the discs behind don't show through.
 						ctx.beginPath();

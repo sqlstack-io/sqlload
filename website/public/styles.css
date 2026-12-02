@@ -901,7 +901,7 @@ footer a {
 
 .disc-label {
 	position: absolute;
-	left: calc(var(--disc-right, 45%) + 38px);
+	left: calc(var(--disc-right, 45%) + 56px);
 	padding: 4px 0;
 	border: 0;
 	background: none;
@@ -1016,7 +1016,7 @@ footer a {
 
 	/* The discs sit about 20px apart here, so the labels lose their padding to keep from overlapping. */
 	.disc-label {
-		left: calc(var(--disc-right, 45%) + 30px);
+		left: calc(var(--disc-right, 45%) + 38px);
 		padding: 0;
 		font-size: 14px;
 		line-height: 1.3;
@@ -1031,6 +1031,12 @@ footer a {
 		font-size: 10px;
 		line-height: 1.6;
 		padding: 16px;
+	}
+}
+
+@media (max-width: 359px) {
+	.disc-label {
+		font-size: 13px;
 	}
 }
 
