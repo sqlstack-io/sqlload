@@ -336,6 +336,7 @@ fn resolve_table(
         kept: known.numbered.clone(),
         existing: known.existing.clone(),
         warehouse: Some(context.target.warehouse),
+        rebuilt: known.rebuilt,
         excluded: [&context.source.exclude_columns, &overrides.exclude_columns]
             .into_iter()
             .flatten()
@@ -428,6 +429,8 @@ pub(crate) struct KnownNames {
     pub(crate) named: Option<BTreeMap<String, String>>,
     /// The columns the table already has, when it exists.
     pub(crate) existing: Vec<String>,
+    /// Whether the load rebuilds the table (`--reload`), see [`NameRules::rebuilt`].
+    pub(crate) rebuilt: bool,
 }
 
 /// What a load re-planning `table` as new columns arrive knows of its names: the numbers this load and earlier ones gave, which stay, and the columns the table has.
@@ -442,6 +445,7 @@ pub(crate) fn known_names(table: &TablePlan) -> KnownNames {
             .flatten()
             .map(|column| column.name.clone())
             .collect(),
+        rebuilt: table.spec.name_rules.rebuilt,
     }
 }
 
@@ -1591,14 +1595,14 @@ fn reload_range(spec: &TableSpec, options: &PlanOptions) -> Option<String> {
     ))
 }
 
-/// `plan`, planned again when a column would load beside one the table has that its source name matches ignoring case, so it loads into that one (see [`loads_beside_existing`]), and when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then. The re-planned table keeps the planned spec's destination and `--sync-deletes`, which resolving sets no part of.
+/// `plan`, planned again when a column would load beside one the table has that its source name matches ignoring case, so it loads into that one (see [`loads_beside_existing`]), and when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs, though the table's columns still give their spellings); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then. The re-planned table keeps the planned spec's destination and `--sync-deletes`, which resolving sets no part of.
 pub(crate) async fn with_kept_names(
     project: &ProjectConfig,
     spec: TableSpec,
     mut plan: TablePlan,
     (destination, options): (&Destination, &PlanOptions),
 ) -> Result<TablePlan, LoaderError> {
-    let existing: Vec<String> = match plan.exists && !options.reload {
+    let existing: Vec<String> = match plan.exists {
         true => plan
             .live
             .iter()
@@ -1608,6 +1612,7 @@ pub(crate) async fn with_kept_names(
         false => Vec::new(),
     };
     plan.spec.name_rules.existing.clone_from(&existing);
+    plan.spec.name_rules.rebuilt = options.reload;
     let clash = !existing.is_empty()
         && ((plan.schema.blocked.is_none() && !plan.spec.names.numbered.is_empty())
             || loads_beside_existing(&plan.spec, &existing));
@@ -1627,6 +1632,7 @@ pub(crate) async fn with_kept_names(
         numbered: kept,
         named: None,
         existing,
+        rebuilt: options.reload,
     };
     let resolved = resolve_known(
         project,
@@ -1655,7 +1661,9 @@ pub(crate) async fn with_kept_names(
     if let (Some(kept), Some(deletes)) = (&mut kept_spec.deletes, &spec.deletes) {
         kept.scan = deletes.scan;
     }
-    Box::pin(plan_table(&kept_spec, destination, options)).await
+    let mut replanned = Box::pin(plan_table(&kept_spec, destination, options)).await?;
+    replanned.spec.names.replaces_record = plan.spec.names.replaces_record;
+    Ok(replanned)
 }
 
 /// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.

@@ -235,6 +235,29 @@ fn given_edge_cases_when_loading_postgres_into_duckdb_then_tables_stay_correct()
             expected_result: "1:a,2:b",
         },
         ScenarioTestCase {
+            description: "--reload into a table another tool named replaces the numbers an earlier load recorded, so a later load fills the rebuilt column rather than a new numbered one",
+            setup: "CREATE TABLE public.notes (id int8, \"X:MEAN\" float8, \"Note\" text, note text, line text, line_2 text);
+                    INSERT INTO public.notes VALUES (1, 0.5, 'A', 'a', 'l', 'l2');",
+            settings: "[sources.app.tables.\"public.notes\"]\nwrite_strategy = \"append\"\n",
+            runs: &[
+                ScenarioRun {
+                    destination_change: "CREATE SCHEMA IF NOT EXISTS raw; CREATE TABLE raw.app__notes (\"X:MEAN\" DOUBLE)",
+                    ..OK
+                },
+                ScenarioRun {
+                    source_change: "ALTER TABLE public.notes DROP COLUMN \"Note\";",
+                    reload: true,
+                    ..OK
+                },
+                ScenarioRun {
+                    source_change: "INSERT INTO public.notes VALUES (2, 0.7, 'b', 'm', 'm2');",
+                    ..OK
+                },
+            ],
+            check_query: "SELECT string_agg(id || '=' || COALESCE(note, 'NULL'), ',' ORDER BY id) || ' note_1:' || (SELECT count(*) FROM information_schema.columns WHERE table_name = 'app__notes' AND column_name = 'note_1') FROM raw.app__notes",
+            expected_result: "1=a,1=a,2=b note_1:0",
+        },
+        ScenarioTestCase {
             description: "a backfill window replaces only its own range with delete_insert",
             setup: "CREATE TABLE public.days (day date, total int4);
                     INSERT INTO public.days VALUES ('2026-11-01', 1), ('2026-11-02', 2), ('2026-11-03', 3);",
