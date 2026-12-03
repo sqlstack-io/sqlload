@@ -91,7 +91,7 @@ directly: Snowflake reads them itself, with the same values as SQLLoad's own rea
   `hmac`-masked files go through SQLLoad, since the key must never appear in SQL; `plan` warns that
   it's much slower.
 - CSV `encoding` and `skip_rows` become `ENCODING` and `SKIP_HEADER`. An encoding Snowflake
-  doesn't support fails `plan`. See [CSV encodings](/docs/sources/files/#csv-encodings).
+  doesn't support fails `plan`. See [CSV encodings](/docs/sources/file-formats/#csv-encodings).
 
 ## Snowflake sources into Snowflake
 

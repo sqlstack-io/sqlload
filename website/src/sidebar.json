@@ -74,12 +74,14 @@
 					"docs/sources/duckdb",
 					"docs/sources/motherduck",
 					"docs/sources/files",
+					"docs/sources/file-formats",
 					"docs/sources/google-sheets",
 					"docs/sources/odbc",
 					{
 						"label": "Python",
 						"slug": "docs/sources/python"
-					}
+					},
+					"docs/sources/http"
 				]
 			},
 			{
@@ -103,6 +105,7 @@
 	},
 	{
 		"label": "CLI Reference",
+		"collapsed": true,
 		"items": [
 			"docs/cli",
 			"docs/cli/plan",

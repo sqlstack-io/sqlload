@@ -83,7 +83,7 @@ flatten = ["customer", "customer.address", "items.dimensions"]
 ```
 
 - It works on Python tables and their `sl.http` jobs, JSON and NDJSON files, and the output of a
-  [`transform`](/docs/sources/files/#transforming-each-file). Any other source fails `plan`.
+  [`transform`](/docs/sources/file-formats/#transforming-each-file). Any other source fails `plan`.
 - A path's parent must be flattened or unnested too. A path may use the source's spelling or the
   loaded one (`LineTotals` or `line_totals`).
 - A NULL or missing object leaves its columns NULL. Lists are never flattened.

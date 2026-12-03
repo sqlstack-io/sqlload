@@ -81,7 +81,7 @@ endpoint that stays down exits 75.
 | `ranges` | Tables by name: a tab's name, or an A1 range such as `"Locations!A:F"` or `"'Q4 Report'!B3:H"`. Without it, every tab loads as a table named after it (`Q4 Report` as `q4_report`); empty tabs are left out with a warning. |
 | `header` | `false` when a range has no header row; its columns are then `column_1`, `column_2`, …. |
 | `header_row` | The range's row holding the header, counting from 1, when title rows sit above it. |
-| `column_names` | With `header = false`, one name per column of the range (`A:C` is three), as for [headerless files](/docs/sources/files/#naming-headerless-columns). Another count fails `plan`. |
+| `column_names` | With `header = false`, one name per column of the range (`A:C` is three), as for [headerless files](/docs/sources/file-formats/#naming-headerless-columns). Another count fails `plan`. |
 
 `header`, `header_row` and `column_names` work on the source or a table. Table settings go under
 `[sources.<name>.tables.<table>]`, by the name in `ranges` or the tab's table name. With more than
@@ -124,7 +124,7 @@ has, ignoring case, fails `plan`.
 
 ## Transforming each range
 
-A table can take a [`transform`](/docs/sources/files/#transforming-each-file), as a files table
+A table can take a [`transform`](/docs/sources/file-formats/#transforming-each-file), as a files table
 does: an `@sl.transform` function on `python_paths`, called as `f(rows, ctx)` with the range's rows
 as a `pyarrow.Table`, at `plan` and at each load. It returns the rows to load as the files page
 describes. `ctx.unit` is `"range"`, and `ctx` has `spreadsheet_id`, `sheet` (the tab), `range` (as
@@ -179,7 +179,7 @@ def kpi_sheet(rows: pa.Table, ctx: sl.TransformContext):
   range; the table stays as it was.
 - Under `merge` or `append`, when the function's file changes, `plan` shows `transform  changed: 1
   range loaded under an earlier version (--reload transforms every range again)`, as for
-  [files](/docs/sources/files/#changing-a-transform).
+  [files](/docs/sources/file-formats/#changing-a-transform).
 
 ## Writing
 

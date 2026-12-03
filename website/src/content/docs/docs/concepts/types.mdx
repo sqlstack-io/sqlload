@@ -263,7 +263,7 @@ Errors (3)
 `parse` reads text, and numbers with an epoch format. A column the source already types as a date
 or time has nothing to parse: `plan` refuses it on a database source, and the load fails on a
 Python `datetime`. Drop its `parse`. Number formats such as `1,234.5` belong in a
-[transform](/docs/sources/files/#transforming-each-file).
+[transform](/docs/sources/file-formats/#transforming-each-file).
 
 A Python table takes the same entries as `@source.table(parse={...}, timezone="Europe/Paris")`; an
 `sl.http` job's [`sl.field(parse=...)`](/docs/sources/python/#fields) takes them for one field. A

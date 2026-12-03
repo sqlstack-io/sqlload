@@ -231,7 +231,7 @@ See [ODBC](/docs/sources/odbc/#connection). Set `connection_string` or `dsn`, no
 
 ### `http`
 
-For [Python HTTP sources](/docs/sources/python/#http-apis); table functions see it as
+For [Python HTTP sources](/docs/sources/http/); table functions see it as
 `ctx.connection`.
 
 | Key | Default | Meaning |
@@ -257,7 +257,7 @@ retries included. Separate processes don't share them, so load one API's tables 
 | `{ kind = "api_key", header = "X-Api-Key" }` | `token` in that header. |
 | `{ kind = "api_key", query = "key" }` | `token` in that query parameter. |
 | `{ kind = "basic" }` | Basic auth with `username` and `password`. |
-| `{ kind = "oauth2_client_credentials", token_url = "..." }` | A bearer token issued for `client_id` and `client_secret`. Optional `scope`; `client_auth` is `basic` (default) or `post`. See [OAuth2](/docs/sources/python/#oauth2). |
+| `{ kind = "oauth2_client_credentials", token_url = "..." }` | A bearer token issued for `client_id` and `client_secret`. Optional `scope`; `client_auth` is `basic` (default) or `post`. See [OAuth2](/docs/sources/http/#oauth2). |
 | `{ kind = "oauth2_refresh_token", token_url = "..." }` | The same, issued for `refresh_token`. |
 | `{ kind = "oauth2_password", token_url = "..." }` | The same, issued for `username` and `password`. |
 
@@ -325,8 +325,8 @@ A source or table may override `naming`, `compat` and `send`.
 | `path` | files | The folder holding the files, relative to the connection. |
 | `format` | files | `parquet` (default), `ndjson`, `json`, `csv`, `xlsx` or `xml`. |
 | `compression` | files | `auto` (default, by file name), `none`, `gzip`, `zstd` or `zip`. |
-| [`csv`](/docs/sources/files/#quotes-and-escapes) | files | `{ delimiter, header, quote, null_values }`; defaults `","`, `true`, `'"'`, `[""]`. Also `escape`, `quote = false`, `encoding` (`utf-8`), `encoding_check` (`true`) and `skip_rows`. |
-| `xlsx`, `xml`, `members` | files | Worksheet and XML record options; `members`, with `compression = "zip"`, a pattern member names must match. See [Excel, XML and ZIP files](/docs/sources/files/#excel-xml-and-zip-files). |
+| [`csv`](/docs/sources/file-formats/#quotes-and-escapes) | files | `{ delimiter, header, quote, null_values }`; defaults `","`, `true`, `'"'`, `[""]`. Also `escape`, `quote = false`, `encoding` (`utf-8`), `encoding_check` (`true`) and `skip_rows`. |
+| `xlsx`, `xml`, `members` | files | Worksheet and XML record options; `members`, with `compression = "zip"`, a pattern member names must match. See [Excel, XML and ZIP files](/docs/sources/file-formats/#excel-xml-and-zip-files). |
 | [`pattern`](/docs/sources/files/#choosing-files) | files | A glob the path below `path` must match, such as `"file_*.txt"`, instead of the format's suffix. |
 | [`after_load`](/docs/sources/files/#deleting-or-moving-loaded-files) | files | `"keep"` (default), `"delete"` or `{ move_to = "<folder>" }`. |
 | [`shape`](/docs/sources/files/#whole-records) | files | `columns` (default) or `record`: each JSON object or CSV line whole in one `json` column. |
@@ -410,8 +410,8 @@ connecting; see [Settings that don't combine](/docs/cli/plan/#settings-that-dont
 | [`compat`](/docs/concepts/nested-data/#compat) | the target's | `sqlload` or `dlt`. |
 | `send` | the target's | `at_commit` or `per_batch`. |
 | `row_id` | `false` | A unique id per row in `_sqlload_row_id`. Always on with `unnest` and under `compat = "dlt"` (as `_dlt_id`). |
-| [`transform`](/docs/sources/files/#transforming-each-file) | none | Files and `google_sheets` sources: an `@sl.transform` function's name, run on each file's or range's rows. Needs `python_paths` and the `sqlload` Python package. |
-| [`column_names`](/docs/sources/files/#naming-headerless-columns) | none | Column names for CSV, Excel and `google_sheets` data without a header. |
+| [`transform`](/docs/sources/file-formats/#transforming-each-file) | none | Files and `google_sheets` sources: an `@sl.transform` function's name, run on each file's or range's rows. Needs `python_paths` and the `sqlload` Python package. |
+| [`column_names`](/docs/sources/file-formats/#naming-headerless-columns) | none | Column names for CSV, Excel and `google_sheets` data without a header. |
 | `header`, `header_row` | | `google_sheets` only. See [Source](/docs/sources/google-sheets/#source). |
 
 ClickHouse and BigQuery targets also take these, for tables SQLLoad creates. Other targets and
