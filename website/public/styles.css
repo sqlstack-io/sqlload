@@ -9,6 +9,14 @@
 @font-face {
 	font-family: 'Space Grotesk';
 	font-style: normal;
+	font-weight: 300 600;
+	font-display: swap;
+	src: url('/fonts/space-grotesk-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Space Grotesk';
+	font-style: normal;
 	font-weight: 700;
 	font-display: swap;
 	src: url('/fonts/space-grotesk-bold.woff2') format('woff2');
@@ -170,8 +178,7 @@ pre {
 	min-height: 24px;
 	margin-inline-start: 36.6%;
 	color: var(--muted-foreground);
-	font-size: 11px;
-	line-height: 14px;
+	font: 500 11px/14px 'Space Grotesk', var(--font-sans);
 	white-space: nowrap;
 }
 
