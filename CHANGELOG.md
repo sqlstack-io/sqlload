@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.91.0](https://github.com/sqlstack-io/sqlload/compare/v0.90.0...v0.91.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* load into the names a table already has ([#401](https://github.com/sqlstack-io/sqlload/issues/401))
+
+### Features
+
+* load into the names a table already has ([#401](https://github.com/sqlstack-io/sqlload/issues/401)) ([34614ac](https://github.com/sqlstack-io/sqlload/commit/34614ac04f3a88a5ee0372c01520f3b0f648b566))
+
+
+### Bug Fixes
+
+* keep a table's existing names when --reload rebuilds it ([#402](https://github.com/sqlstack-io/sqlload/issues/402)) ([e0204a4](https://github.com/sqlstack-io/sqlload/commit/e0204a408975427db1fb44b7584d48f0501fabe8))
+* **website:** let the homepage step list scroll with its step ([#400](https://github.com/sqlstack-io/sqlload/issues/400)) ([0c052c0](https://github.com/sqlstack-io/sqlload/commit/0c052c0268fc0a8ac4adb16aec90adeb6ec5d273))
+* **website:** set the homepage byline in Space Grotesk ([#398](https://github.com/sqlstack-io/sqlload/issues/398)) ([cc0742a](https://github.com/sqlstack-io/sqlload/commit/cc0742af0216d49d29413597e44f97aba1b5ce7e))
+
+
+### Documentation
+
+* move Moving from dlt into Getting Started in the sidebar ([#399](https://github.com/sqlstack-io/sqlload/issues/399)) ([be607f1](https://github.com/sqlstack-io/sqlload/commit/be607f1e773012bbee32aeb35dbbebef4d2c2377))
+* split files/python source pages and add style CI guard ([#397](https://github.com/sqlstack-io/sqlload/issues/397)) ([e075cd1](https://github.com/sqlstack-io/sqlload/commit/e075cd175918191be511128c71d9cbdeaafcc6fa))
+* **website:** knock the hero discs on click, and set their labels in Space Grotesk ([#395](https://github.com/sqlstack-io/sqlload/issues/395)) ([b69dd8c](https://github.com/sqlstack-io/sqlload/commit/b69dd8cd643c861170b879a7ee2e62ba86478faa))
+* **website:** pick the hero output from the SQLLoad mark ([#393](https://github.com/sqlstack-io/sqlload/issues/393)) ([9e2f6b4](https://github.com/sqlstack-io/sqlload/commit/9e2f6b4fb7c0a2d682be41834dcb9959199e4c16))
+* **website:** restyle the docs and move search to the header ([#396](https://github.com/sqlstack-io/sqlload/issues/396)) ([1127ac8](https://github.com/sqlstack-io/sqlload/commit/1127ac857fdac2e84e4a4979e1d80ecc9733c479))
+
 ## [0.90.0](https://github.com/sqlstack-io/sqlload/compare/v0.89.2...v0.90.0) (2026-12-01)
 
 
