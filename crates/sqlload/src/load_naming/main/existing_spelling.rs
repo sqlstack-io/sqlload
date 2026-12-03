@@ -3,13 +3,12 @@
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_types::models::Warehouse;
 
-/// The column of `existing`, the table's columns, that a column with the source name `source` loads into rather than beside under `named`, the name `naming` gives it: the one `source` names ignoring case (the exact one first, as a warehouse that keeps case may hold both). None when no column matches, or when `warehouse` stores `named` as one that does already, so a table loads where it did before.
+/// The column of `existing`, the table's columns, that a column with the source name `source` loads into rather than beside under `named`, the name `naming` gives it: the one `source` names ignoring case (the exact one first, as a warehouse that keeps case may hold both). None when no column matches, or when `warehouse` stores `named` as one that does already, so a table loads where it did before. Only a column the warehouse would store under its own spelling counts: one it would store otherwise when written (Snowflake's quoted lower case) is never loaded into by name.
 pub fn existing_spelling<'a>(
     (existing, warehouse): (&'a [String], Option<Warehouse>),
     source: &str,
     named: &str,
 ) -> Option<&'a str> {
-    // A column only the source's exact spelling reaches: one the warehouse would store otherwise when written (Snowflake's quoted lower case) is never loaded into by name.
     let kept = |column: &&String| {
         warehouse.is_none_or(|warehouse| sql_adapter(warehouse).stored_name(column) == **column)
     };
