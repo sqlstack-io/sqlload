@@ -3,13 +3,14 @@
 use std::collections::BTreeMap;
 
 use crate::load_naming::_helpers::numbering::{repeat_of, shown};
+use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
     ColumnName, LoadedColumn, NameChange, NameRules, NumberedName, RenameColumn,
 };
 use crate::load_naming::types::RenameFunction;
 
-/// `columns` under `naming`, then `rename`, each with what named it; and the problems the rename has: a position no column has, an empty name, or the function's own failure.
+/// `columns` under `naming`, then `rename`, each with what named it; and the problems the rename has (a position no column has, an empty name, or the function's own failure). A column whose source name is one the table has (`rules.existing`) ignoring case, under a name `naming` gives that the warehouse stores apart from it, loads into that column under its spelling unless renamed; two source names meeting there are left to numbering, which keeps what earlier loads recorded.
 pub(crate) fn named_columns(
     columns: &[ColumnName],
     rules: &NameRules,
@@ -27,7 +28,7 @@ pub(crate) fn named_columns(
     let loaded: Vec<LoadedColumn> = given
         .iter()
         .zip(columns)
-        .map(|(column, read)| loaded_column(column, read, renamed.get(&column.position)))
+        .map(|(column, read)| loaded_column(column, read, (renamed.get(&column.position), rules)))
         .collect();
     (loaded, problems)
 }
@@ -83,15 +84,20 @@ fn mapped_name(column: &RenameColumn, rules: &NameRules) -> Option<String> {
         .cloned()
 }
 
-/// `column` under the name `renamed` gives it, else its default name.
+/// `column` under the name `renamed` gives it, else its default name: `naming`'s, or the spelling of the column the table has that it loads into (see [`existing_spelling`]), which no `naming` changed.
 fn loaded_column(
     column: &RenameColumn,
     read: &ColumnName,
-    renamed: Option<&String>,
+    (renamed, rules): (Option<&String>, &NameRules),
 ) -> LoadedColumn {
-    let (loaded, change) = match renamed {
-        Some(name) => (name.clone(), Some(NameChange::Renamed)),
-        None => (
+    let existing = (&rules.existing[..], rules.warehouse);
+    let (loaded, change) = match (
+        renamed,
+        existing_spelling(existing, &column.source, &column.default),
+    ) {
+        (Some(name), _) => (name.clone(), Some(NameChange::Renamed)),
+        (None, Some(spelled)) => (spelled.to_owned(), None),
+        (None, None) => (
             column.default.clone(),
             (column.default != column.source).then_some(NameChange::Named),
         ),

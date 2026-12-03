@@ -7,17 +7,17 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::folder_conflict::folder_conflict;
 use crate::adapters::files::models::FolderClaim;
 use crate::loader::_helpers::destination::{
-    block_shared_destinations, mark_shared_destinations, unknown_sharing,
+    block_shared_destinations, listed_tables, mark_shared_destinations, unknown_sharing,
 };
 use crate::loader::_helpers::python::python_table;
 use crate::loader::_helpers::resolve::{
-    admit_tables, block_failing_reads, destination_names, found_sources, spec_names,
-    unmatched_selectors, with_kept_names,
+    admit_tables, block_failing_reads, destination_names, found_sources, planned_into, spec_names,
+    unmatched_selectors,
 };
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::sources::with_fetch_memory;
 use crate::loader::_helpers::sources::{PLANNED_SOURCES, selected, source_ends};
-use crate::loader::_helpers::table_plan::{blocked_plan, plan_table, skip_up_to_date};
+use crate::loader::_helpers::table_plan::{blocked_plan, skip_up_to_date};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_mixed_cursors::block_mixed_cursors;
@@ -92,7 +92,7 @@ pub async fn plan_project(
     ))
 }
 
-/// One source's `specs`: the selected ones (with the tombstone table of each selected `deletes_from`) planned against their destinations and tied to their tombstone tables, with each table blocked whose `where` fails on the source, or whose cursor bounds its ODBC driver refuses, and the others.
+/// One source's `specs`: the selected ones (with the tombstone table of each selected `deletes_from`) planned against their destinations (into a table the destination already has under the name the source spells, see [`planned_into`]) and tied to their tombstone tables, with each table blocked whose `where` fails on the source, or whose cursor bounds its ODBC driver refuses, and the others.
 async fn planned_tables(
     project: &ProjectConfig,
     (source_name, source, files): (&str, &SourceConfig, Option<FilesSource>),
@@ -103,6 +103,7 @@ async fn planned_tables(
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();
     let mut unselected: Vec<TableSpec> = Vec::new();
+    let listed = listed_tables((source_name, source), &specs, destinations).await?;
     let chosen: Vec<String> = specs
         .iter()
         .filter(|spec| selected(options, (source_name, &spec_names(spec))))
@@ -124,8 +125,8 @@ async fn planned_tables(
         let destination = destinations.get(&spec.target).ok_or_else(|| {
             LoaderError::Invalid(format!("target {:?} is not connected", spec.target))
         })?;
-        let plan = plan_table(&spec, destination, options).await?;
-        planned.push(Box::pin(with_kept_names(project, spec, plan, (destination, options))).await?);
+        let table = (source_name, source, &listed);
+        planned.push(Box::pin(planned_into(project, table, spec, (destination, options))).await?);
     }
     link_tombstones(&mut planned);
     planned = block_failing_reads(project, (source_name, source), planned).await?;

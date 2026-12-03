@@ -10,15 +10,18 @@ use crate::http_source::main::http_connection_line::http_connection_lines;
 use crate::load_events::main::begin_step::begin_step;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::models::StepEnd;
-use crate::load_naming::constants::SQLLOAD_PREFIX;
+use crate::load_naming::constants::{PAIR, SQLLOAD_PREFIX};
+use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::load_naming::main::loaded_columns::loaded_columns;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
-    ColumnName, Compat, LoadedColumn, LoadedNames, NameRules, Naming, NumberedName, RenameColumn,
+    ColumnName, Compat, LoadedColumn, LoadedNames, NameChange, NameRules, Naming, NumberedName,
+    RenameColumn,
 };
 use crate::load_naming::types::RenameFunction;
 use crate::loader::_helpers::destination::folder_claims;
+use crate::loader::_helpers::destination::{ListedTables, existing_table};
 use crate::loader::_helpers::run_log::kept_numbered;
 use crate::loader::_helpers::sources::scoped_tables;
 use crate::loader::_helpers::specs::ColumnSelection;
@@ -267,17 +270,7 @@ fn table_transform(
 
 /// A problem for each pair of `specs` (one source's) that the naming loads into one table although their names differ (`order-items` and `order_items`), where one would overwrite or mix with the other's rows.
 fn merged_names(source_name: &str, source: &SourceConfig, specs: &[TableSpec]) -> Vec<String> {
-    let written = |spec: &TableSpec| {
-        let name = source
-            .tables
-            .get(&spec.source_table.qualified_name())
-            .and_then(|overrides| overrides.name.as_deref());
-        table_name(
-            (source_name, source),
-            name,
-            (&spec.source_table, (Naming::Source, None)),
-        )
-    };
+    let written = |spec: &TableSpec| source_spelled_table((source_name, source), spec);
     let mut problems: Vec<String> = Vec::new();
     for (index, spec) in specs.iter().enumerate() {
         let clash = specs[..index].iter().find(|earlier| {
@@ -293,6 +286,22 @@ fn merged_names(source_name: &str, source: &SourceConfig, specs: &[TableSpec]) -
         }
     }
     problems
+}
+
+/// The destination table name of `spec`'s table, from source `source_name`, as the source spells it: its `name` setting or template filled in, before `naming` changes it.
+pub(crate) fn source_spelled_table(
+    (source_name, source): (&str, &SourceConfig),
+    spec: &TableSpec,
+) -> String {
+    let name = source
+        .tables
+        .get(&spec.source_table.qualified_name())
+        .and_then(|overrides| overrides.name.as_deref());
+    table_name(
+        (source_name, source),
+        name,
+        (&spec.source_table, (Naming::Source, None)),
+    )
 }
 
 /// A table's rename function by the name `@sl.rename` registered it under: the names it gives the columns, by position, or why it gives none.
@@ -326,6 +335,7 @@ fn resolve_table(
         .unwrap_or_default(),
         kept: known.numbered.clone(),
         existing: known.existing.clone(),
+        warehouse: Some(context.target.warehouse),
         excluded: [&context.source.exclude_columns, &overrides.exclude_columns]
             .into_iter()
             .flatten()
@@ -356,15 +366,17 @@ fn resolve_table(
         None => loaded_table_names(table, (&excluded, compat), &rules, &rename)?,
     };
     let mut problems = unknown_renames(context, overrides, &names);
+    problems.extend(ambiguous_declared(overrides, (&names, known)));
     let loaded = renamed_table(table, &names);
     let name = |column: &str| setting_name(column, (&names, known), &rules);
+    let declared = |column: &str| declared_name(column, (&names, known), &rules);
     let unknown = unknown_setting_columns(
         context,
         (table, &names, compat),
         (overrides, &excluded),
         &name,
     );
-    let overrides = loaded_overrides(overrides, &name);
+    let overrides = loaded_overrides(overrides, (&name, &declared));
     let source = SourceConfig {
         defaults: loaded_settings(&context.source.defaults, &name),
         ..context.source.clone()
@@ -670,6 +682,74 @@ fn names_column(names: &LoadedNames, key: &str) -> bool {
         .any(|column| column.source == key || column.loaded == key || column.read_as == key)
 }
 
+/// The columns of `names` that `key` names ignoring case, by source, read or loaded name.
+fn case_matches<'a>(names: &'a LoadedNames, key: &str) -> Vec<&'a LoadedColumn> {
+    names
+        .columns
+        .iter()
+        .filter(|column| {
+            column.source.eq_ignore_ascii_case(key)
+                || column.read_as.eq_ignore_ascii_case(key)
+                || column.loaded.eq_ignore_ascii_case(key)
+        })
+        .collect()
+}
+
+/// `column` as a problem names it: its source name, with the name it loads as when that differs.
+fn shown_column(column: &LoadedColumn) -> String {
+    match column.source == column.loaded {
+        true => column.source.clone(),
+        false => format!("{} (loads as {})", column.source, column.loaded),
+    }
+}
+
+/// Whether `key` names a column of `names` exactly: as a re-planned Python table's field, or by its source, read or loaded name.
+fn names_exactly(key: &str, (names, known): (&LoadedNames, &KnownNames)) -> bool {
+    known
+        .named
+        .as_ref()
+        .is_some_and(|named| named.contains_key(key))
+        || names_column(names, key)
+}
+
+/// The column a `columns`, `mask` or `parse` key names, as it loads: the one [`setting_name`] finds when the key names a column exactly, else the one column it names ignoring case (a table created by another tool may hold `LOADED_AT` where the key says `loaded_at`), else as [`setting_name`] names it.
+fn declared_name(
+    key: &str,
+    (names, known): (&LoadedNames, &KnownNames),
+    rules: &NameRules,
+) -> String {
+    if names_exactly(key, (names, known)) {
+        return setting_name(key, (names, known), rules);
+    }
+    match case_matches(names, key).as_slice() {
+        [column] => column.loaded.clone(),
+        _ => setting_name(key, (names, known), rules),
+    }
+}
+
+/// A problem for each `columns`, `mask` and `parse` key of `overrides` that names no column exactly and more than one ignoring case.
+fn ambiguous_declared(
+    overrides: &TableOverride,
+    (names, known): (&LoadedNames, &KnownNames),
+) -> Vec<String> {
+    let keys = (overrides.columns.keys().map(|key| ("columns", key)))
+        .chain(overrides.mask.keys().map(|key| ("mask", key)))
+        .chain(overrides.parse.keys().map(|key| ("parse", key)));
+    let mut problems: Vec<String> = Vec::new();
+    for (setting, key) in keys {
+        let matched = case_matches(names, key);
+        if names_exactly(key, (names, known)) || matched.len() < PAIR {
+            continue;
+        }
+        let columns: Vec<String> = matched.into_iter().map(shown_column).collect();
+        problems.push(format!(
+            "{setting} key {key:?} matches more than one column ignoring case: {}; write it as one of their names exactly",
+            columns.join(" and ")
+        ));
+    }
+    problems
+}
+
 /// Whether `excluded`, the columns `exclude_columns` leaves out with their patterns, has `name`.
 fn is_excluded(excluded: &[(String, String)], name: &str) -> bool {
     excluded.iter().any(|(column, _)| column == name)
@@ -917,16 +997,19 @@ pub(crate) fn display_name(warehouse: Warehouse, table: &TableName) -> String {
 /// How a table's names load: its naming and its destination's name limit.
 pub(crate) type NameRule = (Naming, Option<usize>);
 
-/// `overrides` with every column it names as the column loads (`name`), so a setting may name a column either way: its pins, masks, parses, `unnest` paths (each part) and settings. `exclude_columns` and `allow_columns` match the source's names, and `flatten` the yielded objects', so they stay as written.
+/// The name a setting's column loads as, given the name the setting writes.
+pub(crate) type ColumnNamer<'a> = &'a dyn Fn(&str) -> String;
+
+/// `overrides` with every column it names as the column loads (`name`; `declared` for its `columns`, `mask` and `parse` keys, which also match a column ignoring case), so a setting may name a column either way: its pins, masks, parses, `unnest` paths (each part) and settings. `exclude_columns` and `allow_columns` match the source's names, and `flatten` the yielded objects', so they stay as written.
 pub(crate) fn loaded_overrides(
     overrides: &TableOverride,
-    name: &dyn Fn(&str) -> String,
+    (name, declared): (ColumnNamer<'_>, ColumnNamer<'_>),
 ) -> TableOverride {
     TableOverride {
         settings: loaded_settings(&overrides.settings, name),
-        columns: renamed_keys(&overrides.columns, &name),
-        mask: renamed_keys(&overrides.mask, &name),
-        parse: renamed_keys(&overrides.parse, &name),
+        columns: renamed_keys(&overrides.columns, &declared),
+        mask: renamed_keys(&overrides.mask, &declared),
+        parse: renamed_keys(&overrides.parse, &declared),
         unnest: overrides
             .unnest
             .as_ref()
@@ -1508,7 +1591,7 @@ fn reload_range(spec: &TableSpec, options: &PlanOptions) -> Option<String> {
     ))
 }
 
-/// `plan`, planned again when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then.
+/// `plan`, planned again when a column would load beside one the table has that its source name matches ignoring case, so it loads into that one (see [`loads_beside_existing`]), and when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then. The re-planned table keeps the planned spec's destination and `--sync-deletes`, which resolving sets no part of.
 pub(crate) async fn with_kept_names(
     project: &ProjectConfig,
     spec: TableSpec,
@@ -1526,8 +1609,8 @@ pub(crate) async fn with_kept_names(
     };
     plan.spec.name_rules.existing.clone_from(&existing);
     let clash = !existing.is_empty()
-        && plan.schema.blocked.is_none()
-        && !plan.spec.names.numbered.is_empty();
+        && ((plan.schema.blocked.is_none() && !plan.spec.names.numbered.is_empty())
+            || loads_beside_existing(&plan.spec, &existing));
     let logged = kept_numbered(&plan, destination).await?;
     plan.spec.names.replaces_record =
         options.reload && logged.as_ref().is_some_and(|logged| !logged.is_empty());
@@ -1561,14 +1644,46 @@ pub(crate) async fn with_kept_names(
     if kept_spec.names.columns == spec.names.columns {
         return Ok(plan);
     }
-    let kept_spec = TableSpec {
+    let mut kept_spec = TableSpec {
+        destination: spec.destination.clone(),
         shared_destination: spec.shared_destination,
         source_end: spec.source_end.clone(),
         files: spec.files.clone(),
         python: spec.python.clone(),
         ..kept_spec
     };
+    if let (Some(kept), Some(deletes)) = (&mut kept_spec.deletes, &spec.deletes) {
+        kept.scan = deletes.scan;
+    }
     Box::pin(plan_table(&kept_spec, destination, options)).await
+}
+
+/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.
+fn loads_beside_existing(spec: &TableSpec, existing: &[String]) -> bool {
+    spec.names.columns.iter().any(|column| {
+        matches!(column.change, None | Some(NameChange::Named))
+            && existing_spelling(
+                (existing, Some(spec.warehouse)),
+                &column.source,
+                &column.loaded,
+            )
+            .is_some()
+    })
+}
+
+/// `spec` planned against `destination`, into the table it already has under the name the source spells when it has one (see [`existing_table`]), with the names earlier loads gave kept (see [`with_kept_names`]).
+pub(crate) async fn planned_into(
+    project: &ProjectConfig,
+    (source_name, source, listed): (&str, &SourceConfig, &ListedTables),
+    spec: TableSpec,
+    (destination, options): (&Destination, &PlanOptions),
+) -> Result<TablePlan, LoaderError> {
+    let (spec, problem) = existing_table((source_name, source), spec, listed);
+    if let Some(problem) = problem {
+        return Ok(blocked_table(&spec, vec![problem]));
+    }
+    let plan = plan_table(&spec, destination, options).await?;
+    Box::pin(with_kept_names(project, spec, plan, (destination, options))).await
 }
 
 /// Every source's tables, resolved before any is planned so each knows which others share its destination table, with the folders they claim; a source whose tables cannot be read is a problem in the plan. Each source's discovery is a step, timed from its connection when it opens one.

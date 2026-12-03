@@ -115,6 +115,15 @@ pub(crate) fn child_tables_query<A: SqlAdapter + ?Sized>(
     )
 }
 
+/// The query listing the names of the tables in `table`'s schema, read from `columns`, the warehouse's `information_schema.columns` that lists that schema.
+pub(crate) fn schema_tables_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    (table, columns): (&TableName, &str),
+) -> String {
+    let schema = adapter.render_loader_value_literal(&adapter.stored_table_name(&table.schema));
+    format!("SELECT DISTINCT table_name FROM {columns} WHERE table_schema = {schema}")
+}
+
 /// The query listing the candidate staging tables in `table`'s schema, chosen by the adapter's staging filter.
 pub(crate) fn staging_tables_query<A: SqlAdapter + ?Sized>(
     adapter: &A,
