@@ -111,7 +111,7 @@ on `id`, replacing their lines. `payments` reads every order's payments again.
 | `auth` `api_key` | `{ kind = "api_key", header = "..." }` or `{ kind = "api_key", query = "..." }` |
 | `auth` `http_basic` | `{ kind = "basic" }` |
 | `auth` `oauth2_client_credentials` | `{ kind = "oauth2_client_credentials", token_url = "..." }` |
-| No auth type for the OAuth2 password grant ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L89-L94)) | `{ kind = "oauth2_password", token_url = "..." }`. See [OAuth2](/docs/sources/python/#oauth2). |
+| No auth type for the OAuth2 password grant ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L89-L94)) | `{ kind = "oauth2_password", token_url = "..." }`. See [OAuth2](/docs/sources/http/#oauth2). |
 | Paginator `json_link` | `sl.next_link("$.next")` |
 | `header_link` | `sl.link_header()` |
 | `offset` | `sl.offset(limit=...)` |
@@ -121,16 +121,16 @@ on `id`, replacing their lines. `payments` reads every order's payments again.
 | `auto`, which guesses one ([config_setup.py](https://github.com/dlt-hub/dlt/blob/90c0cea1f7b59795de91824be466c99efca0f574/dlt/sources/rest_api/config_setup.py#L75-L87)) | None: SQLLoad never guesses. Name a paginator. |
 | `data_selector` | `select`, a path from `$`. |
 | An `incremental` parameter | `params={"updated_after": ctx.cursor_value}` with the table's `cursor_column`. Nothing is kept between runs. |
-| A resource resolving another (`{resources.orders.id}`) | `api.fan_out(path, over=...)`, whose `over` is a `paginate` selecting the keys. Fan-outs nest; see [Multi-level fan-out](/docs/sources/python/#multi-level-fan-out). |
-| The parent's keys in a POST body | `api.fan_out(path, over=..., method="POST", json_body={"order": {"id": "{id}"}})`; `batch=1000` sends up to 1,000 keys per request as a list. See [Keys in a POST body](/docs/sources/python/#keys-in-a-post-body). |
-| `method: POST` with a `json` body | `method="POST", json_body={...}`; paginators that page in the body take `location="body"`. See [POST with a JSON body](/docs/sources/python/#post-with-a-json-body). |
-| `add_map` reshaping each record | `transform=`, called once per page with its rows. See [Transforming each page](/docs/sources/python/#transforming-each-page). |
+| A resource resolving another (`{resources.orders.id}`) | `api.fan_out(path, over=...)`, whose `over` is a `paginate` selecting the keys. Fan-outs nest; see [Multi-level fan-out](/docs/sources/http/#multi-level-fan-out). |
+| The parent's keys in a POST body | `api.fan_out(path, over=..., method="POST", json_body={"order": {"id": "{id}"}})`; `batch=1000` sends up to 1,000 keys per request as a list. See [Keys in a POST body](/docs/sources/http/#keys-in-a-post-body). |
+| `method: POST` with a `json` body | `method="POST", json_body={...}`; paginators that page in the body take `location="body"`. See [POST with a JSON body](/docs/sources/http/#post-with-a-json-body). |
+| `add_map` reshaping each record | `transform=`, called once per page with its rows. See [Transforming each page](/docs/sources/http/#transforming-each-page). |
 | `response_actions` ignoring a status | `on_status={404: "skip"}` |
 | `include_from_parent` | `sl.key(name)` in a fan-out's `fields`, or `sl.parent(...)` for a value from an enclosing list. See [Values from around the row](/docs/sources/python/#values-from-around-the-row). |
 
 429, 5xx and dropped connections are retried, honouring `Retry-After`, up to the connection's
 `retries`. Its `rate_limit` and `max_in_flight` hold across every table in the run. An API that
-returns rows as lists of cells takes [`cells=`](/docs/sources/python/#rows-of-cells).
+returns rows as lists of cells takes [`cells=`](/docs/sources/http/#rows-of-cells).
 
 ## Files: filesystem to a files source
 
@@ -146,9 +146,9 @@ table is named after the source:
 | Moving or deleting files after a load | `after_load = { move_to = "loaded" }` or `"delete"`, once the rows are committed. See [Deleting or moving loaded files](/docs/sources/files/#deleting-or-moving-loaded-files). |
 | A reader | `format`: `parquet`, `csv`, `json`, `ndjson`, `xlsx` or `xml`, from a folder, S3, GCS or SFTP. |
 | `file_glob` | `pattern`, such as `pattern = "file_*.txt"`. See [Choosing files](/docs/sources/files/#choosing-files). |
-| CSV `escape_char`, `quote_char: null` | `csv = { escape = "\\" }`, `csv = { quote = false }`. See [Quotes and escapes](/docs/sources/files/#quotes-and-escapes). |
-| Excel `sheet_range: A:C` and `column_names` without a header row | `xlsx = { range = "A:C", header = false }` and `column_names = [...]`. See [Naming headerless columns](/docs/sources/files/#naming-headerless-columns). |
-| A custom reader or `add_map` for title rows, split headers or months across | A `transform`: an `@sl.transform` function that gets each file as a `pyarrow.Table`. See [Transforming each file](/docs/sources/files/#transforming-each-file). |
+| CSV `escape_char`, `quote_char: null` | `csv = { escape = "\\" }`, `csv = { quote = false }`. See [Quotes and escapes](/docs/sources/file-formats/#quotes-and-escapes). |
+| Excel `sheet_range: A:C` and `column_names` without a header row | `xlsx = { range = "A:C", header = false }` and `column_names = [...]`. See [Naming headerless columns](/docs/sources/file-formats/#naming-headerless-columns). |
+| A custom reader or `add_map` for title rows, split headers or months across | A `transform`: an `@sl.transform` function that gets each file as a `pyarrow.Table`. See [Transforming each file](/docs/sources/file-formats/#transforming-each-file). |
 
 For a walkthrough, see [Load files](/docs/guides/files/).
 

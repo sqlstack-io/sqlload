@@ -304,7 +304,7 @@ $ sqlload load --json
 | `peak_memory_bytes` | Under [`--memory-per-table`](#peak-memory): the most the process held while it loaded. |
 | `after_load` | A files source with `after_load`: `action` (`delete` or `move`), `status` (`done`, or `failed` when any file stayed), `files` handled, and `failed`, each file left with its `error`. |
 | `replaced_keys` | A `delete_insert` with a `replace_key`: its `columns`, the `values` its commits replaced (sorted, each as its columns' text joined by `, `, `NULL` for a NULL, at most 1,000) and `truncated`, `true` when there were more. |
-| `transforms` | A table with a [`transform`](/docs/sources/files/#transforming-each-file): for each file or range, its `file`, the `milliseconds` the function took, the `rows` it was given and `dicts`, whether it returned dicts. |
+| `transforms` | A table with a [`transform`](/docs/sources/file-formats/#transforming-each-file): for each file or range, its `file`, the `milliseconds` the function took, the `rows` it was given and `dicts`, whether it returned dicts. |
 | `names` | A line per column [`rename`](/docs/concepts/nested-data/#rename) named or numbering numbered, as `plan` shows them, such as `"Qty (column 4) -> qty_1 (numbered)"`. |
 
 When the run can't start (the configuration doesn't parse, a connection fails), standard output

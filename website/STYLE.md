@@ -57,3 +57,13 @@ and `quickstart.mdx`.
   Benchmark figures come from `benchmarks/README.md`.
 - Show only scenarios where SQLLoad is fastest, as `benchmarks/README.md` publishes them.
 - Every claim about another tool cites its own docs or source at a stated version.
+
+## Automated checks
+
+Run `python3 website/scripts/check_docs_style.py` before opening a pull request (also enforced by
+`.github/workflows/website.yml`):
+
+- Page line budget: 450 lines by default (split or condense before raising a budget).
+- Navigation `<Card>` descriptions: max 90 characters.
+- No release-note or version-history phrases (`earlier releases`, `formerly`, `replaces the former`,
+  `release note:`, `upgrade note:`).
