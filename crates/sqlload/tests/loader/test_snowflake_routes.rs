@@ -6,6 +6,7 @@ use crate::helpers::{
     nothing, old_leftovers, run_async, run_debug, run_route, similar_integration, stage_exists,
     stage_on_other_integration, two_batches, two_days, unquoted_csv, with_text, words,
 };
+use crate::names_helpers::{case_twin_names, id_table, mixed_case_names, upper_case_table};
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteTestCase,
 };
@@ -595,6 +596,72 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             expected_plan: &[PULLS],
             expected_sent: &["METADATA$FILENAME"],
             expected_unsent: &["/_sqlload/"],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "existing names win: a table another tool created loads under its own names, matched ignoring case, and only a new column takes snake_case",
+            settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
+            stage: MANAGED,
+            file_set: mixed_case_names,
+            prepare: upper_case_table,
+            expected_sent: &[
+                "COPY INTO \"DB\".\"RAW\".\"STAGE2F_TOTALS\"",
+                "\"X_DROPOUT_RATE:MEAN\":0.25",
+                "\"TO_\":\"warehouse\"",
+                "\"RATING_PRIOR_P\":0.5",
+                "ADD COLUMN IF NOT EXISTS \"NEW_COL\"",
+                "\"new_col\":7",
+            ],
+            expected_unsent: &[
+                "STAGE2_F_TOTALS",
+                "X_DROPOUT_RATE_MEAN",
+                "TOX",
+                "rating_prior_P",
+                "ADD COLUMN \"TO_\"",
+                "ADD COLUMN \"LOADED_AT\"",
+            ],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "existing names win under naming = \"source\" too, and declared keys match the table's columns ignoring case",
+            settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"\nnaming = \"source\"\n[sources.orders.tables.orders]\ncolumns = { loaded_at = \"text\", rating_prior_p = \"double\" }",
+            stage: MANAGED,
+            file_set: mixed_case_names,
+            prepare: upper_case_table,
+            expected_sent: &[
+                "COPY INTO \"DB\".\"RAW\".\"STAGE2F_TOTALS\"",
+                "\"RATING_PRIOR_P\":0.5",
+                "\"LOADED_AT\":\"2026-11-01T00:00:00\"",
+                "\"New Col\":7",
+            ],
+            expected_unsent: &[
+                "rating_prior_P",
+                "x_dropout_rate:mean",
+                "ADD COLUMN \"LOADED_AT\"",
+            ],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "a new table still takes snake_case, for its name and its columns",
+            settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
+            stage: MANAGED,
+            file_set: mixed_case_names,
+            expected_sent: &[
+                "COPY INTO \"DB\".\"RAW\".\"STAGE2_F_TOTALS\"",
+                "CREATE TABLE IF NOT EXISTS \"DB\".\"RAW\".\"STAGE2_F_TOTALS\" (\"X_DROPOUT_RATE_MEAN\" FLOAT, \"TOX\" VARCHAR",
+                "\"x_dropout_rate_mean\":0.25",
+                "\"tox\":\"warehouse\"",
+            ],
+            prepare: integration,
+            expected_unsent: &["\"STAGE2F_TOTALS\""],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "two source columns matching one column of the table only ignoring case fail the plan, naming both",
+            file_set: case_twin_names,
+            prepare: id_table,
+            expected_error: "columns \"Id\" and \"ID\" both match the table's column ID ignoring case, so would load into it together; give all but one a name of its own with rename",
+            expected_unsent: &["COPY INTO"],
             ..BASE
         },
     ];

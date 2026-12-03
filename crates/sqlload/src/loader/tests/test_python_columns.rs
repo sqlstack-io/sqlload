@@ -157,11 +157,18 @@ fn given_declared_keys_when_the_data_lacks_them_then_close_names_and_missing_mas
 -> Result<(), String> {
     let test_cases = [
         DeclaredProblemsTestCase {
-            description: "under naming = \"source\", a mask key in another case than the data's column fails with the right name",
+            description: "under naming = \"source\", a mask key in another case than the data's column names that column",
             settings: r#"{"naming": "source", "mask": {"Email": "hash"}}"#,
             columns: &["id", "email"],
             rows: 1,
-            expected_problems: "mask key Email names no column of the data; did you mean email?",
+            expected_problems: "",
+        },
+        DeclaredProblemsTestCase {
+            description: "a mask key matching two columns only ignoring case fails rather than guess",
+            settings: r#"{"naming": "source", "mask": {"EMAIL": "hash"}}"#,
+            columns: &["id", "Email", "email"],
+            rows: 1,
+            expected_problems: "mask key EMAIL names more than one column: Email (loads as Email) and email (loads as email); write it as Email or email to name one, or tell them apart with rename",
         },
         DeclaredProblemsTestCase {
             description: "a misspelt columns key fails with the right name",

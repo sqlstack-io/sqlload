@@ -29,6 +29,8 @@ mod helpers;
 mod memory_helpers;
 #[path = "loader/merge/helpers.rs"]
 mod merge_helpers;
+#[path = "loader/names/helpers.rs"]
+mod names_helpers;
 #[cfg(feature = "odbc")]
 #[path = "loader/odbc/helpers.rs"]
 mod odbc_helpers;

@@ -126,8 +126,9 @@ columns line_totals = "text": flatten replaces line_totals with its keys' column
 
 ## Naming
 
-Every table and column loads under a name the warehouse takes without quoting. A column's name
-goes through `naming`, `rename`, then `on_duplicate_names`; `compat` names the columns a load adds.
+A new table or column loads under a name the warehouse takes without quoting; a table that already
+exists keeps its own names (see [Existing tables](#existing-tables)). A column's name goes through
+`naming`, `rename`, then `on_duplicate_names`; `compat` names the columns a load adds.
 Set each on a source or table, `naming` and `compat` also on the target; the closest wins. For a
 CSV header `Order ID,OrderDate,Qty,Qty,Unit Price` with
 `rename = { "Order ID" = "order_ref" }`:
@@ -158,8 +159,9 @@ them in each table's `names`.
 | `snake_case` (default) | As dlt's default: `Orders-V2` → `orders_v2`, `OrderID` → `order_id`. A name too long for the destination (63 characters on Postgres) is shortened with a tag, as dlt does. |
 | `source` | The source's names, quoted where needed. Table names from a `table_name` template are lower case. |
 
-Settings and `flatten` paths may name a column either way (`["OrderID"]` or `["order_id"]`). Any
-other spelling fails `plan`:
+Settings and `flatten` paths may name a column either way (`["OrderID"]` or `["order_id"]`).
+`columns`, `mask` and `parse` keys may also name one column in another case (`loaded_at` for
+`LOADED_AT`); a key matching several that way fails `plan`. Any other spelling fails `plan`:
 
 ```console
 unique_key column "orderid" is not a column of the table; did you mean OrderID (loads as order_id)?
@@ -172,6 +174,25 @@ the key as the other name of the field you mean, or tell the fields apart with `
 `exclude_columns`, `allow_columns` and `skip_tables_with_columns` match source names (`accessToken`,
 or `api_secret__key` once flattened). A Python table's `ctx.cursor_column` is the loaded name. The
 target schema keeps the name it is given.
+
+### Existing tables
+
+When the destination table already exists, its names win over `naming`:
+
+- A column whose source name equals one of the table's columns ignoring case loads into that
+  column under its exact name: `x_dropout_rate:mean` into `"X_DROPOUT_RATE:MEAN"`, `to_` into
+  `TO_`. Only the other columns go through `naming`, and the table gains them as new columns.
+- Two source columns matching one existing column (`Id` and `ID` into `ID`) fail `plan`:
+
+  ```console
+  columns "Id" and "ID" both match the table's column ID ignoring case, so would load into it together; give all but one a name of its own with rename
+  ```
+
+- A table whose `name` or `table_name` template spells `STAGE2F_TOTALS` loads into an existing
+  `STAGE2F_TOTALS` rather than a new `stage2_f_totals`.
+
+A `rename` still wins. `naming = "source"` isn't needed to keep loading into a table another tool
+created.
 
 ### rename
 

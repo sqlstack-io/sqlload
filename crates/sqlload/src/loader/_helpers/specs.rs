@@ -164,7 +164,7 @@ fn column_reference_problems(table: &SourceTable, overrides: &TableOverride) -> 
         .collect()
 }
 
-/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed (each as it arrives, as it loads, and whether the data has it typed yet): a key names a field when it is exactly either name. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (another case, a typo, or one `planned` would name as a field loads); and a mask naming none while there are `rows`, so masking never misses the real column.
+/// The `columns`, `mask` and `parse` keys of a Python table (`overrides`'s, a child table's left out) that name one of the `fields` its rows showed (each as it arrives, as it loads, and whether the data has it typed yet): a key names a field when it is exactly either name, else either ignoring case. Or the problems: a key naming two fields, which their other names or `rename` tell apart; a key naming none but close to one (a typo, or one `planned` would name as a field loads); and a mask naming none while there are `rows`, so masking never misses the real column.
 pub(crate) fn declared_fields(
     overrides: &TableOverride,
     fields: &[(&str, &str, bool)],
@@ -183,9 +183,17 @@ pub(crate) fn declared_fields(
         .collect();
     let (mut named, mut problems) = (BTreeSet::new(), Vec::new());
     for (setting, key) in keys {
-        let matched: Vec<&(&str, &str, bool)> = (fields.iter())
+        let exact: Vec<&(&str, &str, bool)> = (fields.iter())
             .filter(|(arrived, loaded, _)| arrived == key || loaded == key)
             .collect();
+        let matched = match exact.is_empty() {
+            true => (fields.iter())
+                .filter(|(arrived, loaded, _)| {
+                    arrived.eq_ignore_ascii_case(key) || loaded.eq_ignore_ascii_case(key)
+                })
+                .collect(),
+            false => exact,
+        };
         let typed = matched.iter().filter(|(_, _, typed)| *typed).count();
         let close = close_name(key, candidates.iter().copied()).or_else(|| {
             let loaded = planned.get(key)?.as_str();
@@ -277,9 +285,7 @@ fn unknown_column(setting: &str, key: &str, names: &[&str]) -> String {
         Some(nearest) => format!("; did you mean {nearest:?}?"),
         None => String::new(),
     };
-    format!(
-        "{setting} {key:?} is not a column of the source table (names are case-sensitive){hint}"
-    )
+    format!("{setting} {key:?} is not a column of the source table{hint}")
 }
 
 /// The table's spec with every setting layered (table over source over default), or its problems.
@@ -1186,7 +1192,7 @@ pub(crate) fn path_values(
     Ok((values, types))
 }
 
-/// Columns a files source's table pins in `columns` that no sampled file holds (its JSON or CSV records, or its Parquet footers), which load as NULL where the files lack them unless `on_schema_change = "fail"` refuses them, so a key found only in older files can be pinned; a name close to a sampled one (a typo, or another case) is an error, and a `mask` key alone never adds a column. A pin naming a sampled column by the name `rule`'s naming gives it is one sampling saw.
+/// Columns a files source's table pins in `columns` that no sampled file holds (its JSON or CSV records, or its Parquet footers), which load as NULL where the files lack them unless `on_schema_change = "fail"` refuses them, so a key found only in older files can be pinned; a name close to a sampled one (a typo) is an error, and a `mask` key alone never adds a column. A pin naming a sampled column by the name `rule`'s naming gives it, or by one sampled column's name ignoring case, is one sampling saw; one naming several ignoring case is an error.
 pub(crate) fn pinned_unsampled(
     overrides: Option<&TableOverride>,
     (table, added, rule): (&FilesTable, &[&str], NameRule),
@@ -1209,6 +1215,19 @@ pub(crate) fn pinned_unsampled(
     for name in overrides.columns.keys() {
         if seen.contains(&loaded(name)) || is_child_column(name, overrides) {
             continue;
+        }
+        let matched: Vec<&str> = (sampled.iter().chain(added).copied())
+            .filter(|column| column.eq_ignore_ascii_case(name))
+            .collect();
+        match matched.as_slice() {
+            [_] => continue,
+            [_, _, ..] => {
+                return Err(LoaderError::Invalid(format!(
+                    "pinned column {name} matches more than one column of the sampled files ignoring case: {}; write it as one of their names exactly",
+                    matched.join(" and ")
+                )));
+            }
+            [] => {}
         }
         let known = sampled.iter().chain(added).copied();
         if let Some(close) = close_name(name, known) {

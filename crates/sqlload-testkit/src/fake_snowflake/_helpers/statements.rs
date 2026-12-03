@@ -236,6 +236,14 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
             rows,
         ));
     }
+    if statement.starts_with("SELECT DISTINCT table_name FROM") {
+        let rows: Vec<Vec<Value>> = guard
+            .tables
+            .keys()
+            .map(|table| vec![json!(table)])
+            .collect();
+        return Ok(result(&["TABLE_NAME"], rows));
+    }
     if statement.starts_with("SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE") {
         let rows: Vec<Vec<Value>> = guard
             .tables

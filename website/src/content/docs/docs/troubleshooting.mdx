@@ -12,7 +12,7 @@ Most problems show up in `sqlload plan`, under `Errors`, with the fix. These are
 | `error: environment variable PGPASSWORD is not set` | Set the variable a `${ENV:NAME}` in `sqlload.toml` names. |
 | `load_method is required: how should data get into Snowflake?` | Add a `load_method` to the Snowflake connection. See [Snowflake](/docs/targets/snowflake/). |
 | `n_free: numeric without a precision has no fixed scale; pin a type such as "decimal(38,10)" or "text"` | Pin the column in `columns`, such as `columns = { n_free = "decimal(38,18)" }`. |
-| `columns "total" is not a column of the source table (names are case-sensitive); did you mean "email"?` | Fix the name, or move the entry to the right table. |
+| `columns "total" is not a column of the source table; did you mean "email"?` | Fix the name, or move the entry to the right table. |
 | `total has type numeric(12,2), which cannot be read as int` | Pin a type the column can be read as: usually the same or wider. |
 | `public.events (kind = "postgres"): no write_strategy is set on the table or its source, and SQLLoad doesn't choose one` | Add the line the error shows. See [Write strategies](/docs/concepts/write-strategies/). |
 | `write_strategy = "merge" needs a unique_key: the key columns, such as unique_key = ["id"], or unique_key = "{primary_key}" ...` | Set `unique_key` as the message shows. |

@@ -1,15 +1,16 @@
 //! `naming` and `rename` over a table's columns, and the clashes a rename makes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::load_naming::_helpers::numbering::{repeat_of, shown};
+use crate::load_naming::_helpers::numbering::{both_or_all, repeat_of, shown};
+use crate::load_naming::constants::PAIR;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
     ColumnName, LoadedColumn, NameChange, NameRules, NumberedName, RenameColumn,
 };
 use crate::load_naming::types::RenameFunction;
 
-/// `columns` under `naming`, then `rename`, each with what named it; and the problems the rename has: a position no column has, an empty name, or the function's own failure.
+/// `columns` under `naming` (except one whose source name is a column the table has, `rules.existing`, ignoring case, which keeps that column's spelling), then `rename`, each with what named it; and the problems: those the rename has (a position no column has, an empty name, or the function's own failure), and different source names meeting one column the table has.
 pub(crate) fn named_columns(
     columns: &[ColumnName],
     rules: &NameRules,
@@ -20,16 +21,62 @@ pub(crate) fn named_columns(
         .map(|column| RenameColumn {
             position: column.position,
             source: column.source.clone(),
-            default: loaded_name(rules.naming, &column.source, rules.max_length),
+            default: existing_column(&rules.existing, &column.source).map_or_else(
+                || loaded_name(rules.naming, &column.source, rules.max_length),
+                str::to_owned,
+            ),
         })
         .collect();
-    let (renamed, problems) = renamed_positions(&given, rules, rename);
+    let (renamed, mut problems) = renamed_positions(&given, rules, rename);
     let loaded: Vec<LoadedColumn> = given
         .iter()
         .zip(columns)
-        .map(|(column, read)| loaded_column(column, read, renamed.get(&column.position)))
+        .map(|(column, read)| {
+            loaded_column(
+                column,
+                read,
+                (renamed.get(&column.position), &rules.existing),
+            )
+        })
         .collect();
+    problems.extend(existing_clashes(&loaded, &rules.existing));
     (loaded, problems)
+}
+
+/// The column of `existing`, the table's columns, that `source` names ignoring case: the exact one first, as a warehouse that keeps case may hold both.
+fn existing_column<'a>(existing: &'a [String], source: &str) -> Option<&'a str> {
+    existing
+        .iter()
+        .find(|column| *column == source)
+        .or_else(|| {
+            existing
+                .iter()
+                .find(|column| column.eq_ignore_ascii_case(source))
+        })
+        .map(String::as_str)
+}
+
+/// A problem for each column the table has (`existing`) that columns of `loaded` with different source names would both load into, as they match it ignoring case (a renamed one counts for its own name only).
+fn existing_clashes(loaded: &[LoadedColumn], existing: &[String]) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+    for column in existing {
+        let matched: Vec<&LoadedColumn> = loaded
+            .iter()
+            .filter(|named| named.change != Some(NameChange::Renamed))
+            .filter(|named| existing_column(existing, &named.source) == Some(column.as_str()))
+            .collect();
+        let sources: BTreeSet<&str> = matched.iter().map(|named| named.source.as_str()).collect();
+        if sources.len() < PAIR {
+            continue;
+        }
+        let names: Vec<String> = matched.iter().map(|named| shown(named, loaded)).collect();
+        problems.push(format!(
+            "columns {} {} match the table's column {column} ignoring case, so would load into it together; give all but one a name of its own with rename",
+            names.join(" and "),
+            both_or_all(names.len())
+        ));
+    }
+    problems
 }
 
 /// The names `rules.renamed` (keyed by source or default name) and then the rename function give `given`, by position, and the problems they have.
@@ -83,17 +130,19 @@ fn mapped_name(column: &RenameColumn, rules: &NameRules) -> Option<String> {
         .cloned()
 }
 
-/// `column` under the name `renamed` gives it, else its default name.
+/// `column` under the name `renamed` gives it, else its default name: `naming`'s, or the spelling of the column the table has (`existing`) that its source name matches, which no `naming` changed.
 fn loaded_column(
     column: &RenameColumn,
     read: &ColumnName,
-    renamed: Option<&String>,
+    (renamed, existing): (Option<&String>, &[String]),
 ) -> LoadedColumn {
     let (loaded, change) = match renamed {
         Some(name) => (name.clone(), Some(NameChange::Renamed)),
         None => (
             column.default.clone(),
-            (column.default != column.source).then_some(NameChange::Named),
+            (column.default != column.source
+                && existing_column(existing, &column.source).is_none())
+            .then_some(NameChange::Named),
         ),
     };
     LoadedColumn {

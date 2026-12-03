@@ -14,7 +14,7 @@ use crate::adapters::contract::_helpers::promote::{
 };
 use crate::adapters::contract::_helpers::queries::{
     check_query, child_tables_query, cursor_query, insert_rows, loaded_files_query,
-    staging_tables_query, staging_time, stale_staging, superseded_delete,
+    schema_tables_query, staging_tables_query, staging_time, stale_staging, superseded_delete,
 };
 use crate::adapters::contract::_helpers::recreate::recreate_statements;
 use crate::adapters::contract::_helpers::schema::{
@@ -668,6 +668,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
     /// The query listing the tables named as `parent`'s child tables are, in its schema, each marked by whether it has a parent-id column (see [`child_tables_query`]).
     fn list_child_tables_sql(&self, parent: &TableName) -> String {
         child_tables_query(self, (parent, &self.render_schema_columns(parent)))
+    }
+
+    /// The query listing the names of the tables in `table`'s schema.
+    fn list_schema_tables_sql(&self, table: &TableName) -> String {
+        schema_tables_query(self, (table, &self.render_schema_columns(table)))
     }
 
     /// The query listing staging tables a crashed load may have left in `table`'s schema; `database` is the connection's, for warehouses that need one.

@@ -280,15 +280,13 @@ fn given_edge_cases_when_loading_postgres_into_duckdb_then_tables_stay_correct()
             expected_result: "c|c",
         },
         ScenarioTestCase {
-            description: "under naming = \"source\", a mask naming no column stops the plan instead of loading the column in clear",
-            setup: "CREATE TABLE public.users (id int8 PRIMARY KEY, \"Email\" text);",
+            description: "under naming = \"source\", a mask naming a column in another case masks that column rather than loading it in clear",
+            setup: "CREATE TABLE public.users (id int8 PRIMARY KEY, \"Email\" text);
+                    INSERT INTO public.users VALUES (1, 'a@example.com');",
             settings: "write_strategy = \"replace\"\nnaming = \"source\"\n[sources.app.tables.\"public.users\"]\nmask = { email = \"hash\" }\n",
-            runs: &[ScenarioRun {
-                expected_error: "mask \"email\" is not a column of the source table (names are case-sensitive); did you mean \"Email\"?",
-                ..OK
-            }],
-            check_query: "SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_schema = 'raw'",
-            expected_result: "0",
+            runs: &[OK],
+            check_query: "SELECT CAST(count(*) AS VARCHAR) || '/' || CAST(count(*) FILTER (WHERE \"Email\" = 'a@example.com') AS VARCHAR) FROM raw.app__users",
+            expected_result: "1/0",
         },
         ScenarioTestCase {
             description: "a unique_key naming no column, in another case, stops the plan with the nearest column in both spellings",
