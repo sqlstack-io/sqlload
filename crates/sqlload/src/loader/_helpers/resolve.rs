@@ -445,7 +445,7 @@ pub(crate) fn known_names(table: &TablePlan) -> KnownNames {
             .flatten()
             .map(|column| column.name.clone())
             .collect(),
-        rebuilt: false,
+        rebuilt: table.spec.name_rules.rebuilt,
     }
 }
 
@@ -1661,7 +1661,9 @@ pub(crate) async fn with_kept_names(
     if let (Some(kept), Some(deletes)) = (&mut kept_spec.deletes, &spec.deletes) {
         kept.scan = deletes.scan;
     }
-    Box::pin(plan_table(&kept_spec, destination, options)).await
+    let mut replanned = Box::pin(plan_table(&kept_spec, destination, options)).await?;
+    replanned.spec.names.replaces_record = plan.spec.names.replaces_record;
+    Ok(replanned)
 }
 
 /// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.
