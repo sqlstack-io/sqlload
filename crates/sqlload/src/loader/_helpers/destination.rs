@@ -1856,7 +1856,7 @@ fn schema_key(spec: &TableSpec) -> (String, Option<String>, String) {
     )
 }
 
-/// `spec` loading into the table its destination schema already has (`listed`) under the name the source spells ignoring case, when it has none under the name `naming` gives: a table another tool created, `STAGE2F_TOTALS`, keeps its rows coming rather than a new `stage2_f_totals` taking them. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them.
+/// `spec` loading into the table its destination schema already has (`listed`) under the name the source spells ignoring case, when it has none under the name `naming` gives: a table another tool created, `STAGE2F_TOTALS`, keeps its rows coming rather than a new `stage2_f_totals` taking them. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
 pub(crate) fn existing_table(
     source: (&str, &SourceConfig),
     mut spec: TableSpec,
@@ -1872,28 +1872,16 @@ pub(crate) fn existing_table(
     }
     let adapter = sql_adapter(spec.warehouse);
     let exact = adapter.stored_table_name(&spelled);
-    // Not a table another of the source's tables loads into (that one is its own), nor one whose name the warehouse would store otherwise when written.
     let candidates: Vec<&String> = schema
         .tables
         .iter()
         .filter(|name| name.eq_ignore_ascii_case(&spelled))
-        .filter(|name| {
-            !schema
-                .claimed
-                .iter()
-                .any(|claimed| claimed.eq_ignore_ascii_case(name))
-        })
+        .filter(|name| !claimed(schema, name))
         .filter(|name| adapter.stored_table_name(name) == **name)
         .collect();
-    // A table two of the source's tables spell alike is neither's to take.
-    let (shared, matched): (Vec<&String>, Vec<&String>) =
-        candidates.into_iter().partition(|name| {
-            let alike = schema
-                .spelled
-                .iter()
-                .filter(|other| other.eq_ignore_ascii_case(name));
-            alike.count() > 1
-        });
+    let (shared, matched): (Vec<&String>, Vec<&String>) = candidates
+        .into_iter()
+        .partition(|name| spelled_alike(schema, name) > 1);
     let found = match (
         matched.iter().find(|name| ***name == exact),
         matched.as_slice(),
@@ -1921,4 +1909,21 @@ pub(crate) fn existing_table(
         _ => None,
     };
     (spec, problem)
+}
+
+/// Whether another of the source's tables in `schema` loads into `name`, ignoring case.
+fn claimed(schema: &SchemaTables, name: &str) -> bool {
+    schema
+        .claimed
+        .iter()
+        .any(|claimed| claimed.eq_ignore_ascii_case(name))
+}
+
+/// How many of the source's tables in `schema` spell `name`, ignoring case.
+fn spelled_alike(schema: &SchemaTables, name: &str) -> usize {
+    schema
+        .spelled
+        .iter()
+        .filter(|spelled| spelled.eq_ignore_ascii_case(name))
+        .count()
 }

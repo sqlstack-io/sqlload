@@ -1595,7 +1595,7 @@ fn reload_range(spec: &TableSpec, options: &PlanOptions) -> Option<String> {
     ))
 }
 
-/// `plan`, planned again when a column would load beside one the table has that its source name matches ignoring case, so it loads into that one (see [`loads_beside_existing`]), and when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs, though the table's columns still give their spellings); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then.
+/// `plan`, planned again when a column would load beside one the table has that its source name matches ignoring case, so it loads into that one (see [`loads_beside_existing`]), and when the table's run log holds the names numbering gave its columns in earlier loads and this plan's numbering names them otherwise, so each keeps its number (except under `--reload`, whose load records its own numbering over theirs, though the table's columns still give their spellings); a number whose source column has gone, which another column would take, blocks the table instead, as does a clash on a column the table has that no record says which source column holds. A Python table, whose columns are named as they arrive, takes the names and the table's columns for its load, which refuses such a clash then. The re-planned table keeps the planned spec's destination and `--sync-deletes`, which resolving sets no part of.
 pub(crate) async fn with_kept_names(
     project: &ProjectConfig,
     spec: TableSpec,
@@ -1658,7 +1658,6 @@ pub(crate) async fn with_kept_names(
         python: spec.python.clone(),
         ..kept_spec
     };
-    // `--sync-deletes` is set on the spec once resolved, which a re-plan resolves again without.
     if let (Some(kept), Some(deletes)) = (&mut kept_spec.deletes, &spec.deletes) {
         kept.scan = deletes.scan;
     }

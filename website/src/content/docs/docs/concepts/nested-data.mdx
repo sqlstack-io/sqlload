@@ -193,7 +193,7 @@ When the destination table already exists, its names win over `naming`:
   `STAGE2F_TOTALS` rather than a new `stage2_f_totals`.
 
 A `rename` still wins. `naming = "source"` isn't needed to keep loading into a table another tool
-created.
+created. `--reload` rebuilds such a table under the same names, so its readers keep them.
 
 ### rename
 
