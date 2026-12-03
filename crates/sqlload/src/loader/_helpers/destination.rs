@@ -1872,8 +1872,8 @@ pub(crate) fn existing_table(
     }
     let adapter = sql_adapter(spec.warehouse);
     let exact = adapter.stored_table_name(&spelled);
-    // Not a table another of the source's tables loads into or spells alike, nor one whose name the warehouse would store otherwise when written.
-    let matched: Vec<&String> = schema
+    // Not a table another of the source's tables loads into (that one is its own), nor one whose name the warehouse would store otherwise when written.
+    let candidates: Vec<&String> = schema
         .tables
         .iter()
         .filter(|name| name.eq_ignore_ascii_case(&spelled))
@@ -1884,14 +1884,16 @@ pub(crate) fn existing_table(
                 .any(|claimed| claimed.eq_ignore_ascii_case(name))
         })
         .filter(|name| adapter.stored_table_name(name) == **name)
-        .filter(|name| {
+        .collect();
+    // A table two of the source's tables spell alike is neither's to take.
+    let (shared, matched): (Vec<&String>, Vec<&String>) =
+        candidates.into_iter().partition(|name| {
             let alike = schema
                 .spelled
                 .iter()
                 .filter(|other| other.eq_ignore_ascii_case(name));
-            alike.count() < 2
-        })
-        .collect();
+            alike.count() > 1
+        });
     let found = match (
         matched.iter().find(|name| ***name == exact),
         matched.as_slice(),
@@ -1903,13 +1905,20 @@ pub(crate) fn existing_table(
         spec.destination.table = name;
         return (spec, None);
     }
-    let problem = (matched.len() > 1).then(|| {
-        let shown: Vec<&str> = matched.iter().map(|name| name.as_str()).collect();
-        format!(
-            "table {} would load into the table the destination has under its name, and tables {} all match it ignoring case; set name to the one it loads into",
-            spec.source_table.qualified_name(),
-            shown.join(" and ")
-        )
-    });
+    let problem = match (matched.as_slice(), shared.first()) {
+        ([_, _, ..], _) => {
+            let shown: Vec<&str> = matched.iter().map(|name| name.as_str()).collect();
+            Some(format!(
+                "table {} would load into the table the destination has under its name, and tables {} all match it ignoring case; set name to the one it loads into",
+                spec.source_table.qualified_name(),
+                shown.join(" and ")
+            ))
+        }
+        (_, Some(name)) => Some(format!(
+            "table {} would load into the table the destination has under its name, {name}, which another of the source's tables spells the same way ignoring case; set name on each to the table it loads into",
+            spec.source_table.qualified_name()
+        )),
+        _ => None,
+    };
     (spec, problem)
 }
