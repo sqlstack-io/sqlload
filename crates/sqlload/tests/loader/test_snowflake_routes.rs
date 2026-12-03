@@ -624,6 +624,22 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             ..BASE
         },
         RouteTestCase {
+            description: "--reload rebuilds a table another tool created under its own names, so its readers keep them",
+            settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
+            stage: MANAGED,
+            file_set: mixed_case_names,
+            prepare: upper_case_table,
+            reload: true,
+            expected_sent: &[
+                "LIKE \"DB\".\"RAW\".\"STAGE2F_TOTALS\"",
+                "ADD COLUMN \"NEW_COL\"",
+                "\"X_DROPOUT_RATE:MEAN\":0.25",
+                "\"TO_\":\"warehouse\"",
+            ],
+            expected_unsent: &["STAGE2_F_TOTALS", "X_DROPOUT_RATE_MEAN", "TOX"],
+            ..BASE
+        },
+        RouteTestCase {
             description: "existing names win under naming = \"source\" too, and declared keys match the table's columns ignoring case",
             settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"\nnaming = \"source\"\n[sources.orders.tables.orders]\ncolumns = { loaded_at = \"text\", rating_prior_p = \"double\" }",
             stage: MANAGED,

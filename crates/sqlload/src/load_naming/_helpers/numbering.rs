@@ -82,8 +82,10 @@ fn group_numbers(
         return Ok(Vec::new());
     }
     let members = with_kept(sorted_members(loaded, &plain), &recorded);
-    let refused = refused_clash(loaded, &plain, (rules.on_duplicate_names, base))
-        .or_else(|| unrecorded_clash(loaded, &members, (&recorded, base), &rules.existing));
+    let refused = refused_clash(loaded, &plain, (rules.on_duplicate_names, base)).or_else(|| {
+        let existing: &[String] = if rules.rebuilt { &[] } else { &rules.existing };
+        unrecorded_clash(loaded, &members, (&recorded, base), existing)
+    });
     if let Some(problem) = refused {
         return Err(vec![problem]);
     }
