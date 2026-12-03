@@ -4,7 +4,6 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { satteri } from '@astrojs/markdown-satteri';
 import starlightLlmsTxt from 'starlight-llms-txt';
-import { sqlloadDark, sqlloadLight } from './src/code-themes.mjs';
 import { redirects, sidebar } from './src/navigation.mjs';
 import { docsTables } from './src/docs-tables.mjs';
 
@@ -63,7 +62,13 @@ export default defineConfig({
 				['meta', { property: 'og:image:height', content: '630' }],
 				['meta', { property: 'og:image:alt', content: 'SQLLoad. Loads you can trust. Exact types. Loud failures. Bounded memory.' }],
 				['meta', { name: 'twitter:image', content: 'https://sqlload.io/assets/og-sqlload-card.png' }],
-			].map(([tag, attrs]) => ({ tag, attrs })),
+			].map(([tag, attrs]) => ({ tag, attrs })).concat([
+				// Fetch the fonts with the page, so text doesn't paint in a fallback and then swap.
+				{ tag: 'link', attrs: { rel: 'preload', href: '/fonts/inter-latin-wght-normal.woff2', as: 'font', type: 'font/woff2', crossorigin: '' } },
+				{ tag: 'link', attrs: { rel: 'preload', href: '/fonts/ibm-plex-mono-latin-400-normal.woff2', as: 'font', type: 'font/woff2', crossorigin: '' } },
+				{ tag: 'link', attrs: { rel: 'preload', href: '/fonts/ibm-plex-mono-latin-500-normal.woff2', as: 'font', type: 'font/woff2', crossorigin: '' } },
+				{ tag: 'link', attrs: { rel: 'preload', href: '/fonts/space-grotesk-latin-wght-normal.woff2', as: 'font', type: 'font/woff2', crossorigin: '' } },
+			]),
 			components: {
 				PageFrame: './src/components/PageFrame.astro',
 				TwoColumnContent: './src/components/TwoColumnContent.astro',
@@ -75,42 +80,6 @@ export default defineConfig({
 				Footer: './src/components/Footer.astro',
 			},
 			customCss: ['./src/styles/fonts.css', './src/styles/sqlload.css'],
-			expressiveCode: {
-				themes: [sqlloadDark, sqlloadLight],
-				defaultProps: {
-					// Plain boxes for shell snippets, without the fake terminal title bar. Output and messages
-					// wrap, keeping their indent, so a long message reads without scrolling sideways.
-					overridesByLang: {
-						'bash,sh,shell,zsh,console,powershell': { frame: 'none', wrap: true },
-						text: { wrap: true },
-					},
-				},
-				styleOverrides: {
-					borderRadius: '2px',
-					borderWidth: '1px',
-					codeFontFamily: 'var(--sl-font-mono)',
-					codeFontSize: '13px',
-					codeLineHeight: '1.65',
-					uiFontFamily: 'var(--sl-font)',
-					frames: {
-						shadowColor: 'transparent',
-						inlineButtonBorder: 'transparent',
-						inlineButtonBackgroundIdleOpacity: '0',
-						inlineButtonBackgroundHoverOrFocusOpacity: '0.08',
-						inlineButtonForeground: 'var(--sld-muted)',
-						frameBoxShadowCssValue: 'none',
-						editorTabBarBackground: 'var(--sld-code-bg)',
-						editorActiveTabBackground: 'var(--sld-code-bg)',
-						editorActiveTabIndicatorTopColor: 'var(--sld-primary)',
-						editorTabBarBorderBottomColor: 'var(--sld-line)',
-						terminalTitlebarBackground: 'var(--sld-code-bg)',
-						terminalTitlebarBorderBottomColor: 'var(--sld-line)',
-						terminalTitlebarDotsOpacity: '0.35',
-						terminalBackground: 'var(--sld-code-bg)',
-					},
-					borderColor: 'var(--sld-line)',
-				},
-			},
 			sidebar,
 			plugins: site
 				? [
