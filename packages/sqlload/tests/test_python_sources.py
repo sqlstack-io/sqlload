@@ -974,12 +974,10 @@ def test_given_a_declared_column_only_null_in_every_row_when_loading_then_it_kee
 @pytest.mark.parametrize(
 	("settings", "rows", "message"),
 	[
-		("naming='source', mask={'Email': 'hash'}", [{"id": 1, "email": "a@example.com"}], "mask key Email names no column of the data; did you mean email?"),
-		("naming='source', mask={'ssn': 'hash'}", [{"id": 1, "SSN": "123"}], "mask key ssn names no column of the data; did you mean SSN?"),
 		("mask={'ssn': 'hash'}", [{"id": 1}], "mask ssn names no column of the data"),
 		("columns={'totl': 'int'}", [{"id": 1, "total": 1}], "columns key totl names no column of the data; did you mean total?"),
 	],
-	ids=["mask case", "mask upper case data", "mask missing", "columns typo"],
+	ids=["mask missing", "columns typo"],
 )
 def test_given_a_declared_key_the_data_does_not_have_when_loading_then_the_table_fails_and_nothing_loads_unmasked(
 	tmp_path: Path, settings: str, rows: list[dict[str, Any]], message: str
@@ -1059,6 +1057,21 @@ def test_given_a_mask_naming_a_column_by_its_loaded_name_when_loading_then_the_c
 	load(project)
 	[(value,)] = query(project, "SELECT e_mail FROM RAW.shop__rows")
 	assert value != "a@example.com" and "@" not in value
+
+
+@pytest.mark.parametrize(
+	("mask", "field", "raw"),
+	[("Email", "email", "a@example.com"), ("ssn", "SSN", "123-45-6789")],
+	ids=["key upper case", "data upper case"],
+)
+def test_given_a_mask_key_in_another_case_than_the_data_when_loading_then_that_column_is_masked(
+	tmp_path: Path, mask: str, field: str, raw: str
+) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', naming='source', mask={{'{mask}': 'hash'}})(rows)\n")
+	give(project, "rows", [{"id": 1, field: raw}])
+	load(project)
+	[(value,)] = query(project, f'SELECT "{field}" FROM RAW.shop__rows')
+	assert len(value) == 64 and value != raw
 
 
 @pytest.mark.parametrize(
