@@ -11,11 +11,13 @@ use crate::load_events::main::begin_step::begin_step;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::models::StepEnd;
 use crate::load_naming::constants::{PAIR, SQLLOAD_PREFIX};
+use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::load_naming::main::loaded_columns::loaded_columns;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
-    ColumnName, Compat, LoadedColumn, LoadedNames, NameRules, Naming, NumberedName, RenameColumn,
+    ColumnName, Compat, LoadedColumn, LoadedNames, NameChange, NameRules, Naming, NumberedName,
+    RenameColumn,
 };
 use crate::load_naming::types::RenameFunction;
 use crate::loader::_helpers::destination::folder_claims;
@@ -333,6 +335,7 @@ fn resolve_table(
         .unwrap_or_default(),
         kept: known.numbered.clone(),
         existing: known.existing.clone(),
+        warehouse: Some(context.target.warehouse),
         excluded: [&context.source.exclude_columns, &overrides.exclude_columns]
             .into_iter()
             .flatten()
@@ -1641,7 +1644,7 @@ pub(crate) async fn with_kept_names(
     if kept_spec.names.columns == spec.names.columns {
         return Ok(plan);
     }
-    let kept_spec = TableSpec {
+    let mut kept_spec = TableSpec {
         destination: spec.destination.clone(),
         shared_destination: spec.shared_destination,
         source_end: spec.source_end.clone(),
@@ -1649,17 +1652,24 @@ pub(crate) async fn with_kept_names(
         python: spec.python.clone(),
         ..kept_spec
     };
+    // `--sync-deletes` is set on the spec once resolved, which a re-plan resolves again without.
+    if let (Some(kept), Some(deletes)) = (&mut kept_spec.deletes, &spec.deletes) {
+        kept.scan = deletes.scan;
+    }
     Box::pin(plan_table(&kept_spec, destination, options)).await
 }
 
-/// Whether a column of `spec` would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores otherwise, rather than into it: naming it again with the table's columns known loads it there.
+/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.
 fn loads_beside_existing(spec: &TableSpec, existing: &[String]) -> bool {
-    let adapter = sql_adapter(spec.warehouse);
-    let beside = |column: &LoadedColumn| {
-        let matches = |live: &String| live.eq_ignore_ascii_case(&column.source);
-        existing.iter().any(matches) && !existing.contains(&adapter.stored_name(&column.loaded))
-    };
-    spec.names.columns.iter().any(beside)
+    spec.names.columns.iter().any(|column| {
+        matches!(column.change, None | Some(NameChange::Named))
+            && existing_spelling(
+                (existing, Some(spec.warehouse)),
+                &column.source,
+                &column.loaded,
+            )
+            .is_some()
+    })
 }
 
 /// `spec` planned against `destination`, into the table it already has under the name the source spells when it has one (see [`existing_table`]), with the names earlier loads gave kept (see [`with_kept_names`]).

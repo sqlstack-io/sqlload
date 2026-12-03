@@ -84,7 +84,19 @@ pub(crate) fn upper_case_table(fake: &FakeSnowflake) {
     );
 }
 
-/// `ORDERS` with one column `ID`, as another tool created it.
+/// `ORDERS` with one column `ID`, as another tool created it and a load filled since.
 pub(crate) fn id_table(fake: &FakeSnowflake) {
-    fake_table(fake, "ORDERS", &[("ID", "NUMBER"), ("DAY", "DATE")]);
+    fake_table(
+        fake,
+        "ORDERS",
+        &[
+            ("ID", "NUMBER"),
+            ("DAY", "DATE"),
+            ("_SQLLOAD_SOURCE_FILE", "TEXT"),
+            ("_SQLLOAD_SOURCE_VERSION", "TEXT"),
+            ("_SQLLOAD_SOURCE_ROW", "NUMBER"),
+            ("_SQLLOAD_LOAD_ID", "TEXT"),
+            ("_SQLLOAD_LOADED_AT", "TIMESTAMP_TZ"),
+        ],
+    );
 }

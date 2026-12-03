@@ -599,7 +599,7 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             ..BASE
         },
         RouteTestCase {
-            description: "existing names win: a table another tool created loads under its own names, matched ignoring case, and only a new column takes snake_case",
+            description: "existing names win: a table another tool created loads under its own names, matched ignoring case, where snake_case would store a column apart from them; only a new column is added",
             settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
             stage: MANAGED,
             file_set: mixed_case_names,
@@ -608,7 +608,7 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
                 "COPY INTO \"DB\".\"RAW\".\"STAGE2F_TOTALS\"",
                 "\"X_DROPOUT_RATE:MEAN\":0.25",
                 "\"TO_\":\"warehouse\"",
-                "\"RATING_PRIOR_P\":0.5",
+                "\"rating_prior_p\":0.5",
                 "ADD COLUMN IF NOT EXISTS \"NEW_COL\"",
                 "\"new_col\":7",
             ],
@@ -619,6 +619,7 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
                 "rating_prior_P",
                 "ADD COLUMN \"TO_\"",
                 "ADD COLUMN \"LOADED_AT\"",
+                "ADD COLUMN IF NOT EXISTS \"RATING_PRIOR_P\"",
             ],
             ..BASE
         },
@@ -660,7 +661,7 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             description: "two source columns matching one column of the table only ignoring case fail the plan, naming both",
             file_set: case_twin_names,
             prepare: id_table,
-            expected_error: "columns \"Id\" and \"ID\" both match the table's column ID ignoring case, so would load into it together; give all but one a name of its own with rename",
+            expected_error: "columns \"ID\" and \"Id\" now both load as id, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename",
             expected_unsent: &["COPY INTO"],
             ..BASE
         },

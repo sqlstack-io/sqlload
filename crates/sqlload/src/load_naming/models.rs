@@ -1,3 +1,5 @@
+use crate::column_types::models::Warehouse;
+
 /// How a load names the source's tables and columns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +76,8 @@ pub struct NameRules {
     pub function: Option<String>,
     /// The columns the table already has, when it exists: a clash group whose name is one of them, which `kept` doesn't say which source column holds, can't be numbered without guessing.
     pub existing: Vec<String>,
+    /// The warehouse the table loads into, which says which of `existing` a name `naming` gives is stored as already; none for a name pipeline with no warehouse, where only the same name is.
+    pub warehouse: Option<Warehouse>,
     /// The table's `exclude_columns` patterns, which leave out a field of a table whose fields arrive as it loads (a Python table's) by the name it arrives under, before naming changes it.
     pub excluded: Vec<String>,
     /// The patterns that keep such a field all the same: `allow_columns`, and the masked columns' names.

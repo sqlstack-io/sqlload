@@ -1801,7 +1801,15 @@ pub(crate) async fn unpublished_on_error<T>(
 }
 
 /// The tables of each destination schema a source's tables may already load into, by target, database and schema.
-pub(crate) type ListedTables = BTreeMap<(String, Option<String>, String), Vec<String>>;
+pub(crate) type ListedTables = BTreeMap<(String, Option<String>, String), SchemaTables>;
+
+/// One destination schema's tables; the ones the source's tables load into under their own names, which no other table of it takes; and the names the source spells its tables by, as a table two of them spell alike is neither's.
+#[derive(Debug, Default)]
+pub(crate) struct SchemaTables {
+    tables: Vec<String>,
+    claimed: Vec<String>,
+    spelled: Vec<String>,
+}
 
 /// The tables of each destination schema where a table of `specs` (from `source`) is spelled otherwise by the source than `naming` names it, listed once each: where [`existing_table`] looks for the table it already has.
 pub(crate) async fn listed_tables(
@@ -1823,7 +1831,18 @@ pub(crate) async fn listed_tables(
             continue;
         }
         let query = sql_adapter(spec.warehouse).list_schema_tables_sql(&spec.destination);
-        listed.insert(key, table_names(destination, query).await?);
+        let tables = table_names(destination, query).await?;
+        let schema = SchemaTables {
+            tables,
+            ..SchemaTables::default()
+        };
+        listed.insert(key, schema);
+    }
+    for spec in specs {
+        if let Some(schema) = listed.get_mut(&schema_key(spec)) {
+            schema.claimed.push(spec.destination.table.clone());
+            schema.spelled.push(source_spelled_table(source, spec));
+        }
     }
     Ok(listed)
 }
@@ -1843,18 +1862,35 @@ pub(crate) fn existing_table(
     mut spec: TableSpec,
     listed: &ListedTables,
 ) -> (TableSpec, Option<String>) {
-    let Some(names) = listed.get(&schema_key(&spec)) else {
+    let Some(schema) = listed.get(&schema_key(&spec)) else {
         return (spec, None);
     };
     let spelled = source_spelled_table(source, &spec);
-    let named = |name: &&String| name.eq_ignore_ascii_case(&spec.destination.table);
-    if spelled == spec.destination.table || names.iter().any(|name| named(&name)) {
+    let named = |name: &String| name.eq_ignore_ascii_case(&spec.destination.table);
+    if spelled == spec.destination.table || schema.tables.iter().any(named) {
         return (spec, None);
     }
-    let exact = sql_adapter(spec.warehouse).stored_table_name(&spelled);
-    let matched: Vec<&String> = names
+    let adapter = sql_adapter(spec.warehouse);
+    let exact = adapter.stored_table_name(&spelled);
+    // Not a table another of the source's tables loads into or spells alike, nor one whose name the warehouse would store otherwise when written.
+    let matched: Vec<&String> = schema
+        .tables
         .iter()
         .filter(|name| name.eq_ignore_ascii_case(&spelled))
+        .filter(|name| {
+            !schema
+                .claimed
+                .iter()
+                .any(|claimed| claimed.eq_ignore_ascii_case(name))
+        })
+        .filter(|name| adapter.stored_table_name(name) == **name)
+        .filter(|name| {
+            let alike = schema
+                .spelled
+                .iter()
+                .filter(|other| other.eq_ignore_ascii_case(name));
+            alike.count() < 2
+        })
         .collect();
     let found = match (
         matched.iter().find(|name| ***name == exact),

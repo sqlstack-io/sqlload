@@ -262,7 +262,7 @@ fn has_source(loaded: &[LoadedColumn], source: &str) -> bool {
 }
 
 /// `both` for two names, `all` for more.
-pub(crate) fn both_or_all(count: usize) -> &'static str {
+fn both_or_all(count: usize) -> &'static str {
     match count > PAIR {
         true => "all",
         false => "both",

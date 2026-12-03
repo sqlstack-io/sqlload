@@ -311,8 +311,20 @@ fn given_a_tables_columns_when_naming_them_then_naming_rename_and_numbering_appl
             kept: NO_KEPT,
             existing: &["ID"],
             expected_names: Err(
-                "columns \"Id\" and \"ID\" both match the table's column ID ignoring case, so would load into it together; give all but one a name of its own with rename",
+                "columns \"ID\" and \"Id\" now both load as ID, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename",
             ),
+        },
+        LoadedColumnsTestCase {
+            description: "case twins an earlier load numbered keep their numbers on a table that has both columns",
+            columns: &["Id", "ID"],
+            naming: SNAKE,
+            max_length: None,
+            renamed: &[],
+            returned: &[],
+            on_duplicate_names: NUMBER,
+            kept: &[("id", "ID", 0), ("id_1", "Id", 0)],
+            existing: &["id", "id_1"],
+            expected_names: Ok("id_1,id"),
         },
         LoadedColumnsTestCase {
             description: "renaming one of two source names matching a column the table has resolves the clash",

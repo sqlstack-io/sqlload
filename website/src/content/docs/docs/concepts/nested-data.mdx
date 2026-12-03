@@ -182,10 +182,11 @@ When the destination table already exists, its names win over `naming`:
 - A column whose source name equals one of the table's columns ignoring case loads into that
   column under its exact name: `x_dropout_rate:mean` into `"X_DROPOUT_RATE:MEAN"`, `to_` into
   `TO_`. Only the other columns go through `naming`, and the table gains them as new columns.
-- Two source columns matching one existing column (`Id` and `ID` into `ID`) fail `plan`:
+- Two source columns matching one existing column (`Id` and `ID` into `ID`) fail `plan`, unless an
+  earlier load numbered them and recorded which one the column holds:
 
   ```console
-  columns "Id" and "ID" both match the table's column ID ignoring case, so would load into it together; give all but one a name of its own with rename
+  columns "ID" and "Id" now both load as id, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename
   ```
 
 - A table whose `name` or `table_name` template spells `STAGE2F_TOTALS` loads into an existing
