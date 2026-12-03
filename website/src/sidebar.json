@@ -5,6 +5,7 @@
 			"docs",
 			"docs/install",
 			"docs/quickstart",
+			"docs/guides/from-dlt",
 			"docs/compared",
 			"docs/benchmarks"
 		]
@@ -18,8 +19,7 @@
 			"docs/guides/python",
 			"docs/guides/reload-a-window",
 			"docs/guides/orchestrators",
-			"docs/guides/caller-connections",
-			"docs/guides/from-dlt"
+			"docs/guides/caller-connections"
 		]
 	},
 	{
