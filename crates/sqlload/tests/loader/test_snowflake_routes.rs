@@ -693,12 +693,12 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             ..BASE
         },
         RouteTestCase {
-            description: "a table the destination holds twice, in two spellings differing only in case, fails the plan naming both rather than loading into either",
+            description: "a table the destination holds twice, in two spellings differing only in case and neither the planned name, fails the plan naming both rather than loading into either",
             settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
             stage: MANAGED,
             file_set: mixed_case_names,
             prepare: twin_tables,
-            expected_error: "the destination has tables STAGE2_F_TOTALS and Stage2_F_Totals that differ only in case",
+            expected_error: "the destination has tables Stage2_F_Totals and stage2_F_Totals that differ only in case",
             expected_unsent: &["COPY INTO"],
             ..BASE
         },

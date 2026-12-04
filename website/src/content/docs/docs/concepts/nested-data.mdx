@@ -203,9 +203,9 @@ When the destination table already exists, its names win over `naming`:
   | Databricks | the lower-case one |
   | BigQuery, ClickHouse | the one of exactly that name |
 
-  Where the table is matched ignoring case, on DuckDB or by the spelling `name` or `table_name`
-  gives, a destination holding it in two spellings that differ only in case, or only in a spelling
-  SQLLoad can't write (Snowflake's quoted `"stage2_f_totals"`), fails `plan`, naming them.
+  When the destination has no table of that name but has tables that differ from it only in case,
+  `plan` fails naming them if there are several, or if the one there is a spelling SQLLoad can't
+  write (Snowflake's quoted `"stage2_f_totals"`).
 
 A `rename` still wins. `naming = "source"` isn't needed to keep loading into a table another tool
 created. `--reload` rebuilds such a table under the same names, so its readers keep them.

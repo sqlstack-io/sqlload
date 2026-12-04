@@ -170,8 +170,8 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         self.stored_name(name)
     }
 
-    /// Whether the warehouse resolves table names ignoring case, quoted or not, so a schema never holds two tables whose names differ only in case (DuckDB); elsewhere a table is the one stored under the exact name [`stored_table_name`](Self::stored_table_name) gives.
-    fn table_names_ignore_case(&self) -> bool {
+    /// Whether the warehouse resolves table and column names ignoring case, quoted or not, so a table never holds two columns, nor a schema two tables, whose names differ only in case (DuckDB); elsewhere a name is the one stored under the exact name [`stored_name`](Self::stored_name) or [`stored_table_name`](Self::stored_table_name) gives.
+    fn identifiers_ignore_case(&self) -> bool {
         false
     }
 

@@ -44,3 +44,14 @@ pub(crate) struct NamedBatchTestCase {
     /// The names numbering gave once every batch arrived, as `column<source`, joined by `,`.
     pub(crate) expected_numbered: &'static str,
 }
+
+/// One source column against a table's columns on one warehouse: the column it loads into by its spelling, and the columns it matches too ambiguously to choose.
+pub(super) struct ExistingSpellingTestCase {
+    pub(super) description: &'static str,
+    pub(super) warehouse: crate::column_types::models::Warehouse,
+    pub(super) existing: &'static [&'static str],
+    pub(super) source: &'static str,
+    pub(super) named: &'static str,
+    pub(super) expected_spelling: Option<&'static str>,
+    pub(super) expected_ambiguous: &'static [&'static str],
+}

@@ -124,10 +124,10 @@ pub(crate) fn twin_id_table(fake: &FakeSnowflake) {
     );
 }
 
-/// The integration, and `STAGE2_F_TOTALS` beside `Stage2_F_Totals`, two tables differing only in case that another tool created.
+/// The integration, and `Stage2_F_Totals` beside `stage2_F_Totals`, two tables differing only in case that another tool created, neither stored as the unquoted `stage2_f_totals` is.
 pub(crate) fn twin_tables(fake: &FakeSnowflake) {
     integration(fake);
-    for table in ["STAGE2_F_TOTALS", "Stage2_F_Totals"] {
+    for table in ["Stage2_F_Totals", "stage2_F_Totals"] {
         fake_table(fake, table, &[("TO_", "TEXT"), ("DAY", "DATE")]);
     }
 }
