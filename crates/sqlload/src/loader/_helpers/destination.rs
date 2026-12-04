@@ -1858,7 +1858,7 @@ fn schema_key(spec: &TableSpec) -> (String, Option<String>, String) {
     )
 }
 
-/// `spec` loading into the table its destination schema already has (`listed`) under the name the source spells ignoring case, when it has none under the name `naming` gives: a table another tool created, `STAGE2F_TOTALS`, keeps its rows coming rather than a new `stage2_f_totals` taking them. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
+/// `spec` loading into the table its destination schema already has (`listed`) under the name the source spells ignoring case, when it has none under the name `naming` gives: a table another tool created, `BATCH2F_TOTALS`, keeps its rows coming rather than a new `batch2_f_totals` taking them. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
 pub(crate) fn existing_table(
     source: (&str, &SourceConfig),
     mut spec: TableSpec,

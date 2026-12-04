@@ -17,7 +17,7 @@ impl SqlAdapter for DuckDbSql {
         true
     }
 
-    /// DuckDB resolves `"STAGE2F_TOTALS"` and `stage2f_totals` to the same table, and refuses to create the second.
+    /// DuckDB resolves `"BATCH2F_TOTALS"` and `batch2f_totals` to the same table, and refuses to create the second.
     fn identifiers_ignore_case(&self) -> bool {
         true
     }

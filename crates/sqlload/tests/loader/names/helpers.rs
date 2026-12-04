@@ -19,11 +19,11 @@ fn one_day_file(columns: Vec<(&str, ArrayRef)>) -> Result<Vec<(String, bytes::By
     )])
 }
 
-/// One day's Parquet file whose columns are named as another tool's loader yielded them: `x_dropout_rate:mean`, `to_`, `rating_prior_P`, `LOADED_AT`, and one new column, `New Col`.
+/// One day's Parquet file whose columns are named as another tool's loader yielded them: `x_return_rate:mean`, `to_`, `refund_share_P`, `LOADED_AT`, and one new column, `New Col`.
 pub(crate) fn mixed_case_names() -> Result<Vec<(String, bytes::Bytes)>, String> {
     one_day_file(vec![
         (
-            "x_dropout_rate:mean",
+            "x_return_rate:mean",
             std::sync::Arc::new(Float64Array::from(vec![0.25])),
         ),
         (
@@ -31,7 +31,7 @@ pub(crate) fn mixed_case_names() -> Result<Vec<(String, bytes::Bytes)>, String> 
             std::sync::Arc::new(StringArray::from(vec!["warehouse"])),
         ),
         (
-            "rating_prior_P",
+            "refund_share_P",
             std::sync::Arc::new(Float64Array::from(vec![0.5])),
         ),
         (
@@ -68,16 +68,16 @@ fn fake_table(fake: &FakeSnowflake, table: &str, columns: &[(&str, &str)]) {
         .collect();
 }
 
-/// The integration, and `STAGE2F_TOTALS` as another tool created it and a load of these files filled since: every name upper-cased, `X_DROPOUT_RATE:MEAN` quoted.
+/// The integration, and `BATCH2F_TOTALS` as another tool created it and a load of these files filled since: every name upper-cased, `X_RETURN_RATE:MEAN` quoted.
 pub(crate) fn upper_case_table(fake: &FakeSnowflake) {
     integration(fake);
     fake_table(
         fake,
-        "STAGE2F_TOTALS",
+        "BATCH2F_TOTALS",
         &[
-            ("X_DROPOUT_RATE:MEAN", "FLOAT"),
+            ("X_RETURN_RATE:MEAN", "FLOAT"),
             ("TO_", "TEXT"),
-            ("RATING_PRIOR_P", "FLOAT"),
+            ("REFUND_SHARE_P", "FLOAT"),
             ("LOADED_AT", "TEXT"),
             ("DAY", "DATE"),
             ("_SQLLOAD_SOURCE_FILE", "TEXT"),
@@ -124,10 +124,10 @@ pub(crate) fn twin_id_table(fake: &FakeSnowflake) {
     );
 }
 
-/// The integration, and `Stage2_F_Totals` beside `stage2_F_Totals`, two tables differing only in case that another tool created, neither stored as the unquoted `stage2_f_totals` is.
+/// The integration, and `Batch2_F_Totals` beside `batch2_F_Totals`, two tables differing only in case that another tool created, neither stored as the unquoted `batch2_f_totals` is.
 pub(crate) fn twin_tables(fake: &FakeSnowflake) {
     integration(fake);
-    for table in ["Stage2_F_Totals", "stage2_F_Totals"] {
+    for table in ["Batch2_F_Totals", "batch2_F_Totals"] {
         fake_table(fake, table, &[("TO_", "TEXT"), ("DAY", "DATE")]);
     }
 }

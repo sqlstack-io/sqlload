@@ -31,28 +31,28 @@ const CHECK: &str = "SELECT (SELECT string_agg(id || ':' || amount || ':' || coa
 
 /// A source table whose columns another tool's loader spelled otherwise than the table it made stores them.
 const SPELLED_SOURCE: &str = r#"
-CREATE TABLE stage2f_totals (
-    "ID" BIGINT, "x_dropout_rate:mean" DOUBLE, to_ VARCHAR, "LOADED_AT" VARCHAR, "rating_prior_P" DOUBLE, "New Col" BIGINT
+CREATE TABLE batch2f_totals (
+    "ID" BIGINT, "x_return_rate:mean" DOUBLE, to_ VARCHAR, "LOADED_AT" VARCHAR, "refund_share_P" DOUBLE, "New Col" BIGINT
 );
-INSERT INTO stage2f_totals VALUES (2, 0.25, 'warehouse', '2026-11-01', 0.5, 7);
+INSERT INTO batch2f_totals VALUES (2, 0.25, 'warehouse', '2026-11-01', 0.5, 7);
 "#;
 
 /// The target table as another tool made it, upper-cased and one name quoted with a colon, with the row it loaded.
 const UPPER_TABLE: &str = r#"
 CREATE SCHEMA raw;
-CREATE TABLE raw."STAGE2F_TOTALS" ("ID" BIGINT, "X_DROPOUT_RATE:MEAN" DOUBLE, "TO_" VARCHAR, "LOADED_AT" VARCHAR, "RATING_PRIOR_P" DOUBLE);
-INSERT INTO raw."STAGE2F_TOTALS" VALUES (1, 0.1, 'old', '2026-10-01', 0.2);
+CREATE TABLE raw."BATCH2F_TOTALS" ("ID" BIGINT, "X_RETURN_RATE:MEAN" DOUBLE, "TO_" VARCHAR, "LOADED_AT" VARCHAR, "REFUND_SHARE_P" DOUBLE);
+INSERT INTO raw."BATCH2F_TOTALS" VALUES (1, 0.1, 'old', '2026-10-01', 0.2);
 "#;
 
 /// The same table, its name stored in lower case.
 const LOWER_TABLE: &str = r#"
 CREATE SCHEMA raw;
-CREATE TABLE raw.stage2f_totals ("ID" BIGINT, "X_DROPOUT_RATE:MEAN" DOUBLE, "TO_" VARCHAR, "LOADED_AT" VARCHAR, "RATING_PRIOR_P" DOUBLE);
-INSERT INTO raw.stage2f_totals VALUES (1, 0.1, 'old', '2026-10-01', 0.2);
+CREATE TABLE raw.batch2f_totals ("ID" BIGINT, "X_RETURN_RATE:MEAN" DOUBLE, "TO_" VARCHAR, "LOADED_AT" VARCHAR, "REFUND_SHARE_P" DOUBLE);
+INSERT INTO raw.batch2f_totals VALUES (1, 0.1, 'old', '2026-10-01', 0.2);
 "#;
 
 /// The tables of `raw` as stored, then the table's rows without SQLLoad's columns, by their stored names.
-const EXISTING_CHECK: &str = "SELECT (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'raw' AND table_name NOT LIKE '\\_sqlload%' ESCAPE '\\') || '|' || (SELECT string_agg(CAST(r AS VARCHAR), ';' ORDER BY CAST(r AS VARCHAR)) FROM (SELECT COLUMNS('^[^_]') FROM raw.stage2f_totals) r)";
+const EXISTING_CHECK: &str = "SELECT (SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'raw' AND table_name NOT LIKE '\\_sqlload%' ESCAPE '\\') || '|' || (SELECT string_agg(CAST(r AS VARCHAR), ';' ORDER BY CAST(r AS VARCHAR)) FROM (SELECT COLUMNS('^[^_]') FROM raw.batch2f_totals) r)";
 
 #[test]
 fn given_a_duckdb_source_when_loading_again_then_the_cursor_merges_only_changes_and_sync_deletes_removes_gone_rows()
@@ -121,25 +121,25 @@ fn given_a_table_another_tool_made_in_another_case_when_loading_then_rows_land_i
             description: "an upper-case table DuckDB resolves the planned name to: rows load into its columns, only the new column is added",
             existing: UPPER_TABLE,
             arguments: &["load"],
-            expected_rows: "STAGE2F_TOTALS|{'ID': 1, 'X_DROPOUT_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'RATING_PRIOR_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_DROPOUT_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'RATING_PRIOR_P': 0.5, 'new_col': 7}",
+            expected_rows: "BATCH2F_TOTALS|{'ID': 1, 'X_RETURN_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'REFUND_SHARE_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
         },
         ExistingTableTestCase {
             description: "--reload rebuilds the upper-case table under its own names, rather than replacing them with snake_case ones",
             existing: UPPER_TABLE,
             arguments: &["load", "--reload", "--yes"],
-            expected_rows: "STAGE2F_TOTALS|{'ID': 2, 'X_DROPOUT_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'RATING_PRIOR_P': 0.5, 'new_col': 7}",
+            expected_rows: "BATCH2F_TOTALS|{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
         },
         ExistingTableTestCase {
             description: "the same table stored in lower case loads the same way",
             existing: LOWER_TABLE,
             arguments: &["load"],
-            expected_rows: "stage2f_totals|{'ID': 1, 'X_DROPOUT_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'RATING_PRIOR_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_DROPOUT_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'RATING_PRIOR_P': 0.5, 'new_col': 7}",
+            expected_rows: "batch2f_totals|{'ID': 1, 'X_RETURN_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'REFUND_SHARE_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
         },
         ExistingTableTestCase {
             description: "with no table yet, the new table and its columns take snake_case",
             existing: "",
             arguments: &["load"],
-            expected_rows: "stage2f_totals|{'id': 2, 'x_dropout_rate_mean': 0.25, 'tox': warehouse, 'loaded_at': 2026-11-01, 'rating_prior_p': 0.5, 'new_col': 7}",
+            expected_rows: "batch2f_totals|{'id': 2, 'x_return_rate_mean': 0.25, 'tox': warehouse, 'loaded_at': 2026-11-01, 'refund_share_p': 0.5, 'new_col': 7}",
         },
     ];
     for test_case in test_cases {
