@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.1](https://github.com/sqlstack-io/sqlload/compare/v0.91.0...v0.91.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* find existing tables and columns by each warehouse's identifier rules ([#403](https://github.com/sqlstack-io/sqlload/issues/403)) ([668f453](https://github.com/sqlstack-io/sqlload/commit/668f4530ceade0fe16b2e25dccf894ead0fed436))
+
 ## [0.91.0](https://github.com/sqlstack-io/sqlload/compare/v0.90.0...v0.91.0) (2026-12-03)
 
 
