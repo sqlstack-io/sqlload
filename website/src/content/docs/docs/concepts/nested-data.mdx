@@ -279,7 +279,8 @@ numbered column whose source name is gone when another would take it:
     └── reason  orders: column order_id holds "Order ID" from earlier loads, which the source no longer has, and "ORDER_ID" would now load into it; give "ORDER_ID" a name of its own with rename, or rename it to order_id if it is the same column under a new name
 ```
 
-`--reload` numbers the table afresh.
+`--reload` numbers afresh the columns earlier loads numbered. A clash on a column another tool
+made fails as it does without `--reload`, since the rebuilt table keeps that column.
 
 ### compat
 

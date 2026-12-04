@@ -67,6 +67,10 @@ sqlload load public.orders          # the same table, by its source name
 sqlload load app --exclude app__customers
 ```
 
+A destination table name matches as the destination resolves table names: `APP__ORDERS` selects
+`app__orders` on DuckDB and Snowflake, which resolve both to one table. A selector that names several tables differing only in case fails, naming them; select one
+by its source's `schema.table`.
+
 A source's problem, such as a refused setting, an unreachable server or an invalid `include`
 pattern, fails only commands that select from it. A bare `sqlload load` loads the other sources,
 lists the problem under `Errors`, and exits 1, or 75 when every problem may pass on a rerun, such as
