@@ -17,6 +17,11 @@ impl SqlAdapter for DuckDbSql {
         true
     }
 
+    /// DuckDB resolves `"STAGE2F_TOTALS"` and `stage2f_totals` to the same table, and refuses to create the second.
+    fn table_names_ignore_case(&self) -> bool {
+        true
+    }
+
     fn warehouse(&self) -> Warehouse {
         Warehouse::DuckDb
     }

@@ -50,6 +50,11 @@ pub(crate) fn case_twin_names() -> Result<Vec<(String, bytes::Bytes)>, String> {
     ])
 }
 
+/// One day's Parquet file with one column `iD`, spelled as no column of [`twin_id_table`] is.
+pub(crate) fn mixed_id_name() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    one_day_file(vec![("iD", std::sync::Arc::new(Int64Array::from(vec![1])))])
+}
+
 /// `table` in the fake with `columns`, as another tool created it.
 fn fake_table(fake: &FakeSnowflake, table: &str, columns: &[(&str, &str)]) {
     fake.state
@@ -99,4 +104,30 @@ pub(crate) fn id_table(fake: &FakeSnowflake) {
             ("_SQLLOAD_LOADED_AT", "TIMESTAMP_TZ"),
         ],
     );
+}
+
+/// `ORDERS` with columns `Id` and `ID`, which differ only in case, as another tool created it.
+pub(crate) fn twin_id_table(fake: &FakeSnowflake) {
+    fake_table(
+        fake,
+        "ORDERS",
+        &[
+            ("Id", "NUMBER"),
+            ("ID", "NUMBER"),
+            ("DAY", "DATE"),
+            ("_SQLLOAD_SOURCE_FILE", "TEXT"),
+            ("_SQLLOAD_SOURCE_VERSION", "TEXT"),
+            ("_SQLLOAD_SOURCE_ROW", "NUMBER"),
+            ("_SQLLOAD_LOAD_ID", "TEXT"),
+            ("_SQLLOAD_LOADED_AT", "TIMESTAMP_TZ"),
+        ],
+    );
+}
+
+/// The integration, and `STAGE2_F_TOTALS` beside `Stage2_F_Totals`, two tables differing only in case that another tool created.
+pub(crate) fn twin_tables(fake: &FakeSnowflake) {
+    integration(fake);
+    for table in ["STAGE2_F_TOTALS", "Stage2_F_Totals"] {
+        fake_table(fake, table, &[("TO_", "TEXT"), ("DAY", "DATE")]);
+    }
 }

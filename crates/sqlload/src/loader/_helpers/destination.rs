@@ -5,6 +5,7 @@ use crate::adapters::contract::main::escape_literal::escape_literal;
 use crate::adapters::contract::models::BoundParameter;
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::models::WriteMode;
+use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
@@ -1811,7 +1812,7 @@ pub(crate) struct SchemaTables {
     spelled: Vec<String>,
 }
 
-/// The tables of each destination schema where a table of `specs` (from `source`) is spelled otherwise by the source than `naming` names it, listed once each: where [`existing_table`] looks for the table it already has.
+/// The tables of each destination schema where a table of `specs` (from `source`) is spelled otherwise by the source than `naming` names it, or whose warehouse resolves table names ignoring case, listed once each: where [`existing_table`] looks for the table it already has. Elsewhere the destination's own lookup finds the table under the exact name the warehouse stores, which no case-insensitive match can second-guess.
 pub(crate) async fn listed_tables(
     source: (&str, &SourceConfig),
     specs: &[TableSpec],
@@ -1824,7 +1825,8 @@ pub(crate) async fn listed_tables(
         };
         let key = schema_key(spec);
         if listed.contains_key(&key)
-            || source_spelled_table(source, spec) == spec.destination.table
+            || (source_spelled_table(source, spec) == spec.destination.table
+                && !sql_adapter(spec.warehouse).table_names_ignore_case())
             || spec.destination_path.is_some()
             || files_destination(destination).is_some()
         {
@@ -1865,12 +1867,19 @@ pub(crate) fn existing_table(
     let Some(schema) = listed.get(&schema_key(&spec)) else {
         return (spec, None);
     };
+    let adapter = sql_adapter(spec.warehouse);
+    match named_table(adapter, &spec, schema) {
+        Ok(Some(name)) => {
+            spec.destination.table = name;
+            return (spec, None);
+        }
+        Ok(None) => {}
+        Err(problem) => return (spec, Some(problem)),
+    }
     let spelled = source_spelled_table(source, &spec);
-    let named = |name: &String| name.eq_ignore_ascii_case(&spec.destination.table);
-    if spelled == spec.destination.table || schema.tables.iter().any(named) {
+    if spelled == spec.destination.table {
         return (spec, None);
     }
-    let adapter = sql_adapter(spec.warehouse);
     let exact = adapter.stored_table_name(&spelled);
     let candidates: Vec<&String> = schema
         .tables
@@ -1909,6 +1918,43 @@ pub(crate) fn existing_table(
         _ => None,
     };
     (spec, problem)
+}
+
+/// The table `schema` has under the name `naming` gives `spec`, by the warehouse's own identifier rules, or `None` when it has none: the exact one keeps the planned name, so what earlier loads recorded still applies; on a warehouse resolving table names ignoring case (DuckDB), one stored in another case is that table, under its stored spelling, so its columns are found and a `--reload` keeps them; elsewhere the only one differing just in case loads by its stored name when SQLLoad can name it. Several tables differing only in case, or one SQLLoad can't name (Snowflake's quoted lower case), is the problem naming them, never a guess or a new table beside them.
+fn named_table(
+    adapter: &dyn SqlAdapter,
+    spec: &TableSpec,
+    schema: &SchemaTables,
+) -> Result<Option<String>, String> {
+    let named = &spec.destination.table;
+    let alike: Vec<&String> = schema
+        .tables
+        .iter()
+        .filter(|name| name.eq_ignore_ascii_case(named))
+        .collect();
+    match alike.as_slice() {
+        [] => Ok(None),
+        [name] if **name == adapter.stored_table_name(named) => Ok(Some(named.clone())),
+        [name]
+            if adapter.table_names_ignore_case() || adapter.stored_table_name(name) == **name =>
+        {
+            Ok(Some((*name).clone()))
+        }
+        [name] => Err(format!(
+            "table {} loads into {}, and the destination has {name}, which differs from it only in case and can't be loaded into by name; rename {name} in the warehouse, or set name to load elsewhere",
+            spec.source_table.qualified_name(),
+            adapter.stored_table_name(named),
+        )),
+        names => {
+            let shown: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+            Err(format!(
+                "table {} loads into {}, and the destination has tables {} that differ only in case; rename all but one in the warehouse, or set name to load elsewhere",
+                spec.source_table.qualified_name(),
+                adapter.stored_table_name(named),
+                shown.join(" and ")
+            ))
+        }
+    }
 }
 
 /// Whether another of the source's tables in `schema` loads into `name`, ignoring case.

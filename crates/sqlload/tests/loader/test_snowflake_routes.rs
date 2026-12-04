@@ -6,7 +6,10 @@ use crate::helpers::{
     nothing, old_leftovers, run_async, run_debug, run_route, similar_integration, stage_exists,
     stage_on_other_integration, two_batches, two_days, unquoted_csv, with_text, words,
 };
-use crate::names_helpers::{case_twin_names, id_table, mixed_case_names, upper_case_table};
+use crate::names_helpers::{
+    case_twin_names, id_table, mixed_case_names, mixed_id_name, twin_id_table, twin_tables,
+    upper_case_table,
+};
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteTestCase,
 };
@@ -678,6 +681,24 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             file_set: case_twin_names,
             prepare: id_table,
             expected_error: "columns \"ID\" and \"Id\" now both load as id, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename",
+            expected_unsent: &["COPY INTO"],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "a source column matching two columns of the table that differ only in case, neither spelled as it, fails the plan naming both rather than guessing one",
+            file_set: mixed_id_name,
+            prepare: twin_id_table,
+            expected_error: "column \"iD\" matches the table's columns Id and ID ignoring case, which differ only in case; give it the name of the one it loads into with rename",
+            expected_unsent: &["COPY INTO"],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "a table the destination holds twice, in two spellings differing only in case, fails the plan naming both rather than loading into either",
+            settings: "write_strategy = \"append\"\ntest_loader_route = true\ntable_name = \"STAGE2F_TOTALS\"",
+            stage: MANAGED,
+            file_set: mixed_case_names,
+            prepare: twin_tables,
+            expected_error: "the destination has tables STAGE2_F_TOTALS and Stage2_F_Totals that differ only in case",
             expected_unsent: &["COPY INTO"],
             ..BASE
         },

@@ -189,8 +189,23 @@ When the destination table already exists, its names win over `naming`:
   columns "ID" and "Id" now both load as id, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename
   ```
 
+- One source column matching several of the table's columns that differ only in case (`iD`, when
+  the table has `"Id"` and `ID`) fails `plan`, naming them; `rename` it to the one it loads into.
 - A table whose `name` or `table_name` template spells `STAGE2F_TOTALS` loads into an existing
   `STAGE2F_TOTALS` rather than a new `stage2_f_totals`.
+- A table is found by the destination's own rules for names:
+
+  | Destination | Table it loads into |
+  | --- | --- |
+  | DuckDB, MotherDuck | the one of the same name in any case: `stage2f_totals` loads into `STAGE2F_TOTALS`, under its own column names |
+  | Snowflake | the one an unquoted name resolves to: `stage2f_totals` loads into `STAGE2F_TOTALS` |
+  | Postgres | the one an unquoted name resolves to: `STAGE2F_TOTALS` loads into `stage2f_totals` |
+  | Databricks | the lower-case one |
+  | BigQuery, ClickHouse | the one of exactly that name |
+
+  Where the table is matched ignoring case, on DuckDB or by the spelling `name` or `table_name`
+  gives, a destination holding it in two spellings that differ only in case, or only in a spelling
+  SQLLoad can't write (Snowflake's quoted `"stage2_f_totals"`), fails `plan`, naming them.
 
 A `rename` still wins. `naming = "source"` isn't needed to keep loading into a table another tool
 created. `--reload` rebuilds such a table under the same names, so its readers keep them.

@@ -11,7 +11,7 @@ use crate::load_events::main::begin_step::begin_step;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::models::StepEnd;
 use crate::load_naming::constants::{PAIR, SQLLOAD_PREFIX};
-use crate::load_naming::main::existing_spelling::existing_spelling;
+use crate::load_naming::main::existing_spelling::{ambiguous_spellings, existing_spelling};
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::load_naming::main::loaded_columns::loaded_columns;
 use crate::load_naming::main::loaded_name::loaded_name;
@@ -1666,16 +1666,13 @@ pub(crate) async fn with_kept_names(
     Ok(replanned)
 }
 
-/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.
+/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]), or matches several that differ only in case (see [`ambiguous_spellings`]): naming it again with the table's columns known loads it there, or names the problem.
 fn loads_beside_existing(spec: &TableSpec, existing: &[String]) -> bool {
     spec.names.columns.iter().any(|column| {
+        let existing = (existing, Some(spec.warehouse));
         matches!(column.change, None | Some(NameChange::Named))
-            && existing_spelling(
-                (existing, Some(spec.warehouse)),
-                &column.source,
-                &column.loaded,
-            )
-            .is_some()
+            && (existing_spelling(existing, &column.source, &column.loaded).is_some()
+                || !ambiguous_spellings(existing, &column.source, &column.loaded).is_empty())
     })
 }
 

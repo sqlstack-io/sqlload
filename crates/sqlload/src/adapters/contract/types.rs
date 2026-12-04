@@ -170,6 +170,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         self.stored_name(name)
     }
 
+    /// Whether the warehouse resolves table names ignoring case, quoted or not, so a schema never holds two tables whose names differ only in case (DuckDB); elsewhere a table is the one stored under the exact name [`stored_table_name`](Self::stored_table_name) gives.
+    fn table_names_ignore_case(&self) -> bool {
+        false
+    }
+
     /// Whether the live column `live` is the one stored as `stored`.
     fn is_stored_as(&self, live: &str, stored: &str) -> bool {
         live.eq_ignore_ascii_case(stored)
