@@ -17,6 +17,11 @@ impl SqlAdapter for DuckDbSql {
         true
     }
 
+    /// DuckDB resolves `"BATCH2F_TOTALS"` and `batch2f_totals` to the same table, and refuses to create the second.
+    fn identifiers_ignore_case(&self) -> bool {
+        true
+    }
+
     fn warehouse(&self) -> Warehouse {
         Warehouse::DuckDb
     }

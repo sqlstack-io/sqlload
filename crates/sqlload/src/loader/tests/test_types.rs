@@ -313,3 +313,14 @@ pub(crate) struct MissingColumnsTestCase {
     /// The warnings, or the problem under `"fail"`.
     pub(crate) expected_result: Result<&'static [&'static str], &'static str>,
 }
+
+/// A `--select` of one selector over tables of one warehouse: the tables it picks, and the problems it is.
+pub(crate) struct SelectorTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    /// The destination tables, each its own table.
+    pub(crate) tables: &'static [&'static str],
+    pub(crate) selector: &'static str,
+    pub(crate) expected_selected: &'static [&'static str],
+    pub(crate) expected_problems: &'static [&'static str],
+}

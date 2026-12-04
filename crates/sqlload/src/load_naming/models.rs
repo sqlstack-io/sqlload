@@ -78,8 +78,8 @@ pub struct NameRules {
     pub existing: Vec<String>,
     /// The warehouse the table loads into, which says which of `existing` a name `naming` gives is stored as already; none for a name pipeline with no warehouse, where only the same name is.
     pub warehouse: Option<Warehouse>,
-    /// Whether the load rebuilds the table (`--reload`): `existing` still gives its columns' spellings, but a clash on one of them is numbered afresh, as the rebuilt table holds only this load's rows.
-    pub rebuilt: bool,
+    /// Under `--reload`, the columns of `existing` an earlier load's numbering made: the rebuilt table numbers a clash on one of them afresh, as a load keeping that numbering would, while a clash on a column another tool made fails as it does without `--reload`.
+    pub renumbered: Vec<String>,
     /// The table's `exclude_columns` patterns, which leave out a field of a table whose fields arrive as it loads (a Python table's) by the name it arrives under, before naming changes it.
     pub excluded: Vec<String>,
     /// The patterns that keep such a field all the same: `allow_columns`, and the masked columns' names.

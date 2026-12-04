@@ -11,6 +11,7 @@ use crate::load_events::main::begin_step::begin_step;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::models::StepEnd;
 use crate::load_naming::constants::{PAIR, SQLLOAD_PREFIX};
+use crate::load_naming::main::ambiguous_spellings::ambiguous_spellings;
 use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::load_naming::main::loaded_columns::loaded_columns;
@@ -336,7 +337,7 @@ fn resolve_table(
         kept: known.numbered.clone(),
         existing: known.existing.clone(),
         warehouse: Some(context.target.warehouse),
-        rebuilt: known.rebuilt,
+        renumbered: known.renumbered.clone(),
         excluded: [&context.source.exclude_columns, &overrides.exclude_columns]
             .into_iter()
             .flatten()
@@ -429,8 +430,8 @@ pub(crate) struct KnownNames {
     pub(crate) named: Option<BTreeMap<String, String>>,
     /// The columns the table already has, when it exists.
     pub(crate) existing: Vec<String>,
-    /// Whether the load rebuilds the table (`--reload`), see [`NameRules::rebuilt`].
-    pub(crate) rebuilt: bool,
+    /// Under `--reload`, the columns an earlier load's numbering made, see [`NameRules::renumbered`].
+    pub(crate) renumbered: Vec<String>,
 }
 
 /// What a load re-planning `table` as new columns arrive knows of its names: the numbers this load and earlier ones gave, which stay, and the columns the table has.
@@ -445,7 +446,7 @@ pub(crate) fn known_names(table: &TablePlan) -> KnownNames {
             .flatten()
             .map(|column| column.name.clone())
             .collect(),
-        rebuilt: table.spec.name_rules.rebuilt,
+        renumbered: table.spec.name_rules.renumbered.clone(),
     }
 }
 
@@ -1343,7 +1344,7 @@ async fn first_load(
 pub(crate) fn unmatched_selectors(
     project: &ProjectConfig,
     options: &PlanOptions,
-    names: &[String],
+    (names, specs): (&[String], &[TableSpec]),
 ) -> Vec<String> {
     let known: Vec<&str> = names
         .iter()
@@ -1355,6 +1356,7 @@ pub(crate) fn unmatched_selectors(
         .iter()
         .chain(&options.exclude)
         .filter(|selector| !known.contains(&selector.as_str()))
+        .filter(|selector| named_tables(specs, selector).is_empty())
         .map(
             |selector| match nearest_name(selector, known.iter().copied()) {
                 Some(nearest) => format!("no table matches {selector}; did you mean {nearest}?"),
@@ -1362,6 +1364,43 @@ pub(crate) fn unmatched_selectors(
             },
         )
         .collect()
+}
+
+/// A problem for each `--select` or `--exclude` selector that names, as each table's warehouse resolves table names, several of `specs`' destination tables spelled differently: they differ only in case, and picking one would be a guess.
+pub(crate) fn ambiguous_selectors(options: &PlanOptions, specs: &[TableSpec]) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+    for (flag, selectors) in [
+        ("--select", &options.select),
+        ("--exclude", &options.exclude),
+    ] {
+        for selector in selectors {
+            let tables = named_tables(specs, selector);
+            if tables.len() > 1 {
+                problems.push(format!(
+                    "{flag} {selector} names tables {} that differ only in case; select one by its source's schema.table",
+                    tables.join(" and ")
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// The destination tables of `specs` that `selector` names as each table's warehouse resolves table names, one per name the warehouse stores (Snowflake's `orders` and `ORDERS` are one), sorted.
+fn named_tables<'a>(specs: &'a [TableSpec], selector: &str) -> Vec<&'a str> {
+    let mut stored: BTreeMap<String, &str> = BTreeMap::new();
+    for spec in specs {
+        let table = spec.destination.table.as_str();
+        let adapter = sql_adapter(spec.warehouse);
+        if !table.is_empty() && adapter.names_one_table(table, selector) {
+            stored
+                .entry(adapter.stored_table_name(table))
+                .or_insert(table);
+        }
+    }
+    let mut tables: Vec<&str> = stored.into_values().collect();
+    tables.sort_unstable();
+    tables
 }
 
 /// The cursors a typed range flag applies to: dates and timestamps (`-ts`), or integers (`-int`).
@@ -1611,12 +1650,20 @@ pub(crate) async fn with_kept_names(
             .collect(),
         false => Vec::new(),
     };
+    let logged = kept_numbered(&plan, destination).await?;
+    let renumbered: Vec<String> = match options.reload {
+        true => logged
+            .iter()
+            .flatten()
+            .map(|name| name.column.clone())
+            .collect(),
+        false => Vec::new(),
+    };
     plan.spec.name_rules.existing.clone_from(&existing);
-    plan.spec.name_rules.rebuilt = options.reload;
+    plan.spec.name_rules.renumbered.clone_from(&renumbered);
     let clash = !existing.is_empty()
         && ((plan.schema.blocked.is_none() && !plan.spec.names.numbered.is_empty())
             || loads_beside_existing(&plan.spec, &existing));
-    let logged = kept_numbered(&plan, destination).await?;
     plan.spec.names.replaces_record =
         options.reload && logged.as_ref().is_some_and(|logged| !logged.is_empty());
     let kept = logged.filter(|_| !options.reload);
@@ -1632,7 +1679,7 @@ pub(crate) async fn with_kept_names(
         numbered: kept,
         named: None,
         existing,
-        rebuilt: options.reload,
+        renumbered,
     };
     let resolved = resolve_known(
         project,
@@ -1666,16 +1713,13 @@ pub(crate) async fn with_kept_names(
     Ok(replanned)
 }
 
-/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]): naming it again with the table's columns known loads it there.
+/// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]), or matches several that differ only in case (see [`ambiguous_spellings`]): naming it again with the table's columns known loads it there, or names the problem.
 fn loads_beside_existing(spec: &TableSpec, existing: &[String]) -> bool {
     spec.names.columns.iter().any(|column| {
+        let existing = (existing, Some(spec.warehouse));
         matches!(column.change, None | Some(NameChange::Named))
-            && existing_spelling(
-                (existing, Some(spec.warehouse)),
-                &column.source,
-                &column.loaded,
-            )
-            .is_some()
+            && (existing_spelling(existing, &column.source, &column.loaded).is_some()
+                || !ambiguous_spellings(existing, &column.source, &column.loaded).is_empty())
     })
 }
 

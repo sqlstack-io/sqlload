@@ -170,6 +170,19 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         self.stored_name(name)
     }
 
+    /// Whether the warehouse resolves table and column names ignoring case, quoted or not, so a table never holds two columns, nor a schema two tables, whose names differ only in case (DuckDB); elsewhere a name is the one stored under the exact name [`stored_name`](Self::stored_name) or [`stored_table_name`](Self::stored_table_name) gives.
+    fn identifiers_ignore_case(&self) -> bool {
+        false
+    }
+
+    /// Whether the table names `left` and `right` name one table: ignoring case where the warehouse resolves names so, else when it stores both under one name (Snowflake stores `raw_scores` as `RAW_SCORES`).
+    fn names_one_table(&self, left: &str, right: &str) -> bool {
+        match self.identifiers_ignore_case() {
+            true => left.eq_ignore_ascii_case(right),
+            false => self.stored_table_name(left) == self.stored_table_name(right),
+        }
+    }
+
     /// Whether the live column `live` is the one stored as `stored`.
     fn is_stored_as(&self, live: &str, stored: &str) -> bool {
         live.eq_ignore_ascii_case(stored)

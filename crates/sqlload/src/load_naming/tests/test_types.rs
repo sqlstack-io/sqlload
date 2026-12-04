@@ -44,3 +44,25 @@ pub(crate) struct NamedBatchTestCase {
     /// The names numbering gave once every batch arrived, as `column<source`, joined by `,`.
     pub(crate) expected_numbered: &'static str,
 }
+
+/// One source column against a table's columns on one warehouse: the column it loads into by its spelling, and the columns it matches too ambiguously to choose.
+pub(super) struct ExistingSpellingTestCase {
+    pub(super) description: &'static str,
+    pub(super) warehouse: crate::column_types::models::Warehouse,
+    pub(super) existing: &'static [&'static str],
+    pub(super) source: &'static str,
+    pub(super) named: &'static str,
+    pub(super) expected_spelling: Option<&'static str>,
+    pub(super) expected_ambiguous: &'static [&'static str],
+}
+
+/// Two source columns meeting an existing column under `--reload` on one warehouse: whether an earlier load numbered it decides.
+pub(crate) struct RenumberedTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    pub(crate) existing: &'static [&'static str],
+    /// The names an earlier load's numbering gave, as naming gave them.
+    pub(crate) renumbered: &'static [&'static str],
+    /// A fragment of the problem, or empty when the names resolve.
+    pub(crate) expected_problem: &'static str,
+}

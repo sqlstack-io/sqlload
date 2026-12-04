@@ -1677,6 +1677,16 @@ pub(crate) struct WideLoadTestCase {
     pub(crate) expected_output: &'static [&'static str],
 }
 
+/// One load from a duckdb source file into a DuckDB target that may already hold the table, made by another tool.
+pub(crate) struct ExistingTableTestCase {
+    pub(crate) description: &'static str,
+    /// SQL run on the target file before the load: the table another tool made, if any.
+    pub(crate) existing: &'static str,
+    pub(crate) arguments: &'static [&'static str],
+    /// The target's tables, the table's columns and the loaded row.
+    pub(crate) expected_rows: &'static str,
+}
+
 /// One load from a duckdb source file into DuckDB, after a change to the source.
 pub(crate) struct DuckDbSourceTestCase {
     pub(crate) description: &'static str,

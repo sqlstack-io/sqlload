@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::load_naming::_helpers::numbering::{repeat_of, shown};
+use crate::load_naming::main::ambiguous_spellings::ambiguous_spellings;
 use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
@@ -10,7 +11,7 @@ use crate::load_naming::models::{
 };
 use crate::load_naming::types::RenameFunction;
 
-/// `columns` under `naming`, then `rename`, each with what named it; and the problems the rename has (a position no column has, an empty name, or the function's own failure). A column whose source name is one the table has (`rules.existing`) ignoring case, under a name `naming` gives that the warehouse stores apart from it, loads into that column under its spelling unless renamed; two source names meeting there are left to numbering, which keeps what earlier loads recorded.
+/// `columns` under `naming`, then `rename`, each with what named it; and the problems the rename has (a position no column has, an empty name, or the function's own failure). A column whose source name is one the table has (`rules.existing`) ignoring case, under a name `naming` gives that the warehouse stores apart from it, loads into that column under its spelling unless renamed; two source names meeting there are left to numbering, which keeps what earlier loads recorded; a source name matching several of the table's columns that differ only in case, none spelled as it, is a problem naming them.
 pub(crate) fn named_columns(
     columns: &[ColumnName],
     rules: &NameRules,
@@ -24,7 +25,15 @@ pub(crate) fn named_columns(
             default: loaded_name(rules.naming, &column.source, rules.max_length),
         })
         .collect();
-    let (renamed, problems) = renamed_positions(&given, rules, rename);
+    let (renamed, mut problems) = renamed_positions(&given, rules, rename);
+    problems.extend(given.iter().filter(|column| !renamed.contains_key(&column.position)).filter_map(|column| {
+        let shown = ambiguous_spellings((&rules.existing[..], rules.warehouse), &column.source, &column.default);
+        (!shown.is_empty()).then(|| format!(
+            "column {:?} matches the table's columns {} ignoring case, which differ only in case; give it the name of the one it loads into with rename",
+            column.source,
+            shown.join(" and ")
+        ))
+    }));
     let loaded: Vec<LoadedColumn> = given
         .iter()
         .zip(columns)

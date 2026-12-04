@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::load_naming::_helpers::spellings::reaches;
 use crate::load_naming::constants::PAIR;
 use crate::load_naming::models::{
     LoadedColumn, NameChange, NameRules, NumberedName, OnDuplicateNames,
@@ -82,10 +83,8 @@ fn group_numbers(
         return Ok(Vec::new());
     }
     let members = with_kept(sorted_members(loaded, &plain), &recorded);
-    let refused = refused_clash(loaded, &plain, (rules.on_duplicate_names, base)).or_else(|| {
-        let existing: &[String] = if rules.rebuilt { &[] } else { &rules.existing };
-        unrecorded_clash(loaded, &members, (&recorded, base), existing)
-    });
+    let refused = refused_clash(loaded, &plain, (rules.on_duplicate_names, base))
+        .or_else(|| unrecorded_clash(loaded, &members, (&recorded, base), &others_columns(rules)));
     if let Some(problem) = refused {
         return Err(vec![problem]);
     }
@@ -101,6 +100,21 @@ fn group_numbers(
         (&recorded, rules.max_length),
         (held, taken, key),
     )
+}
+
+/// The columns of `rules.existing` that another tool made: all of them but those an earlier load numbered (`renumbered`, under `--reload`), matched as the warehouse stores the names numbering gave them, so a rebuilt table numbers those afresh.
+fn others_columns(rules: &NameRules) -> Vec<String> {
+    let mut columns: Vec<String> = Vec::new();
+    for column in &rules.existing {
+        let numbered = rules
+            .renumbered
+            .iter()
+            .any(|kept| reaches(column, kept, rules.warehouse));
+        if !numbered {
+            columns.push(column.clone());
+        }
+    }
+    columns
 }
 
 /// The columns at `plain` as members with their source names, in source-name order, repeats of one header in their order.

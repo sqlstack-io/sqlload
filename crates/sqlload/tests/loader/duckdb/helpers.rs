@@ -43,3 +43,33 @@ sql = "SELECT id, amount FROM sales.orders WHERE amount > 25 -- big ones"
         target = target.display()
     )
 }
+
+/// The project: a duckdb source over `source` appending its `batch2f_totals` to DuckDB file `target`, named as the table is.
+pub(crate) fn existing_table_project(source: &std::path::Path, target: &std::path::Path) -> String {
+    format!(
+        r#"default_target = "local"
+
+[connections.totals_file]
+kind = "duckdb"
+database = "{source}"
+
+[connections.warehouse]
+kind = "duckdb"
+database = "{target}"
+
+[targets.local]
+connection = "warehouse"
+loader_schema = "raw"
+
+[sources.totals]
+kind = "duckdb"
+connection = "totals_file"
+description = "Totals another tool loaded until now."
+include = ["main.batch2f_totals"]
+table_name = "{{table}}"
+write_strategy = "append"
+"#,
+        source = source.display(),
+        target = target.display()
+    )
+}

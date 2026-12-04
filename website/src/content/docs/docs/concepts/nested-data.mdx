@@ -180,7 +180,7 @@ target schema keeps the name it is given.
 When the destination table already exists, its names win over `naming`:
 
 - A column whose source name equals one of the table's columns ignoring case loads into that
-  column under its exact name: `x_dropout_rate:mean` into `"X_DROPOUT_RATE:MEAN"`, `to_` into
+  column under its exact name: `x_return_rate:mean` into `"X_RETURN_RATE:MEAN"`, `to_` into
   `TO_`. Only the other columns go through `naming`, and the table gains them as new columns.
 - Two source columns matching one existing column (`Id` and `ID` into `ID`) fail `plan`, unless an
   earlier load numbered them and recorded which one the column holds:
@@ -189,8 +189,23 @@ When the destination table already exists, its names win over `naming`:
   columns "ID" and "Id" now both load as id, which the table already has, and no earlier load recorded which of them it holds; give all but one a name of its own with rename
   ```
 
-- A table whose `name` or `table_name` template spells `STAGE2F_TOTALS` loads into an existing
-  `STAGE2F_TOTALS` rather than a new `stage2_f_totals`.
+- One source column matching several of the table's columns that differ only in case (`iD`, when
+  the table has `"Id"` and `ID`) fails `plan`, naming them; `rename` it to the one it loads into.
+- A table whose `name` or `table_name` template spells `BATCH2F_TOTALS` loads into an existing
+  `BATCH2F_TOTALS` rather than a new `batch2_f_totals`.
+- A table is found by the destination's own rules for names:
+
+  | Destination | Table it loads into |
+  | --- | --- |
+  | DuckDB, MotherDuck | the one of the same name in any case: `batch2f_totals` loads into `BATCH2F_TOTALS`, under its own column names |
+  | Snowflake | the one an unquoted name resolves to: `batch2f_totals` loads into `BATCH2F_TOTALS` |
+  | Postgres | the one an unquoted name resolves to: `BATCH2F_TOTALS` loads into `batch2f_totals` |
+  | Databricks | the lower-case one |
+  | BigQuery, ClickHouse | the one of exactly that name |
+
+  When the destination has no table of that name but has tables that differ from it only in case,
+  `plan` fails naming them if there are several, or if the one there is a spelling SQLLoad can't
+  write (Snowflake's quoted `"batch2_f_totals"`).
 
 A `rename` still wins. `naming = "source"` isn't needed to keep loading into a table another tool
 created. `--reload` rebuilds such a table under the same names, so its readers keep them.
@@ -264,7 +279,8 @@ numbered column whose source name is gone when another would take it:
     └── reason  orders: column order_id holds "Order ID" from earlier loads, which the source no longer has, and "ORDER_ID" would now load into it; give "ORDER_ID" a name of its own with rename, or rename it to order_id if it is the same column under a new name
 ```
 
-`--reload` numbers the table afresh.
+`--reload` numbers afresh the columns earlier loads numbered. A clash on a column another tool
+made fails as it does without `--reload`, since the rebuilt table keeps that column.
 
 ### compat
 

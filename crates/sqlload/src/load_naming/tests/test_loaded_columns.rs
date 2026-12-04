@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::column_types::models::Warehouse;
 use crate::load_naming::main::loaded_columns::loaded_columns;
 use crate::load_naming::main::named_batch::named_batch;
 use crate::load_naming::main::numbered_header::numbered_header;
@@ -8,7 +9,7 @@ use crate::load_naming::models::{
 };
 use crate::load_naming::tests::helpers::{field_names, int_batch};
 use crate::load_naming::tests::test_types::{
-    LoadedColumnsTestCase, NamedBatchTestCase, NumberedHeaderTestCase,
+    LoadedColumnsTestCase, NamedBatchTestCase, NumberedHeaderTestCase, RenumberedTestCase,
 };
 
 const NO_KEPT: &[(&str, &str, usize)] = &[];
@@ -249,10 +250,10 @@ fn given_a_tables_columns_when_naming_them_then_naming_rename_and_numbering_appl
         LoadedColumnsTestCase {
             description: "a column the table has under another case loads into it under its exact spelling; a new one takes snake_case",
             columns: &[
-                "x_dropout_rate:mean",
+                "x_return_rate:mean",
                 "to_",
                 "LOADED_AT",
-                "rating_prior_P",
+                "refund_share_P",
                 "New Col",
             ],
             naming: SNAKE,
@@ -261,20 +262,20 @@ fn given_a_tables_columns_when_naming_them_then_naming_rename_and_numbering_appl
             returned: &[],
             on_duplicate_names: NUMBER,
             kept: NO_KEPT,
-            existing: &["X_DROPOUT_RATE:MEAN", "TO_", "LOADED_AT", "RATING_PRIOR_P"],
-            expected_names: Ok("X_DROPOUT_RATE:MEAN,TO_,LOADED_AT,RATING_PRIOR_P,new_col"),
+            existing: &["X_RETURN_RATE:MEAN", "TO_", "LOADED_AT", "REFUND_SHARE_P"],
+            expected_names: Ok("X_RETURN_RATE:MEAN,TO_,LOADED_AT,REFUND_SHARE_P,new_col"),
         },
         LoadedColumnsTestCase {
             description: "existing names win under naming = \"source\" too",
-            columns: &["rating_prior_P", "Order ID"],
+            columns: &["refund_share_P", "Order ID"],
             naming: Naming::Source,
             max_length: None,
             renamed: &[],
             returned: &[],
             on_duplicate_names: NUMBER,
             kept: NO_KEPT,
-            existing: &["RATING_PRIOR_P"],
-            expected_names: Ok("RATING_PRIOR_P,Order ID"),
+            existing: &["REFUND_SHARE_P"],
+            expected_names: Ok("REFUND_SHARE_P,Order ID"),
         },
         LoadedColumnsTestCase {
             description: "an exact match wins over one by case on a table that has both",
@@ -515,6 +516,70 @@ fn given_batches_bringing_new_fields_when_naming_them_then_each_field_keeps_the_
             numbered.join(","),
             test_case.expected_numbered,
             "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_reload_when_two_columns_meet_an_existing_one_then_only_a_column_an_earlier_load_numbered_numbers_afresh()
+ {
+    let test_cases = [
+        RenumberedTestCase {
+            description: "Snowflake: a pair an earlier load numbered reloads, its names stored upper-cased",
+            warehouse: Warehouse::Snowflake,
+            existing: &["ID", "SCORE", "SCORE_1"],
+            renumbered: &["score", "score_1"],
+            expected_problem: "",
+        },
+        RenumberedTestCase {
+            description: "Snowflake: a pair meeting a column another tool made fails naming both",
+            warehouse: Warehouse::Snowflake,
+            existing: &["ID", "SCORE"],
+            renumbered: &[],
+            expected_problem: "which the table already has",
+        },
+        RenumberedTestCase {
+            description: "DuckDB: a pair an earlier load numbered reloads",
+            warehouse: Warehouse::DuckDb,
+            existing: &["id", "score", "score_1"],
+            renumbered: &["score", "score_1"],
+            expected_problem: "",
+        },
+    ];
+    for test_case in test_cases {
+        let columns: Vec<ColumnName> = ["ID", "Score", "SCORE"]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| ColumnName {
+                position: index + 1,
+                source: (*name).to_owned(),
+                read_as: (*name).to_owned(),
+            })
+            .collect();
+        let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let rules = NameRules {
+            naming: SNAKE,
+            on_duplicate_names: NUMBER,
+            existing: owned(test_case.existing),
+            renumbered: owned(test_case.renumbered),
+            warehouse: Some(test_case.warehouse),
+            ..NameRules::default()
+        };
+        let rename = |_: &[RenameColumn]| Ok(BTreeMap::new());
+        let problem: String = loaded_columns(&columns, &rules, &rename)
+            .err()
+            .map(|problems| problems.join("; "))
+            .unwrap_or_default();
+        assert_eq!(
+            problem.is_empty(),
+            test_case.expected_problem.is_empty(),
+            "{}: {problem}",
+            test_case.description
+        );
+        assert!(
+            problem.contains(test_case.expected_problem),
+            "{}: {problem}",
             test_case.description
         );
     }

@@ -258,6 +258,68 @@ fn given_edge_cases_when_loading_postgres_into_duckdb_then_tables_stay_correct()
             expected_result: "1=a,1=a,2=b note_1:0",
         },
         ScenarioTestCase {
+            description: "two source columns loading into a column another tool made fail naming both",
+            setup: "CREATE TABLE public.scores (id int8, \"Score\" int8, \"SCORE\" int8);
+                    INSERT INTO public.scores VALUES (1, 1, 2);",
+            settings: "[sources.app.tables.\"public.scores\"]\nwrite_strategy = \"append\"\n",
+            runs: &[
+                ScenarioRun {
+                    destination_change: "CREATE SCHEMA IF NOT EXISTS raw; CREATE TABLE raw.app__scores (id BIGINT, \"SCORE\" BIGINT)",
+                    reload: false,
+                    expected_error: "now both load as SCORE, which the table already has",
+                    ..OK
+                },
+            ],
+            check_query: "SELECT (SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'app__scores' AND column_name NOT LIKE '\\_sqlload%' ESCAPE '\\')",
+            expected_result: "SCORE,id",
+        },
+        ScenarioTestCase {
+            description: "--reload fails the same pair the same way, as the rebuilt table keeps that column",
+            setup: "CREATE TABLE public.scores (id int8, \"Score\" int8, \"SCORE\" int8);
+                    INSERT INTO public.scores VALUES (1, 1, 2);",
+            settings: "[sources.app.tables.\"public.scores\"]\nwrite_strategy = \"append\"\n",
+            runs: &[
+                ScenarioRun {
+                    destination_change: "CREATE SCHEMA IF NOT EXISTS raw; CREATE TABLE raw.app__scores (id BIGINT, \"SCORE\" BIGINT)",
+                    reload: true,
+                    expected_error: "now both load as SCORE, which the table already has",
+                    ..OK
+                },
+            ],
+            check_query: "SELECT (SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'app__scores' AND column_name NOT LIKE '\\_sqlload%' ESCAPE '\\')",
+            expected_result: "SCORE,id",
+        },
+        ScenarioTestCase {
+            description: "--reload into another tool's table still numbers a clash among new columns",
+            setup: "CREATE TABLE public.notes (id int8, \"Note\" text, note text);
+                    INSERT INTO public.notes VALUES (1, 'A', 'a');",
+            settings: "[sources.app.tables.\"public.notes\"]\nwrite_strategy = \"append\"\n",
+            runs: &[
+                ScenarioRun {
+                    destination_change: "CREATE SCHEMA IF NOT EXISTS raw; CREATE TABLE raw.app__notes (id BIGINT)",
+                    reload: true,
+                    ..OK
+                },
+            ],
+            check_query: "SELECT count(*) || '|' || (SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'app__notes' AND column_name NOT LIKE '\\_sqlload%' ESCAPE '\\') FROM raw.app__notes",
+            expected_result: "1|id,note,note_1",
+        },
+        ScenarioTestCase {
+            description: "--reload renumbers a pair an earlier load numbered itself, as a plain load keeps it",
+            setup: "CREATE TABLE public.notes (id int8, \"Note\" text, note text);
+                    INSERT INTO public.notes VALUES (1, 'A', 'a');",
+            settings: "[sources.app.tables.\"public.notes\"]\nwrite_strategy = \"append\"\n",
+            runs: &[
+                OK,
+                ScenarioRun {
+                    reload: true,
+                    ..OK
+                },
+            ],
+            check_query: "SELECT count(*) || '|' || (SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'app__notes' AND column_name NOT LIKE '\\_sqlload%' ESCAPE '\\') FROM raw.app__notes",
+            expected_result: "1|id,note,note_1",
+        },
+        ScenarioTestCase {
             description: "a backfill window replaces only its own range with delete_insert",
             setup: "CREATE TABLE public.days (day date, total int4);
                     INSERT INTO public.days VALUES ('2026-11-01', 1), ('2026-11-02', 2), ('2026-11-03', 3);",

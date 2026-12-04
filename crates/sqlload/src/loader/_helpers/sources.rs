@@ -1744,7 +1744,7 @@ pub(crate) async fn source_ends(
     for spec in &mut specs {
         let integer_cursor = integer_cursor(spec);
         let wanted = matches!(spec.batch, Some(BatchStep::Integer(_)))
-            && selected(options, (source_name, &spec_names(spec)));
+            && spec_selected(options, (source_name, spec));
         let Some(columns) = integer_cursor.filter(|_| wanted) else {
             continue;
         };
@@ -1764,16 +1764,36 @@ pub(crate) async fn source_ends(
     Ok(specs)
 }
 
-/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing); no `--select` picks every table.
-pub(crate) fn selected(options: &PlanOptions, (source, names): (&str, &[String])) -> bool {
+/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing), the destination name, first, as `warehouse` resolves table names (see `SqlAdapter::names_one_table`); no `--select` picks every table.
+pub(crate) fn selected(
+    options: &PlanOptions,
+    (source, names, warehouse): (&str, &[String], Option<Warehouse>),
+) -> bool {
     let picks = |selector: &String| {
         selector == source
             || names
                 .iter()
                 .any(|name| !name.is_empty() && name == selector)
+            || names
+                .first()
+                .zip(warehouse)
+                .is_some_and(|(name, warehouse)| {
+                    !name.is_empty() && sql_adapter(warehouse).names_one_table(name, selector)
+                })
     };
     (options.select.is_empty() || options.select.iter().any(picks))
         && !options.exclude.iter().any(picks)
+}
+
+/// Whether `--select` picks `spec`, a table of source `source_name`, and `--exclude` does not (see [`selected`]).
+pub(crate) fn spec_selected(
+    options: &PlanOptions,
+    (source_name, spec): (&str, &TableSpec),
+) -> bool {
+    selected(
+        options,
+        (source_name, &spec_names(spec), Some(spec.warehouse)),
+    )
 }
 
 /// Source `source_name`'s tables resolved to their settings, with its files for a files source, or `Err` with its problem when it cannot list them (`None` when out of scope); its problems count only when the selection in `options` takes something from it (see [`source_in_scope`]), and are dropped otherwise.
@@ -1847,6 +1867,7 @@ fn drained_files(
         (
             source_name,
             &[table.table.clone(), shown.clone(), source_name.to_owned()],
+            Some(target.warehouse),
         ),
     );
     if target.path.is_some() {
@@ -1897,7 +1918,7 @@ pub(crate) fn source_in_scope(
     listed: Option<&[SourceTable]>,
 ) -> bool {
     let Some(discovered) = listed else {
-        return selected(options, (source_name, &[]))
+        return selected(options, (source_name, &[], None))
             || (!options
                 .exclude
                 .iter()
@@ -1909,10 +1930,11 @@ pub(crate) fn source_in_scope(
     };
     let found: Vec<String> = discovered.iter().map(SourceTable::qualified_name).collect();
     let target = source_target(project, source);
-    let (target_naming, limit) = target.as_ref().map_or((None, None), |target| {
+    let (target_naming, limit, warehouse) = target.as_ref().map_or((None, None, None), |target| {
         (
             target.naming,
             sql_adapter(target.warehouse).max_identifier_length(),
+            Some(target.warehouse),
         )
     });
     let names = |destination: String, qualified: String| {
@@ -1961,8 +1983,8 @@ pub(crate) fn source_in_scope(
         })
         .chain(named)
         .collect();
-    (tables.is_empty() && selected(options, (source_name, &[])))
+    (tables.is_empty() && selected(options, (source_name, &[], None)))
         || tables
             .iter()
-            .any(|names| selected(options, (source_name, names)))
+            .any(|names| selected(options, (source_name, names, warehouse)))
 }

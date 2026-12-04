@@ -99,6 +99,11 @@ impl SqlAdapter for PostgresSql {
         }
     }
 
+    /// A quoted `"Order"` and an unquoted `order` are two columns.
+    fn is_stored_as(&self, live: &str, stored: &str) -> bool {
+        live == stored
+    }
+
     /// `schema.table` only: a Postgres session reaches the tables of the database it connected to, which is the target's.
     fn render_qualified_name(&self, table: &TableName) -> String {
         format!(
