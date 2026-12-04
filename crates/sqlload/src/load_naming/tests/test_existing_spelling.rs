@@ -1,5 +1,6 @@
 use crate::column_types::models::Warehouse;
-use crate::load_naming::main::existing_spelling::{ambiguous_spellings, existing_spelling};
+use crate::load_naming::main::ambiguous_spellings::ambiguous_spellings;
+use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::tests::test_types::ExistingSpellingTestCase;
 
 #[test]

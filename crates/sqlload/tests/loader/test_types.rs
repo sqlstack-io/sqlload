@@ -1684,7 +1684,7 @@ pub(crate) struct ExistingTableTestCase {
     pub(crate) existing: &'static str,
     pub(crate) arguments: &'static [&'static str],
     /// The target's tables, the table's columns and the loaded row.
-    pub(crate) expected: &'static str,
+    pub(crate) expected_rows: &'static str,
 }
 
 /// One load from a duckdb source file into DuckDB, after a change to the source.

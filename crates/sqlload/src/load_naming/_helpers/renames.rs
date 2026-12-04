@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::load_naming::_helpers::numbering::{repeat_of, shown};
-use crate::load_naming::main::existing_spelling::{ambiguous_spellings, existing_spelling};
+use crate::load_naming::main::ambiguous_spellings::ambiguous_spellings;
+use crate::load_naming::main::existing_spelling::existing_spelling;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{
     ColumnName, LoadedColumn, NameChange, NameRules, NumberedName, RenameColumn,
