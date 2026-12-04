@@ -60,12 +60,12 @@ fn given_a_selector_spelling_a_table_in_another_case_when_selecting_then_the_war
             expected_problems: &[AMBIGUOUS],
         },
         SelectorTestCase {
-            description: "Snowflake: two spellings stored as one name fail naming both",
+            description: "Snowflake: raw_scores and RAW_SCORES are one stored name, so the selector is not ambiguous",
             warehouse: Warehouse::Snowflake,
             tables: &["raw_scores", "RAW_SCORES"],
             selector: "RAW_SCORES",
             expected_selected: &["raw_scores", "RAW_SCORES"],
-            expected_problems: &[AMBIGUOUS],
+            expected_problems: &[],
         },
     ];
     for test_case in test_cases {

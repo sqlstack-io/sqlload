@@ -1386,17 +1386,20 @@ pub(crate) fn ambiguous_selectors(options: &PlanOptions, specs: &[TableSpec]) ->
     problems
 }
 
-/// The distinct destination tables of `specs` that `selector` names as each table's warehouse resolves table names, sorted.
+/// The destination tables of `specs` that `selector` names as each table's warehouse resolves table names, one per name the warehouse stores (Snowflake's `orders` and `ORDERS` are one), sorted.
 fn named_tables<'a>(specs: &'a [TableSpec], selector: &str) -> Vec<&'a str> {
-    let mut tables: Vec<&str> = Vec::new();
+    let mut stored: BTreeMap<String, &str> = BTreeMap::new();
     for spec in specs {
         let table = spec.destination.table.as_str();
-        if !table.is_empty() && sql_adapter(spec.warehouse).names_one_table(table, selector) {
-            tables.push(table);
+        let adapter = sql_adapter(spec.warehouse);
+        if !table.is_empty() && adapter.names_one_table(table, selector) {
+            stored
+                .entry(adapter.stored_table_name(table))
+                .or_insert(table);
         }
     }
+    let mut tables: Vec<&str> = stored.into_values().collect();
     tables.sort_unstable();
-    tables.dedup();
     tables
 }
 
