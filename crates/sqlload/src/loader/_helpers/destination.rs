@@ -1920,7 +1920,7 @@ pub(crate) fn existing_table(
     (spec, problem)
 }
 
-/// The table `schema` has under the name `naming` gives `spec`, by the warehouse's own identifier rules, or `None` when it has none: the one stored under exactly that name keeps the planned name; on a warehouse resolving names ignoring case (DuckDB), one stored in another case is that table, under its stored spelling, so its columns are found and a `--reload` keeps them; elsewhere a table differing just in case is another object, and the load keeps the planned name. With no exact one, several differing only in case, or one SQLLoad can't name (Snowflake's quoted lower case), is the problem naming them, never a guess or a new table beside them.
+/// The table `schema` has under the name `naming` gives `spec`, by the warehouse's own identifier rules, or `None` when it has none: the one stored under exactly that name keeps the planned name; on a warehouse resolving names ignoring case (DuckDB), one stored in another case is that table, under its stored spelling, so its columns are found and a `--reload` keeps them; elsewhere a table differing just in case is another object, so the table the source spells is looked for next, else the planned name. With no exact one, several differing only in case, or one SQLLoad can't name (Snowflake's quoted lower case), is the problem naming them, never a guess or a new table beside them.
 fn named_table(
     adapter: &dyn SqlAdapter,
     spec: &TableSpec,
@@ -1939,7 +1939,7 @@ fn named_table(
     match alike.as_slice() {
         [] => Ok(None),
         [name] if adapter.identifiers_ignore_case() => Ok(Some((*name).clone())),
-        [name] if adapter.stored_table_name(name) == **name => Ok(Some(named.clone())),
+        [name] if adapter.stored_table_name(name) == **name => Ok(None),
         [name] => Err(format!(
             "table {} loads into {stored}, and the destination has {name}, which differs from it only in case and can't be loaded into by name; rename {name} in the warehouse, or set name to load elsewhere",
             spec.source_table.qualified_name(),
