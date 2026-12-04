@@ -1130,7 +1130,7 @@ async fn replan(
         numbered: Vec::new(),
         named: Some(names.loaded.clone()),
         existing: Vec::new(),
-        rebuilt: false,
+        renumbered: Vec::new(),
     };
     let resolved = resolve_known(load.project, &spec.source_name, &[table], &named);
     let problems: Vec<String> = resolved

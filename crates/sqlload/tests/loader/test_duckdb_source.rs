@@ -124,6 +124,18 @@ fn given_a_table_another_tool_made_in_another_case_when_loading_then_rows_land_i
             expected_rows: "BATCH2F_TOTALS|{'ID': 1, 'X_RETURN_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'REFUND_SHARE_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
         },
         ExistingTableTestCase {
+            description: "--select spelling the table as it is stored selects the table the load plans in lower case",
+            existing: UPPER_TABLE,
+            arguments: &["load", "--select", "BATCH2F_TOTALS"],
+            expected_rows: "BATCH2F_TOTALS|{'ID': 1, 'X_RETURN_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'REFUND_SHARE_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
+        },
+        ExistingTableTestCase {
+            description: "control: --select spelling it as the load plans it selects it too",
+            existing: UPPER_TABLE,
+            arguments: &["load", "--select", "batch2f_totals"],
+            expected_rows: "BATCH2F_TOTALS|{'ID': 1, 'X_RETURN_RATE:MEAN': 0.1, 'TO_': old, 'LOADED_AT': 2026-10-01, 'REFUND_SHARE_P': 0.2, 'new_col': NULL};{'ID': 2, 'X_RETURN_RATE:MEAN': 0.25, 'TO_': warehouse, 'LOADED_AT': 2026-11-01, 'REFUND_SHARE_P': 0.5, 'new_col': 7}",
+        },
+        ExistingTableTestCase {
             description: "--reload rebuilds the upper-case table under its own names, rather than replacing them with snake_case ones",
             existing: UPPER_TABLE,
             arguments: &["load", "--reload", "--yes"],

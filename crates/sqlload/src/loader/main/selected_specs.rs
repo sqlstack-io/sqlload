@@ -1,11 +1,11 @@
 //! The settings of every selected table, without reading any destination.
 
 use crate::loader::_helpers::python::python_table;
-use crate::loader::_helpers::resolve::{spec_names, unmatched_selectors};
+use crate::loader::_helpers::resolve::{ambiguous_selectors, spec_names, unmatched_selectors};
 use crate::loader::_helpers::sources::{scoped_tables, selected};
 use crate::loader::_helpers::table_plan::{desired_columns, read_columns};
 use crate::loader::errors::LoaderError;
-use crate::loader::models::{PlanOptions, SelectedTable, SelectedTables};
+use crate::loader::models::{PlanOptions, SelectedTable, SelectedTables, TableSpec};
 use crate::project::models::ProjectConfig;
 
 /// Each source's tables resolved to their settings (with their files, or the module declaring a Python table) and narrowed to the selection in `options`, each with the columns its source would load (read from what was listed, nothing more); a source that cannot list its tables, a table with bad settings and a selector that matches nothing are problems, not errors; a source's problems count only when the selection takes something from it (see [`scoped_tables`]).
@@ -15,6 +15,7 @@ pub async fn selected_specs(
 ) -> Result<SelectedTables, LoaderError> {
     let mut chosen = SelectedTables::default();
     let mut names: Vec<String> = Vec::new();
+    let mut listed: Vec<TableSpec> = Vec::new();
     for (source_name, source) in &project.sources {
         let (resolved, files) =
             match scoped_tables((project, options), (source_name, source)).await? {
@@ -40,7 +41,8 @@ pub async fn selected_specs(
             spec.python = module.map(|module| python_table(module, &spec.source_table, paths));
             let picked = spec_names(&spec);
             names.extend(picked.iter().cloned());
-            if selected(options, (source_name, &picked)) {
+            listed.push(spec.clone());
+            if selected(options, (source_name, &picked, Some(spec.warehouse))) {
                 let source_columns = read_columns(&spec).map(|read| desired_columns(&spec, &read));
                 chosen.tables.push(SelectedTable {
                     spec,
@@ -51,6 +53,9 @@ pub async fn selected_specs(
     }
     chosen
         .problems
-        .extend(unmatched_selectors(project, options, &names));
+        .extend(unmatched_selectors(project, options, (&names, &listed)));
+    chosen
+        .problems
+        .extend(ambiguous_selectors(options, &listed));
     Ok(chosen)
 }

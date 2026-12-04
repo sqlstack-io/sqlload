@@ -19,6 +19,8 @@ mod refused_bounds;
 mod render_tally;
 #[path = "tests/test_retryable_errors.rs"]
 mod retryable_errors;
+#[path = "tests/test_selectors.rs"]
+mod selectors;
 #[path = "tests/test_source_filter.rs"]
 mod source_filter;
 #[path = "tests/test_table_parses.rs"]
