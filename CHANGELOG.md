@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.92.0](https://github.com/sqlstack-io/sqlload/compare/v0.91.1...v0.92.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* load_tables takes a fourth argument, committed: Option<CommittedRows>; pass None to keep the old behaviour.
+
+### Features
+
+* report a load's committed rows to its caller after each commit ([#407](https://github.com/sqlstack-io/sqlload/issues/407)) ([402fa11](https://github.com/sqlstack-io/sqlload/commit/402fa118a89a51e89c9a3c0bce6b84c44903eb71))
+
+
+### Documentation
+
+* **website:** note the S3 charts' route under the homepage benchmarks ([#405](https://github.com/sqlstack-io/sqlload/issues/405)) ([c9e3ee5](https://github.com/sqlstack-io/sqlload/commit/c9e3ee5fc1f783179799a09bd71a8e569b73c475))
+
 ## [0.91.1](https://github.com/sqlstack-io/sqlload/compare/v0.91.0...v0.91.1) (2026-12-04)
 
 
