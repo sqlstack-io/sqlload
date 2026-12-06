@@ -7,6 +7,7 @@ use sqlload::loader::main::apply_project::apply_project;
 use sqlload::loader::main::connect_targets::connect_targets;
 use sqlload::loader::main::load_tables::load_tables;
 use sqlload::loader::main::plan_project::plan_project;
+use sqlload::loader::main::render_plan::render_plan;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 
 use crate::helpers::described_project;
@@ -47,16 +48,24 @@ description = "Events, one row each."
     )
 }
 
-/// Load `text`'s project: each total its callback heard, and the rows its tables report.
-pub(crate) async fn load_counting(text: &str) -> Result<(Vec<u64>, u64), String> {
+/// Load `text`'s project, up to `end_cursor` when given: each total its callback heard, and the rows its tables report.
+pub(crate) async fn load_counting(
+    text: &str,
+    end_cursor: Option<&str>,
+) -> Result<(Vec<u64>, u64), String> {
     let project = described_project(text).await?;
     let destinations = connect_targets(&project)
         .await
         .map_err(|error| error.to_string())?;
-    let options = PlanOptions::default();
+    let options = PlanOptions {
+        end_cursor: end_cursor.map(str::to_owned),
+        ..PlanOptions::default()
+    };
     let plan = plan_project(&project, &destinations, &options)
         .await
         .map_err(|error| error.to_string())?;
+    let (lines, ok) = render_plan(&plan, true);
+    ok.then_some(()).ok_or_else(|| lines.join("\n"))?;
     apply_project(&plan, &destinations)
         .await
         .map_err(|error| error.to_string())?;

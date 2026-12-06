@@ -1811,8 +1811,10 @@ pub(crate) struct ClickHouseSessionTestCase {
 /// Two loads run at once, each with a committed-rows callback of its own.
 pub(crate) struct CommittedRowsTestCase {
     pub(crate) description: &'static str,
-    /// Each load's settings for the source's one table, `sales.events`, which holds ids 1 to 5.
+    /// Each load's settings for the source's one table, `sales.events`, which holds ids 1 to 5 over three days.
     pub(crate) settings: [&'static str; 2],
+    /// Each load's end cursor, for a table read in windows.
+    pub(crate) end_cursors: [Option<&'static str>; 2],
     /// Each total each load's callback hears, in order.
     pub(crate) expected_totals: [&'static [u64]; 2],
 }
