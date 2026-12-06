@@ -48,20 +48,16 @@ description = "Events, one row each."
     )
 }
 
-/// Load `text`'s project, up to `end_cursor` when given: each total its callback heard, and the rows its tables report.
+/// Load `text`'s project with `options`: each total its callback heard, and the rows its tables report.
 pub(crate) async fn load_counting(
     text: &str,
-    end_cursor: Option<&str>,
+    options: &PlanOptions,
 ) -> Result<(Vec<u64>, u64), String> {
     let project = described_project(text).await?;
     let destinations = connect_targets(&project)
         .await
         .map_err(|error| error.to_string())?;
-    let options = PlanOptions {
-        end_cursor: end_cursor.map(str::to_owned),
-        ..PlanOptions::default()
-    };
-    let plan = plan_project(&project, &destinations, &options)
+    let plan = plan_project(&project, &destinations, options)
         .await
         .map_err(|error| error.to_string())?;
     let (lines, ok) = render_plan(&plan, true);
@@ -81,7 +77,7 @@ pub(crate) async fn load_counting(
         project: &project,
         destinations: &destinations,
         host: None,
-        options: &options,
+        options,
     };
     let mut rows = 0;
     for outcome in load_tables(&run, &plan, None, Some(committed)).await {

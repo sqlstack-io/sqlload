@@ -1818,3 +1818,10 @@ pub(crate) struct CommittedRowsTestCase {
     /// Each total each load's callback hears, in order.
     pub(crate) expected_totals: [&'static [u64]; 2],
 }
+
+/// A files merge table from 1,001 one-row files, which merge in two commits (at most 1,000 files each), loaded, then loaded again with `--reload`.
+pub(crate) struct CommittedReloadTestCase {
+    pub(crate) description: &'static str,
+    /// Each total the callback hears, in order: on the first load, then on the `--reload`.
+    pub(crate) expected_totals: [&'static [u64]; 2],
+}
