@@ -682,7 +682,7 @@ async fn streamed_load(load: StreamedLoad<'_>) -> StreamedEnd {
     let writer = tokio::spawn(write_events(load.output, load.receiver));
     emit(None, EventKind::RunStarted { selected, to_load });
     let before = run_peak_bytes(&[]);
-    let outcomes = load_tables(load.run, load.plan, load.stop.as_ref()).await;
+    let outcomes = load_tables(load.run, load.plan, load.stop.as_ref(), None).await;
     let measured: Vec<Option<u64>> = std::iter::once(before)
         .chain(outcomes.iter().map(|outcome| outcome.peak_memory_bytes))
         .collect();

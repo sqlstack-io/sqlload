@@ -9,6 +9,8 @@ use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
 use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
+use crate::committed_rows::main::with_committed::with_committed;
+use crate::committed_rows::types::CommittedTotal;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::loader::_helpers::run_log::record_numbered;
@@ -52,7 +54,11 @@ pub(crate) fn shared_run(run: &LoadRun<'_>, guard: Option<Arc<MemoryGuard>>) -> 
 }
 
 /// Load one table, with everything it needs owned.
-pub(crate) async fn load_task(shared: Arc<SharedRun>, table: TablePlan) -> TableOutcome {
+pub(crate) async fn load_task(
+    shared: Arc<SharedRun>,
+    table: TablePlan,
+    total: Option<Arc<CommittedTotal>>,
+) -> TableOutcome {
     let run = LoadRun {
         project: &shared.project,
         destinations: &shared.destinations,
@@ -62,7 +68,8 @@ pub(crate) async fn load_task(shared: Arc<SharedRun>, table: TablePlan) -> Table
     let started = std::time::Instant::now();
     let guard = shared.project.memory.guard.as_ref();
     let name = table.outcome_name();
-    let watched = watch_table(guard, &name, load_one(&run, &table));
+    let counted = with_committed(total, load_one(&run, &table));
+    let watched = watch_table(guard, &name, counted);
     let ((loaded, tripped), peak_memory_bytes) =
         with_table_peak(shared.options.memory_per_table, Box::pin(watched)).await;
     let loaded = match (loaded, tripped) {
@@ -336,6 +343,7 @@ impl<'a> TableQueue<'a> {
         &mut self,
         threads: usize,
         (shared, guard): (Arc<SharedRun>, Option<Arc<MemoryGuard>>),
+        total: Option<Arc<CommittedTotal>>,
     ) {
         let mut running: JoinSet<TableOutcome> = JoinSet::new();
         loop {
@@ -354,8 +362,9 @@ impl<'a> TableQueue<'a> {
                     break;
                 };
                 let (shared, table, handle) = (shared.clone(), table.clone(), Handle::current());
-                let task =
-                    running.spawn_blocking(move || handle.block_on(load_task(shared, table)));
+                let total = total.clone();
+                let task = running
+                    .spawn_blocking(move || handle.block_on(load_task(shared, table, total)));
                 self.started(task.id(), index);
             }
             let joined = tokio::select! {

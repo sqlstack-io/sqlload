@@ -38,6 +38,7 @@ use crate::batch_plan::models::{CursorWindow, WindowPlan};
 use crate::column_types::models::ColumnType;
 use crate::commit_spool::main::held_rows::held_rows;
 use crate::commit_spool::models::Spool;
+use crate::committed_rows::main::add_committed::add_committed;
 use crate::file_store::main::delete_files::delete_files;
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::constants::NANOSECOND_SCALE;
@@ -780,11 +781,29 @@ impl Publisher {
             sink.deleted.extend(writer.written.iter().cloned());
             sink.reading.clear();
         }
-        self.committed_rows += self.waiting_rows;
+        self.count_commit(self.waiting_rows);
         self.waiting_rows = 0;
-        self.commits += 1;
         self.committed_state = self.state.clone();
         Ok(())
+    }
+
+    /// Count a commit of `rows`, and tell the load's caller of it (see [`report_committed`](Self::report_committed)).
+    pub(crate) fn count_commit(&mut self, rows: u64) {
+        self.committed_rows += rows;
+        self.commits += 1;
+        self.report_committed(false);
+    }
+
+    /// Tell the load's caller of the rows committed since it last heard. A table whose rows land only when it swaps in (`replace`, `recreate`, a `--reload` rebuild, a files folder swap) waits for `swapped`, at its finish; a child table's rows are not the load's.
+    pub(crate) fn report_committed(&mut self, swapped: bool) {
+        let swaps = self.at_end
+            || self.rebuild.is_some()
+            || self.files.as_ref().is_some_and(|sink| sink.swap.is_some());
+        if self.child || (swaps && !swapped) {
+            return;
+        }
+        add_committed(self.committed_rows - self.reported_rows);
+        self.reported_rows = self.committed_rows;
     }
 
     /// Whether a files target's `delete_insert` would end this commit inside a partition it wrote (a `batch_size` finer than the partition): the commit then waits for the rest of the partition, so a failure leaves its old files in place and none of the new ones.

@@ -10,6 +10,9 @@ mod batched_helpers;
 mod bigquery_helpers;
 #[path = "loader/clickhouse/helpers.rs"]
 mod clickhouse_helpers;
+#[cfg(feature = "duckdb")]
+#[path = "loader/committed/helpers.rs"]
+mod committed_helpers;
 #[path = "loader/cursors/helpers.rs"]
 mod cursor_helpers;
 #[path = "loader/databricks/helpers.rs"]
@@ -54,6 +57,9 @@ mod test_bigquery_source;
 mod test_clickhouse_session;
 #[path = "loader/test_column_names.rs"]
 mod test_column_names;
+#[cfg(feature = "duckdb")]
+#[path = "loader/test_committed_rows.rs"]
+mod test_committed_rows;
 #[path = "loader/test_databricks_loads.rs"]
 mod test_databricks_loads;
 #[path = "loader/test_databricks_source.rs"]

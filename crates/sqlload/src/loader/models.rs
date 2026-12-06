@@ -1196,6 +1196,8 @@ pub struct Publisher {
     pub waiting_rows: u64,
     pub waiting_range: Option<CommitRange>,
     pub committed_rows: u64,
+    /// The committed rows the load's caller has heard of (see [`report_committed`](Self::report_committed)).
+    pub reported_rows: u64,
     /// Commits made, from 0.
     pub commits: u64,
     /// The largest cursor written so far (logged tables).
