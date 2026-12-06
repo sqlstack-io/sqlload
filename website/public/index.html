@@ -82,14 +82,14 @@
 					</div>
 					<div class="speed-rows">
 						<div class="speed-row">
-							<h3>S3 Parquet → Snowflake · 100M rows</h3>
+							<h3>S3 Parquet → Snowflake · 100M rows<sup class="mark">1</sup></h3>
 							<dl>
 								<div class="lead"><dt>sqlload</dt><dd><span class="track"><span class="bar" style="width: 73.7%"></span></span><span class="time">134.4 s</span></dd></div>
 								<div><dt>ingestr</dt><dd><span class="track"><span class="bar" style="width: 100.0%"></span></span><span class="time">182.3 s</span></dd></div>
 							</dl>
 						</div>
 						<div class="speed-row">
-							<h3>S3 Parquet → Snowflake · 100M rows · peak memory</h3>
+							<h3>S3 Parquet → Snowflake · 100M rows · peak memory<sup class="mark">1</sup></h3>
 							<dl>
 								<div class="lead"><dt>sqlload</dt><dd><span class="track"><span class="bar" style="width: 1.4%"></span></span><span class="time">54 MiB</span></dd></div>
 								<div><dt>ingestr</dt><dd><span class="track"><span class="bar" style="width: 100.0%"></span><span class="note">+ 5.7 GiB temp disk</span></span><span class="time">3,836 MiB</span></dd></div>
@@ -104,6 +104,7 @@
 							</dl>
 						</div>
 					</div>
+					<p class="speed-foot"><sup>1</sup> Snowflake copies the files from S3 itself, so no rows pass through SQLLoad. ingestr streams every row through its own process.</p>
 				</div>
 			</section>
 
