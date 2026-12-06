@@ -212,7 +212,7 @@ pub(crate) async fn load(project: &ProjectConfig) -> Result<String, String> {
         host: None,
         options: &options,
     };
-    let outcomes = load_tables(&run, &plan, None).await;
+    let outcomes = load_tables(&run, &plan, None, None).await;
     Ok(outcomes
         .into_iter()
         .map(|outcome| {

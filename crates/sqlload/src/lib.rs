@@ -15,6 +15,7 @@ pub mod column_types;
 #[cfg(feature = "cli")]
 pub mod command;
 pub mod commit_spool;
+pub mod committed_rows;
 pub mod config;
 pub mod contract;
 pub mod copy;

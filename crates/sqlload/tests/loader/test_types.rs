@@ -1807,3 +1807,21 @@ pub(crate) struct ClickHouseSessionTestCase {
     /// The loaded table's rows after the second load, as `id:name` by id.
     pub(crate) expected_rows: &'static str,
 }
+
+/// Two loads run at once, each with a committed-rows callback of its own.
+pub(crate) struct CommittedRowsTestCase {
+    pub(crate) description: &'static str,
+    /// Each load's settings for the source's one table, `sales.events`, which holds ids 1 to 5 over three days.
+    pub(crate) settings: [&'static str; 2],
+    /// Each load's end cursor, for a table read in windows.
+    pub(crate) end_cursors: [Option<&'static str>; 2],
+    /// Each total each load's callback hears, in order.
+    pub(crate) expected_totals: [&'static [u64]; 2],
+}
+
+/// A files merge table from 1,001 one-row files, which merge in two commits (at most 1,000 files each), loaded, then loaded again with `--reload`.
+pub(crate) struct CommittedReloadTestCase {
+    pub(crate) description: &'static str,
+    /// Each total the callback hears, in order: on the first load, then on the `--reload`.
+    pub(crate) expected_totals: [&'static [u64]; 2],
+}

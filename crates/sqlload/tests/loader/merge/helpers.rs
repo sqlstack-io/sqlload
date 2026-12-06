@@ -371,7 +371,7 @@ async fn run_step(
         options: &options,
     };
     let mut said = lines;
-    for outcome in load_tables(&run, &plan, None).await {
+    for outcome in load_tables(&run, &plan, None, None).await {
         said.push(
             outcome
                 .loaded
@@ -479,7 +479,7 @@ pub(crate) async fn run_sync_deletes(
             host: None,
             options: &options,
         };
-        let said = load_tables(&run, &plan, None)
+        let said = load_tables(&run, &plan, None, None)
             .await
             .pop()
             .ok_or_else(|| "no table loaded".to_owned())?
@@ -683,7 +683,7 @@ pub(crate) async fn run_tombstones(
             host: None,
             options: &options,
         };
-        let said = load_tables(&run, &plan, None)
+        let said = load_tables(&run, &plan, None, None)
             .await
             .into_iter()
             .find(|outcome| !outcome.table.contains("delete"))

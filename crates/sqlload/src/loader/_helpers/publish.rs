@@ -662,6 +662,7 @@ impl Publisher {
             waiting_rows: 0,
             waiting_range: None,
             committed_rows: 0,
+            reported_rows: 0,
             commits: 0,
             maximum: None,
             state: committed_state.clone(),
@@ -891,6 +892,7 @@ impl Publisher {
         if let Some(rebuild) = &self.rebuild {
             swap_rebuild(&self.table, &self.destination, rebuild).await?;
         }
+        self.report_committed(true);
         let spec = &self.table.spec;
         let adapter = sql_adapter(spec.warehouse);
         let swapped = self.at_end || self.rebuild.is_some();
@@ -1024,10 +1026,7 @@ impl Publisher {
             }
         }
         match self.direct {
-            true => {
-                self.committed_rows += self.batch_rows;
-                self.commits += 1;
-            }
+            true => self.count_commit(self.batch_rows),
             false => self.waiting_rows += self.batch_rows,
         }
         self.batch += 1;
@@ -1145,8 +1144,7 @@ impl Publisher {
     pub(crate) fn note_direct(&mut self, loaded: &DirectLoaded) {
         match loaded {
             DirectLoaded::Committed(rows) => {
-                self.committed_rows += rows;
-                self.commits += 1;
+                self.count_commit(*rows);
                 self.settled_files.append(&mut self.fed_files);
             }
             DirectLoaded::Staged(rows) => self.waiting_rows += rows,
@@ -1315,9 +1313,8 @@ impl Publisher {
         if let Some(rebuild) = self.rebuild.as_mut() {
             rebuild.records.extend(held);
         }
-        self.committed_rows += self.waiting_rows;
+        self.count_commit(self.waiting_rows);
         self.waiting_rows = 0;
-        self.commits += 1;
         if let Some(replaced) = replaced {
             self.replaced = Some(ReplacedKeys::added(self.replaced.take(), replaced));
         }

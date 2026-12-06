@@ -183,7 +183,7 @@ pub(crate) async fn load_with_options(
         host: None,
         options,
     };
-    let failures: Vec<String> = load_tables(&run, plan, None)
+    let failures: Vec<String> = load_tables(&run, plan, None, None)
         .await
         .into_iter()
         .filter_map(|outcome| {

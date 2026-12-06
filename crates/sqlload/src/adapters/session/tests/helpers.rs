@@ -230,7 +230,7 @@ async fn load(project: &ProjectConfig) -> Result<Outcomes, String> {
         host: None,
         options: &options,
     };
-    Ok(load_tables(&run, &plan, None)
+    Ok(load_tables(&run, &plan, None, None)
         .await
         .into_iter()
         .map(|outcome| (outcome.table, outcome.loaded.map(|loaded| loaded.rows)))
