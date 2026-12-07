@@ -80,7 +80,7 @@ impl Iterator for ArrowStream {
         let code = unsafe { get_next(&raw mut self.stream, &raw mut array) };
         if code != 0 {
             return Some(Err(ArrowError::CDataInterface(stream_error(
-                &mut self.stream,
+                &raw mut self.stream,
                 "next batch",
                 code,
             ))));
@@ -145,11 +145,7 @@ fn struct_columns(
     Ok((len, columns))
 }
 
-/// Set every `Null` array's buffer count to 0, at any depth, as the spec has it; other arrays are left as they are, and a child count that disagrees with the type stops the walk there for the import to refuse.
-///
-/// # Safety
-///
-/// `array` points at a live, unreleased C array of type `data_type`; its `children` hold `n_children` pointers, each to a live array of its field's type, and a dictionary array's dictionary is live and of its value type.
+/// Set every `Null` array's buffer count to 0, at any depth, as the spec has it; `array` must be a live C array of `data_type`, whose children and dictionary are live arrays of their types.
 unsafe fn drop_null_buffers(array: *mut CArray, data_type: &DataType) {
     let array = unsafe { &mut *array };
     let children: Vec<&DataType> = match data_type {
@@ -186,9 +182,9 @@ unsafe fn drop_null_buffers(array: *mut CArray, data_type: &DataType) {
 }
 
 /// Why the stream refused `what`: its code, and the producer's message when it gives one, read right after the failed call from the stream's own `get_last_error`; a non-null message is a NUL-terminated string the producer keeps until its next call.
-fn stream_error(stream: &mut FFI_ArrowArrayStream, what: &str, code: i32) -> String {
+fn stream_error(stream: *mut FFI_ArrowArrayStream, what: &str, code: i32) -> String {
     let message = format!("Cannot get {what} from input stream. Error code: {code}");
-    let Some(last_error) = stream.get_last_error() else {
+    let Some(last_error) = (unsafe { &*stream }).get_last_error() else {
         return message;
     };
     let text = unsafe { last_error(stream) };
