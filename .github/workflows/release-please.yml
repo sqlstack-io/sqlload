@@ -41,15 +41,6 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - name: Publish created release
-        if: steps.release.outputs.release_created == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
-        run: |
-          gh workflow run publish.yml --repo "${GITHUB_REPOSITORY}" --ref main \
-            -f "tag=${RELEASE_TAG}"
-
       - name: Resolve release branch
         id: release_branch
         if: steps.release.outputs.prs_created == 'true'
@@ -89,3 +80,23 @@ jobs:
           git add Cargo.lock
           git commit -m "chore: refresh release lockfile"
           git push origin "HEAD:${RELEASE_BRANCH}"
+
+  # Publishing follows the release itself, not Release Please's report of it: an API error after
+  # the release is made would otherwise skip publishing, and a re-run would skip it again. This job
+  # runs even when the release job fails. sqlload goes up after
+  # sqlload-api, so it is the package to look for.
+  publish:
+    needs: release-please
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/scripts/publish_release.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Publish the release if nothing has
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYPI_PACKAGE: sqlload
+        run: .github/scripts/publish_release.sh
