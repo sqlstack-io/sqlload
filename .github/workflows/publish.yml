@@ -1,4 +1,7 @@
 name: Publish
+# release-please.yml finds a release's own run by this name ("Publish v0.1.0"). A pull request run
+# keeps its usual name.
+run-name: ${{ inputs.tag && format('Publish {0}{1}', inputs.tag, inputs.maturin_fallback && ' (maturin fallback)' || '') || github.event.pull_request.title }}
 
 on:
   workflow_dispatch:
