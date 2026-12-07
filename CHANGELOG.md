@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.1](https://github.com/sqlstack-io/sqlload/compare/v0.92.0...v0.92.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* load polars frames with an all-null column ([#409](https://github.com/sqlstack-io/sqlload/issues/409)) ([228588f](https://github.com/sqlstack-io/sqlload/commit/228588f421a718c1f0c13e2605a19f99338594e7))
+
 ## [0.92.0](https://github.com/sqlstack-io/sqlload/compare/v0.91.1...v0.92.0) (2026-12-06)
 
 
