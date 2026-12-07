@@ -2,9 +2,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Instant;
 
-use arrow_array::RecordBatch;
-use arrow_array::ffi_stream::RecordBatchStreamReader;
-use arrow_pyarrow::FromPyArrow;
 use pyo3::exceptions::{PyImportError, PyTypeError, PyValueError};
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::{
@@ -15,6 +12,7 @@ use sqlload::python_sources::constants::{CHECKPOINT_METHOD, HTTP_JOB_METHOD, JSO
 use sqlload::row_batches::main::json_read_spec::json_read_spec;
 use sqlload::row_batches::models::{JsonLayout, JsonRead};
 
+use crate::crossing::_helpers::arrow_import::{ArrowStream, arrow_batch};
 use crate::crossing::_helpers::parser::{panic_if, panicked};
 use crate::crossing::_helpers::walk::{holds_nonfinite, walk_rows};
 use crate::crossing::constants::CROSSING_DEFAULT;
@@ -136,11 +134,11 @@ impl<'py> Producer<'py> {
             return self.checkpoint(item);
         }
         if item.hasattr("__arrow_c_stream__")? {
-            let reader = RecordBatchStreamReader::from_pyarrow_bound(item)?;
+            let reader = ArrowStream::from_python(item)?;
             return Ok(self.flush()? && self.send(Crossed::ArrowStream(reader))?);
         }
         if item.hasattr("__arrow_c_array__")? {
-            let batch = RecordBatch::from_pyarrow_bound(item)?;
+            let batch = arrow_batch(item)?;
             return Ok(self.flush()? && self.send(Crossed::ArrowBatch(batch))?);
         }
         Err(PyTypeError::new_err(unsupported(item)))

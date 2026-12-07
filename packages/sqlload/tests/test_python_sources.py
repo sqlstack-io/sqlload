@@ -1867,3 +1867,64 @@ def test_given_a_source_that_fails_on_repeated_keys_when_a_table_sets_newest_by_
 	give(project, "rows", [{"id": 1, "v": "b"}, {"id": 1, "v": "c"}, {"id": 1, "v": "a"}])
 	load(project)
 	assert query(project, 'SELECT id, v FROM "RAW"."shop__rows"') == [(1, "c")]
+
+
+#: A module whose table yields each batch in data/<table>.json, a dict of columns, as a frame of the library the batch names.
+FRAMES_MODULE = '''
+import json
+from pathlib import Path
+
+import sqlload as sl
+
+HERE = Path(__file__).resolve().parent.parent
+
+
+def frames(ctx):
+    for library, columns in json.loads((HERE / "data" / f"{ctx.table}.json").read_text()):
+        if library == "polars":
+            import polars
+            yield polars.DataFrame(columns)
+        elif library == "pandas":
+            import pandas
+            yield pandas.DataFrame(columns)
+        else:
+            import pyarrow
+            yield pyarrow.table(columns)
+
+
+shop = sl.source("shop", write_strategy="append", connection="shop")
+
+{tables}
+'''
+
+
+@pytest.mark.parametrize(
+	("library", "settings", "before", "batches", "expected_type", "expected_rows"),
+	[
+		("polars", "columns={'empty': 'bigint'}", None, [{"id": [1, 2], "empty": [None, None]}], "BIGINT", [(1, None), (2, None)]),
+		("polars", "", None, [{"id": [1, 2], "empty": [None, None]}], "VARCHAR", [(1, None), (2, None)]),
+		("polars", "", {"id": [1], "empty": [7]}, [{"id": [2, 3], "empty": [None, None]}], "BIGINT", [(1, 7), (2, None), (3, None)]),
+		("polars", "", None, [{"id": [1], "empty": [None]}, {"id": [2], "empty": [5]}], "BIGINT", [(1, None), (2, 5)]),
+		("pyarrow", "", None, [{"id": [1, 2], "empty": [None, None]}], "VARCHAR", [(1, None), (2, None)]),
+		("pandas", "", None, [{"id": [1, 2], "empty": [None, None]}], "VARCHAR", [(1, None), (2, None)]),
+	],
+	ids=["declared type", "text fallback", "live table type", "null then populated", "pyarrow", "pandas"],
+)
+def test_given_a_frame_with_an_all_null_column_when_loading_then_the_column_takes_its_declared_live_or_later_type(
+	tmp_path: Path,
+	library: str,
+	settings: str,
+	before: dict[str, Any] | None,
+	batches: list[dict[str, Any]],
+	expected_type: str,
+	expected_rows: list[tuple[Any, ...]],
+) -> None:
+	pytest.importorskip(library)
+	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', {settings})(frames)\n", FRAMES_MODULE)
+	if before is not None:
+		give(project, "frames", [[library, before]])
+		load(project)
+	give(project, "frames", [[library, batch] for batch in batches])
+	load(project)
+	assert query(project, "SELECT data_type FROM information_schema.columns WHERE table_name = 'shop__frames' AND column_name = 'empty'") == [(expected_type,)]
+	assert query(project, 'SELECT id, empty FROM "RAW"."shop__frames" ORDER BY id') == expected_rows

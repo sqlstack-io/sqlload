@@ -452,3 +452,19 @@ def test_given_a_field_path_the_engine_refuses_when_its_json_data_crosses_then_t
 def test_given_a_required_field_when_a_row_lacks_it_then_the_read_fails_naming_the_row() -> None:
 	with pytest.raises(ValueError, match="row 2: field id needs a value at \\$.id"):
 		read(iter([sl.ndjson(b'{"id":1}\n{"other":2}', fields={"id": sl.field("$.id", required=True)})]))
+
+
+@pytest.mark.parametrize(
+	"columns",
+	[
+		{"id": [1, 2, 3], "empty": [None, None, None]},
+		{"id": [1, 2], "nested": [{"a": None, "b": 1}, {"a": None, "b": 2}]},
+		{"id": [1, 2], "items": [[None], [None, None]]},
+	],
+	ids=["top-level", "in a struct", "in a list"],
+)
+def test_given_a_polars_frame_with_an_all_null_column_when_crossed_then_it_matches_arrow_cpp(columns: dict[str, Any]) -> None:
+	polars = pytest.importorskip("polars")
+	frame = polars.DataFrame(columns)
+	assert "Null" in str(frame.schema), frame.schema
+	assert read(iter([frame])).equals(read(iter([pa.table(frame)])))
