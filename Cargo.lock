@@ -6121,6 +6121,7 @@ name = "sqlload-python-host"
 version = "0.92.0"
 dependencies = [
  "arrow-array",
+ "arrow-data",
  "arrow-pyarrow",
  "arrow-schema",
  "base64 0.22.1",

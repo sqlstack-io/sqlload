@@ -24,9 +24,10 @@ ssl-vendored = ["sqlload/ssl-vendored"]
 odbc = ["sqlload/odbc"]
 
 [dependencies]
-arrow-array.workspace = true
+arrow-array = { workspace = true, features = ["ffi"] }
+arrow-data.workspace = true
 arrow-pyarrow.workspace = true
-arrow-schema.workspace = true
+arrow-schema = { workspace = true, features = ["ffi"] }
 base64.workspace = true
 chrono-tz.workspace = true
 pyo3.workspace = true

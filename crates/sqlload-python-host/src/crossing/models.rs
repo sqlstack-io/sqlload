@@ -6,7 +6,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use arrow_array::RecordBatch;
-use arrow_array::ffi_stream::RecordBatchStreamReader;
 use arrow_schema::Schema;
 use pyo3::pybacked::PyBackedBytes;
 use sqlload::row_batches::main::merge_schema::merge_schema;
@@ -118,7 +117,7 @@ pub(crate) enum Crossed {
         bytes: PyBackedBytes,
         read: JsonRead,
     },
-    ArrowStream(RecordBatchStreamReader),
+    ArrowStream(crate::crossing::_helpers::arrow_import::ArrowStream),
     ArrowBatch(RecordBatch),
     /// An `sl.http` job's definition, run in Rust; its pages are parsed like JSON bytes.
     Http(String),
