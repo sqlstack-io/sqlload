@@ -24,6 +24,7 @@ arrow-buffer = "60"
 arrow-cast = "60"
 arrow-pyarrow = "60"
 arrow-csv = "60"
+arrow-data = "60"
 arrow-ipc = { version = "60", features = ["lz4", "zstd"] }
 arrow-odbc = "27"
 arrow-ord = "60"

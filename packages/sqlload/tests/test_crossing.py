@@ -468,3 +468,24 @@ def test_given_a_polars_frame_with_an_all_null_column_when_crossed_then_it_match
 	frame = polars.DataFrame(columns)
 	assert "Null" in str(frame.schema), frame.schema
 	assert read(iter([frame])).equals(read(iter([pa.table(frame)])))
+
+
+def test_given_a_table_whose_list_items_are_declared_non_nullable_but_hold_nulls_when_crossed_then_it_loads_as_given() -> None:
+	items = pa.list_(pa.field("item", pa.int64(), nullable=False))
+	table = pa.table({"items": pa.array([[1, None], [2]], type=items)})
+	assert read(iter([table])).column("items").to_pylist() == ["[1,null]", "[2]"]
+
+
+@pytest.mark.parametrize(
+	("method", "capsules", "expected_text"),
+	[
+		("__arrow_c_stream__", lambda batch: batch.schema.__arrow_c_schema__(), "Expected __arrow_c_stream__ to return a arrow_array_stream capsule"),
+		("__arrow_c_array__", lambda batch: batch.__arrow_c_array__()[::-1], "Expected __arrow_c_array__ to return a arrow_schema capsule"),
+	],
+	ids=["stream", "array"],
+)
+def test_given_an_object_exporting_the_wrong_capsule_when_crossed_then_the_read_fails_with_a_type_error(method: str, capsules: Any, expected_text: str) -> None:
+	batch = pa.record_batch({"id": [1]})
+	item = type("WrongCapsule", (), {method: lambda self: capsules(batch)})()
+	with pytest.raises(TypeError, match=expected_text):
+		read(iter([item]))
