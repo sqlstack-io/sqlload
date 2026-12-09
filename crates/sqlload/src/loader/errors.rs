@@ -9,13 +9,13 @@ use crate::adapters::files::errors::FilesDestinationError;
 use crate::adapters::session::errors::{SessionError, SessionErrorKind};
 use crate::file_store::errors::StoreError;
 use crate::files_source::errors::FilesError;
-use crate::http::constants::FIRST_SERVER_ERROR;
-use crate::http::errors::ApiError;
 use crate::loader::constants::{TRANSIENT_SERVER_CODES, TRANSIENT_SQLSTATES, TRANSIENT_STATUSES};
 use crate::postgres_source::errors::PostgresError;
 use crate::python_sources::errors::ReadError;
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::table_lease::errors::LeaseError;
+use sqlload_auth::http::constants::FIRST_SERVER_ERROR;
+use sqlload_auth::http::errors::ApiError;
 
 /// Why planning or loading failed outside any one table's own problems.
 #[derive(Debug, thiserror::Error)]

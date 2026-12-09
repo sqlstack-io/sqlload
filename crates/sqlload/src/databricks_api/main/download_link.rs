@@ -1,8 +1,8 @@
 //! Download one result file through its link.
 
 use crate::databricks_api::models::{DatabricksClient, ResultLink};
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
 
 /// The bytes behind `link`, fetched without the Databricks token (the link carries its own credential) and with the headers the link names.
 pub async fn download_link(

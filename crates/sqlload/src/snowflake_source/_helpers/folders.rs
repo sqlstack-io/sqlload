@@ -7,7 +7,6 @@ use crate::file_store::main::list_files::list_files;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::read_file::read_file;
 use crate::file_store::models::OpenFolder;
-use crate::http::errors::ApiError;
 use crate::project::models::UnloadStage;
 use crate::snowflake_source::constants::{
     DOWNLOAD_PREFIX, EXPIRED_CREDENTIALS, INTERNAL_STAGE, PARALLEL_FILE_DOWNLOADS,
@@ -21,7 +20,8 @@ use crate::stage_api::main::staged_file_bytes::staged_file_bytes;
 use crate::stage_api::models::{ObjectTarget, StageDownloads, StageFile};
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 
 /// Where run `run` unloads: a folder of the user stage, of a named stage, or of an S3 URL written through a storage integration.
 pub(crate) async fn unload_folder(

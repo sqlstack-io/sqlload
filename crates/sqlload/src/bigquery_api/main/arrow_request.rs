@@ -8,7 +8,7 @@ use arrow_ipc::writer::{
 use crate::bigquery_api::models::{
     AppendRowsRequest, ArrowData, ArrowRecordBatch, ArrowSchema, Int64Value,
 };
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// `batch` as an append to `write_stream` at row `offset`, each part an encapsulated Arrow IPC message (as `pyarrow` serializes them); the stream's first request also carries the schema. Dictionary columns must be decoded first.
 pub fn arrow_request(

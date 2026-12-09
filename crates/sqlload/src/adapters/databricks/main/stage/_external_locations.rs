@@ -4,7 +4,7 @@ use crate::adapters::databricks::_helpers::stage::locations::location_url;
 use crate::adapters::databricks::constants::{LIST_LOCATIONS, LOCATION_URL_COLUMN};
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::databricks_api::main::execute_statement::execute_statement;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The URLs of the external locations `destination`'s service principal can see, each ending in `/` so that a folder only covers what lies below it; listed once per run.
 pub(in crate::adapters) async fn external_locations(

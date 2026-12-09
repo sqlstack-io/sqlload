@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::adapters::clickhouse::constants::NULL_TEXT;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The rows of a `JSONCompactStrings` answer, each value as text (`None` for NULL). The format writes a NULL as the text `ᴺᵁᴸᴸ`, so in a column whose type can hold NULL (`Nullable`, a `LowCardinality` of one, `Dynamic` or a `Variant`) that text is read as NULL; elsewhere it is the value.
 pub(crate) fn text_rows(answer: &str) -> Result<Vec<Vec<Option<String>>>, ApiError> {

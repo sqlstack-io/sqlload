@@ -20,7 +20,6 @@ use crate::auth::tests::test_types::{
 };
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
-use crate::loader::errors::LoaderError;
 
 type Shared = Arc<Mutex<FakeOauth>>;
 
@@ -306,9 +305,10 @@ pub(crate) async fn user_token_outcome(
     )
     .await
     .map_err(|_| "no token within 5 s".to_owned())?;
-    let retryable = first.as_ref().err().is_some_and(|error| {
-        error.is_retryable() && LoaderError::from(error.clone()).is_retryable()
-    });
+    let retryable = first
+        .as_ref()
+        .err()
+        .is_some_and(|error| error.is_retryable());
     let outcome = first.map_or_else(|error| error.to_string(), |token| token.expose().to_owned());
     let grants = fake
         .lock()

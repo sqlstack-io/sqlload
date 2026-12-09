@@ -1,12 +1,12 @@
 //! Authorized requests, with the token fetched and kept until shortly before it expires.
 
-use crate::auth::models::Secret;
 use crate::databricks_api::constants::{TOKEN_PATH, TOKEN_REFRESH_MARGIN_MS, UNAUTHORIZED};
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
-use crate::http::models::RetryPolicy;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
+use sqlload_auth::http::models::RetryPolicy;
 
 /// A token for the client's credentials: the kept one, or a new one when it is missing, near its expiry, or the one the server `refused`; a request refused with a token another request has already replaced gets the replacement.
 pub(crate) async fn access_token(

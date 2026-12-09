@@ -9,8 +9,8 @@ use crate::auth::_helpers::token_cache::{read_cached, write_cached};
 use crate::auth::constants::{DEFAULT_ACCESS_LIFETIME_SECS, OAUTH_REFRESH_MARGIN_SECS};
 use crate::auth::errors::TokenError;
 use crate::auth::models::{OauthClient, OauthState, OauthTokens, Secret};
+use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
-use crate::time_text::main::now_ms::now_ms;
 
 /// One sign-in's PKCE verifier, the challenge sent for it, and the `state` that ties the redirect to it.
 pub(crate) struct Pkce {

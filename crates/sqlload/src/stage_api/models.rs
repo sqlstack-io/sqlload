@@ -1,12 +1,12 @@
-use crate::auth::main::account_url::account_url;
-use crate::auth::models::Authenticator;
-use crate::auth::models::Secret;
-use crate::config::models::SnowflakeConfig;
-use crate::http::errors::ApiError;
 use crate::stage_api::_helpers::stage_response::{parse_stage_downloads, parse_stage_info};
 use crate::stage_api::constants::{QUERY_IN_PROGRESS, SESSION_EXPIRED};
-use crate::time_text::main::now_ms::now_ms;
 use serde_json::{Value, json};
+use sqlload_auth::auth::main::account_url::account_url;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::auth::models::SnowflakeConfig;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

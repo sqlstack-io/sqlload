@@ -1,12 +1,12 @@
 //! An access token for a Google connection, kept until shortly before it expires.
 
 use crate::auth::models::Secret;
+use crate::clock::main::now_ms::now_ms;
 use crate::google_identity::_helpers::impersonate::impersonated_token;
 use crate::google_identity::_helpers::signers::signer_token;
 use crate::google_identity::constants::{CLOUD_PLATFORM_SCOPE, TOKEN_REFRESH_MARGIN_MS};
 use crate::google_identity::models::GoogleCredentials;
 use crate::http::errors::ApiError;
-use crate::time_text::main::now_ms::now_ms;
 
 /// A token with `scope` for `credentials`: the one `kept`, or a new one when it is missing, within two minutes of its expiry, or the one the server `refused` (a request refused with a token another has already replaced gets the replacement). An impersonated token is asked for with a fresh token of the identity signing in, so a load longer than the impersonated token's hour keeps going.
 pub async fn google_access_token(

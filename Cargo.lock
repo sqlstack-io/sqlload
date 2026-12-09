@@ -6065,6 +6065,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shake",
+ "sqlload-auth",
  "sqlload-testkit",
  "tempfile",
  "thiserror 2.0.21",
@@ -6086,6 +6087,32 @@ dependencies = [
  "windows-sys 0.61.2",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "sqlload-auth"
+version = "0.92.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "jsonwebtoken",
+ "reqwest 0.13.5",
+ "rsa 0.9.10",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

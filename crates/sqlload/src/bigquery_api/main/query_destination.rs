@@ -6,7 +6,7 @@ use crate::bigquery_api::_helpers::jobs::{JobState, cancel_job, job_error, job_s
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::constants::QUERY_WAIT_MS;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statement` in the client's project and location without reading its rows, and return the result table it wrote (`projects/p/datasets/d/tables/t`, kept about a day). A job whose polling fails is cancelled; the request carries a `requestId`, so a retried request never runs it twice.
 pub async fn query_destination(

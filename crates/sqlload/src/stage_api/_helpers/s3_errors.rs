@@ -1,6 +1,6 @@
-use crate::http::errors::ApiError;
 use crate::stage_api::constants::EXPIRED_TOKEN_CODE;
 use crate::stage_api::models::PutOutcome;
+use sqlload_auth::http::errors::ApiError;
 
 /// Expired temporary credentials are an outcome to act on; every other failure is an error.
 pub(crate) async fn outcome_from_failure(

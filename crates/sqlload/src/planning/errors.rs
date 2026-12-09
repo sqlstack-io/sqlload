@@ -1,4 +1,4 @@
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Why a plan was not applied.
 #[derive(Debug, thiserror::Error)]

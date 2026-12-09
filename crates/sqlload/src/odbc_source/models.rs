@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::adapters::contract::models::BoundParameter;
-use crate::auth::models::Secret;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
+use sqlload_auth::auth::models::Secret;
 
 /// What a table's primary key is read for, so the catalog asks the driver (`SQLPrimaryKeys`) only for tables that use it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

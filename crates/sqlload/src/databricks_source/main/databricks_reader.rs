@@ -3,9 +3,9 @@
 use crate::databricks_api::models::DatabricksClient;
 use crate::databricks_source::errors::DatabricksSourceError;
 use crate::databricks_source::models::DatabricksReader;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// A reader for `source`'s `databricks` connection, reading the tables of its catalog through its SQL warehouse; nothing is sent yet.
 pub fn databricks_reader(

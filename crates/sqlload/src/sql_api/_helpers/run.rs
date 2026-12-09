@@ -1,10 +1,10 @@
 use serde_json::Value;
 
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
 use crate::sql_api::_helpers::requests::{collect_partitions, request};
 use crate::sql_api::constants::{ASYNC_ACCEPTED, POLL_INTERVAL};
 use crate::sql_api::models::{SqlClient, SqlRows};
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
 
 /// Run `body` and wait for its result.
 pub(crate) async fn run_body(client: &SqlClient, body: Value) -> Result<SqlRows, ApiError> {

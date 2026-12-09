@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The `key` items of every page `url` lists.
 pub(crate) async fn every_page(

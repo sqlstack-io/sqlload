@@ -1,10 +1,10 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use crate::auth::models::Secret;
 use crate::stage_api::_helpers::encryption::{decrypt, encrypt};
 use crate::stage_api::models::EncryptionMaterial;
 use crate::stage_api::tests::test_types::EncryptionTestCase;
+use sqlload_auth::auth::models::Secret;
 
 #[test]
 fn given_stage_material_when_encrypting_then_the_file_round_trips_with_driver_metadata()

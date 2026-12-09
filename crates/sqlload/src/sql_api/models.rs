@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use crate::auth::main::account_url::account_url;
-use crate::auth::models::Authenticator;
-use crate::config::models::SnowflakeConfig;
 use crate::sql_api::constants::STATEMENT_TIMEOUT_SECS;
+use sqlload_auth::auth::main::account_url::account_url;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::auth::models::SnowflakeConfig;
 
 /// A statement result: column names and every row as text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

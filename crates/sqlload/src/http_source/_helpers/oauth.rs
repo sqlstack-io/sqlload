@@ -9,8 +9,6 @@ use base64::Engine;
 use reqwest::Url;
 use serde_json::Value;
 
-use crate::http::constants::{FIRST_SERVER_ERROR, TOO_MANY_REQUESTS};
-use crate::http::models::RetryPolicy;
 use crate::http_source::_helpers::fetch::{jittered, transport_text};
 use crate::http_source::_helpers::job::job_client;
 use crate::http_source::_helpers::urls::{encoded, redacted};
@@ -20,6 +18,8 @@ use crate::http_source::constants::{
 };
 use crate::http_source::models::{ClientAuth, Grant, Issued, OAuth2Spec, TokenSource, TokenState};
 use crate::python_sources::errors::ReadError;
+use sqlload_auth::http::constants::{FIRST_SERVER_ERROR, TOO_MANY_REQUESTS};
+use sqlload_auth::http::models::RetryPolicy;
 
 /// Every token source of this process, by connection and auth key.
 static SOURCES: OnceLock<Mutex<HashMap<String, Arc<TokenSource>>>> = OnceLock::new();

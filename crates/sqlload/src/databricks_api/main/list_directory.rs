@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::databricks_api::_helpers::requests::send;
 use crate::databricks_api::constants::{DIRECTORIES_PATH, NOT_FOUND};
 use crate::databricks_api::models::{DatabricksClient, DirectoryEntry};
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The entries directly in `path` (`/Volumes/...`), every page; `None` when the directory does not exist.
 pub async fn list_directory(

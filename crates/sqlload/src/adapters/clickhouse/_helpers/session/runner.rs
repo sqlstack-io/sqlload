@@ -5,8 +5,8 @@ use crate::adapters::clickhouse::models::{ClickHouseDestination, SessionSteps};
 use crate::adapters::clickhouse::types::StepRunner;
 use crate::adapters::session::main::_execute_statement::execute_statement;
 use crate::adapters::session::main::_query_rows::query_rows;
-use crate::http::errors::ApiError;
 use crate::loader::errors::LoaderError;
+use sqlload_auth::http::errors::ApiError;
 
 impl StepRunner for ClickHouseDestination {
     type Error = ApiError;

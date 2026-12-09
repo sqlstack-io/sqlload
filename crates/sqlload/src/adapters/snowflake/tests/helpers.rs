@@ -17,13 +17,13 @@ use crate::column_types::models::Warehouse;
 use crate::file_store::models::StoredFile;
 use crate::files_source::models::DataFile;
 use crate::files_source::models::StoredRead;
-use crate::http::errors::ApiError;
 use crate::loader::models::TableLayout;
 use crate::loader::models::WarehouseRoute;
 use crate::routing::models::Store;
 use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
 use crate::store_paths::models::{Location, StoreKind};
 use chrono::{DateTime, Utc};
+use sqlload_auth::http::errors::ApiError;
 
 /// Files under the managed stage on `s3://lake/raw/`, read where they are.
 pub(crate) const EXTERNAL: CopyFrom = CopyFrom {

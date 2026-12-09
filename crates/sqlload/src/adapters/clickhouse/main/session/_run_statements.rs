@@ -8,7 +8,7 @@ use crate::adapters::clickhouse::_helpers::session::steps::{publish_step, run_st
 use crate::adapters::clickhouse::models::PublishStep;
 use crate::adapters::clickhouse::types::StepRunner;
 use crate::adapters::contract::constants::{BEGIN_STATEMENT, COMMIT_STATEMENT};
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statements` through `destination` (SQLLoad's own connection or a caller's session) one after another, each committing on its own (ClickHouse has no transactions, so `BEGIN` and `COMMIT` are refused); a publish step is carried out by asking the server which partitions it touches and whether it can pin a lightweight `DELETE`, then running the statements that swap them in (the copy they are rebuilt in is dropped if one fails).
 pub(in crate::adapters) async fn run_statements<R: StepRunner>(

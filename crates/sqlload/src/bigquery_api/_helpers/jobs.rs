@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::bigquery_api::_helpers::requests::{json_with_retries, send};
 use crate::bigquery_api::constants::QUERY_WAIT_MS;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Where a query job stands: still running, or done with a next page of rows or none.
 #[derive(Debug, Clone, PartialEq, Eq)]

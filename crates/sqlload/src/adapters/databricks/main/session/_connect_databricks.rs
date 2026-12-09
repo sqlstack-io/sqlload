@@ -5,10 +5,10 @@ use std::sync::Arc;
 use crate::adapters::databricks::_helpers::stage::folders::volume_path;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::project::models::ConnectionConfig;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// Clients for a `databricks` connection, loading into `catalog` when the target overrides the connection's; nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_databricks(

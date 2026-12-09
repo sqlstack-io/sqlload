@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use crate::adapters::clickhouse::constants::{DEFAULT_HTTP_PORT, DEFAULT_HTTPS_PORT};
 use crate::adapters::clickhouse::models::ClickHouseDestination;
-use crate::http::errors::ApiError;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::project::models::ConnectionConfig;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// A client for a `clickhouse` connection, on HTTPS with `secure`; nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_clickhouse(

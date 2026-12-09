@@ -5,7 +5,7 @@ use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::registry::Registry;
 
 use crate::batching::models::BufferGauge;
-use crate::http::models::{ConnectionCounter, InFlight};
+use sqlload_auth::http::models::{ConnectionCounter, InFlight};
 
 /// The stream label every per-stream metric carries.
 #[derive(Debug, Clone, Hash, PartialEq, Eq, EncodeLabelSet)]

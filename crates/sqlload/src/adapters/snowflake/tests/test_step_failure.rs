@@ -3,7 +3,7 @@ use crate::adapters::snowflake::main::session::_is_not_found::is_not_found;
 use crate::adapters::snowflake::models::StepFailure;
 use crate::adapters::snowflake::tests::helpers::api_status;
 use crate::adapters::snowflake::tests::test_types::StepFailureTestCase;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 #[test]
 fn given_a_probe_error_when_classifying_it_then_only_privileges_and_missing_objects_pass_a_step_over()

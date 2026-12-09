@@ -1,6 +1,6 @@
-use crate::auth::models::Secret;
 use crate::odbc_source::main::_odbc_reader::odbc_reader;
 use crate::odbc_source::tests::test_types::OdbcReaderTestCase;
+use sqlload_auth::auth::models::Secret;
 
 #[test]
 fn given_odbc_connection_settings_when_building_the_reader_then_dsn_and_user_are_unbraced_and_the_password_braced()

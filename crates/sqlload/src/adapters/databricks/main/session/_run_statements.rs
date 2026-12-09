@@ -3,7 +3,7 @@
 use crate::adapters::databricks::constants::TRANSACTION_STATEMENTS;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::databricks_api::main::execute_statement::execute_statement;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statements` one after another, each committing on its own; a transaction statement is refused, since the Statement Execution API cannot hold one open across requests.
 pub(in crate::adapters) async fn run_statements(

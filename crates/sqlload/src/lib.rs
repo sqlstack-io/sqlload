@@ -3,7 +3,6 @@
 #![deny(unsafe_code)]
 
 pub mod adapters;
-pub mod auth;
 pub mod batch_plan;
 pub mod batching;
 pub mod bigquery_api;
@@ -29,8 +28,6 @@ pub mod exporter;
 pub mod file_format;
 pub mod file_store;
 pub mod files_source;
-pub mod google_identity;
-pub mod http;
 pub mod http_source;
 #[cfg(feature = "kafka")]
 pub mod kafka;

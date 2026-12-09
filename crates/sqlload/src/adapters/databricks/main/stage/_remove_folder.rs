@@ -3,7 +3,7 @@
 use crate::databricks_api::main::delete_path::delete_path;
 use crate::databricks_api::main::list_directory::list_directory;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Delete every file under `folder`, its folders, then `folder` itself; a folder already gone is not an error.
 pub(in crate::adapters) async fn remove_folder(

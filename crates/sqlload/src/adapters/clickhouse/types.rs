@@ -1,4 +1,4 @@
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Where a ClickHouse write's statements and publish steps run: SQLLoad's own connection over HTTP, or a caller's session; every publish step is carried out through this alone, so both run them alike.
 pub(crate) trait StepRunner: Sync {

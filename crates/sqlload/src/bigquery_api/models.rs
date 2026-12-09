@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use crate::auth::models::Secret;
-use crate::google_identity::models::GoogleCredentials;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::models::GoogleCredentials;
 
 /// What the BigQuery REST API needs: the shared HTTP pool, the project jobs run in and their location, how it signs in, and the token it last gave.
 #[derive(Debug, Clone)]

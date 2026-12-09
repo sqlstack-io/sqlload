@@ -1,8 +1,8 @@
-use crate::auth::models::Secret;
 use crate::odbc_source::_helpers::connect::connect;
 use crate::odbc_source::main::_odbc_reader::odbc_reader;
 use crate::odbc_source::tests::helpers::elf_with_flags;
 use crate::odbc_source::tests::test_types::ConnectErrorTestCase;
+use sqlload_auth::auth::models::Secret;
 
 #[cfg(target_os = "linux")]
 #[test]

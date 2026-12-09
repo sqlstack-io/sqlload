@@ -1,9 +1,9 @@
 //! Upload one object with SigV4.
 
-use crate::http::errors::ApiError;
 use crate::stage_api::_helpers::s3_errors::outcome_from_failure;
 use crate::stage_api::_helpers::signed_request::signed_request;
 use crate::stage_api::models::{ObjectUpload, PutOutcome};
+use sqlload_auth::http::errors::ApiError;
 
 /// Upload `body` to `target` under `key` with extra signed `headers`.
 pub async fn put_object(

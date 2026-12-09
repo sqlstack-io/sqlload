@@ -1,8 +1,8 @@
 //! Append rows to a channel.
 
-use crate::http::errors::ApiError;
 use crate::streaming_api::_helpers::requests::{pipe_path, send};
 use crate::streaming_api::models::{AppendRequest, AppendResponse, StreamingClient};
+use sqlload_auth::http::errors::ApiError;
 
 /// Append one gzip NDJSON body; returns the next continuation token.
 pub async fn append_rows(

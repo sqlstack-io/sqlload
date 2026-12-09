@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sqlload::bigquery_api::main::run_query::run_query;
 use sqlload::bigquery_api::models::BigQueryClient;
-use sqlload::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
 use sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery;
 use sqlload_testkit::fake_bigquery::models::FakeBigQuery;
 
@@ -209,8 +209,8 @@ pub(crate) fn sign_in(
         let outcome = async {
             let credentials = google_credentials(None, None, &variable)?;
             let client = BigQueryClient::new(
-                sqlload::http::main::http_client::build_http_client(
-                    &sqlload::http::models::ConnectionCounter::default(),
+                sqlload_auth::http::main::http_client::build_http_client(
+                    &sqlload_auth::http::models::ConnectionCounter::default(),
                 )
                 .map_err(|error| error.to_string())?,
                 ("fake-project", "US"),

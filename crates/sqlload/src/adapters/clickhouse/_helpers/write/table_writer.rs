@@ -9,8 +9,8 @@ use crate::adapters::clickhouse::main::session::_insert_arrow::insert_arrow;
 use crate::adapters::clickhouse::models::{ClickHouseSql, ClickHouseWriter, PendingInsert};
 use crate::adapters::contract::models::WriteTarget;
 use crate::adapters::contract::types::{SqlAdapter, TableWriter};
-use crate::http::errors::ApiError;
 use crate::loader::errors::LoaderError;
+use sqlload_auth::http::errors::ApiError;
 
 impl TableWriter for ClickHouseWriter {
     /// Never: rows always land in a staging or build table, and reach the table only in the swap that publishes them, so a run killed midway leaves it untouched.

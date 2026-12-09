@@ -3,7 +3,7 @@
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksSql};
 use crate::databricks_api::main::execute_statement::execute_statement;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Check that `destination`'s service principal can read `folder`, which a location it sees covers: seeing a location does not grant READ FILES on it, which `LIST` needs as `COPY INTO` does.
 pub(in crate::adapters) async fn check_folder(

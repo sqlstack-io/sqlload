@@ -6,11 +6,11 @@ use arrow_ipc::reader::StreamDecoder;
 use tonic::Streaming;
 use tonic::codegen::http::uri::PathAndQuery;
 
-use crate::auth::models::Secret;
 use crate::bigquery_api::_helpers::grpc::{authorized, channel};
 use crate::bigquery_api::constants::READ_ROWS;
 use crate::bigquery_api::models::{BigQueryClient, ReadRowsRequest, ReadRowsResponse};
-use crate::http::errors::ApiError;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::http::errors::ApiError;
 
 /// A decoder primed with the session's serialized Arrow `schema`.
 pub(crate) fn schema_decoder(schema: &[u8]) -> Result<StreamDecoder, ApiError> {

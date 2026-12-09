@@ -1,4 +1,4 @@
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Why reading a BigQuery source failed.
 #[derive(Debug, thiserror::Error)]

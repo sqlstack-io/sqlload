@@ -7,8 +7,8 @@ use crate::databricks_api::constants::CONFLICT;
 use crate::databricks_api::main::delete_path::delete_path;
 use crate::databricks_api::main::list_directory::list_directory;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 
 /// Remove the files of load folders in `<volume>/sqlload` whose files are all over a day old, then those folders and empty ones while they stay empty; how many load folders went. A folder another load writes into meanwhile is kept; a load folder that cannot be listed is kept, and a removal that fails only warns.
 pub(in crate::adapters) async fn remove_stale(

@@ -1,4 +1,3 @@
-use crate::auth::models::Secret;
 use crate::project::main::motherduck_stage::motherduck_stage;
 use crate::project::main::parse_project::parse_project;
 use crate::project::tests::helpers::{
@@ -8,6 +7,7 @@ use crate::project::tests::helpers::{LAKE, md_stage};
 use crate::project::tests::test_types::MotherDuckStageTestCase;
 use crate::project::tests::test_types::{ParseProjectErrorTestCase, ParseProjectTestCase};
 use crate::store_paths::models::{HmacKey, Location, StoreKind};
+use sqlload_auth::auth::models::Secret;
 
 const CONSTANT_SOURCES: &str = r#"
 [sources.app]

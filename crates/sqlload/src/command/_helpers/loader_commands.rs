@@ -6,7 +6,6 @@ use std::sync::Arc;
 use crate::adapters::contract::main::cursor_text::cursor_text;
 use crate::adapters::dispatch::main::session::recover_unfinished::recover_unfinished;
 use crate::adapters::dispatch::models::Destination;
-use crate::auth::main::allow_sign_in::allow_sign_in;
 use crate::column_types::models::ColumnType;
 use crate::command::_helpers::load_output::{
     EventsTarget, LiveState, LoadOutput, change_tally_line, planning, start_lines, summary_lines,
@@ -60,6 +59,7 @@ use crate::project::models::{
 };
 use crate::python_sources::types::PythonHost;
 use crate::schema_plan::models::Blocked;
+use sqlload_auth::auth::main::allow_sign_in::allow_sign_in;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_util::sync::CancellationToken;
 

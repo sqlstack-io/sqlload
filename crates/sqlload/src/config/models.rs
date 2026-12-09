@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer};
 
-use crate::auth::models::Secret;
 use crate::config::_helpers::defaults;
 use crate::config::_helpers::units::{
     deserialize_duration, deserialize_optional_duration, parse_byte_size,
 };
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::auth::models::SnowflakeConfig;
 
 /// The whole `sqlload.toml` file.
 #[derive(Debug, Clone, Deserialize)]
@@ -118,23 +118,6 @@ impl Destination {
     }
 }
 
-/// A Snowflake account.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SnowflakeConfig {
-    pub account: String,
-    pub user: String,
-    pub auth: AuthConfig,
-    #[serde(default)]
-    pub role: Option<String>,
-    #[serde(default)]
-    pub warehouse: Option<String>,
-    pub database: String,
-    pub schema: String,
-    #[serde(default)]
-    pub base_url: Option<String>,
-}
-
 /// A Databricks workspace, signed in to with an OAuth machine-to-machine client (a service principal).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -169,29 +152,6 @@ pub struct BigQueryConfig {
     /// Overrides the Storage Write API's root, for tests.
     #[serde(default)]
     pub storage_url: Option<String>,
-}
-
-/// How sqlload authenticates to the warehouse.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AuthConfig {
-    Pat {
-        token: Secret,
-    },
-    KeyPair {
-        private_key_file: PathBuf,
-    },
-    /// Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.
-    OauthAuthorizationCode {
-        /// A custom OAuth security integration's client; default Snowflake's built-in `LOCAL_APPLICATION`.
-        #[serde(default)]
-        client_id: Option<String>,
-        #[serde(default)]
-        client_secret: Option<Secret>,
-        /// The redirect URI registered on a custom integration, on 127.0.0.1; default a free local port.
-        #[serde(default)]
-        redirect_uri: Option<String>,
-    },
 }
 
 /// How batches reach the warehouse.

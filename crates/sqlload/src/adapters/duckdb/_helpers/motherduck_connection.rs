@@ -5,9 +5,9 @@ use crate::adapters::duckdb::constants::{
 };
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::motherduck_bridge::constants::{PYTHON_VARIABLE, SUPPORTED_DUCKDB};
-use crate::auth::models::Secret;
 use crate::project::constants::MOTHERDUCK_PREFIX;
 use crate::project::main::motherduck_path::motherduck_path;
+use sqlload_auth::auth::models::Secret;
 
 /// `database` as an `md:` path, with its options. A token in its options or name is refused, as the path appears in messages.
 pub(in crate::adapters::duckdb) fn path_text(database: &str) -> Result<String, DuckDbError> {

@@ -2,11 +2,11 @@
 
 use serde_json::Value;
 
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
 use crate::stage_api::_helpers::load_report::parse_load_report;
 use crate::stage_api::_helpers::pipe_request::pipe_request;
 use crate::stage_api::models::{LoadReport, PipeTarget};
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
 
 /// The pipe's load events after `begin_mark`, or from the last 10 minutes without one.
 pub async fn insert_report(

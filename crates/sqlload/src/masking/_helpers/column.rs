@@ -6,8 +6,8 @@ use arrow_schema::{DataType, Field};
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use crate::auth::models::Secret;
 use crate::project::models::MaskMethod;
+use sqlload_auth::auth::models::Secret;
 
 /// `column` with every non-null value masked by `method`; `hmac` needs `key`.
 pub(crate) fn mask_column(

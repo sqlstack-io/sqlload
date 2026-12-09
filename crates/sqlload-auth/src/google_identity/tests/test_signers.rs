@@ -3,10 +3,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rsa::pkcs8::{EncodePrivateKey, LineEnding};
 use serde_json::json;
 
-use crate::bigquery_api::constants::SCOPE;
 use crate::google_identity::_helpers::files::key_fields;
 use crate::google_identity::_helpers::signers::signed_assertion;
 use crate::google_identity::tests::test_types::KeyFileTestCase;
+
+/// The BigQuery scope the signed assertion asks for.
+const SCOPE: &str = "https://www.googleapis.com/auth/bigquery";
 
 #[test]
 fn given_a_service_account_key_file_when_signing_then_the_assertion_asks_for_bigquery_for_an_hour()

@@ -11,7 +11,7 @@ use crate::bigquery_api::models::{ReadSession, ReadSessionRequest};
 use crate::bigquery_source::_helpers::query::select_query;
 use crate::bigquery_source::constants::{BATCHES_AHEAD, READ_STREAMS};
 use crate::bigquery_source::models::{BigQueryReadRequest, BigQueryReader};
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// A session reading `request`'s columns: on the table itself as of the reader's instant, with the filter as its row restriction; or, for a view, a query table or a table with a `where`, on the result table of a query job that applies the filter.
 pub(crate) async fn read_session(

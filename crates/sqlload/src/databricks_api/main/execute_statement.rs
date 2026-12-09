@@ -6,8 +6,8 @@ use crate::databricks_api::_helpers::requests::json_with_retries;
 use crate::databricks_api::_helpers::statements::{chunk_rows, column_names, run_statement};
 use crate::databricks_api::constants::WAIT_TIMEOUT;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
 use crate::sql_api::models::SqlRows;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statement`, polling while it runs (each poll retried; a statement no longer polled is cancelled), and read every chunk of its result; each statement commits on its own.
 pub async fn execute_statement(

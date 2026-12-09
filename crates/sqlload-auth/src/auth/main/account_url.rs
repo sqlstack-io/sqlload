@@ -1,6 +1,6 @@
 //! The account endpoint.
 
-use crate::config::models::SnowflakeConfig;
+use crate::auth::models::SnowflakeConfig;
 
 /// `base_url` when configured, otherwise `https://<account>.snowflakecomputing.com` with `_` written as `-`.
 pub fn account_url(destination: &SnowflakeConfig) -> String {

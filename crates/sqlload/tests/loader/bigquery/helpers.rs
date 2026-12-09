@@ -6,7 +6,6 @@ use arrow_array::{
     Decimal128Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray,
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
-use sqlload::auth::models::Secret;
 use sqlload::bigquery_api::main::append_rows::append_rows;
 use sqlload::bigquery_api::main::arrow_request::arrow_request;
 use sqlload::bigquery_api::main::batch_commit_write_streams::batch_commit_write_streams;
@@ -15,7 +14,8 @@ use sqlload::bigquery_api::main::finalize_write_stream::finalize_write_stream;
 use sqlload::bigquery_api::main::run_query::run_query;
 use sqlload::bigquery_api::main::table_path::table_path;
 use sqlload::bigquery_api::models::{AppendRowsRequest, AppendStream, BigQueryClient};
-use sqlload::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
 
 use sqlload::file_store::main::open_folder::open_folder;
 use sqlload::file_store::main::write_file::write_file;
@@ -57,8 +57,8 @@ pub(crate) fn live_bigquery() -> Result<Option<LiveBigQuery>, String> {
 /// A client for the live project.
 pub(crate) fn live_bigquery_client(live: &LiveBigQuery) -> Result<BigQueryClient, String> {
     Ok(BigQueryClient::new(
-        sqlload::http::main::http_client::build_http_client(
-            &sqlload::http::models::ConnectionCounter::default(),
+        sqlload_auth::http::main::http_client::build_http_client(
+            &sqlload_auth::http::models::ConnectionCounter::default(),
         )
         .map_err(|error| error.to_string())?,
         (&live.project, &live.location),

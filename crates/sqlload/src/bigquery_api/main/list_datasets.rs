@@ -2,7 +2,7 @@
 
 use crate::bigquery_api::_helpers::pages::every_page;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The names of `project`'s datasets (`datasets.list`, metadata only).
 pub async fn list_datasets(

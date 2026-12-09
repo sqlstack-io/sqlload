@@ -3,7 +3,7 @@
 use crate::databricks_api::_helpers::requests::send;
 use crate::databricks_api::constants::{DIRECTORIES_PATH, FILES_PATH, NOT_FOUND};
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Delete the file at `path`, or the directory when `directory` (which must be empty); a path already gone is not an error.
 pub async fn delete_path(

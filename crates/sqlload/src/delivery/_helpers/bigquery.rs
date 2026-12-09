@@ -20,9 +20,9 @@ use crate::delivery::errors::DeliveryError;
 use crate::delivery::models::{BigQueryDelivery, DeliveryReport, StagedLoad};
 use crate::file_format::main::batch_parquet::batch_parquet;
 use crate::file_format::main::bigquery_rows::bigquery_rows;
-use crate::http::errors::ApiError;
 use crate::planning::models::LoadPath;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 
 /// gRPC codes an append error may clear on its own: deadline exceeded, resource exhausted, aborted, internal, unavailable.
 const RETRYABLE_APPEND_CODES: &[i32] = &[4, 8, 10, 13, 14];

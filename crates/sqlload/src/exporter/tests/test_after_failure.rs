@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::delivery::errors::DeliveryError;
 use crate::exporter::_helpers::stream_task::{AfterFailure, after_failure};
 use crate::exporter::tests::test_types::AfterFailureTestCase;
-use crate::http::models::RetryPolicy;
+use sqlload_auth::http::models::RetryPolicy;
 
 #[test]
 fn given_a_failed_delivery_when_deciding_the_next_step_then_retries_back_off_and_stop_after_four_minutes()

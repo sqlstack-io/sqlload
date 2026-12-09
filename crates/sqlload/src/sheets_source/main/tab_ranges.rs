@@ -1,10 +1,10 @@
 //! List a spreadsheet's tabs.
 
-use crate::http::errors::ApiError;
 use crate::sheets_source::_helpers::layout::quoted_title;
 use crate::sheets_source::_helpers::requests::{grid_sheets, read, spreadsheet_title};
 use crate::sheets_source::constants::TAB_FIELDS;
 use crate::sheets_source::models::SheetsClient;
+use sqlload_auth::http::errors::ApiError;
 
 /// The spreadsheet's title, and each tab of cells as its title and the A1 range of its whole grid (the title in single quotes), read without their cells.
 pub async fn tab_ranges(

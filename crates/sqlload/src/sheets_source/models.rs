@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use crate::auth::models::{GoogleUser, Secret};
 use crate::column_types::models::ColumnType;
-use crate::google_identity::models::{GoogleCredentials, Signer};
 use crate::sheets_source::constants::GOOGLE_USER;
+use sqlload_auth::auth::models::{GoogleUser, Secret};
+use sqlload_auth::google_identity::models::{GoogleCredentials, Signer};
 
 /// What the Sheets API needs: the shared HTTP pool, the API root, who reads (a service account or a signed-in Google user) and the token it last gave.
 #[derive(Debug, Clone)]

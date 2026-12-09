@@ -2,10 +2,10 @@
 
 use serde_json::{Value, json};
 
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
 use crate::stage_api::_helpers::pipe_request::pipe_request;
 use crate::stage_api::models::PipeTarget;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
 
 /// Ask `pipe` (fully qualified) to load `paths`, relative to its location; returns the paths it skipped because it received them before.
 pub async fn insert_files(

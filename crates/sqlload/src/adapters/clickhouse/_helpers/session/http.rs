@@ -5,7 +5,7 @@ use crate::adapters::clickhouse::constants::{
     REQUEST_TIMEOUT, SESSION_SETTINGS, SUMMARY_HEADER,
 };
 use crate::adapters::clickhouse::models::ClickHouseDestination;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Send `body` with the session settings, signed in by headers so the password never sits in a URL: the SQL itself when `query` is `None`, otherwise the data `query` (an `INSERT ... FORMAT`) reads, sent zstd-compressed. Returns the response text; a failure carries the server's exception code and message.
 pub(crate) async fn send(

@@ -6,7 +6,6 @@ use sqlload::adapters::session::errors::SessionError;
 use sqlload::adapters::session::models::SessionConnection;
 use sqlload::adapters::session::types::{CallerConnection, CallerSession};
 use sqlload::column_types::models::Warehouse;
-use sqlload::http::main::install_tls_provider::install_tls_provider;
 use sqlload::loader::main::apply_project::apply_project;
 use sqlload::loader::main::connect_targets::connect_targets;
 use sqlload::loader::main::load_tables::load_tables;
@@ -14,6 +13,7 @@ use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
 use sqlload::project::models::ProjectConfig;
+use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 use sqlload_testkit::clickhouse::constants::{
     PASSWORD as CLICKHOUSE_PASSWORD, USER as CLICKHOUSE_USER,
 };

@@ -1,8 +1,8 @@
-use crate::http::errors::ApiError;
 use crate::loader::errors::LoaderError;
 use crate::loader::tests::helpers::{http_store, io_store, status, store, unbuildable_request};
 use crate::loader::tests::test_types::RetryableErrorTestCase;
 use crate::python_sources::errors::ReadError;
+use sqlload_auth::http::errors::ApiError;
 
 #[test]
 fn given_a_failed_load_when_classifying_it_then_only_failures_a_rerun_may_pass_are_retryable() {

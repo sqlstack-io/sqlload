@@ -4,11 +4,11 @@ use std::sync::Arc;
 use arrow_array::cast::AsArray;
 use arrow_array::{Int64Array, RecordBatch, StringArray};
 
-use crate::auth::models::Secret;
 use crate::masking::main::mask_batch::mask_batch;
 use crate::masking::models::MaskRules;
 use crate::masking::tests::test_types::MaskBatchTestCase;
 use crate::project::models::MaskMethod;
+use sqlload_auth::auth::models::Secret;
 
 #[test]
 fn given_a_masked_text_column_when_masking_then_values_are_digested_and_others_kept()

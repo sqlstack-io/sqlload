@@ -1,11 +1,11 @@
 //! A Sheets API client for a connection's service-account key, or the credentials file `GOOGLE_APPLICATION_CREDENTIALS` names.
 
-use crate::auth::models::Secret;
-use crate::google_identity::main::environment_credentials::environment_credentials;
-use crate::http::errors::ApiError;
 use crate::sheets_source::_helpers::keys::{environment_sheets_credentials, key_text};
 use crate::sheets_source::constants::{BASE_URL, CREDENTIALS_VARIABLE, SERVICE_ACCOUNT_TYPE};
 use crate::sheets_source::models::{KeySource, SheetsClient, SheetsCredential};
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::environment_credentials::environment_credentials;
+use sqlload_auth::http::errors::ApiError;
 
 /// A client reading as the service account of the key `source` gives, or as whoever the file `GOOGLE_APPLICATION_CREDENTIALS` names signs in (as BigQuery reads it), against `base_url` (the public API when `None`); nothing is sent until the first read.
 pub fn sheets_client(

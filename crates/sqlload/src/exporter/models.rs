@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::delivery::models::Warehouse;
-use crate::http::models::{ConnectionCounter, InFlight};
+use sqlload_auth::http::models::{ConnectionCounter, InFlight};
 
 /// One HTTP pool and the destination's clients built on it.
 #[derive(Debug, Clone)]

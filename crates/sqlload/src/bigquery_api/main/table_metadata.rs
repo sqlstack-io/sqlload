@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::constants::NOT_FOUND;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// `tables.get` for `project.dataset.table` (its schema, options and description), or `None` when the table or dataset does not exist; this reads metadata only, so it scans and bills nothing.
 pub async fn table_metadata(

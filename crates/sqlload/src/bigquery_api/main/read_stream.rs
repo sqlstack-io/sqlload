@@ -2,13 +2,13 @@
 
 use arrow_array::RecordBatch;
 
-use crate::auth::models::Secret;
 use crate::bigquery_api::_helpers::grpc::status_error;
 use crate::bigquery_api::_helpers::read_rows::{open_rows, pass_rows, schema_decoder};
 use crate::bigquery_api::_helpers::requests::access_token;
 use crate::bigquery_api::constants::READ_RESUMES;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::http::errors::ApiError;
 
 /// Every row of `stream`, decoded with the session's serialized Arrow `schema` and passed to `on_batch` in order; returns the row count. A stream that breaks with a retryable status resumes after the rows already passed on, at most [`READ_RESUMES`] times, and a refused token is replaced once.
 pub async fn read_stream(

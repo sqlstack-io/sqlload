@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::bigquery_api::_helpers::jobs::job_error;
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The schema fields (`name`, `type`, `mode` and sizes, as `tables.get` gives them) of `statement`'s result, from a dry run: nothing is read or billed. `definitions` are the query's temporary external tables (`tableDefinitions`), whose files' schemas the dry run reads, failing where BigQuery can't.
 pub async fn query_schema(

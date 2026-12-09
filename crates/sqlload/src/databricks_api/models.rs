@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::auth::models::Secret;
+use sqlload_auth::auth::models::Secret;
 
 /// What the Databricks REST APIs need: the shared HTTP pool, the workspace, the SQL warehouse, and OAuth credentials with the token they last gave.
 #[derive(Debug, Clone)]

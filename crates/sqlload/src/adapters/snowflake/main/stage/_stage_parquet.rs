@@ -1,9 +1,9 @@
 //! Upload a Parquet file to an internal stage.
 
 use crate::adapters::snowflake::models::{SnowflakeDestination, StagedFile};
-use crate::http::errors::ApiError;
 use crate::stage_api::main::put_stage_file::put_stage_file;
 use crate::stage_api::models::{PutOutcome, StageInfo};
+use sqlload_auth::http::errors::ApiError;
 
 /// Write the file with `known` credentials, fetching new ones when there are none or they expired; returns the credentials that worked, so a batch's files need one fetch.
 pub(in crate::adapters) async fn stage_parquet(
