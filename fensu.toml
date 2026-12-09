@@ -128,6 +128,16 @@ symbols = ["listed_keys"]
 reason = "The keys INFORMATION_SCHEMA lists only explain plan's error for a table whose driver reports no primary key; a database without INFORMATION_SCHEMA, or one answering with an error or a name that is not UTF-8, gets the error without them rather than failing the catalog read."
 
 [[targets.rust.rule_exceptions]]
+rule = "FPRST408"
+path = "crates/sqlload-auth/src/settings/tests/test_parity_cases.rs"
+reason = "The parity table is a public constant that SQLBuild's check reads too; the test runs every row of that constant, since an inline copy could drift from it."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload-auth/src/settings/main/sqlload_refusal.rs"
+reason = "Part of sqlload-auth's public interface: SQLBuild refuses a connection SQLLoad must open with the same check; its importers are in SQLBuild."
+
+[[targets.rust.rule_exceptions]]
 rule = "FPRSL105"
 path = "crates/sqlload-python-host/src/host/main/error_text.rs"
 reason = "Part of sqlload-python-host's public interface, for a host that implements PythonHost itself; its importers are other projects' extensions."

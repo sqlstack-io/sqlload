@@ -6,3 +6,4 @@ pub mod auth;
 pub mod clock;
 pub mod google_identity;
 pub mod http;
+pub mod settings;
