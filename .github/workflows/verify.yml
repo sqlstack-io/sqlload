@@ -272,7 +272,7 @@ jobs:
             [ -d "$dir" ] && [ ! -e "$dir.complete" ] && echo "removing incomplete $dir" && rm -rf "$dir"
           done; true
       - name: Unit tests
-        run: cargo test -p sqlload --lib --features odbc --quiet
+        run: cargo test -p sqlload -p sqlload-auth --lib --features sqlload/odbc --quiet
       - name: Build the executable
         run: cargo build -p sqlload --features odbc --bin sqlload --quiet
       - name: Start Postgres with logical replication
