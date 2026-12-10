@@ -177,6 +177,7 @@ pub(crate) async fn run_s3_after_load(
         region: Some(REGION.to_owned()),
         endpoint: Some(endpoint.to_owned()),
         profile: None,
+        keys: None,
     };
     run_store_after_load(store, test_case).await
 }

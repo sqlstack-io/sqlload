@@ -451,6 +451,7 @@ pub(crate) async fn snowflake_session_project(
             region: Some("us-east-1".to_owned()),
             endpoint: Some(base.clone()),
             profile: None,
+            keys: None,
         },
         prefix: "src/".to_owned(),
     })

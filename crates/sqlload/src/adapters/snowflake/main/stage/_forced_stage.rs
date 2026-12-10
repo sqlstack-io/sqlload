@@ -53,6 +53,7 @@ pub(in crate::adapters) fn forced_stage(
                 region: store.0.clone(),
                 endpoint: store.1.clone(),
                 profile: None,
+                keys: None,
             },
             prefix: location.prefix,
         },

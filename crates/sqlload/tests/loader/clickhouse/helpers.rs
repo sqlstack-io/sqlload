@@ -303,6 +303,7 @@ pub(crate) fn pull_folder(endpoint: &str, prefix: &str) -> Result<OpenFolder, St
             region: Some(REGION.to_owned()),
             endpoint: Some(endpoint.to_owned()),
             profile: None,
+            keys: None,
         },
         prefix: format!("{prefix}/"),
     })

@@ -288,6 +288,7 @@ pub(crate) fn seaweedfs_store(endpoint: &str, _: &std::path::Path) -> (StoreKind
         region: Some(REGION.to_owned()),
         endpoint: Some(endpoint.to_owned()),
         profile: None,
+        keys: None,
     };
     (store, toml)
 }
@@ -992,6 +993,7 @@ pub(crate) async fn run_route(
             region: Some("us-east-1".to_owned()),
             endpoint: Some(base.clone()),
             profile: None,
+            keys: None,
         },
     ][usize::from(test_case.files == RouteFiles::Bucket)]
     .clone();

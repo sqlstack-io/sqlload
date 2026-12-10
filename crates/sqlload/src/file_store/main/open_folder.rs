@@ -28,12 +28,13 @@ pub fn open_folder(location: &Location) -> Result<OpenFolder, StoreError> {
             region,
             endpoint,
             profile,
+            keys,
         } => Arc::new(
             s3_builder(
                 bucket,
                 region.as_deref(),
                 endpoint.as_deref(),
-                profile.as_deref(),
+                (profile.as_deref(), keys.as_deref()),
             )
             .map_err(|reason| {
                 failed(object_store::Error::Generic {

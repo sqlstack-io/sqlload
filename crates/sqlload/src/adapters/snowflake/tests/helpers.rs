@@ -109,6 +109,7 @@ pub(crate) fn lake(prefix: &str) -> Location {
             region: None,
             endpoint: None,
             profile: None,
+            keys: None,
         },
         prefix: prefix.to_owned(),
     }

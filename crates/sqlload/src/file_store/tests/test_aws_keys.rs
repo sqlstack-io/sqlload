@@ -57,8 +57,28 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         .map_err(|error| error.to_string())?;
     let test_cases = [
         KeySourceTestCase {
+            description: "the connection's own keys win over the environment's and its profile",
+            profile: Some("temporary"),
+            access_key_id: Some("AKIACONN"),
+            credentials_file: "credentials",
+            variables: &[
+                ("AWS_ACCESS_KEY_ID", "AKIAENV"),
+                ("AWS_SECRET_ACCESS_KEY", "s"),
+            ],
+            expected_text: "the connection's access_key_id",
+        },
+        KeySourceTestCase {
+            description: "the connection's own keys win where a named profile would fail",
+            profile: None,
+            access_key_id: Some("AKIACONN"),
+            credentials_file: "missing",
+            variables: &[("AWS_PROFILE", "prod")],
+            expected_text: "the connection's access_key_id",
+        },
+        KeySourceTestCase {
             description: "keys in the environment win over the file",
             profile: Some("temporary"),
+            access_key_id: None,
             credentials_file: "credentials",
             variables: &[
                 ("AWS_ACCESS_KEY_ID", "AKIAENV"),
@@ -69,6 +89,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "without them, the file's default profile",
             profile: None,
+            access_key_id: None,
             credentials_file: "credentials",
             variables: &[],
             expected_text: "credentials, profile default",
@@ -76,6 +97,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "the connection's profile wins over AWS_PROFILE",
             profile: Some("temporary"),
+            access_key_id: None,
             credentials_file: "credentials",
             variables: &[("AWS_PROFILE", "default")],
             expected_text: "credentials, profile temporary",
@@ -83,6 +105,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "a named profile without keys fails, naming what isn't read",
             profile: None,
+            access_key_id: None,
             credentials_file: "credentials",
             variables: &[("AWS_PROFILE", "prod")],
             expected_text: "has no aws_access_key_id and aws_secret_access_key for AWS profile prod; SQLLoad reads only keys from that file (SSO",
@@ -90,6 +113,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "a named profile whose file is missing fails",
             profile: Some("temporary"),
+            access_key_id: None,
             credentials_file: "missing",
             variables: &[],
             expected_text: "for AWS profile temporary",
@@ -97,6 +121,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "only a key ID in the environment is not a pair, so the file's keys are used",
             profile: None,
+            access_key_id: None,
             credentials_file: "credentials",
             variables: &[("AWS_ACCESS_KEY_ID", "AKIAENV")],
             expected_text: "credentials, profile default",
@@ -104,6 +129,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
         KeySourceTestCase {
             description: "no file and no named profile go on down the chain",
             profile: None,
+            access_key_id: None,
             credentials_file: "missing",
             variables: &[],
             expected_text: "web identity or the instance or container role",
@@ -123,11 +149,27 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
                 .map(|(_, value)| (*value).to_owned())
                 .or_else(|| (name == "AWS_SHARED_CREDENTIALS_FILE").then(|| file.clone()))
         };
-        let found = key_source(test_case.profile, &variable)
-            .map(|source| source.describe())
+        let keys = test_case.access_key_id.map(|key_id| AwsCredentials {
+            key_id: key_id.to_owned(),
+            secret: Secret("connection-secret".to_owned()),
+            session_token: None,
+        });
+        let chosen = key_source((test_case.profile, keys.as_ref()), &variable);
+        let used = chosen
+            .clone()
+            .ok()
+            .and_then(|source| source.keys())
+            .map(|keys| keys.key_id);
+        let found = chosen
+            .map(|source| format!("{} {source:?}", source.describe()))
             .unwrap_or_else(|error| error);
-        assert!(
-            found.contains(test_case.expected_text),
+        assert_eq!(
+            (
+                found.contains(test_case.expected_text),
+                found.contains("connection-secret"),
+                test_case.access_key_id.is_none() || used.as_deref() == test_case.access_key_id,
+            ),
+            (true, false, true),
             "{}: {found}",
             test_case.description
         );

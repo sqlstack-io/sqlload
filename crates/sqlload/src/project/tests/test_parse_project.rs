@@ -485,6 +485,26 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.lake] profile is empty; omit it",
         },
         ParseProjectErrorTestCase {
+            description: "an S3 key's ID without its secret signs nothing",
+            text: "[connections.lake]\nkind = \"s3\"\nbucket = \"b\"\naccess_key_id = \"AKIA\"\n",
+            expected_message: "[connections.lake] access_key_id and secret_access_key go together",
+        },
+        ParseProjectErrorTestCase {
+            description: "an S3 key read from an empty variable would sign every request wrongly",
+            text: "[connections.lake]\nkind = \"s3\"\nbucket = \"b\"\naccess_key_id = \"AKIA\"\nsecret_access_key = \"\"\n",
+            expected_message: "[connections.lake] secret_access_key is empty; check the variable it reads",
+        },
+        ParseProjectErrorTestCase {
+            description: "a session token without its keys signs nothing",
+            text: "[connections.lake]\nkind = \"s3\"\nbucket = \"b\"\nsession_token = \"t\"\n",
+            expected_message: "[connections.lake] session_token goes with access_key_id and secret_access_key",
+        },
+        ParseProjectErrorTestCase {
+            description: "an S3 connection's own keys and a profile would each claim the reads",
+            text: "[connections.lake]\nkind = \"s3\"\nbucket = \"b\"\nprofile = \"p\"\naccess_key_id = \"AKIA\"\nsecret_access_key = \"s\"\n",
+            expected_message: "[connections.lake] sets both its own keys and profile; keep one",
+        },
+        ParseProjectErrorTestCase {
             description: "an HMAC key's ID without its secret signs nothing",
             text: "[connections.lake]\nkind = \"gcs\"\nbucket = \"b\"\nhmac_key_id = \"GOOG1E\"\n",
             expected_message: "[connections.lake] hmac_key_id and hmac_secret go together",
@@ -889,6 +909,7 @@ fn given_a_motherduck_external_stage_when_parsing_then_it_stages_in_a_bucket_mot
         region: region.map(str::to_owned),
         endpoint: None,
         profile: None,
+        keys: None,
     };
     let at = |store: StoreKind| Location {
         store,

@@ -20,6 +20,7 @@ use crate::files_source::models::DataFile;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::FilesSource;
 use crate::schema_plan::models::DesiredColumn;
+use crate::stage_api::models::AwsCredentials;
 use crate::store_paths::models::StoreKind;
 
 impl ClickHouseWriter {
@@ -36,6 +37,7 @@ impl ClickHouseWriter {
             region,
             endpoint,
             profile,
+            keys,
         } = &source.location.store
         else {
             return Ok(None);
@@ -48,7 +50,8 @@ impl ClickHouseWriter {
             )));
         }
         self.settle_rows().await?;
-        let (region, endpoint, credentials) = s3_reads(bucket, (region, endpoint, profile)).await?;
+        let (region, endpoint, credentials) =
+            s3_reads(bucket, (region, endpoint), (profile, keys)).await?;
         let parameters = credential_parameters(credentials.as_ref());
         let target = &batch.target;
         let (into, columns) = match (target.staging, target.builds) {
@@ -94,7 +97,8 @@ impl ClickHouseWriter {
 /// How ClickHouse reads objects of `bucket`, as SQLLoad's own S3 reads would (`region`, `endpoint` and `profile` from the connection): the region, the endpoint with whether the bucket is already in it (virtual-hosted requests to a custom endpoint), and the credentials SQLLoad resolves to sign `s3()` with, `None` for unsigned reads.
 pub(in crate::adapters) async fn s3_reads(
     bucket: &str,
-    (region, endpoint, profile): (&Option<String>, &Option<String>, &Option<String>),
+    (region, endpoint): (&Option<String>, &Option<String>),
+    (profile, keys): (&Option<String>, &Option<Box<AwsCredentials>>),
 ) -> Result<
     (
         Option<String>,
@@ -112,7 +116,7 @@ pub(in crate::adapters) async fn s3_reads(
         bucket,
         region.as_deref(),
         endpoint.as_deref(),
-        profile.as_deref(),
+        (profile.as_deref(), keys.as_deref()),
     )
     .map_err(|error| unreadable(error.to_string()))?;
     let setting = |key: AmazonS3ConfigKey| builder.get_config_value(&key);
