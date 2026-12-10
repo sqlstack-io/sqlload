@@ -4,13 +4,16 @@ use crate::column_types::main::parse_type::parse_type;
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::files_source::constants::DEFAULT_CAPTURE_TYPE;
 
-/// The regex for one folder or file name of a template, and its captures in order.
+/// One capture's column, type and the `format` it is written in, if any.
+type Capture = (String, ColumnType, Option<String>);
+
+/// The regex for one folder or file name of a template, and its captures in order, each with the `format` it is written in, if any.
 pub(crate) fn segment_pattern(
     segment: &str,
     destinations: &[Warehouse],
-) -> Result<(String, Vec<(String, ColumnType)>), String> {
+) -> Result<(String, Vec<Capture>), String> {
     let mut pattern = String::new();
-    let mut captures: Vec<(String, ColumnType)> = Vec::new();
+    let mut captures: Vec<Capture> = Vec::new();
     let mut rest = segment;
     while let Some(next) = rest.chars().next() {
         match next {
@@ -22,9 +25,12 @@ pub(crate) fn segment_pattern(
                 let Some((inside, after)) = rest[1..].split_once('}') else {
                     return Err(format!("{{ in {segment:?} is never closed"));
                 };
-                let (name, column_type) = capture(inside, destinations)?;
-                pattern.push_str(value_pattern(&column_type));
-                captures.push((name, column_type));
+                let (name, column_type, format) = capture(inside, destinations)?;
+                match &format {
+                    Some(format) => pattern.push_str(&format_pattern(&name, format)?),
+                    None => pattern.push_str(value_pattern(&column_type)),
+                }
+                captures.push((name, column_type, format));
                 rest = after;
             }
             '}' => return Err(format!("}} in {segment:?} closes nothing")),
@@ -38,11 +44,15 @@ pub(crate) fn segment_pattern(
     Ok((pattern, captures))
 }
 
-/// The column and type of one `{name}` or `{name:type}`.
-fn capture(inside: &str, destinations: &[Warehouse]) -> Result<(String, ColumnType), String> {
+/// The column, type and format of one `{name}`, `{name:type}` or `{name:type:format}`; a format is for `date` and `timestamp_ntz` only.
+fn capture(inside: &str, destinations: &[Warehouse]) -> Result<Capture, String> {
     let (name, written) = inside
         .split_once(':')
         .unwrap_or((inside, DEFAULT_CAPTURE_TYPE));
+    let (written, format) = match written.split_once(':') {
+        Some((written, format)) => (written, Some(format.to_owned())),
+        None => (written, None),
+    };
     let name = name.trim();
     let valid = !name.is_empty()
         && name
@@ -54,7 +64,49 @@ fn capture(inside: &str, destinations: &[Warehouse]) -> Result<(String, ColumnTy
         ));
     }
     let parsed = parse_type(written, destinations).map_err(|error| format!("{name}: {error}"))?;
-    Ok((name.to_owned(), parsed.column_type))
+    if let Some(format) = &format {
+        format_problem(&parsed.column_type, format).map_or(Ok(()), |problem| {
+            Err(format!("{name}: format {format:?} {problem}"))
+        })?;
+    }
+    Ok((name.to_owned(), parsed.column_type, format))
+}
+
+/// Why `format` can't write a value of `column_type`: only a date or a timestamp without a zone has one, and a timestamp's names its hour and minute.
+fn format_problem(column_type: &ColumnType, format: &str) -> Option<String> {
+    match column_type {
+        ColumnType::Date => None,
+        ColumnType::TimestampNtz if format.contains("%H") && format.contains("%M") => None,
+        ColumnType::TimestampNtz => Some("must have %H and %M for a timestamp_ntz".to_owned()),
+        other => Some(format!(
+            "is for date and timestamp_ntz captures, not {other}"
+        )),
+    }
+}
+
+/// What a capture written in `format` matches: %Y four digits, %y, %m, %d, %H, %M and %S two, %% a percent sign, and anything else itself.
+fn format_pattern(name: &str, format: &str) -> Result<String, String> {
+    let mut pattern = String::from("(");
+    let mut characters = format.chars();
+    while let Some(character) = characters.next() {
+        if character != '%' {
+            pattern.push_str(&regex::escape(&character.to_string()));
+            continue;
+        }
+        match characters.next() {
+            Some('Y') => pattern.push_str("[0-9]{4}"),
+            Some('y' | 'm' | 'd' | 'H' | 'M' | 'S') => pattern.push_str("[0-9]{2}"),
+            Some('%') => pattern.push('%'),
+            other => {
+                return Err(format!(
+                    "{name}: format {format:?} has %{}, but only %Y, %y, %m, %d, %H, %M, %S and %% are allowed",
+                    other.map(String::from).unwrap_or_default()
+                ));
+            }
+        }
+    }
+    pattern.push(')');
+    Ok(pattern)
 }
 
 /// What a capture of `column_type` matches inside one segment: a date as `YYYY-MM-DD` or `YYYYMMDD`, an integer as ASCII digits (no sign), anything else as the shortest run of characters the rest of the template allows.
