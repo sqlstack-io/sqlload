@@ -9,7 +9,7 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
     /// Run one statement in autocommit. SQLLoad sends its own `BEGIN`, `COMMIT` and `ROLLBACK`, which the session runs as written, so a transaction spans the statements between them.
     fn execute(&self, statement: &str) -> Result<(), SessionError>;
 
-    /// Run a query and return its rows, each value as text and `None` for NULL.
+    /// Run exactly this one query and return its rows, each value as text and `None` for NULL; a Snowflake session runs nothing else in between, as SQLLoad reads a `SHOW`'s rows with `RESULT_SCAN(LAST_QUERY_ID())` in its next query.
     fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError>;
 
     /// Run `statement`, a Postgres `COPY ... FROM STDIN (FORMAT binary)`, with `data` as its input; Postgres sessions only.

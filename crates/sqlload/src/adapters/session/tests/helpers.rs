@@ -201,6 +201,7 @@ fn session_project(
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
+            load_method: None,
             warehouse,
             motherduck: false,
             database: None,
@@ -343,6 +344,7 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
     let caller = Arc::new(RecordingCaller::default());
     let calls = caller.calls.clone();
     let connection = SessionConnection {
+        load_method: None,
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -463,6 +465,7 @@ pub(crate) fn autocommit_refusal(
         references: Vec::new(),
     });
     let connection = SessionConnection {
+        load_method: None,
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -498,6 +501,7 @@ pub(crate) fn reference_checks(
         ]],
     });
     let connection = SessionConnection {
+        load_method: None,
         warehouse: Warehouse::Postgres,
         motherduck: false,
         database: None,

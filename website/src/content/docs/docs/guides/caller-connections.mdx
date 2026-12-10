@@ -21,6 +21,7 @@ let sessions = BTreeMap::from([(
         motherduck: false,
         database: Some("ANALYTICS".to_owned()),
         caller: my_connection, // an Arc<dyn CallerConnection>
+        load_method: None,
     },
 )]);
 let project = parse_python_project(&text, &lookup, (&[], sessions))?;
@@ -62,10 +63,39 @@ Rows reach the warehouse as:
 A session reports a failure as a `SessionError`: `transient` when a rerun may pass, `not_found`
 when what a query names doesn't exist, such as a BigQuery dataset before its first load.
 
+## Files Snowflake reads in place
+
+By default SQLLoad reads a files source's files and sends the rows. To have Snowflake `COPY` files
+in S3 straight from an existing external stage instead, set the session's `load_method` to that
+stage:
+
+```rust
+use sqlload::project::models::LoadMethod;
+
+let load_method = LoadMethod::ExternalStage {
+    url: "s3://lake/".to_owned(),
+    name: Some("ANALYTICS.RAW.LAKE_STAGE".to_owned()),
+    storage_integration: None,
+    region: None,
+    endpoint: None,
+    keep_staged_files: false,
+};
+// SessionConnection { load_method: Some(Box::new(load_method)), .. }
+```
+
+Files under the stage's URL load with `COPY INTO ... FROM @ANALYTICS.RAW.LAKE_STAGE/...`, run on
+your session, and no file passes through your program. Plan checks that your session's role sees
+the stage on that URL, and refuses the table if it doesn't. Files outside the stage's URL, and
+tables that hash a masked column, are still read by SQLLoad.
+
+Only `external_stage` with an existing stage's `name` works on a session; any other `load_method`,
+or one on a warehouse other than Snowflake, fails when the target connects.
+
 ## What changes
 
 Write strategies, schema changes, checks and cursors work as on SQLLoad's own connection, except:
 
-- The warehouse never reads a files source's files itself; SQLLoad reads them and sends the rows.
+- The warehouse reads a files source's files itself only on Snowflake, under the external stage
+  the session's `load_method` names; otherwise SQLLoad reads them and sends the rows.
 - Rows are not streamed into Snowflake without files.
 - A DuckDB target gets no memory budget from SQLLoad; your connection's settings apply.
