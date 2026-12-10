@@ -5,8 +5,11 @@ description = "Sign-in for SQLLoad's warehouses and storage: Snowflake tokens, k
 edition.workspace = true
 license.workspace = true
 publish = true
+readme = "README.md"
 repository.workspace = true
 rust-version.workspace = true
+keywords = ["sqlload", "snowflake", "oauth", "google-cloud", "etl"]
+categories = ["authentication", "database"]
 
 [dependencies]
 base64.workspace = true
