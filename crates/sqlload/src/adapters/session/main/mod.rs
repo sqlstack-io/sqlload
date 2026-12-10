@@ -5,4 +5,5 @@ pub(in crate::adapters) mod _execute_statement;
 pub(in crate::adapters) mod _open_writer;
 pub(in crate::adapters) mod _query_rows;
 pub(in crate::adapters) mod _run_statements;
+pub(in crate::adapters) mod _session_stage_route;
 pub(in crate::adapters) mod _table_session;

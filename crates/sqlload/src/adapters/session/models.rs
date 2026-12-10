@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use crate::adapters::session::types::{CallerConnection, CallerSession};
+use crate::adapters::snowflake::models::ExternalStage;
 use crate::column_types::models::Warehouse;
+use crate::project::models::LoadMethod;
 
 /// A connection the caller attaches to a project by name (as `ConnectionConfig::Session`, which no project file can write): the warehouse its SQL is rendered for, and the caller's connection that runs it.
 #[derive(Debug, Clone)]
@@ -13,6 +15,8 @@ pub struct SessionConnection {
     /// The database tables load into, which every name SQLLoad renders is qualified with; a target's `database` overrides it. `None` where the warehouse has no level above schemas (ClickHouse) or the session's current one is meant.
     pub database: Option<String>,
     pub caller: Arc<dyn CallerConnection>,
+    /// How Snowflake reads a files source's files in place: only `external_stage` with an existing stage's `name`; files that stage covers load with Snowflake's `COPY` through the session, never through SQLLoad. `None` sends every file's rows through SQLLoad.
+    pub load_method: Option<Box<LoadMethod>>,
 }
 
 impl SessionConnection {
@@ -39,6 +43,8 @@ pub struct SessionDestination {
     pub session: Arc<tokio::sync::OnceCell<Arc<dyn CallerSession>>>,
     /// Held while schema changes run, so tables loading at once never change the catalog together.
     pub ddl: Arc<tokio::sync::Mutex<()>>,
+    /// The existing external stage the connection's `load_method` names, which Snowflake `COPY`s covered files from.
+    pub stage: Option<Box<ExternalStage>>,
 }
 
 /// One table's write session through the caller's session: every batch goes into the staging table, as files SQLLoad writes in a folder of its own.
