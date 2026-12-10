@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.94.0](https://github.com/sqlstack-io/sqlload/compare/v0.93.0...v0.94.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* StoreKind::S3 and ConnectionConfig::S3 gain fields, and s3_builder, s3_keys and s3_key_source take a (profile, keys) pair.
+
+### Features
+
+* let an s3 connection sign in with its own keys ([#415](https://github.com/sqlstack-io/sqlload/issues/415)) ([ebc3958](https://github.com/sqlstack-io/sqlload/commit/ebc395899f603543924bc46e3176913b9b906673))
+
 ## [0.93.0](https://github.com/sqlstack-io/sqlload/compare/v0.92.1...v0.93.0) (2026-12-10)
 
 
