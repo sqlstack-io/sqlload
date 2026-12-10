@@ -336,7 +336,9 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
   integer capture digits only. A text capture takes the shortest match, so keep a literal between
   two captures.
 - A format matches `%Y` as four digits; `%y`, `%m`, `%d`, `%H`, `%M` and `%S` as two; `%%` as `%`;
-  and any other character as itself. A timestamp's format needs `%H` and `%M`.
+  and any other character except `/` and `}` as itself. Other directives fail `plan`. A format
+  needs `%Y` or `%y`, `%m` and `%d`, and a timestamp's also `%H` and `%M`. `%y` reads `00` to `69`
+  as 2000 to 2069 and `70` to `99` as 1970 to 1999.
 - A path that doesn't match fails `plan` unless `unmatched_paths = "skip"`. A value that doesn't
   convert always fails.
 - `constant_columns` types TOML values: a string as `text`, an integer `int`, a float `float`, a

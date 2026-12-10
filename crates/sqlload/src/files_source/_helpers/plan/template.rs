@@ -27,7 +27,7 @@ pub(crate) fn segment_pattern(
                 };
                 let (name, column_type, format) = capture(inside, destinations)?;
                 match &format {
-                    Some(format) => pattern.push_str(&format_pattern(&name, format)?),
+                    Some(format) => pattern.push_str(&format_pattern(&name, &column_type, format)?),
                     None => pattern.push_str(value_pattern(&column_type)),
                 }
                 captures.push((name, column_type, format));
@@ -65,28 +65,27 @@ fn capture(inside: &str, destinations: &[Warehouse]) -> Result<Capture, String> 
     }
     let parsed = parse_type(written, destinations).map_err(|error| format!("{name}: {error}"))?;
     if let Some(format) = &format {
-        format_problem(&parsed.column_type, format).map_or(Ok(()), |problem| {
+        format_problem(&parsed.column_type).map_or(Ok(()), |problem| {
             Err(format!("{name}: format {format:?} {problem}"))
         })?;
     }
     Ok((name.to_owned(), parsed.column_type, format))
 }
 
-/// Why `format` can't write a value of `column_type`: only a date or a timestamp without a zone has one, and a timestamp's names its hour and minute.
-fn format_problem(column_type: &ColumnType, format: &str) -> Option<String> {
+/// Why `format` can't write a value of `column_type`: only a date or a timestamp without a zone has one.
+fn format_problem(column_type: &ColumnType) -> Option<String> {
     match column_type {
-        ColumnType::Date => None,
-        ColumnType::TimestampNtz if format.contains("%H") && format.contains("%M") => None,
-        ColumnType::TimestampNtz => Some("must have %H and %M for a timestamp_ntz".to_owned()),
+        ColumnType::Date | ColumnType::TimestampNtz => None,
         other => Some(format!(
             "is for date and timestamp_ntz captures, not {other}"
         )),
     }
 }
 
-/// What a capture written in `format` matches: %Y four digits, %y, %m, %d, %H, %M and %S two, %% a percent sign, and anything else itself.
-fn format_pattern(name: &str, format: &str) -> Result<String, String> {
+/// What a capture written in `format` matches: %Y four digits, %y, %m, %d, %H, %M and %S two, %% a percent sign, and anything else itself. A date's format names its year, month and day, and a timestamp's also its hour and minute.
+fn format_pattern(name: &str, column_type: &ColumnType, format: &str) -> Result<String, String> {
     let mut pattern = String::from("(");
+    let mut directives: Vec<char> = Vec::new();
     let mut characters = format.chars();
     while let Some(character) = characters.next() {
         if character != '%' {
@@ -94,8 +93,14 @@ fn format_pattern(name: &str, format: &str) -> Result<String, String> {
             continue;
         }
         match characters.next() {
-            Some('Y') => pattern.push_str("[0-9]{4}"),
-            Some('y' | 'm' | 'd' | 'H' | 'M' | 'S') => pattern.push_str("[0-9]{2}"),
+            Some('Y') => {
+                directives.push('Y');
+                pattern.push_str("[0-9]{4}");
+            }
+            Some(directive @ ('y' | 'm' | 'd' | 'H' | 'M' | 'S')) => {
+                directives.push(directive);
+                pattern.push_str("[0-9]{2}");
+            }
             Some('%') => pattern.push('%'),
             other => {
                 return Err(format!(
@@ -104,6 +109,18 @@ fn format_pattern(name: &str, format: &str) -> Result<String, String> {
                 ));
             }
         }
+    }
+    let has = |directive: char| directives.contains(&directive);
+    let date = (has('Y') || has('y')) && has('m') && has('d');
+    if !date {
+        return Err(format!(
+            "{name}: format {format:?} must have %Y or %y, %m and %d"
+        ));
+    }
+    if *column_type == ColumnType::TimestampNtz && !(has('H') && has('M')) {
+        return Err(format!(
+            "{name}: format {format:?} must have %H and %M for a timestamp_ntz"
+        ));
     }
     pattern.push(')');
     Ok(pattern)

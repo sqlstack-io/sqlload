@@ -62,8 +62,14 @@ fn captured_values(
         .iter()
         .zip(groups.iter().skip(1))
         .map(|((name, column_type), group)| {
-            let raw = unescape_partition_value(group.map_or("", |group| group.as_str()));
-            let value = formatted(&raw, column_type, template.formats.get(name))
+            let captured = group.map_or("", |group| group.as_str());
+            let format = template.formats.get(name);
+            // A format matches digits and its own literals, so its value is never percent-encoded.
+            let raw = match format {
+                Some(_) => captured.to_owned(),
+                None => unescape_partition_value(captured),
+            };
+            let value = formatted(&raw, column_type, format)
                 .and_then(|written| normalised(&written, column_type))
                 .map_err(|reason| {
                 format!(

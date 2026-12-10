@@ -167,6 +167,30 @@ fn given_a_path_template_when_listing_keys_then_captures_become_typed_values() -
             expected_problem: "",
         },
         PathColumnsTestCase {
+            description: "a percent sign in a format stays literal before digits",
+            template: "{day:date:%Y%%%m%%%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "2026%11%08.csv",
+            expected_values: Some("day=2026-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a two-digit year up to 69 reads in this century",
+            template: "{day:date:%y%m%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "691108.csv",
+            expected_values: Some("day=2069-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a two-digit year from 70 reads in the last century",
+            template: "{day:date:%y%m%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "701108.csv",
+            expected_values: Some("day=1970-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
             description: "an ISO date doesn't match a format with underscores",
             template: "{day:date:%Y_%m_%d}/*.json",
             unmatched: UnmatchedPaths::Fail,
@@ -265,6 +289,16 @@ fn given_a_malformed_path_template_when_compiling_then_the_error_says_what_is_wr
             description: "a timestamp format without its hour and minute",
             template: "{at:timestamp_ntz:%Y_%m_%d}/*",
             expected_error: "at: format \"%Y_%m_%d\" must have %H and %M",
+        },
+        PathTemplateErrorTestCase {
+            description: "a date format without its day",
+            template: "{month:date:%Y%m}/*",
+            expected_error: "month: format \"%Y%m\" must have %Y or %y, %m and %d",
+        },
+        PathTemplateErrorTestCase {
+            description: "a literal %H is not an hour",
+            template: "{at:timestamp_ntz:%Y%m%d%%H%M}/*",
+            expected_error: "at: format \"%Y%m%d%%H%M\" must have %H and %M",
         },
         PathTemplateErrorTestCase {
             description: "a format directive SQLLoad doesn't read",
