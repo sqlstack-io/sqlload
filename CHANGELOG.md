@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.93.0](https://github.com/sqlstack-io/sqlload/compare/v0.92.1...v0.93.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* SessionConnection has a load_method field; set it to None to keep the old behaviour.
+
+### Features
+
+* let a caller's Snowflake session COPY files in place from an external stage ([#413](https://github.com/sqlstack-io/sqlload/issues/413)) ([1eca2ea](https://github.com/sqlstack-io/sqlload/commit/1eca2ea6479ce4f03f8c6179f428d78c6d5b3885))
+
 ## [0.92.1](https://github.com/sqlstack-io/sqlload/compare/v0.92.0...v0.92.1) (2026-12-07)
 
 
