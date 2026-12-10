@@ -115,6 +115,7 @@ fn run_folder(
             region,
             endpoint: None,
             profile: None,
+            keys: None,
         },
         prefix: format!("{}{run}/", location.prefix),
     })

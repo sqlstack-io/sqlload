@@ -104,6 +104,7 @@ fn given_move_to_when_resolved_as_path_is_then_a_folder_overlapping_path_is_refu
         region: None,
         endpoint: None,
         profile: None,
+        keys: None,
     };
     let test_cases = [
         MoveToTestCase {

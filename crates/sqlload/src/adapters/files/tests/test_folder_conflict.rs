@@ -67,6 +67,7 @@ fn given_configured_table_folders_when_checking_one_then_shared_and_nested_folde
                         region: None,
                         endpoint: None,
                         profile: None,
+                        keys: None,
                     },
                     prefix: "shop/orders/".to_owned(),
                 },

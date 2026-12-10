@@ -112,6 +112,7 @@ async fn lake_folder(live: &Live, prefix: &str) -> Result<OpenFolder, String> {
             region: Some(live.region.clone()),
             endpoint: None,
             profile: None,
+            keys: None,
         },
         prefix: prefix.to_owned(),
     })

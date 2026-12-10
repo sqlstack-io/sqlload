@@ -10,6 +10,8 @@ pub(crate) struct KeySourceTestCase {
     pub(crate) description: &'static str,
     /// The connection's `profile`.
     pub(crate) profile: Option<&'static str>,
+    /// The connection's own `access_key_id`, with the secret `connection-secret`.
+    pub(crate) access_key_id: Option<&'static str>,
     /// `AWS_SHARED_CREDENTIALS_FILE`, in the test's folder: `credentials` holds the profiles, `missing` doesn't exist.
     pub(crate) credentials_file: &'static str,
     /// The rest of the environment.

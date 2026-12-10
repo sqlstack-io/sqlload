@@ -153,14 +153,21 @@ In beta, as a target and a source. Needs `sqlload[motherduck]`; see
 | `region` | The bucket's region. |
 | `endpoint` | A custom S3-compatible endpoint. |
 | `profile` | The shared credentials file profile to take keys from. Default: `AWS_PROFILE`, else `default`. |
+| `access_key_id`, `secret_access_key` | The connection's own access key, such as `"${ENV:LAKE_KEY_ID}"` and `"${ENV:LAKE_SECRET}"`. Set both or neither, and not with `profile`. |
+| `session_token` | The session token of temporary keys, with `access_key_id` and `secret_access_key`. |
 
 SQLLoad takes the first credentials it finds:
 
-1. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `AWS_SESSION_TOKEN` (not `AWS_TOKEN`).
-2. The shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`),
+1. `access_key_id` and `secret_access_key`, with `session_token`.
+2. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `AWS_SESSION_TOKEN` (not `AWS_TOKEN`).
+3. The shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`),
    under the profile above.
-3. Web identity.
-4. The instance or container role.
+4. Web identity.
+5. The instance or container role.
+
+A connection's own keys apply to that connection only, so they suit keys kept in variables of
+their own that other AWS clients in the process shouldn't pick up. `sqlload debug` and errors
+never show `secret_access_key` or `session_token`.
 
 A profile named by `profile` or `AWS_PROFILE` must hold `aws_access_key_id` and
 `aws_secret_access_key`, or the connection fails. SSO, assumed roles and `credential_process` in

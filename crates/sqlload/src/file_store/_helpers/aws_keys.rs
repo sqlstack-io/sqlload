@@ -8,6 +8,8 @@ use crate::stage_api::models::AwsCredentials;
 /// Where an S3 client's keys come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum KeySource {
+    /// The connection's own `access_key_id` and `secret_access_key`, with its `session_token` when set.
+    Connection { keys: AwsCredentials },
     /// `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `AWS_SESSION_TOKEN` when set.
     Environment { keys: AwsCredentials },
     /// A profile of the shared credentials file.
@@ -24,6 +26,7 @@ impl KeySource {
     /// Where the keys come from, for `sqlload debug`; never the keys themselves.
     pub(crate) fn describe(&self) -> String {
         match self {
+            Self::Connection { .. } => "the connection's access_key_id".to_owned(),
             Self::Environment { .. } => "AWS_ACCESS_KEY_ID in the environment".to_owned(),
             Self::File { path, profile, .. } => format!("{path}, profile {profile}"),
             Self::Chain => "web identity or the instance or container role".to_owned(),
@@ -33,17 +36,22 @@ impl KeySource {
     /// The static keys chosen; `None` leaves the rest of the chain to the client.
     pub(crate) fn keys(self) -> Option<AwsCredentials> {
         match self {
-            Self::Environment { keys } | Self::File { keys, .. } => Some(keys),
+            Self::Connection { keys } | Self::Environment { keys } | Self::File { keys, .. } => {
+                Some(keys)
+            }
             Self::Chain => None,
         }
     }
 }
 
-/// Where keys for an S3 client come from, with `variable` reading the environment: the environment's keys; else the shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`) under `profile` (a connection's), else `AWS_PROFILE`, else `default`; else the rest of the chain. A profile that is named but cannot be read fails rather than falling through.
+/// Where keys for an S3 client come from, with `variable` reading the environment: the connection's own `keys`; else the environment's keys; else the shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`) under `profile` (a connection's), else `AWS_PROFILE`, else `default`; else the rest of the chain. A profile that is named but cannot be read fails rather than falling through.
 pub(crate) fn key_source(
-    profile: Option<&str>,
+    (profile, keys): (Option<&str>, Option<&AwsCredentials>),
     variable: &dyn Fn(&str) -> Option<String>,
 ) -> Result<KeySource, String> {
+    if let Some(keys) = keys {
+        return Ok(KeySource::Connection { keys: keys.clone() });
+    }
     if let (Some(key_id), Some(secret)) = (
         variable("AWS_ACCESS_KEY_ID"),
         variable("AWS_SECRET_ACCESS_KEY"),

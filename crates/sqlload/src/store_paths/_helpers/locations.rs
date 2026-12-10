@@ -23,6 +23,7 @@ pub(crate) fn url_location(path: &str) -> Result<Option<Location>, PathError> {
                 region: None,
                 endpoint: None,
                 profile: None,
+                keys: None,
             },
             prefix: folder(&[key])?,
         }));
