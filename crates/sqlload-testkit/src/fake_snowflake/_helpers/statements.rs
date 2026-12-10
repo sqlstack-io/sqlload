@@ -136,9 +136,13 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
                 json!(key),
                 json!("LOADED"),
                 json!((after - before).to_string()),
+                json!((after - before).to_string()),
             ]);
         }
-        return Ok(result(&["file", "status", "rows_loaded"], loaded));
+        return Ok(result(
+            &["file", "status", "rows_parsed", "rows_loaded"],
+            loaded,
+        ));
     }
     if let Some(table) = copy_history_table(&statement) {
         if guard.notifications {
@@ -182,7 +186,9 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
             json!({ "code": "002003", "message": "Schema 'RAW' does not exist or not authorized." }),
         ));
     }
-    if statement.starts_with("SHOW STAGES") {
+    if statement.starts_with("SHOW STAGES")
+        || statement.contains("FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))")
+    {
         let rows: Vec<Vec<Value>> = guard
             .stages
             .iter()

@@ -6,21 +6,27 @@ use sqlload::adapters::session::errors::SessionError;
 use sqlload::adapters::session::models::SessionConnection;
 use sqlload::adapters::session::types::{CallerConnection, CallerSession};
 use sqlload::column_types::models::Warehouse;
+use sqlload::file_store::main::open_folder::open_folder;
+use sqlload::file_store::main::write_file::write_file;
 use sqlload::loader::main::apply_project::apply_project;
 use sqlload::loader::main::connect_targets::connect_targets;
 use sqlload::loader::main::load_tables::load_tables;
 use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
-use sqlload::project::models::ProjectConfig;
+use sqlload::project::models::{LoadMethod, ProjectConfig};
+use sqlload::store_paths::models::{Location, StoreKind};
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 use sqlload_testkit::clickhouse::constants::{
     PASSWORD as CLICKHOUSE_PASSWORD, USER as CLICKHOUSE_USER,
 };
+use sqlload_testkit::fake_snowflake::models::FakeSnowflake;
 use sqlload_testkit::postgres::constants::{DATABASE, PASSWORD, USER};
 
+use crate::helpers::two_days;
 use crate::test_types::{
     ClickHouseCaller, ClickHouseCallerSession, PostgresCaller, PostgresCallerSession,
+    SnowflakeCaller, SnowflakeCallerSession,
 };
 
 impl CallerConnection for PostgresCaller {
@@ -169,6 +175,7 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
+            load_method: None,
             warehouse: Warehouse::Postgres,
             motherduck: false,
             database: None,
@@ -350,12 +357,125 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
+            load_method: None,
             warehouse: Warehouse::ClickHouse,
             motherduck: false,
             database: None,
             caller: Arc::new(ClickHouseCaller {
                 port: clickhouse_port,
             }),
+        },
+    )]);
+    parse_python_project(&text, &|_| None, (&[], sessions)).map_err(|error| error.to_string())
+}
+
+impl CallerConnection for SnowflakeCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| SessionError::new(error.to_string()))?;
+        Ok(Arc::new(SnowflakeCallerSession {
+            runtime: Some(runtime),
+            http: reqwest::Client::new(),
+            base_url: self.base_url.clone(),
+        }) as Arc<dyn CallerSession>)
+    }
+
+    fn describe(&self) -> String {
+        "LOADER on a fake Snowflake".to_owned()
+    }
+}
+
+impl CallerSession for SnowflakeCallerSession {
+    fn execute(&self, statement: &str) -> Result<(), SessionError> {
+        self.query_text(statement).map(|_| ())
+    }
+
+    fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| SessionError::new("the session is closed"))?;
+        let url = format!("{}/api/v2/statements", self.base_url);
+        let body = serde_json::json!({ "statement": query });
+        let (ok, reply) = runtime.block_on(async {
+            let response = self
+                .http
+                .post(url)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|error| SessionError::new(error.to_string()))?;
+            let ok = response.status().is_success();
+            let reply: serde_json::Value = response
+                .json()
+                .await
+                .map_err(|error| SessionError::new(error.to_string()))?;
+            Ok::<_, SessionError>((ok, reply))
+        })?;
+        ok.then_some(())
+            .ok_or_else(|| SessionError::new(reply["message"].to_string()))?;
+        Ok(reply["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                row.as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|value| value.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .collect())
+    }
+}
+
+impl Drop for SnowflakeCallerSession {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// A files project loading `src/` of the fake's bucket into `DB.RAW` through a caller's Snowflake session on `fake`, its connection's `load_method` set to `load_method` (none when empty).
+pub(crate) async fn snowflake_session_project(
+    fake: &FakeSnowflake,
+    load_method: &str,
+) -> Result<ProjectConfig, String> {
+    let base = fake.base_url.clone();
+    let source = open_folder(&Location {
+        store: StoreKind::S3 {
+            bucket: "fake-bucket".to_owned(),
+            region: Some("us-east-1".to_owned()),
+            endpoint: Some(base.clone()),
+            profile: None,
+            keys: None,
+        },
+        prefix: "src/".to_owned(),
+    })
+    .map_err(|error| error.to_string())?;
+    for (key, body) in two_days()? {
+        write_file(&source, &key, body)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    let text = format!(
+        "[connections.lake]\nkind = \"s3\"\nbucket = \"fake-bucket\"\nregion = \"us-east-1\"\nendpoint = \"{base}\"\n\n[targets.dev]\nconnection = \"caller\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\nwrite_strategy = \"append\"\n"
+    );
+    let load_method = (!load_method.is_empty())
+        .then(|| toml::from_str::<LoadMethod>(&load_method.replace("FAKE", &base)))
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            warehouse: Warehouse::Snowflake,
+            motherduck: false,
+            database: Some("DB".to_owned()),
+            caller: Arc::new(SnowflakeCaller { base_url: base }),
+            load_method: load_method.map(Box::new),
         },
     )]);
     parse_python_project(&text, &|_| None, (&[], sessions)).map_err(|error| error.to_string())

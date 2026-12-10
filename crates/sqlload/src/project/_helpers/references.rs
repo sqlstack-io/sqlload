@@ -25,6 +25,7 @@ use crate::sheets_source::main::a1_range::a1_range;
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 use crate::table_options::main::option_problems::option_problems;
+use sqlload_auth::auth::models::Secret;
 
 /// Problems with names one section uses to refer to another, and with how each table's options combine.
 pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
@@ -57,6 +58,7 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
                 "[connections.{name}] profile is empty; omit it to use AWS_PROFILE, else default"
             ));
         }
+        problems.extend(s3_key_problems(name, connection));
         if let ConnectionConfig::Http {
             auth,
             rate_limit,
@@ -92,6 +94,48 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
     }
     problems.extend(option_problems(project));
     problems
+}
+
+/// Why an `s3` connection's own keys cannot sign in: none may be empty (an unset variable's leftover); `access_key_id` and `secret_access_key` go together, `session_token` goes with them, and they replace `profile` rather than join it.
+fn s3_key_problems(name: &str, connection: &ConnectionConfig) -> Vec<String> {
+    let ConnectionConfig::S3 {
+        profile,
+        access_key_id,
+        secret_access_key,
+        session_token,
+        ..
+    } = connection
+    else {
+        return Vec::new();
+    };
+    let paired = access_key_id.is_some() && secret_access_key.is_some();
+    let place = format!("[connections.{name}]");
+    let empty = [
+        ("access_key_id", access_key_id.as_deref()),
+        (
+            "secret_access_key",
+            secret_access_key.as_ref().map(Secret::expose),
+        ),
+        ("session_token", session_token.as_ref().map(Secret::expose)),
+    ]
+    .into_iter()
+    .filter(|(_, value)| value.is_some_and(str::is_empty))
+    .map(|(key, _)| format!("{place} {key} is empty; check the variable it reads"));
+    [
+        (access_key_id.is_some() != secret_access_key.is_some()).then(|| format!(
+            "{place} access_key_id and secret_access_key go together: set both to sign in with them, or neither to use the environment's keys, a profile or the instance role"
+        )),
+        (session_token.is_some() && !paired).then(|| format!(
+            "{place} session_token goes with access_key_id and secret_access_key"
+        )),
+        (paired && profile.is_some()).then(|| format!(
+            "{place} sets both its own keys and profile; keep one"
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(empty)
+    .collect()
 }
 
 /// Why an `odbc` connection cannot connect: it needs exactly one of `connection_string` and `dsn`; `user` and `password` go with `dsn`; and `dsn` and `user` are written unbraced, as driver managers read them, so they cannot hold `;`, `{` or `}`.

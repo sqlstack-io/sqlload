@@ -251,6 +251,15 @@ pub enum ConnectionConfig {
         /// The shared credentials file's profile to take keys from.
         #[serde(default)]
         profile: Option<String>,
+        /// An access key's ID to sign in with, such as `${ENV:LAKE_KEY_ID}`, over the environment's keys, a profile and the rest of the chain; goes with `secret_access_key`.
+        #[serde(default)]
+        access_key_id: Option<String>,
+        /// That access key's secret, such as `${ENV:LAKE_SECRET}`.
+        #[serde(default)]
+        secret_access_key: Option<sqlload_auth::auth::models::Secret>,
+        /// The session token of temporary keys, with `access_key_id` and `secret_access_key`.
+        #[serde(default)]
+        session_token: Option<sqlload_auth::auth::models::Secret>,
     },
     /// A Google Cloud Storage bucket that files sources read from; credentials come from `service_account_key`, else Google's application default credentials (`GOOGLE_APPLICATION_CREDENTIALS`, the gcloud user's, or the instance's service account).
     Gcs {

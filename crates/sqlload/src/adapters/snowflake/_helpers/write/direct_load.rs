@@ -391,7 +391,7 @@ pub(in crate::adapters) fn staged_as_text(columns: &[DesiredColumn]) -> Vec<Desi
 }
 
 /// What each of `columns` is filled with by a direct `COPY`: the files' columns (cut to microseconds where the `live` column holds fewer digits), then this load's metadata as literals, and NULL for a live column the files lack.
-fn filled_columns(
+pub(in crate::adapters) fn filled_columns(
     spec: &TableSpec,
     (read, live): (&FilesRead, Option<&[LiveColumn]>),
     columns: &[DesiredColumn],

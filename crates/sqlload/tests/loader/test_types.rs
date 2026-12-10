@@ -1825,3 +1825,34 @@ pub(crate) struct CommittedReloadTestCase {
     /// Each total the callback hears, in order: on the first load, then on the `--reload`.
     pub(crate) expected_totals: [&'static [u64]; 2],
 }
+
+/// A caller's Snowflake connection that sends every statement to the fake Snowflake at `base_url`.
+#[derive(Debug)]
+pub(crate) struct SnowflakeCaller {
+    pub(crate) base_url: String,
+}
+
+/// One session of a [`SnowflakeCaller`]: its HTTP client, and the runtime that drives it.
+#[derive(Debug)]
+pub(crate) struct SnowflakeCallerSession {
+    /// Taken when the session drops, which may happen on an async worker, where a runtime only shuts down in the background.
+    pub(crate) runtime: Option<tokio::runtime::Runtime>,
+    pub(crate) http: reqwest::Client,
+    pub(crate) base_url: String,
+}
+
+pub(crate) struct SnowflakeSessionTestCase {
+    pub(crate) description: &'static str,
+    /// The caller's connection's `load_method`, `FAKE` standing for the fake's URL.
+    pub(crate) load_method: &'static str,
+    /// The stages that exist, by name, each on `s3://fake-bucket/`.
+    pub(crate) stages: &'static [&'static str],
+    pub(crate) expected_plan: &'static [&'static str],
+    /// Statements the fake must and must not have received.
+    pub(crate) expected_sent: &'static [&'static str],
+    pub(crate) expected_unsent: &'static [&'static str],
+    /// What the run's error contains.
+    pub(crate) expected_error: &'static str,
+    /// Whether every table loads, with no error.
+    pub(crate) expected_loads: bool,
+}

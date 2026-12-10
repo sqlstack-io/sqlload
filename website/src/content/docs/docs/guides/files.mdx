@@ -121,9 +121,9 @@ write_strategy = "delete_insert"
 cursor_column = "dt"
 ```
 
-SQLLoad finds AWS credentials in the environment, the shared credentials file, web identity, or
-the instance or container role. See the [`s3` connection](/docs/configuration/#s3) for `profile`
-and custom endpoints.
+SQLLoad finds AWS credentials in the connection's own `access_key_id` and `secret_access_key`, the
+environment, the shared credentials file, web identity, or the instance or container role. See the
+[`s3` connection](/docs/configuration/#s3) for keys, `profile` and custom endpoints.
 
 ## Load files from Google Cloud Storage
 

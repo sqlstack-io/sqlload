@@ -7,6 +7,8 @@ use crate::file_store::main::s3_key_source::s3_key_source;
 use crate::http_source::main::http_credential_source::http_credential_source;
 use crate::loader::main::_check_source::check_source;
 use crate::project::models::{ConnectionConfig, ProjectConfig};
+use crate::store_paths::main::connection_store::connection_store;
+use crate::store_paths::models::StoreKind;
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::main::environment_credentials::environment_credentials;
 
@@ -70,7 +72,12 @@ fn connection_lines(project: &ProjectConfig) -> (Vec<String>, bool) {
     for (name, connection) in &project.connections {
         let found = match connection {
             ConnectionConfig::S3 { profile, .. } => {
-                s3_key_source(profile.as_deref()).map(|source| format!("S3 keys from {source}"))
+                let keys = connection_store(connection).and_then(|store| match store {
+                    StoreKind::S3 { keys, .. } => keys,
+                    _ => None,
+                });
+                s3_key_source((profile.as_deref(), keys.as_deref()))
+                    .map(|source| format!("S3 keys from {source}"))
             }
             ConnectionConfig::Gcs {
                 service_account_key,

@@ -20,6 +20,7 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::route::check_reach::check_reach;
 use crate::adapters::dispatch::main::route::choose_stage::choose_stage;
 use crate::adapters::dispatch::main::route::direct_blocked::direct_blocked;
+use crate::adapters::dispatch::main::route::hash_refused::hash_refused;
 use crate::adapters::dispatch::main::route::route_warning::route_warning;
 use crate::adapters::dispatch::main::route::stage_misses::stage_misses;
 use crate::adapters::dispatch::main::route::unload_blocked::unload_blocked;
@@ -1202,7 +1203,8 @@ pub(crate) async fn table_route(
     destination: &Destination,
 ) -> Result<Route, String> {
     let mut reader = reader_offer(spec, read, stage);
-    let refused = unload_refused(destination, &reader.unload_to);
+    let refused =
+        unload_refused(destination, &reader.unload_to).or_else(|| hash_refused(destination, spec));
     reader.direct_blocked = reader.direct_blocked.or(refused);
     let in_place = reader.needs_loader.is_none() && reader.direct_blocked.is_none();
     if in_place {

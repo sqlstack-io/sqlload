@@ -87,6 +87,7 @@ fn given_aws_variables_when_duckdb_reads_s3_itself_then_an_empty_one_counts_as_u
         region: None,
         endpoint: None,
         profile: None,
+        keys: None,
     };
     for test_case in test_cases {
         let variable = |name: &str| {

@@ -7,6 +7,7 @@ pub(crate) fn bucket(name: &str) -> Option<StoreKind> {
         region: Some("eu-west-2".to_owned()),
         endpoint: None,
         profile: None,
+        keys: None,
     })
 }
 

@@ -51,6 +51,7 @@ pub(crate) fn bucket() -> StoreKind {
         region: Some("eu-west-2".to_owned()),
         endpoint: None,
         profile: None,
+        keys: None,
     }
 }
 
@@ -134,6 +135,7 @@ pub(crate) fn bucket_elsewhere() -> StoreKind {
         region: Some("us-east-1".to_owned()),
         endpoint: Some("http://127.0.0.1:9000".to_owned()),
         profile: None,
+        keys: None,
     }
 }
 

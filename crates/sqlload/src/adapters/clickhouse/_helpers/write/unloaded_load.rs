@@ -28,6 +28,7 @@ impl ClickHouseWriter {
             region,
             endpoint,
             profile,
+            keys,
         } = &files.folder.store
         else {
             return Err(LoaderError::Invalid(format!(
@@ -39,7 +40,8 @@ impl ClickHouseWriter {
             return Ok(DirectLoaded::Staged(0));
         }
         self.settle_rows().await?;
-        let (region, endpoint, credentials) = s3_reads(bucket, (region, endpoint, profile)).await?;
+        let (region, endpoint, credentials) =
+            s3_reads(bucket, (region, endpoint), (profile, keys)).await?;
         let parameters = credential_parameters(credentials.as_ref());
         let target = &batch.target;
         let (into, columns) = match (target.staging, target.builds) {

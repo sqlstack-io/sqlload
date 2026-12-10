@@ -2,6 +2,7 @@
 
 use crate::project::models::ConnectionConfig;
 use crate::ssh_tunnel::models::SshTunnel;
+use crate::stage_api::models::AwsCredentials;
 use crate::store_paths::models::{HmacKey, StoreKind};
 
 /// The store `connection` holds files in: an `s3` or `gcs` bucket, a `filesystem` root, or an `sftp` server below the login folder; `None` for a connection to anything else.
@@ -12,11 +13,24 @@ pub fn connection_store(connection: &ConnectionConfig) -> Option<StoreKind> {
             region,
             endpoint,
             profile,
+            access_key_id,
+            secret_access_key,
+            session_token,
         } => StoreKind::S3 {
             bucket: bucket.clone(),
             region: region.clone(),
             endpoint: endpoint.clone(),
             profile: profile.clone(),
+            keys: access_key_id
+                .clone()
+                .zip(secret_access_key.clone())
+                .map(|(key_id, secret)| {
+                    Box::new(AwsCredentials {
+                        key_id,
+                        secret,
+                        session_token: session_token.clone(),
+                    })
+                }),
         },
         ConnectionConfig::Gcs {
             bucket,

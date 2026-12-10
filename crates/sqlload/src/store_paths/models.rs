@@ -8,6 +8,8 @@ pub enum StoreKind {
         endpoint: Option<String>,
         /// The shared credentials file's profile to take keys from, over `AWS_PROFILE`.
         profile: Option<String>,
+        /// The connection's own keys, over the environment's, a profile's and the rest of the chain.
+        keys: Option<Box<crate::stage_api::models::AwsCredentials>>,
     },
     /// A Google Cloud Storage bucket, read with `service_account_key`, else Google's application default credentials.
     Gcs {
