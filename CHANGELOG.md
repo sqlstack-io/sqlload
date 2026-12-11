@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.95.0](https://github.com/sqlstack-io/sqlload/compare/v0.94.0...v0.95.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* sqlload::auth, sqlload::google_identity, sqlload::http, sqlload::time_text::main::now_ms and sqlload::config::models::{SnowflakeConfig, AuthConfig} are gone; import them from the sqlload-auth crate instead (now_ms is sqlload_auth::clock::main::now_ms, and the two settings types are in sqlload_auth::auth::models).
+
+### Features
+
+* read path dates and times written in a format ([#417](https://github.com/sqlstack-io/sqlload/issues/417)) ([cc566e4](https://github.com/sqlstack-io/sqlload/commit/cc566e47c80c9ee6c7f1dd2d1daf22176fc1c77b))
+
+
+### Refactoring
+
+* move sign-in into a sqlload-auth crate ([#412](https://github.com/sqlstack-io/sqlload/issues/412)) ([ed235aa](https://github.com/sqlstack-io/sqlload/commit/ed235aad0cfd26b8c8d73207d435f3b23f6919df))
+
 ## [0.94.0](https://github.com/sqlstack-io/sqlload/compare/v0.93.0...v0.94.0) (2026-12-10)
 
 
