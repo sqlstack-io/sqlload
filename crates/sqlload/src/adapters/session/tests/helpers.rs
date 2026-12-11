@@ -918,6 +918,19 @@ pub(crate) fn database_route_project(_folder: &Path, source: &Path) -> String {
 
 /// A project loading the Parquet files in `folder`'s `orders/` through the caller's session.
 pub(crate) fn files_route_project(folder: &Path, _source: &Path) -> String {
+    files_project(folder, "")
+}
+
+/// [`files_route_project`] with `name` masked with hmac, which SQLLoad reads the files for on any destination.
+pub(crate) fn masked_files_route_project(folder: &Path, _source: &Path) -> String {
+    files_project(
+        folder,
+        "mask_key = \"key\"\n\n[sources.orders.tables.orders]\ndescription = \"orders\"\nmask = { name = \"hmac\" }\n",
+    )
+}
+
+/// A project loading the Parquet files in `folder`'s `orders/` through the caller's session, with `settings` on the source.
+fn files_project(folder: &Path, settings: &str) -> String {
     format!(
         "default_target = \"dev\"
 
@@ -935,7 +948,7 @@ description = \"orders\"
 connection = \"lake\"
 path = \"orders/\"
 write_strategy = \"replace\"
-",
+{settings}",
         root = folder.display().to_string()
     )
 }

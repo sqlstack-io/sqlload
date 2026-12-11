@@ -5,10 +5,10 @@ use crate::adapters::session::_helpers::unsupported_reason::unsupported_reason;
 use crate::routing::constants::SESSION_READS_BECAUSE;
 use crate::routing::models::Route;
 
-/// `route`, with the reason `UNSUPPORTED_ROUTES` declares when `destination` is a caller's session that reads a files table through SQLLoad.
-pub fn explained_route(destination: &Destination, reads_files: bool, route: Route) -> Route {
+/// `route`, with the reason `UNSUPPORTED_ROUTES` declares when `destination` is a caller's session that reads through SQLLoad a files table SQLLoad's own connection could leave in place (`in_place_files`).
+pub fn explained_route(destination: &Destination, in_place_files: bool, route: Route) -> Route {
     match destination {
-        Destination::Session(session) if reads_files && !route.is_direct() => {
+        Destination::Session(session) if in_place_files && !route.is_direct() => {
             match unsupported_reason(session) {
                 Some(reason) => Route {
                     reason: format!("{SESSION_READS_BECAUSE} {reason}"),

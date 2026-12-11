@@ -1215,7 +1215,7 @@ pub(crate) async fn table_route(
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
-    .map(|route| explained_route(destination, spec.files.is_some(), route))
+    .map(|route| explained_route(destination, spec.files.is_some() && in_place, route))
     .map_err(|error| error.to_string())
 }
 

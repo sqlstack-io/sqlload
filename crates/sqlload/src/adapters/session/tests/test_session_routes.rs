@@ -3,7 +3,8 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::session::constants::UNSUPPORTED_ROUTES;
 use crate::adapters::session::tests::helpers::{
     autocommit_refusal, caller_parse_problem, database_route_project, delete_insert_mode,
-    files_route_project, planned_lines, reference_checks, replace_mode, run_sql, written_batch,
+    files_route_project, masked_files_route_project, planned_lines, reference_checks, replace_mode,
+    run_sql, written_batch,
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
@@ -295,6 +296,11 @@ fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_sa
             description: "local Parquet DuckDB would read itself shows the declared reason",
             project: files_route_project,
             expected_reason: true,
+        },
+        SessionReasonTestCase {
+            description: "hmac-masked Parquet SQLLoad reads on any destination keeps its own reason",
+            project: masked_files_route_project,
+            expected_reason: false,
         },
         SessionReasonTestCase {
             description: "a database source DuckDB never reads in place shows none",

@@ -12,7 +12,10 @@ fn given_the_connection_and_target_types_when_exporting_their_schema_then_the_co
  {
     let generated = format!("{:#}\n", config_schema());
     let committed = std::fs::read_to_string(SCHEMA_FILE).unwrap_or_default();
-    std::fs::write(SCHEMA_FILE, &generated).expect("the schema file is writable");
+    (committed != generated).then(|| {
+        std::fs::write(SCHEMA_FILE, &generated)
+            .expect("config.schema.json is out of date and could not be rewritten")
+    });
     let test_cases = [ConfigSchemaTestCase {
         description: "config.schema.json was out of date and is now rewritten; commit it",
         text: "",
