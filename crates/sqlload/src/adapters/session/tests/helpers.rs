@@ -566,9 +566,7 @@ pub(crate) fn delete_insert_mode() -> WriteMode {
     }
 }
 
-/// One case for each route SQLLoad's own connections take, on every warehouse: each
-/// `Warehouse`, and each `LoadMethod` and `MotherDuckLoadMethod` variant, is listed by an
-/// exhaustive match, so a new one fails to compile here until it has a case.
+/// One case for each route SQLLoad's own connections take, on every warehouse: each `Warehouse`, and each `LoadMethod` and `MotherDuckLoadMethod` variant, is listed by an exhaustive match, so a new one fails to compile here until it has a case.
 pub(crate) fn parity_cases() -> Result<Vec<SessionParityTestCase>, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -639,8 +637,7 @@ fn warehouse_kind(warehouse: Warehouse) -> &'static str {
     .kind()
 }
 
-/// A route's name, its capability on SQLLoad's own connection, and the session's settings for
-/// it (its `load_method` and whether it is MotherDuck's), or why a session cannot be given them.
+/// A route's name, its capability on SQLLoad's own connection, and the session's settings for it (its `load_method` and whether it is MotherDuck's), or why a session cannot be given them.
 type Route = (
     String,
     Capability,
@@ -914,11 +911,13 @@ pub(crate) fn planned_lines(project: &str, target: &Path) -> Result<Vec<String>,
     })
 }
 
-/// A project loading the Parquet files in `folder`'s `orders/` through the caller's session, or, with `files` false, `source`'s `main.orders`.
-pub(crate) fn route_project(folder: &Path, source: &Path, files: bool) -> String {
-    if !files {
-        return orders_project(source, "");
-    }
+/// A project loading `source`'s `main.orders` through the caller's session.
+pub(crate) fn database_route_project(_folder: &Path, source: &Path) -> String {
+    orders_project(source, "")
+}
+
+/// A project loading the Parquet files in `folder`'s `orders/` through the caller's session.
+pub(crate) fn files_route_project(folder: &Path, _source: &Path) -> String {
     format!(
         "default_target = \"dev\"
 

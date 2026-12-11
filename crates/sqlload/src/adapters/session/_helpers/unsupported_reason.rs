@@ -7,7 +7,7 @@ use crate::adapters::session::models::SessionDestination;
 use crate::column_types::models::Warehouse;
 
 /// The reason `UNSUPPORTED_ROUTES` declares for the route `destination` takes, or `None` when it takes the route SQLLoad's own connection would.
-pub fn unsupported_reason(destination: &SessionDestination) -> Option<&'static str> {
+pub(crate) fn unsupported_reason(destination: &SessionDestination) -> Option<&'static str> {
     let connection = &destination.connection;
     let route = match (connection.warehouse, connection.motherduck) {
         (Warehouse::Snowflake, _) => destination.stage.as_ref().map(|_| SNOWFLAKE_STAGE_ROUTE)?,

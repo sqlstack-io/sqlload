@@ -14,9 +14,7 @@ pub const SNOWFLAKE_STAGE_ROUTE: &str = "load_method external_stage name";
 /// The session stages every batch itself and takes only an existing external stage.
 const SESSION_STAGES_ITSELF: &str = "a caller's session stages every batch through the user stage @~ itself and takes no load_method but an existing external stage";
 
-/// Every route SQLLoad's own connection to a warehouse takes that a caller's session on that
-/// warehouse does not, with why. The session parity test fails when a route differs and is not
-/// listed here, and when a listed one no longer differs, so the list only shrinks.
+/// Every route SQLLoad's own connection to a warehouse takes that a caller's session on that warehouse does not, with why. The session parity test fails when a route differs and is not listed here, and when a listed one no longer differs, so the list only shrinks.
 pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     UnsupportedRoute {
         warehouse: "snowflake",

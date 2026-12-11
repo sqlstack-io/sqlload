@@ -2,8 +2,8 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::session::constants::UNSUPPORTED_ROUTES;
 use crate::adapters::session::tests::helpers::{
-    autocommit_refusal, caller_parse_problem, delete_insert_mode, planned_lines, reference_checks,
-    replace_mode, route_project, run_sql, written_batch,
+    autocommit_refusal, caller_parse_problem, database_route_project, delete_insert_mode,
+    files_route_project, planned_lines, reference_checks, replace_mode, run_sql, written_batch,
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
@@ -293,12 +293,12 @@ fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_sa
     let test_cases = [
         SessionReasonTestCase {
             description: "local Parquet DuckDB would read itself shows the declared reason",
-            files: true,
+            project: files_route_project,
             expected_reason: true,
         },
         SessionReasonTestCase {
             description: "a database source DuckDB never reads in place shows none",
-            files: false,
+            project: database_route_project,
             expected_reason: false,
         },
     ];
@@ -321,7 +321,7 @@ fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_sa
         )
         .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let lines = planned_lines(
-            &route_project(folder.path(), &source, test_case.files),
+            &(test_case.project)(folder.path(), &source),
             &folder.path().join("target.duckdb"),
         )
         .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));

@@ -7,4 +7,4 @@ pub(in crate::adapters) mod _query_rows;
 pub(in crate::adapters) mod _run_statements;
 pub(in crate::adapters) mod _session_stage_route;
 pub(in crate::adapters) mod _table_session;
-pub mod unsupported_reason;
+pub mod explained_route;

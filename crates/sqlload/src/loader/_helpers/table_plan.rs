@@ -33,7 +33,7 @@ use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
 use crate::adapters::files::models::{OutputCheck, PartitionBy, TablePath};
-use crate::adapters::session::main::unsupported_reason::unsupported_reason;
+use crate::adapters::session::main::explained_route::explained_route;
 use crate::adapters::snowflake::models::StageRoute;
 use crate::batch_plan::main::file_groups::file_groups;
 use crate::batch_plan::main::ignored_batch::ignored_batch;
@@ -97,15 +97,13 @@ use crate::project::models::WriteStrategy;
 use crate::project::models::{FilesFormat, OutputEncoding};
 use crate::project::models::{NullCursor, OnDuplicateKeys, OnOverlappingFiles};
 use crate::publish_checks::main::check_column_problems::check_column_problems;
-use crate::routing::constants::SESSION_READS_BECAUSE;
 use crate::routing::main::plan_route::plan_route;
 use crate::routing::models::FileFormat;
 use crate::routing::models::FileSet;
 use crate::routing::models::ReaderOffer;
-use crate::routing::models::Route;
-use crate::routing::models::RouteOverrides;
 use crate::routing::models::Step;
 use crate::routing::models::Store;
+use crate::routing::models::{Route, RouteOverrides};
 use crate::row_batches::models::Unnest;
 use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_COLUMN};
 use crate::schema_plan::main::metadata_columns::metadata_columns;
@@ -1212,25 +1210,13 @@ pub(crate) async fn table_route(
     if in_place {
         check_reach(destination, (spec.files.as_ref(), &reader.unload_to), read).await?;
     }
-    let mut route = plan_route(
+    plan_route(
         &reader,
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
-    .map_err(|error| error.to_string())?;
-    // A files table a caller's session reads through SQLLoad, where SQLLoad's own connection
-    // could have the warehouse read it in place, says why.
-    if let Destination::Session(session) = destination
-        && spec.files.is_some()
-        && route
-            .steps
-            .iter()
-            .any(|step| matches!(step, Step::FileReader(_)))
-        && let Some(reason) = unsupported_reason(session)
-    {
-        route.reason = format!("{SESSION_READS_BECAUSE} {reason}");
-    }
-    Ok(route)
+    .map(|route| explained_route(destination, spec.files.is_some(), route))
+    .map_err(|error| error.to_string())
 }
 
 /// What decides one table's read window.

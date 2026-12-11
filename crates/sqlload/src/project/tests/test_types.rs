@@ -55,3 +55,10 @@ pub(crate) struct MotherDuckStageTestCase {
     /// Text the error message must contain; empty when there is none.
     pub(crate) expected_error: &'static str,
 }
+
+/// One check of the exported schema: text it must or must not contain.
+pub(crate) struct ConfigSchemaTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) text: &'static str,
+    pub(crate) expected_present: bool,
+}
