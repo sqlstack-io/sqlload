@@ -144,3 +144,10 @@ pub(crate) struct SessionParityTestCase {
     pub(crate) session: Result<Capability, String>,
     pub(crate) expected_reason: Option<&'static str>,
 }
+
+/// A load planned through a caller's DuckDB session, and whether `plan` says why SQLLoad reads its files.
+pub(crate) struct SessionReasonTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) files: bool,
+    pub(crate) expected_reason: bool,
+}

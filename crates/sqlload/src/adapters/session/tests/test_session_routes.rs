@@ -1,12 +1,13 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::session::constants::UNSUPPORTED_ROUTES;
 use crate::adapters::session::tests::helpers::{
-    autocommit_refusal, caller_parse_problem, delete_insert_mode, reference_checks, replace_mode,
-    written_batch,
+    autocommit_refusal, caller_parse_problem, delete_insert_mode, planned_lines, reference_checks,
+    replace_mode, route_project, run_sql, written_batch,
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
-    ReferenceCheckTestCase, SessionRouteTestCase,
+    ReferenceCheckTestCase, SessionReasonTestCase, SessionRouteTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -282,6 +283,52 @@ fn given_a_foreign_key_referencing_a_postgres_table_when_a_write_through_a_calle
             found(&problems, test_case.expected_problem)
                 && found(&warnings, test_case.expected_warning),
             "{}: {problems:?} {warnings:?}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_says_why() {
+    let test_cases = [
+        SessionReasonTestCase {
+            description: "local Parquet DuckDB would read itself shows the declared reason",
+            files: true,
+            expected_reason: true,
+        },
+        SessionReasonTestCase {
+            description: "a database source DuckDB never reads in place shows none",
+            files: false,
+            expected_reason: false,
+        },
+    ];
+    let reason = UNSUPPORTED_ROUTES
+        .iter()
+        .find(|declared| declared.warehouse == "duckdb")
+        .map_or("", |declared| declared.reason);
+    for test_case in test_cases {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let source = folder.path().join("shop.duckdb");
+        std::fs::create_dir(folder.path().join("orders"))
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let parquet = folder.path().join("orders/orders.parquet");
+        run_sql(
+            &source,
+            &format!(
+                "CREATE TABLE orders AS SELECT 1 AS id, 'a' AS name; COPY orders TO '{}' (FORMAT parquet);",
+                parquet.display()
+            ),
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let lines = planned_lines(
+            &route_project(folder.path(), &source, test_case.files),
+            &folder.path().join("target.duckdb"),
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            lines.iter().any(|line| line.contains(reason)),
+            test_case.expected_reason,
+            "{}: {lines:#?}",
             test_case.description
         );
     }

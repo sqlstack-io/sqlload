@@ -2,6 +2,15 @@
 
 use crate::adapters::session::models::UnsupportedRoute;
 
+/// The route a session on DuckDB, BigQuery or ClickHouse takes for every table, as `UNSUPPORTED_ROUTES` names it.
+pub const DEFAULT_ROUTE: &str = "default";
+/// The route a MotherDuck session takes, sending rows from this machine.
+pub const MOTHERDUCK_ROUTE: &str = "load_method local";
+/// The route a Databricks session takes in place of the staging volume and external locations.
+pub const DATABRICKS_ROUTE: &str = "volume and external locations";
+/// The route a Snowflake session takes with an existing external stage.
+pub const SNOWFLAKE_STAGE_ROUTE: &str = "load_method external_stage name";
+
 /// The session stages every batch itself and takes only an existing external stage.
 const SESSION_STAGES_ITSELF: &str = "a caller's session stages every batch through the user stage @~ itself and takes no load_method but an existing external stage";
 
@@ -16,7 +25,7 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     },
     UnsupportedRoute {
         warehouse: "snowflake",
-        route: "load_method external_stage name",
+        route: SNOWFLAKE_STAGE_ROUTE,
         reason: "a caller's session COPYs the files the stage covers, but reads uncovered files itself instead of refusing them, offers no copy_to_internal_stage, and stages other sources' Parquet in @~ instead of the stage",
     },
     UnsupportedRoute {
@@ -46,12 +55,12 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     },
     UnsupportedRoute {
         warehouse: "duckdb",
-        route: "default",
+        route: DEFAULT_ROUTE,
         reason: "a caller's session reads no files in place: SQLLoad reads s3://, gs:// and local Parquet itself and sends the rows",
     },
     UnsupportedRoute {
         warehouse: "motherduck",
-        route: "load_method local",
+        route: MOTHERDUCK_ROUTE,
         reason: "a caller's session reads no files in place: SQLLoad reads s3:// and gs:// Parquet itself, and sends rows as local Parquet the caller inserts",
     },
     UnsupportedRoute {
@@ -66,17 +75,17 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     },
     UnsupportedRoute {
         warehouse: "databricks",
-        route: "volume and external locations",
+        route: DATABRICKS_ROUTE,
         reason: "a caller's session has no staging volume or external locations: SQLLoad reads the files itself and the caller loads its Parquet",
     },
     UnsupportedRoute {
         warehouse: "bigquery",
-        route: "default",
+        route: DEFAULT_ROUTE,
         reason: "a caller's session reads no gs:// Parquet in place: SQLLoad reads it itself and the caller loads its Parquet",
     },
     UnsupportedRoute {
         warehouse: "clickhouse",
-        route: "default",
+        route: DEFAULT_ROUTE,
         reason: "a caller's session reads no s3:// Parquet with s3(): SQLLoad reads it itself and the caller loads its Parquet",
     },
 ];

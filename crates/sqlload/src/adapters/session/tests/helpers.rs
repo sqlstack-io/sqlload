@@ -13,7 +13,9 @@ use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::PostgresDestination;
-use crate::adapters::session::constants::UNSUPPORTED_ROUTES;
+use crate::adapters::session::constants::{
+    DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SNOWFLAKE_STAGE_ROUTE, UNSUPPORTED_ROUTES,
+};
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::main::_open_writer::open_writer;
@@ -33,6 +35,7 @@ use crate::loader::main::apply_project::apply_project;
 use crate::loader::main::connect_targets::connect_targets;
 use crate::loader::main::load_tables::load_tables;
 use crate::loader::main::plan_project::plan_project;
+use crate::loader::main::render_plan::render_plan;
 use crate::loader::models::{LoadRun, PlanOptions};
 use crate::project::main::parse_project::parse_project;
 use crate::project::main::parse_python_project::parse_python_project;
@@ -646,7 +649,13 @@ type Route = (
 
 /// Each route SQLLoad's own connection to `warehouse` takes.
 fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
-    let default = |own: WriterAccepts| ("default".to_owned(), capability(&own), Ok((None, false)));
+    let default = |own: WriterAccepts| {
+        (
+            DEFAULT_ROUTE.to_owned(),
+            capability(&own),
+            Ok((None, false)),
+        )
+    };
     Ok(match warehouse {
         Warehouse::Snowflake => every_load_method()
             .into_iter()
@@ -681,7 +690,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             for method in every_motherduck_load_method() {
                 routes.push(match method {
                     MotherDuckLoadMethod::Local {} => (
-                        "motherduck load_method local".to_owned(),
+                        format!("motherduck {MOTHERDUCK_ROUTE}"),
                         own.clone(),
                         Ok((None, true)),
                     ),
@@ -719,7 +728,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 ]))),
             };
             vec![(
-                "volume and external locations".to_owned(),
+                DATABRICKS_ROUTE.to_owned(),
                 capability(&writer_accepts(
                     &Destination::Databricks(Box::new(databricks)),
                     None,
@@ -802,7 +811,7 @@ fn every_load_method() -> Vec<(&'static str, LoadMethod)> {
             external(Some("LAKE"), None),
         ),
         (
-            "external_stage name",
+            SNOWFLAKE_STAGE_ROUTE.trim_start_matches("load_method "),
             external(None, Some("RAW.PUBLIC.LAKE")),
         ),
         ("internal_user_stage", LoadMethod::InternalUserStage {}),
@@ -881,4 +890,53 @@ fn capability(accepts: &WriterAccepts) -> Capability {
         copies_files_to: accepts.copies_files_to.clone(),
         must_pull: accepts.must_pull.as_ref().map(|(store, _)| store.clone()),
     }
+}
+
+/// `render_plan`'s lines for `project`, planned through a caller's DuckDB session on the database at `target`.
+pub(crate) fn planned_lines(project: &str, target: &Path) -> Result<Vec<String>, String> {
+    let connection = duckdb::Connection::open(target).map_err(|error| error.to_string())?;
+    let caller = Arc::new(DuckDbCaller {
+        connection: Mutex::new(connection),
+        calls: Calls::default(),
+        fail_on: None,
+    });
+    let parsed = session_project(project, (Warehouse::DuckDb, caller))?;
+    on_load_stack(move || {
+        runtime()?.block_on(async {
+            let destinations = connect_targets(&parsed)
+                .await
+                .map_err(|error| error.to_string())?;
+            let plan = plan_project(&parsed, &destinations, &PlanOptions::default())
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(render_plan(&plan, true).0)
+        })
+    })
+}
+
+/// A project loading the Parquet files in `folder`'s `orders/` through the caller's session, or, with `files` false, `source`'s `main.orders`.
+pub(crate) fn route_project(folder: &Path, source: &Path, files: bool) -> String {
+    if !files {
+        return orders_project(source, "");
+    }
+    format!(
+        "default_target = \"dev\"
+
+[connections.lake]
+kind = \"filesystem\"
+root = {root:?}
+
+[targets.dev]
+connection = \"caller\"
+loader_schema = \"raw\"
+
+[sources.orders]
+kind = \"files\"
+description = \"orders\"
+connection = \"lake\"
+path = \"orders/\"
+write_strategy = \"replace\"
+",
+        root = folder.display().to_string()
+    )
 }

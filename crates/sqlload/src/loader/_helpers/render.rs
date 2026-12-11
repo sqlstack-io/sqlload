@@ -44,7 +44,7 @@ use crate::number_text::main::thousands::thousands;
 use crate::project::models::BatchStep;
 use crate::project::models::MaskMethod;
 use crate::project::models::{FilesFormat, OutputCompression};
-use crate::routing::constants::LOADER_READS_BECAUSE;
+use crate::routing::constants::{LOADER_READS_BECAUSE, SESSION_READS_BECAUSE};
 use crate::routing::models::{FileFormat, Route, Step, Store};
 use crate::row_batches::main::flatten_lines::flatten_lines;
 use crate::row_batches::models::Unnest;
@@ -683,6 +683,10 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
         || spec.warehouse_source.is_some();
     let archived = archived_reason(spec, table.files.as_ref()).filter(|_| !staged_why);
     let why_shown = staged_why
+        || table
+            .route
+            .as_ref()
+            .is_some_and(|route| route.reason.starts_with(SESSION_READS_BECAUSE))
         || table.route.as_ref().is_some_and(|route| {
             route.reason.starts_with(LOADER_READS_BECAUSE)
                 && archived.as_ref().is_none_or(|note| !route.reason.contains(note))
