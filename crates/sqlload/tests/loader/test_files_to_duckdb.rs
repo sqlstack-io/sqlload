@@ -153,6 +153,9 @@ const PATH_RUNS: &[FilesRun] = &[
 ];
 const PATH_CHECK: &str = "SELECT string_agg(id || ':' || score || ':' || region || ':' || day || ':' || shop || ':' || day_count || ':' || as_of, ',' ORDER BY id) FROM raw.scores";
 const PATH_RESULT: &str = "1:1.0:eu:2026-11-03:main:1:2026-11-08,2:1.0:eu:2026-11-03:main:1:2026-11-08,3:2.0:eu:2026-11-04:main:1:2026-11-08,4:2.0:eu:2026-11-04:main:1:2026-11-08";
+/// Every row as `id:region:day:file_path`, a NULL capture as `NULL`.
+const RELATIVE_CHECK: &str = "SELECT string_agg(id || ':' || COALESCE(region, 'NULL') || ':' || COALESCE(CAST(day AS VARCHAR), 'NULL') || ':' || file_path, ',' ORDER BY id) FROM raw.scores";
+const RELATIVE_RESULT: &str = "1:eu:2026-11-03:eu/2026-11-03_scores.parquet,2:eu:2026-11-03:eu/2026-11-03_scores.parquet,9:NULL:NULL:notes/readme.parquet";
 
 /// Every row as `le_version:line:amount` (a NULL version as `NULL`), in order, then how many files the run log records.
 const LE_CHECK: &str = "SELECT (SELECT COALESCE(string_agg(COALESCE(le_version, 'NULL') || ':' || line || ':' || CAST(amount AS VARCHAR), ',' ORDER BY le_version NULLS LAST, line), '') FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
@@ -515,6 +518,34 @@ fn given_files_in_plain_folders_when_path_columns_capture_a_date_then_delete_ins
             }],
             check_query: PATH_CHECK,
             expected_result: "1:1.0:eu:2026-11-03:main:1:2026-11-08,2:1.0:eu:2026-11-03:main:1:2026-11-08",
+        },
+        FilesScenarioTestCase {
+            description: "unmatched_paths = null loads it with NULL captures, and relative_path_column holds each file's key below path, read by DuckDB itself",
+            store: local_store,
+            settings: concat!(
+                "write_strategy = \"append\"\nunmatched_paths = \"null\"\nrelative_path_column = \"file_path\"\n",
+                "path_columns = \"{region}/{day:date}_*.parquet\"\n",
+            ),
+            runs: &[FilesRun {
+                files: &[EU_NOV_3, NOTES],
+                expected_error: "",
+            }],
+            check_query: RELATIVE_CHECK,
+            expected_result: RELATIVE_RESULT,
+        },
+        FilesScenarioTestCase {
+            description: "unmatched_paths = null and relative_path_column fill the same values through SQLLoad's reader from S3",
+            store: seaweedfs_store,
+            settings: concat!(
+                "write_strategy = \"append\"\nunmatched_paths = \"null\"\nrelative_path_column = \"file_path\"\ntest_loader_route = true\n",
+                "path_columns = \"{region}/{day:date}_*.parquet\"\n",
+            ),
+            runs: &[FilesRun {
+                files: &[EU_NOV_3, NOTES],
+                expected_error: "",
+            }],
+            check_query: RELATIVE_CHECK,
+            expected_result: RELATIVE_RESULT,
         },
         FilesScenarioTestCase {
             description: "a table's own constant_columns replace its source's, read by DuckDB itself",
@@ -1665,7 +1696,7 @@ fn given_replace_key_when_planning_a_table_it_does_not_suit_then_plan_refuses_it
                     removed: &[],
                     loads: true,
                     reload: false,
-                    expected_error: "cursor_column le_version must be one of the partition_columns or path_columns for a files source; to replace every row of each le_version value the files hold, set replace_key = [\"le_version\"] and drop cursor_column",
+                    expected_error: "cursor_column le_version must be one of the partition_columns, path_columns or relative_path_column for a files source; to replace every row of each le_version value the files hold, set replace_key = [\"le_version\"] and drop cursor_column",
                     expected_plan: "",
                 }],
                 check_query: NO_TABLE,

@@ -32,12 +32,14 @@ pub struct PathValues {
     pub template: Option<PathTemplate>,
     /// What a file whose key does not match `template` does.
     pub unmatched: UnmatchedPaths,
+    /// `relative_path_column`: the column holding each file's key below the source's path.
+    pub relative_path: Option<String>,
     /// `constant_columns`: the same value, as text, for every file.
     pub constants: Vec<(String, String)>,
 }
 
 impl PathValues {
-    /// Every column these values fill, in table order: Hive folders, captures, then constants.
+    /// Every column these values fill, in table order: Hive folders, captures, the relative path, then constants.
     pub fn names(&self) -> Vec<&str> {
         self.partition_columns
             .iter()
@@ -48,8 +50,17 @@ impl PathValues {
                     .flat_map(|template| template.captures.iter())
                     .map(|(name, _)| name.as_str()),
             )
+            .chain(self.relative_path.as_deref())
             .chain(self.constants.iter().map(|(name, _)| name.as_str()))
             .collect()
+    }
+
+    /// Whether `template` captures column `name`.
+    pub fn captured(&self, name: &str) -> bool {
+        self.template
+            .iter()
+            .flat_map(|template| template.captures.iter())
+            .any(|(captured, _)| captured == name)
     }
 }
 

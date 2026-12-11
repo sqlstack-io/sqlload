@@ -580,9 +580,12 @@ pub struct SourceConfig {
     /// A template over each file's key below `path` whose `{name:type}` captures load as typed columns (files sources).
     #[serde(default)]
     pub path_columns: Option<String>,
-    /// What a file whose key does not match `path_columns` does: fail `plan` (default) or be skipped.
+    /// What a file whose key does not match `path_columns` does: fail `plan` (default), be skipped, or load with NULL captured columns.
     #[serde(default)]
     pub unmatched_paths: Option<UnmatchedPaths>,
+    /// A text column holding each file's key below `path`, such as `2026/11/08/orders.json` (files sources).
+    #[serde(default)]
+    pub relative_path_column: Option<String>,
     /// For files no external stage of the warehouse can read: download them and upload them unchanged to the user stage `@~`, where the warehouse loads them itself (much slower than an external stage; files sources).
     #[serde(default)]
     pub copy_to_internal_stage: bool,

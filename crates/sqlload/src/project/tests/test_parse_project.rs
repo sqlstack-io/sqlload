@@ -622,7 +622,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         ParseProjectErrorTestCase {
             description: "copy_to_internal_stage is for files sources, never silently ignored",
             text: "[sources.app]\nkind = \"postgres\"\nconnection = \"pg\"\ninclude = [\"*\"]\ncopy_to_internal_stage = true\n",
-            expected_message: "[sources.app] path, partition_columns, path_columns, unmatched_paths, copy_to_internal_stage, after_load, order and on_empty are for kind = \"files\"",
+            expected_message: "[sources.app] path, partition_columns, path_columns, unmatched_paths, relative_path_column, copy_to_internal_stage, after_load, order and on_empty are for kind = \"files\"",
         },
         ParseProjectErrorTestCase {
             description: "a postgres_cdc source refuses constant_columns, at source level",
@@ -698,6 +698,16 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             description: "unmatched_paths without path_columns is never silently ignored",
             text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\nunmatched_paths = \"skip\"\n",
             expected_message: "[sources.events] unmatched_paths is for path_columns, which is not set",
+        },
+        ParseProjectErrorTestCase {
+            description: "relative_path_column can't fill a column path_columns also captures",
+            text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\npath_columns = \"{File_Path}/*\"\nrelative_path_column = \"file_path\"\n",
+            expected_message: "[sources.events] column file_path is in both path_columns and relative_path_column; give it one source",
+        },
+        ParseProjectErrorTestCase {
+            description: "relative_path_column can't take a name SQLLoad keeps for its own columns",
+            text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\nrelative_path_column = \"_sqlload_path\"\n",
+            expected_message: "[sources.events] relative_path_column _sqlload_path: names starting with _sqlload_ are SQLLoad's own",
         },
         ParseProjectErrorTestCase {
             description: "unmatched_paths = null refuses a cursor on a captured column",

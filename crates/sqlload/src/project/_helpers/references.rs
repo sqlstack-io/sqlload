@@ -492,13 +492,14 @@ fn files_only_problems(place: &str, source: &SourceConfig) -> Vec<String> {
         || !source.partition_columns.is_empty()
         || source.path_columns.is_some()
         || source.unmatched_paths.is_some()
+        || source.relative_path_column.is_some()
         || source.copy_to_internal_stage
         || source.after_load != AfterLoad::Keep
         || source.order != FilesOrder::default()
         || source.on_empty != OnEmpty::default()
     {
         problems.push(format!(
-            "{place} path, partition_columns, path_columns, unmatched_paths, copy_to_internal_stage, after_load, order and on_empty are for kind = \"files\""
+            "{place} path, partition_columns, path_columns, unmatched_paths, relative_path_column, copy_to_internal_stage, after_load, order and on_empty are for kind = \"files\""
         ));
     }
     if source.format != SourceFormat::Parquet
@@ -712,7 +713,7 @@ fn sheets_problems(place: &str, source: &SourceConfig) -> Vec<String> {
     problems
 }
 
-/// A files source's `path_columns` and `constant_columns` that do not parse, and a column any two of them and `partition_columns` both fill.
+/// A files source's `path_columns` and `constant_columns` that do not parse, a `relative_path_column` named like SQLLoad's own columns, and a column any two of them and `partition_columns` both fill.
 fn path_value_problems(place: &str, source: &SourceConfig) -> Vec<String> {
     let mut problems: Vec<String> = Vec::new();
     let mut names: Vec<(String, &str)> = source
@@ -739,6 +740,14 @@ fn path_value_problems(place: &str, source: &SourceConfig) -> Vec<String> {
             );
         }
         Some(Err(problem)) => problems.push(format!("{place} {problem}")),
+    }
+    if let Some(name) = &source.relative_path_column {
+        if name.to_ascii_lowercase().starts_with(SQLLOAD_PREFIX) {
+            problems.push(format!(
+                "{place} relative_path_column {name}: names starting with {SQLLOAD_PREFIX} are SQLLoad's own"
+            ));
+        }
+        names.push((name.clone(), "relative_path_column"));
     }
     if let Some(record) = &source.files_encoding().record {
         names.push((record.clone(), "record_column"));

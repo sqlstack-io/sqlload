@@ -13,7 +13,8 @@ use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::{PathValues, UnmatchedPaths};
 use crate::files_source::tests::test_types::{
-    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase, UnmatchedNullTestCase,
+    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase, RelativePathTestCase,
+    UnmatchedNullTestCase,
 };
 
 #[test]
@@ -323,6 +324,66 @@ fn given_unmatched_paths_null_when_a_file_holds_a_captured_column_then_the_path_
         assert_eq!(
             found.join(","),
             test_case.expected_region,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_relative_path_column_when_listing_keys_then_each_file_holds_its_key_below_path()
+-> Result<(), String> {
+    let test_cases = [
+        RelativePathTestCase {
+            description: "without path_columns the key below path is the only value besides constants",
+            template: None,
+            key: "2026/11/08/orders.json",
+            expected_values: "file_path=2026/11/08/orders.json,source=lake",
+        },
+        RelativePathTestCase {
+            description: "it follows the captures, as escaped in the key, which captures undo",
+            template: Some("{region}/*.json"),
+            key: "eu%7E1/orders.json",
+            expected_values: "region=eu~1,file_path=eu%7E1/orders.json,source=lake",
+        },
+        RelativePathTestCase {
+            description: "a file unmatched_paths = null loads still holds its key",
+            template: Some("{region}/{day:date}/*.json"),
+            key: "notes/readme.json",
+            expected_values: "file_path=notes/readme.json,source=lake",
+        },
+    ];
+    for test_case in test_cases {
+        let values = PathValues {
+            template: test_case
+                .template
+                .map(|text| path_template(text, &[Warehouse::DuckDb]))
+                .transpose()?,
+            unmatched: UnmatchedPaths::Null,
+            relative_path: Some("file_path".to_owned()),
+            constants: vec![("source".to_owned(), "lake".to_owned())],
+            ..PathValues::default()
+        };
+        let file = StoredFile {
+            path: object_store::path::Path::from(test_case.key),
+            relative_key: test_case.key.to_owned(),
+            size: 1,
+            etag: None,
+            modified_ms: 0,
+            member: None,
+        };
+        let (Some(data), None) = data_file(file, &values) else {
+            return Err(format!("{}: the file should load", test_case.description));
+        };
+        let found: Vec<String> = data
+            .partitions
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        assert_eq!(
+            found.join(","),
+            test_case.expected_values,
             "{}",
             test_case.description
         );

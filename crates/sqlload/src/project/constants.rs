@@ -80,6 +80,7 @@ pub const SOURCE_ONLY_KEYS: &[&str] = &[
     "partition_columns",
     "path_columns",
     "unmatched_paths",
+    "relative_path_column",
     "copy_to_internal_stage",
     "exclude_columns",
     "skip_tables_with_columns",
