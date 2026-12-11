@@ -1,5 +1,6 @@
 pub mod config_at;
 pub mod config_lines;
+pub mod config_schema;
 pub mod is_project;
 pub mod motherduck_path;
 pub mod motherduck_stage;

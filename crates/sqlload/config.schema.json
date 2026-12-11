@@ -1,0 +1,1627 @@
+{
+  "$defs": {
+    "Auth": {
+      "description": "How requests to the connection authenticate, with credentials from its settings, sent only to its own origin. The variants without settings are empty structs, so a key written beside their `kind` (`{ kind = \"bearer\", token = \"...\" }`) is refused rather than dropped.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "`Authorization: Bearer <token>`.",
+          "properties": {
+            "kind": {
+              "const": "bearer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The token in a header or a query parameter.",
+          "properties": {
+            "header": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "api_key",
+              "type": "string"
+            },
+            "query": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`username` and `password`.",
+          "properties": {
+            "kind": {
+              "const": "basic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An access token from `token_url` for the connection's `client_id` and `client_secret`.",
+          "properties": {
+            "client_auth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "kind": {
+              "const": "oauth2_client_credentials",
+              "type": "string"
+            },
+            "scope": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "token_url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "token_url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An access token from `token_url` for the connection's `refresh_token`.",
+          "properties": {
+            "client_auth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "kind": {
+              "const": "oauth2_refresh_token",
+              "type": "string"
+            },
+            "scope": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "token_url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "token_url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An access token from `token_url` for the connection's `username` and `password` (the resource-owner password grant).",
+          "properties": {
+            "client_auth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "kind": {
+              "const": "oauth2_password",
+              "type": "string"
+            },
+            "scope": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "token_url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "token_url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "AuthConfig": {
+      "description": "How sqlload authenticates to the warehouse.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "const": "pat",
+              "type": "string"
+            },
+            "token": {
+              "$ref": "#/$defs/Secret"
+            }
+          },
+          "required": [
+            "method",
+            "token"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "const": "key_pair",
+              "type": "string"
+            },
+            "private_key_file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "method",
+            "private_key_file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.",
+          "properties": {
+            "client_id": {
+              "default": null,
+              "description": "A custom OAuth security integration's client; default Snowflake's built-in `LOCAL_APPLICATION`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "client_secret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "method": {
+              "const": "oauth_authorization_code",
+              "type": "string"
+            },
+            "redirect_uri": {
+              "default": null,
+              "description": "The redirect URI registered on a custom integration, on 127.0.0.1; default a free local port.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "method"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ClientAuth": {
+      "description": "How the client's id and secret reach the token endpoint.",
+      "oneOf": [
+        {
+          "const": "basic",
+          "description": "HTTP basic auth, which every OAuth2 server must accept.",
+          "type": "string"
+        },
+        {
+          "const": "post",
+          "description": "Form fields `client_id` and `client_secret`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Compat": {
+      "description": "Whose names the columns a load adds beside the data take.",
+      "oneOf": [
+        {
+          "const": "sqlload",
+          "description": "`_sqlload_*` names.",
+          "type": "string"
+        },
+        {
+          "const": "dlt",
+          "description": "dlt's `_dlt_*` names, where dlt has the column, with a row id on every row.",
+          "type": "string"
+        }
+      ]
+    },
+    "ConnectionConfig": {
+      "description": "How to reach one system.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "type": "string"
+            },
+            "auth": {
+              "$ref": "#/$defs/AuthConfig"
+            },
+            "base_url": {
+              "default": null,
+              "description": "Overrides the account URL, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "database": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "snowflake",
+              "type": "string"
+            },
+            "load_method": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LoadMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How loads get into Snowflake; required (`None` only so that its absence is reported with a fix)."
+            },
+            "role": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "user": {
+              "type": "string"
+            },
+            "warehouse": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "account",
+            "user",
+            "auth",
+            "database"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.",
+          "properties": {
+            "catalog": {
+              "description": "The Unity Catalog catalog tables load into.",
+              "type": "string"
+            },
+            "client_id": {
+              "type": "string"
+            },
+            "client_secret": {
+              "$ref": "#/$defs/Secret"
+            },
+            "host": {
+              "description": "The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "databricks",
+              "type": "string"
+            },
+            "volume": {
+              "default": null,
+              "description": "The managed volume load files are staged in, `catalog.schema.volume`; it must exist, and is needed only when a target loads into the connection.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "warehouse_id": {
+              "description": "The SQL warehouse statements run on.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "host",
+            "client_id",
+            "client_secret",
+            "warehouse_id",
+            "catalog"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A BigQuery project, reached with a service-account key.",
+          "properties": {
+            "base_url": {
+              "default": null,
+              "description": "Overrides the REST API's root, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "impersonate_service_account": {
+              "default": null,
+              "description": "A service account to act as, with tokens from IAM Credentials, whichever identity signs in.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "bigquery",
+              "type": "string"
+            },
+            "location": {
+              "description": "Where jobs run and datasets are created, such as `EU` or `europe-west2`.",
+              "type": "string"
+            },
+            "project": {
+              "default": null,
+              "description": "The project tables load into and jobs run in; the key's own project when `None`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "service_account_key": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A service-account key file's JSON text, such as `${ENV:BIGQUERY_KEY}`; without it, Google's application default credentials: the file `GOOGLE_APPLICATION_CREDENTIALS` names, gcloud's login, else the machine's service account."
+            },
+            "storage_url": {
+              "default": null,
+              "description": "Overrides the Storage Write API's root, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "location"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A ClickHouse server, reached over its HTTP interface.",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "clickhouse",
+              "type": "string"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "port": {
+              "default": null,
+              "description": "8123, or 8443 with `secure = true`, when omitted.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "secure": {
+              "default": false,
+              "description": "HTTPS instead of HTTP.",
+              "type": "boolean"
+            },
+            "user": {
+              "default": "default",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "host"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "database": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "postgres",
+              "type": "string"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "port": {
+              "default": 5432,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "ssh": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SshTunnel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A bastion to reach `host` through, over SSH."
+            },
+            "sslcert": {
+              "default": null,
+              "description": "A client certificate (PEM), with `sslkey`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sslkey": {
+              "default": null,
+              "description": "The client certificate's private key (PEM).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sslmode": {
+              "$ref": "#/$defs/SslMode",
+              "description": "Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default."
+            },
+            "sslrootcert": {
+              "default": null,
+              "description": "CA certificates (PEM) to trust instead of the built-in public roots.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "user": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "host",
+            "user",
+            "database"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An S3 bucket; credentials come from `AWS_*` environment variables, the shared credentials file (under `profile`, else `AWS_PROFILE`), web identity, or the instance/container role.",
+          "properties": {
+            "access_key_id": {
+              "default": null,
+              "description": "An access key's ID to sign in with, such as `${ENV:LAKE_KEY_ID}`, over the environment's keys, a profile and the rest of the chain; goes with `secret_access_key`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bucket": {
+              "type": "string"
+            },
+            "endpoint": {
+              "default": null,
+              "description": "A custom endpoint such as MinIO.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "s3",
+              "type": "string"
+            },
+            "profile": {
+              "default": null,
+              "description": "The shared credentials file's profile to take keys from.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "region": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "secret_access_key": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "That access key's secret, such as `${ENV:LAKE_SECRET}`."
+            },
+            "session_token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The session token of temporary keys, with `access_key_id` and `secret_access_key`."
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A Google Cloud Storage bucket that files sources read from; credentials come from `service_account_key`, else Google's application default credentials (`GOOGLE_APPLICATION_CREDENTIALS`, the gcloud user's, or the instance's service account).",
+          "properties": {
+            "bucket": {
+              "type": "string"
+            },
+            "endpoint": {
+              "default": null,
+              "description": "A custom endpoint, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hmac_key_id": {
+              "default": null,
+              "description": "The access ID of an HMAC key for the bucket, which DuckDB and MotherDuck need to read its Parquet files themselves (they take no service-account key).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hmac_secret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "That HMAC key's secret, such as `${ENV:GCS_HMAC_SECRET}`."
+            },
+            "kind": {
+              "const": "gcs",
+              "type": "string"
+            },
+            "service_account_key": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The service-account key file's JSON text, such as `${ENV:GCS_KEY}`."
+            }
+          },
+          "required": [
+            "kind",
+            "bucket"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A directory on the machine SQLLoad runs on.",
+          "properties": {
+            "kind": {
+              "const": "filesystem",
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "root"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An SFTP server that files sources read from; its host key must be listed in `known_hosts`.",
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "sftp",
+              "type": "string"
+            },
+            "known_hosts": {
+              "description": "The file the server's host key must be listed in; required, as SQLLoad never trusts a server on first use.",
+              "type": "string"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "port": {
+              "default": null,
+              "description": "22 when unset.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "private_key_file": {
+              "default": null,
+              "description": "The private key to sign in with (`~/` is the home folder); `password`, else ssh-agent's keys, when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "private_key_passphrase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "user": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "host",
+            "user",
+            "known_hosts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "database": {
+              "description": "The database file; `:memory:` for an in-memory database.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "duckdb",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "database"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A MotherDuck database, opened through DuckDB's `md:` connection.",
+          "properties": {
+            "database": {
+              "default": null,
+              "description": "The database's name, with or without `md:`; the account's default database when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "motherduck",
+              "type": "string"
+            },
+            "load_method": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MotherDuckLoadMethod"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How rows get into MotherDuck; `local` when unset."
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The access token; the `motherduck_token` or `MOTHERDUCK_TOKEN` environment variable when unset."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A database reached through an ODBC driver: a connection string, or a DSN with an optional user and password.",
+          "properties": {
+            "connection_string": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dsn": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "odbc",
+              "type": "string"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "user": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Google Sheets, read with a service-account key (at most one of the three key settings, or the key file `GOOGLE_APPLICATION_CREDENTIALS` names), or as a Google user who consents to an installed app's OAuth client (`client_id` and `client_secret`).",
+          "properties": {
+            "base_url": {
+              "default": null,
+              "description": "Overrides the Sheets API's root, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "client_id": {
+              "default": null,
+              "description": "An installed app's OAuth client, to read as the Google user who consents to it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "client_secret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "const": "google_sheets",
+              "type": "string"
+            },
+            "refresh_token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The user's refresh token, for unattended runs; without it, the one cached at consent."
+            },
+            "service_account_file": {
+              "default": null,
+              "description": "A path to the key file.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "service_account_json": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The key file's JSON text, such as `${ENV:GOOGLE_SA_JSON}`."
+            },
+            "service_account_json_base64": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The key file's JSON text, base64-encoded."
+            },
+            "token_url": {
+              "default": null,
+              "description": "Overrides Google's OAuth token endpoint, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An HTTP API, for Python sources' `sl.http` jobs; its settings reach table functions as `ctx.connection`.",
+          "properties": {
+            "auth": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Auth"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How requests authenticate, with the credentials below; `None` sends none."
+            },
+            "base_url": {
+              "type": "string"
+            },
+            "client_id": {
+              "default": null,
+              "description": "For `auth` `oauth2_client_credentials`, and `oauth2_refresh_token` or `oauth2_password` when the API wants the client too.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "client_secret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "headers": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "default": {},
+              "type": "object"
+            },
+            "kind": {
+              "const": "http",
+              "type": "string"
+            },
+            "max_in_flight": {
+              "default": null,
+              "description": "The most requests open at once on the connection in the run.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rate_limit": {
+              "default": null,
+              "description": "Requests started per second, minute or hour (`10/s`), shared by every request to the connection in the run.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refresh_token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "For `auth` `oauth2_refresh_token`."
+            },
+            "retries": {
+              "default": null,
+              "description": "Retries of a request that failed with a transport error, 429 or a 5xx.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "username": {
+              "default": null,
+              "description": "For `auth` `basic` and `oauth2_password`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "base_url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CsvOutput": {
+      "additionalProperties": false,
+      "description": "How a files target writes CSV files.",
+      "properties": {
+        "delimiter": {
+          "default": ",",
+          "description": "The field separator, one ASCII character.",
+          "maxLength": 1,
+          "minLength": 1,
+          "type": "string"
+        },
+        "header": {
+          "default": true,
+          "description": "Whether the first line holds the column names.",
+          "type": "boolean"
+        },
+        "null_value": {
+          "default": "",
+          "description": "What a NULL is written as, unquoted; a text value equal to it is quoted, so the two stay apart.",
+          "type": "string"
+        },
+        "quote": {
+          "default": "\"",
+          "description": "The quote character, one ASCII character; a quote inside a quoted field is written twice.",
+          "maxLength": 1,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "FilesFormat": {
+      "description": "The file formats a files target writes.",
+      "enum": [
+        "parquet",
+        "csv"
+      ],
+      "type": "string"
+    },
+    "JsonType": {
+      "description": "The type `json` columns get on a DuckDB or MotherDuck target.",
+      "oneOf": [
+        {
+          "const": "json",
+          "description": "DuckDB's `JSON`, which holds each value as its JSON text.",
+          "type": "string"
+        },
+        {
+          "const": "variant",
+          "description": "DuckDB's `VARIANT`, which keeps each value's objects, arrays, numbers and booleans typed.",
+          "type": "string"
+        }
+      ]
+    },
+    "LoadMethod": {
+      "description": "How a Snowflake connection's loads get into Snowflake: required, with no default; one it cannot use fails at plan, never falling back.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An external stage on an S3 prefix: Snowflake reads a files source's files under it directly, and SQLLoad writes other sources' Parquet there.",
+          "properties": {
+            "endpoint": {
+              "default": null,
+              "description": "A custom S3 endpoint for SQLLoad's own writes (tests); Snowflake always reads the bucket itself.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "keep_staged_files": {
+              "default": false,
+              "description": "Keep staged files after their batch commits, and leave this stage out of the cleanup of old ones.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "An existing stage on `url` to use instead, `DATABASE.SCHEMA.STAGE`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "region": {
+              "default": null,
+              "description": "The bucket's region, for SQLLoad's own writes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "storage_integration": {
+              "default": null,
+              "description": "The storage integration of the stage SQLLoad creates (`_SQLLOAD_STAGE` in each loader schema).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "external_stage",
+              "type": "string"
+            },
+            "url": {
+              "description": "The stage's location, `s3://bucket/prefix/`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user stage `@~`.",
+          "properties": {
+            "type": {
+              "const": "internal_user_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The table stage `@%table`: the target's for an owned direct append, otherwise the staging table's.",
+          "properties": {
+            "type": {
+              "const": "internal_table_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A named internal stage.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "internal_named_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Snowpipe Streaming into a transient staging table.",
+          "properties": {
+            "type": {
+              "const": "streaming",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Batched multi-row `INSERT` into a transient staging table (very slow).",
+          "properties": {
+            "type": {
+              "const": "insert",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MotherDuckLoadMethod": {
+      "description": "How a MotherDuck connection's rows get into MotherDuck; a stage it cannot use fails at plan, never falling back.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "zstd Parquet chunks sent from this machine, each loaded with `COPY`.",
+          "properties": {
+            "type": {
+              "const": "local",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "zstd Parquet chunks written under an S3 or GCS prefix, which MotherDuck's servers read in the commit (`MD_RUN = REMOTE`).",
+          "properties": {
+            "connection": {
+              "default": null,
+              "description": "An `s3` or `gcs` connection to the bucket, whose credentials SQLLoad writes with and MotherDuck reads with; required for `gs://`, whose HMAC key MotherDuck reads with. Without it, S3 keys come from the environment, the shared credentials file or the AWS credential chain.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "keep_staged_files": {
+              "default": false,
+              "description": "Keep each chunk's file after its commit.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "external_stage",
+              "type": "string"
+            },
+            "url": {
+              "description": "The prefix, `s3://bucket/prefix/` or `gs://bucket/prefix/`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Naming": {
+      "description": "How a load names the source's tables and columns.",
+      "oneOf": [
+        {
+          "const": "snake_case",
+          "description": "dlt's snake_case: `OrderID` loads as `order_id`, shortened past the destination's name limit.",
+          "type": "string"
+        },
+        {
+          "const": "source",
+          "description": "As the source spells them.",
+          "type": "string"
+        }
+      ]
+    },
+    "OutputCompression": {
+      "description": "How a files target compresses CSV files; Parquet compresses inside the file (zstd).",
+      "enum": [
+        "none",
+        "gzip",
+        "zstd"
+      ],
+      "type": "string"
+    },
+    "Secret": {
+      "description": "A credential that never appears in logs or debug output.",
+      "type": "string"
+    },
+    "SendMode": {
+      "description": "When a table's rows reach its target.",
+      "oneOf": [
+        {
+          "const": "at_commit",
+          "description": "Each commit's batches wait in local files, then reach the target in one burst just before the commit, so a warehouse billed while it runs queries runs none during the read.",
+          "type": "string"
+        },
+        {
+          "const": "per_batch",
+          "description": "Each batch reaches the target as it is read.",
+          "type": "string"
+        }
+      ]
+    },
+    "SshTunnel": {
+      "additionalProperties": false,
+      "description": "The bastion a database connection is reached through: `ssh = { host, user, ... }` on the connection.",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "known_hosts": {
+          "default": null,
+          "description": "The file the bastion's host key must be listed in; `~/.ssh/known_hosts` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The password to sign in with when no `private_key_file` is set."
+        },
+        "port": {
+          "default": null,
+          "description": "22 when unset.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "private_key_file": {
+          "default": null,
+          "description": "The private key to sign in with (`~/` is the home folder); `password`, else ssh-agent's keys, when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "private_key_passphrase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Secret"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "user": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "user"
+      ],
+      "type": "object"
+    },
+    "SslMode": {
+      "description": "libpq's `sslmode`: whether to encrypt and what to check of the server's certificate.",
+      "oneOf": [
+        {
+          "const": "disable",
+          "description": "Plain text only.",
+          "type": "string"
+        },
+        {
+          "const": "prefer",
+          "description": "TLS when the server offers it, plain text otherwise; the certificate is not checked.",
+          "type": "string"
+        },
+        {
+          "const": "require",
+          "description": "TLS or no connection; the certificate is not checked (unless a root certificate is set).",
+          "type": "string"
+        },
+        {
+          "const": "verify-ca",
+          "description": "TLS, with a certificate signed by a trusted CA.",
+          "type": "string"
+        },
+        {
+          "const": "verify-full",
+          "description": "TLS, with a certificate signed by a trusted CA for the host connected to.",
+          "type": "string"
+        }
+      ]
+    },
+    "TargetConfig": {
+      "additionalProperties": false,
+      "description": "Where loaded tables go in one environment: a warehouse, or files in an s3, gcs or filesystem connection.",
+      "properties": {
+        "compat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Compat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whose names the columns a load adds take: SQLLoad's (default) or dlt's; a source or table may override it."
+        },
+        "compression": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OutputCompression"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How CSV files are compressed (files targets with `format = \"csv\"`)."
+        },
+        "connection": {
+          "type": "string"
+        },
+        "csv": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CsvOutput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How CSV files are written (files targets with `format = \"csv\"`)."
+        },
+        "database": {
+          "default": null,
+          "description": "Overrides the connection's database (warehouse targets).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilesFormat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The format of the files written (files targets)."
+        },
+        "json_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JsonType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The type `json` columns get on a DuckDB or MotherDuck target: `JSON` text (default) or `VARIANT`."
+        },
+        "loader_schema": {
+          "default": null,
+          "description": "The schema for tables whose source sets none; required for warehouse targets, rejected for files targets.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_footer_reads": {
+          "default": null,
+          "description": "The most Parquet footers `plan` reads for one table's schema (files targets).",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "naming": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Naming"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How its tables and columns are named: snake_case (default) or as the source spells them; a source or table may override it."
+        },
+        "path": {
+          "default": null,
+          "description": "The folder of each table, a template with `{source}`, `{schema}`, `{table}` and `{cursor}` or `{cursor:date}` (files targets).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "send": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SendMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When a table's rows reach the target: all of a commit's at once (`at_commit`, the default on targets billed while they run queries) or each batch as it is read; a source or table may override it."
+        },
+        "single_file": {
+          "default": null,
+          "description": "One file per table, or per partition, with no size split, named after the table's folder (files targets).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "staging_dir": {
+          "default": null,
+          "description": "The folder `send = \"at_commit\"` holds a commit's rows in until it is sent; the system's temporary folder when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connection"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "connections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ConnectionConfig"
+      },
+      "type": "object"
+    },
+    "targets": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TargetConfig"
+      },
+      "type": "object"
+    }
+  },
+  "title": "SQLLoad connections and targets",
+  "type": "object"
+}

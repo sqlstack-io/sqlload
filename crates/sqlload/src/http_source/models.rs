@@ -246,7 +246,7 @@ pub struct ConnectionLimits {
 }
 
 /// How requests to the connection authenticate, with credentials from its settings, sent only to its own origin. The variants without settings are empty structs, so a key written beside their `kind` (`{ kind = "bearer", token = "..." }`) is refused rather than dropped.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Auth {
     /// `Authorization: Bearer <token>`.
@@ -269,7 +269,7 @@ pub enum Auth {
 }
 
 /// Where an OAuth2 access token comes from and how the client authenticates there.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OAuth2Spec {
     pub token_url: String,
@@ -280,7 +280,7 @@ pub struct OAuth2Spec {
 }
 
 /// How the client's id and secret reach the token endpoint.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientAuth {
     /// HTTP basic auth, which every OAuth2 server must accept.

@@ -16,7 +16,7 @@ use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
 
 /// A credential that never appears in logs or debug output.
-#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(transparent)]
 pub struct Secret(pub String);
 
@@ -270,7 +270,7 @@ pub struct SnowflakeConfig {
 }
 
 /// How sqlload authenticates to the warehouse.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AuthConfig {
     Pat {

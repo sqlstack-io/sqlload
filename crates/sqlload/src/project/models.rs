@@ -92,7 +92,7 @@ pub struct ConfigLines {
 }
 
 /// How a Snowflake connection's loads get into Snowflake: required, with no default; one it cannot use fails at plan, never falling back.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LoadMethod {
     /// An external stage on an S3 prefix: Snowflake reads a files source's files under it directly, and SQLLoad writes other sources' Parquet there.
@@ -128,7 +128,7 @@ pub enum LoadMethod {
 }
 
 /// How a MotherDuck connection's rows get into MotherDuck; a stage it cannot use fails at plan, never falling back.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MotherDuckLoadMethod {
     /// zstd Parquet chunks sent from this machine, each loaded with `COPY`.
@@ -147,7 +147,7 @@ pub enum MotherDuckLoadMethod {
 }
 
 /// How to reach one system.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ConnectionConfig {
     Snowflake {
@@ -386,6 +386,7 @@ pub enum ConnectionConfig {
     },
     /// A warehouse connection the caller owns, which a library caller attaches to the project by name (see [`SessionConnection`](crate::adapters::session::models::SessionConnection)); no project file can write one.
     #[serde(skip_deserializing)]
+    #[schemars(skip)]
     Session(crate::adapters::session::models::SessionConnection),
 }
 
@@ -413,7 +414,7 @@ impl ConnectionConfig {
 }
 
 /// Where loaded tables go in one environment: a warehouse, or files in an s3, gcs or filesystem connection.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TargetConfig {
     pub connection: String,
@@ -459,7 +460,7 @@ pub struct TargetConfig {
 }
 
 /// The type `json` columns get on a DuckDB or MotherDuck target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JsonType {
     /// DuckDB's `JSON`, which holds each value as its JSON text.
@@ -470,7 +471,7 @@ pub enum JsonType {
 }
 
 /// When a table's rows reach its target.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SendMode {
     /// Each commit's batches wait in local files, then reach the target in one burst just before the commit, so a warehouse billed while it runs queries runs none during the read.
@@ -815,7 +816,7 @@ impl SourceKind {
 }
 
 /// The file formats a files target writes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FilesFormat {
     #[default]
@@ -824,7 +825,7 @@ pub enum FilesFormat {
 }
 
 /// How a files target compresses CSV files; Parquet compresses inside the file (zstd).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputCompression {
     #[default]
@@ -834,7 +835,7 @@ pub enum OutputCompression {
 }
 
 /// How a files target writes CSV files.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CsvOutput {
     /// The field separator, one ASCII character.
