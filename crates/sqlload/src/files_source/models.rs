@@ -55,12 +55,22 @@ impl PathValues {
             .collect()
     }
 
-    /// Whether `template` captures column `name`.
-    pub fn captured(&self, name: &str) -> bool {
-        self.template
-            .iter()
+    /// Why column `name` cannot be a `cursor_column`: it is the relative path, different for every file, or a capture `unmatched_paths = "null"` can leave without a value.
+    pub fn cursor_problem(&self, name: &str) -> Option<String> {
+        let captured = (self.template.iter())
             .flat_map(|template| template.captures.iter())
-            .any(|(captured, _)| captured == name)
+            .any(|(captured, _)| captured == name);
+        if self.relative_path.as_deref() == Some(name) {
+            Some(format!(
+                "cursor_column {name} is the relative_path_column, different for every file, so a new file whose path sorts below the last one loaded would be skipped; leave cursor_column unset, as each file loads once"
+            ))
+        } else if captured && self.unmatched == UnmatchedPaths::Null {
+            Some(format!(
+                "cursor_column {name} is captured by path_columns, so unmatched_paths = \"null\" would leave a file without a cursor value; use \"skip\" or \"fail\""
+            ))
+        } else {
+            None
+        }
     }
 }
 

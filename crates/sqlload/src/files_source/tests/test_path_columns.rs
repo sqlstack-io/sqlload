@@ -13,8 +13,8 @@ use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::{PathValues, UnmatchedPaths};
 use crate::files_source::tests::test_types::{
-    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase, RelativePathTestCase,
-    UnmatchedNullTestCase,
+    ConstantColumnsTestCase, CursorProblemTestCase, PathColumnsTestCase, PathTemplateErrorTestCase,
+    RelativePathTestCase, UnmatchedNullTestCase,
 };
 
 #[test]
@@ -385,6 +385,47 @@ fn given_a_relative_path_column_when_listing_keys_then_each_file_holds_its_key_b
             found.join(","),
             test_case.expected_values,
             "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_cursor_on_a_path_value_when_planning_then_only_a_safe_one_is_accepted()
+-> Result<(), String> {
+    let test_cases = [
+        CursorProblemTestCase {
+            description: "the relative path is different for every file, so it can't pick files",
+            cursor: "file_path",
+            unmatched: UnmatchedPaths::Fail,
+            expected_problem: "cursor_column file_path is the relative_path_column",
+        },
+        CursorProblemTestCase {
+            description: "a capture under unmatched_paths = null can be missing",
+            cursor: "day",
+            unmatched: UnmatchedPaths::Null,
+            expected_problem: "cursor_column day is captured by path_columns",
+        },
+        CursorProblemTestCase {
+            description: "a capture every loaded file matches is a cursor",
+            cursor: "day",
+            unmatched: UnmatchedPaths::Skip,
+            expected_problem: "",
+        },
+    ];
+    for test_case in test_cases {
+        let values = PathValues {
+            template: Some(path_template("{day:date}/*", &[Warehouse::DuckDb])?),
+            unmatched: test_case.unmatched,
+            relative_path: Some("file_path".to_owned()),
+            ..PathValues::default()
+        };
+        let problem = values.cursor_problem(test_case.cursor).unwrap_or_default();
+        assert!(
+            problem.starts_with(test_case.expected_problem)
+                && problem.is_empty() == test_case.expected_problem.is_empty(),
+            "{}: {problem}",
             test_case.description
         );
     }

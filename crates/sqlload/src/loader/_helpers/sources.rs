@@ -43,7 +43,7 @@ use crate::files_source::main::select_files::select_files;
 use crate::files_source::main::shape_rows::shape_rows;
 use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
-    FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks, UnmatchedPaths,
+    FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
 };
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::main::step_doing::step_doing;
@@ -1250,7 +1250,7 @@ pub(crate) async fn plan_files(
                     _ => String::new(),
                 };
                 return Ok(Err(format!(
-                    "cursor_column {} must be one of the partition_columns, path_columns or relative_path_column for a files source{instead}",
+                    "cursor_column {} must be one of the partition_columns or path_columns for a files source{instead}",
                     cursor.column
                 )));
             }
@@ -1267,14 +1267,10 @@ pub(crate) async fn plan_files(
             "cursor_column {name} is a constant column, the same in every file, so it cannot pick the files to read; use a partition_columns or path_columns column"
         )));
     }
-    let paths = &request.files.paths;
     if let Some((name, _)) = cursor
-        && paths.unmatched == UnmatchedPaths::Null
-        && paths.captured(name)
+        && let Some(problem) = request.files.paths.cursor_problem(name)
     {
-        return Ok(Err(format!(
-            "cursor_column {name} is captured by path_columns, so unmatched_paths = \"null\" would leave a file without a cursor value; use \"skip\" or \"fail\""
-        )));
+        return Ok(Err(problem));
     }
     if let AfterLoad::MoveTo(move_to) = &spec.after_load
         && let Err(problem) = move_to_prefix(&request.files.location, move_to)

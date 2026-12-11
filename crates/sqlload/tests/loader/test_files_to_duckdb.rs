@@ -1696,7 +1696,7 @@ fn given_replace_key_when_planning_a_table_it_does_not_suit_then_plan_refuses_it
                     removed: &[],
                     loads: true,
                     reload: false,
-                    expected_error: "cursor_column le_version must be one of the partition_columns, path_columns or relative_path_column for a files source; to replace every row of each le_version value the files hold, set replace_key = [\"le_version\"] and drop cursor_column",
+                    expected_error: "cursor_column le_version must be one of the partition_columns or path_columns for a files source; to replace every row of each le_version value the files hold, set replace_key = [\"le_version\"] and drop cursor_column",
                     expected_plan: "",
                 }],
                 check_query: NO_TABLE,
