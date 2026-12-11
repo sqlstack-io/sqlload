@@ -2,7 +2,7 @@
 
 use arrow_array::RecordBatch;
 
-use crate::adapters::clickhouse::_helpers::session::http::send;
+use crate::adapters::clickhouse::_helpers::session::link::insert_data;
 use crate::adapters::clickhouse::models::ClickHouseDestination;
 use sqlload_auth::http::errors::ApiError;
 
@@ -27,6 +27,5 @@ pub(in crate::adapters) async fn insert_arrow(
         }
         writer.finish().map_err(encode)?;
     }
-    send(destination, Some(statement), body).await?;
-    Ok(())
+    insert_data(destination, statement, body).await
 }

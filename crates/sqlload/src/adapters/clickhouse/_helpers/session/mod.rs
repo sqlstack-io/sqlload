@@ -1,4 +1,5 @@
 pub(crate) mod http;
+pub(crate) mod link;
 pub(crate) mod rows;
 pub(crate) mod runner;
 pub(crate) mod steps;

@@ -2,7 +2,7 @@
 
 use crate::adapters::clickhouse::_helpers::dialect::pull::{credential_parameters, object_url};
 use crate::adapters::clickhouse::_helpers::dialect::unloaded::{UnloadedFile, unloaded_insert};
-use crate::adapters::clickhouse::_helpers::session::http::written_rows;
+use crate::adapters::clickhouse::_helpers::session::link::written;
 use crate::adapters::clickhouse::_helpers::write::direct_load::s3_reads;
 use crate::adapters::clickhouse::models::{ClickHouseSql, ClickHouseWriter};
 use crate::adapters::contract::models::{DirectLoaded, UnloadedBatch, UnloadedSource};
@@ -69,7 +69,7 @@ impl ClickHouseWriter {
                 (batch.read, batch.loaded_at),
                 (&UnloadedFile { url: &url, index }, credentials.as_ref()),
             );
-            rows += written_rows(&self.destination, &insert, &parameters)
+            rows += written(&self.destination, &insert, &parameters)
                 .await
                 .map_err(|error| LoaderError::Invalid(format!("{}{key}: {error}", files.folder)))?;
         }

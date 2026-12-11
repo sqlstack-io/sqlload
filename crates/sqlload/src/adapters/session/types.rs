@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::session::errors::SessionError;
+use crate::adapters::session::models::Primitive;
 
 /// One session on the caller's connection, SQLLoad's alone until its last handle drops: SQLLoad may set session parameters on it (Snowflake's `TIMEZONE`) and runs one table's load on it, holding that table's temporary tables and transactions; every call blocks, and SQLLoad makes them from a blocking thread.
 pub trait CallerSession: Send + Sync + std::fmt::Debug {
@@ -12,10 +13,22 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
     /// Run exactly this one query and return its rows, each value as text and `None` for NULL; a Snowflake session runs nothing else in between, as SQLLoad reads a `SHOW`'s rows with `RESULT_SCAN(LAST_QUERY_ID())` in its next query.
     fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError>;
 
-    /// Run `statement`, a Postgres `COPY ... FROM STDIN (FORMAT binary)`, with `data` as its input; Postgres sessions only.
+    /// Run `statement` with `data` as its input: a Postgres `COPY ... FROM STDIN (FORMAT binary)`, or a ClickHouse `INSERT INTO ... FORMAT ArrowStream`.
     fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
         let _ = (statement, data);
         Err(SessionError::new("this session cannot run COPY FROM STDIN"))
+    }
+
+    /// Run `statement`, a ClickHouse `INSERT ... SELECT` whose `{name:Type}` placeholders take `parameters` (each `param_<name>` and its value), and return the rows it wrote, from the query's summary.
+    fn write_rows(
+        &self,
+        statement: &str,
+        parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        let _ = (statement, parameters);
+        Err(SessionError::new(
+            "this session cannot report the rows a statement wrote",
+        ))
     }
 
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
@@ -32,4 +45,10 @@ pub trait CallerConnection: Send + Sync + std::fmt::Debug {
 
     /// What the connection connects as, for the line a destination check prints, such as `alice as LOADER, warehouse LOAD_WH`.
     fn describe(&self) -> String;
+
+    /// Whether the connection's sessions implement `primitive`, which SQLLoad checks before taking a route that needs it; none by default.
+    fn supports(&self, primitive: Primitive) -> bool {
+        let _ = primitive;
+        false
+    }
 }

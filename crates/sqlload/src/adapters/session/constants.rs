@@ -2,7 +2,7 @@
 
 use crate::adapters::session::models::UnsupportedRoute;
 
-/// The route a session on DuckDB, BigQuery or ClickHouse takes for every table, as `UNSUPPORTED_ROUTES` names it.
+/// The route a session on DuckDB or BigQuery takes for every table, as `UNSUPPORTED_ROUTES` names it.
 pub const DEFAULT_ROUTE: &str = "default";
 /// The route a MotherDuck session takes, sending rows from this machine.
 pub const MOTHERDUCK_ROUTE: &str = "load_method local";
@@ -80,10 +80,5 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
         warehouse: "bigquery",
         route: DEFAULT_ROUTE,
         reason: "a caller's session reads no gs:// Parquet in place: SQLLoad reads it itself and the caller loads its Parquet",
-    },
-    UnsupportedRoute {
-        warehouse: "clickhouse",
-        route: DEFAULT_ROUTE,
-        reason: "a caller's session reads no s3:// Parquet with s3(): SQLLoad reads it itself and the caller loads its Parquet",
     },
 ];

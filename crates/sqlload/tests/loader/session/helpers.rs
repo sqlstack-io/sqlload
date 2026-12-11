@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use sqlload::adapters::contract::models::TableName;
 use sqlload::adapters::session::errors::SessionError;
-use sqlload::adapters::session::models::SessionConnection;
+use sqlload::adapters::session::models::{Primitive, SessionConnection};
 use sqlload::adapters::session::types::{CallerConnection, CallerSession};
 use sqlload::column_types::models::Warehouse;
 use sqlload::file_store::main::open_folder::open_folder;
@@ -23,6 +23,7 @@ use sqlload_testkit::clickhouse::constants::{
 use sqlload_testkit::fake_snowflake::models::FakeSnowflake;
 use sqlload_testkit::postgres::constants::{DATABASE, PASSWORD, USER};
 
+use crate::clickhouse_helpers::clickhouse_files_project;
 use crate::helpers::two_days;
 use crate::test_types::{
     ClickHouseCaller, ClickHouseCallerSession, PostgresCaller, PostgresCallerSession,
@@ -249,6 +250,10 @@ impl CallerConnection for ClickHouseCaller {
     fn describe(&self) -> String {
         format!("{CLICKHOUSE_USER} on a test server")
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        matches!(primitive, Primitive::CopyIn | Primitive::WriteRows)
+    }
 }
 
 impl Drop for ClickHouseCallerSession {
@@ -260,6 +265,49 @@ impl Drop for ClickHouseCallerSession {
 }
 
 impl ClickHouseCallerSession {
+    /// Run `statement` with its query `parameters` as URL parameters, and the rows it wrote, from the summary header ClickHouse sends once the query has finished.
+    fn written(
+        &self,
+        statement: &str,
+        parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        on_own_thread(|| {
+            let runtime = self
+                .runtime
+                .as_ref()
+                .ok_or_else(|| SessionError::new("the session is closed"))?;
+            runtime.block_on(async {
+                let failed = |error: reqwest::Error| SessionError::transient(error.to_string());
+                let response = self
+                    .http
+                    .post(format!("http://127.0.0.1:{}/", self.port))
+                    .query(&[("wait_end_of_query", "1")])
+                    .query(parameters)
+                    .header("X-ClickHouse-User", CLICKHOUSE_USER)
+                    .header("X-ClickHouse-Key", CLICKHOUSE_PASSWORD)
+                    .body(statement.to_owned())
+                    .send()
+                    .await
+                    .map_err(failed)?;
+                let status = response.status();
+                let summary = response
+                    .headers()
+                    .get("X-ClickHouse-Summary")
+                    .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+                let text = response.text().await.map_err(failed)?;
+                (status.is_success())
+                    .then_some(())
+                    .ok_or_else(|| SessionError::new(text.trim().to_owned()))?;
+                let summary: serde_json::Value = serde_json::from_str(&summary.unwrap_or_default())
+                    .map_err(|error| SessionError::new(format!("no summary: {error}")))?;
+                summary["written_rows"]
+                    .as_str()
+                    .and_then(|rows| rows.parse().ok())
+                    .ok_or_else(|| SessionError::new("the summary has no written_rows"))
+            })
+        })
+    }
+
     /// Send `body` to the server, a statement, or the data of `query`: its answer, or its exception's text (`Code: N. DB::Exception: ...`) as the error, as a ClickHouse client reports it.
     fn send(&self, query: Option<&str>, body: Vec<u8>) -> Result<String, SessionError> {
         on_own_thread(|| {
@@ -312,13 +360,16 @@ impl CallerSession for ClickHouseCallerSession {
             .collect())
     }
 
-    fn load_parquet(&self, table: &TableName, file: &std::path::Path) -> Result<(), SessionError> {
-        let data = std::fs::read(file).map_err(|error| SessionError::new(error.to_string()))?;
-        let insert = format!(
-            "INSERT INTO `{}`.`{}` FORMAT Parquet",
-            table.schema, table.table
-        );
-        self.send(Some(&insert), data).map(|_| ())
+    fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
+        self.send(Some(statement), data.to_vec()).map(|_| ())
+    }
+
+    fn write_rows(
+        &self,
+        statement: &str,
+        parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        self.written(statement, parameters)
     }
 }
 
@@ -484,4 +535,40 @@ pub(crate) async fn snowflake_session_project(
         },
     )]);
     parse_python_project(&text, &|_| None, (&[], sessions)).map_err(|error| error.to_string())
+}
+
+/// [`clickhouse_files_project`]'s files loading into the ClickHouse on `clickhouse_port` through a caller's session on it, every table described.
+pub(crate) fn clickhouse_files_session_project(
+    endpoint: &str,
+    clickhouse_port: u16,
+    place: (&str, &str),
+) -> Result<ProjectConfig, String> {
+    let text = clickhouse_files_project(endpoint, clickhouse_port, place).replace(
+        "[targets.dev]\nconnection = \"serving\"",
+        "[targets.dev]\nconnection = \"caller\"",
+    );
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            options: serde_json::Map::new(),
+            warehouse: Warehouse::ClickHouse,
+            motherduck: false,
+            database: None,
+            caller: Arc::new(ClickHouseCaller {
+                port: clickhouse_port,
+            }),
+        },
+    )]);
+    let mut project = parse_python_project(&text, &|_| None, (&[], sessions))
+        .map_err(|error| error.to_string())?;
+    project
+        .sources
+        .values_mut()
+        .flat_map(|source| source.tables.values_mut())
+        .for_each(|entry| {
+            entry
+                .description
+                .get_or_insert_with(|| "Test table.".to_owned());
+        });
+    Ok(project)
 }

@@ -5,11 +5,12 @@ use std::sync::{Arc, Mutex};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 
 use crate::adapters::bigquery::models::BigQueryDestination;
-use crate::adapters::clickhouse::models::ClickHouseDestination;
+use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
+use crate::adapters::dispatch::main::session::_caller_destination::caller_destination;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::PostgresDestination;
@@ -19,7 +20,7 @@ use crate::adapters::session::constants::{
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::main::_open_writer::open_writer;
-use crate::adapters::session::models::SessionConnection;
+use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
     Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession,
 };
@@ -125,6 +126,10 @@ impl CallerConnection for RecordingCaller {
     fn describe(&self) -> String {
         "a recording".to_owned()
     }
+
+    fn supports(&self, _primitive: Primitive) -> bool {
+        true
+    }
 }
 
 impl CallerSession for RecordingSession {
@@ -146,6 +151,14 @@ impl CallerSession for RecordingSession {
     fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
         let signature = String::from_utf8_lossy(data.get(..6).unwrap_or_default()).into_owned();
         record(&self.calls, format!("{statement} <- {signature}"))
+    }
+
+    fn write_rows(
+        &self,
+        statement: &str,
+        _parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        record(&self.calls, statement.to_owned()).map(|()| 0)
     }
 
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
@@ -773,10 +786,12 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         }
         Warehouse::ClickHouse => {
             let clickhouse = ClickHouseDestination {
-                http: reqwest::Client::new(),
-                url: "http://localhost:8123/".to_owned(),
-                user: "default".to_owned(),
-                password: None,
+                link: ClickHouseLink::Http(ClickHouseHttp {
+                    http: reqwest::Client::new(),
+                    url: "http://localhost:8123/".to_owned(),
+                    user: "default".to_owned(),
+                    password: None,
+                }),
                 ddl: Arc::default(),
             };
             vec![default(writer_accepts(
@@ -878,10 +893,8 @@ async fn session_capability(
         .await
         .map_err(|error| error.to_string())?;
     let stage = destination.stage.clone().map(StageRoute::External);
-    Ok(capability(&writer_accepts(
-        &Destination::Session(Box::new(destination)),
-        stage.as_ref(),
-    )))
+    let destination = caller_destination(destination).map_err(|error| error.to_string())?;
+    Ok(capability(&writer_accepts(&destination, stage.as_ref())))
 }
 
 /// The parts of `accepts` that decide a route.

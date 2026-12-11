@@ -97,3 +97,12 @@ pub struct UnsupportedRoute {
     pub route: &'static str,
     pub reason: &'static str,
 }
+
+/// A call beyond running statements and queries that a caller's sessions may implement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Primitive {
+    /// [`CallerSession::copy_in`](crate::adapters::session::types::CallerSession::copy_in).
+    CopyIn,
+    /// [`CallerSession::write_rows`](crate::adapters::session::types::CallerSession::write_rows).
+    WriteRows,
+}

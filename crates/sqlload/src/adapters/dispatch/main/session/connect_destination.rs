@@ -1,5 +1,6 @@
 //! Open the destination one target uses.
 
+use crate::adapters::dispatch::main::session::_caller_destination::caller_destination;
 use crate::adapters::dispatch::main::session::_own_destination::own_destination;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::session::main::_connect_session::connect_session;
@@ -16,9 +17,9 @@ pub async fn connect_destination(
         .get(name)
         .ok_or_else(|| LoaderError::Invalid(format!("target {name:?} does not exist")))?;
     match project.connections.get(&target.connection) {
-        Some(ConnectionConfig::Session(session)) => Ok(Destination::Session(Box::new(
-            connect_session(session, target.database.as_deref()).await?,
-        ))),
+        Some(ConnectionConfig::Session(session)) => {
+            caller_destination(connect_session(session, target.database.as_deref()).await?)
+        }
         connection => own_destination(project, (name, target), connection),
     }
 }
