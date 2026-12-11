@@ -1,13 +1,19 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use arrow_array::cast::AsArray;
+use arrow_array::{ArrayRef, RecordBatch, StringArray};
+use arrow_schema::{DataType, Field, Schema};
 
 use crate::column_types::models::Warehouse;
 use crate::file_store::models::StoredFile;
 use crate::files_source::_helpers::plan::partitions::data_file;
+use crate::files_source::_helpers::plan::shape::shape_batch;
 use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::{PathValues, UnmatchedPaths};
 use crate::files_source::tests::test_types::{
-    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase,
+    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase, UnmatchedNullTestCase,
 };
 
 #[test]
@@ -265,6 +271,59 @@ fn given_a_path_template_when_listing_keys_then_captures_become_typed_values() -
             problem.starts_with(test_case.expected_problem)
                 && problem.is_empty() == test_case.expected_problem.is_empty(),
             "{}: {problem}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_unmatched_paths_null_when_a_file_holds_a_captured_column_then_the_path_decides_it()
+-> Result<(), String> {
+    let test_cases = [
+        UnmatchedNullTestCase {
+            description: "a file that doesn't match loads NULL, not its own region column",
+            key: "misc.parquet",
+            expected_region: "NULL,NULL",
+        },
+        UnmatchedNullTestCase {
+            description: "a file that matches loads the captured region, not its own column",
+            key: "north/a.parquet",
+            expected_region: "north,north",
+        },
+    ];
+    let values = PathValues {
+        template: Some(path_template("{region}/*.parquet", &[Warehouse::DuckDb])?),
+        unmatched: UnmatchedPaths::Null,
+        ..PathValues::default()
+    };
+    let region: ArrayRef = Arc::new(StringArray::from(vec!["east", "west"]));
+    let batch = RecordBatch::try_from_iter([("region", region)]).map_err(|e| e.to_string())?;
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        "region",
+        DataType::Utf8,
+        true,
+    )]));
+    for test_case in test_cases {
+        let file = StoredFile {
+            path: object_store::path::Path::from(test_case.key),
+            relative_key: test_case.key.to_owned(),
+            size: 1,
+            etag: None,
+            modified_ms: 0,
+            member: None,
+        };
+        let (Some(data), None) = data_file(file, &values) else {
+            return Err(format!("{}: the file should load", test_case.description));
+        };
+        let shaped = shape_batch(&batch, &data, (test_case.key, 0), &schema)
+            .map_err(|error| format!("{}: {}", test_case.description, error.reason))?;
+        let column = shaped.column(0).as_string::<i32>();
+        let found: Vec<&str> = column.iter().map(|value| value.unwrap_or("NULL")).collect();
+        assert_eq!(
+            found.join(","),
+            test_case.expected_region,
+            "{}",
             test_case.description
         );
     }

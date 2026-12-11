@@ -197,6 +197,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
                 modified_ms: 0,
                 member: None,
             },
+            nulls: Vec::new(),
             partitions: vec![("day".to_owned(), (*day).to_owned())],
         })
         .collect();

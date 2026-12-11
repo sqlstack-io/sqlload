@@ -14,7 +14,7 @@ use crate::files_source::models::{DataFile, PathTemplate, PathValues, UnmatchedP
 use crate::store_paths::main::hive_values::hive_values;
 use crate::store_paths::main::unescape_partition_value::unescape_partition_value;
 
-/// `file` with its values for `values` (Hive folders, `path_columns` captures and constants), and a problem if a partition folder is missing, its key does not match `path_columns` (with `unmatched_paths = "fail"`; with `"null"` its captured columns are left out, so they load as NULL), or a captured value does not convert; `None` for a file skipped because its key does not match.
+/// `file` with its values for `values` (Hive folders, `path_columns` captures and constants), and a problem if a partition folder is missing, its key does not match `path_columns` (with `unmatched_paths = "fail"`; with `"null"` its captured columns are listed in `nulls`, so they load as NULL), or a captured value does not convert; `None` for a file skipped because its key does not match.
 pub(crate) fn data_file(
     file: StoredFile,
     values: &PathValues,
@@ -32,12 +32,15 @@ pub(crate) fn data_file(
                 file.relative_key
             )
         });
+    let mut nulls: Vec<String> = Vec::new();
     if let Some(template) = &values.template {
         match captured_values(template, &file.relative_key) {
             Some(Ok(captured)) => partitions.extend(captured),
             Some(Err(reason)) => problem = problem.or(Some(reason)),
             None if values.unmatched == UnmatchedPaths::Skip => return (None, None),
-            None if values.unmatched == UnmatchedPaths::Null => {}
+            None if values.unmatched == UnmatchedPaths::Null => {
+                nulls.extend(template.captures.iter().map(|(name, _)| name.clone()));
+            }
             None => {
                 problem = problem.or_else(|| {
                     Some(format!(
@@ -49,7 +52,12 @@ pub(crate) fn data_file(
         }
     }
     partitions.extend(values.constants.iter().cloned());
-    (Some(DataFile { file, partitions }), problem)
+    let data = DataFile {
+        file,
+        partitions,
+        nulls,
+    };
+    (Some(data), problem)
 }
 
 /// The values `template` captures from `relative_key`, each converted to its type; `None` when the key does not match. A formatted value matches only digits and its format's literals, so it is read as written, not percent-decoded.

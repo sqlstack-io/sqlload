@@ -44,7 +44,7 @@ pub(crate) fn output_schema(
     Ok(Arc::new(Schema::new(fields)))
 }
 
-/// `batch` from `file` reshaped to `schema`: data columns cast, missing ones NULL, partition and file columns filled in, and rows numbered after the file's `rows_before`.
+/// `batch` from `file` reshaped to `schema`: data columns cast, missing ones and the file's `nulls` NULL, partition and file columns filled in, and rows numbered after the file's `rows_before`.
 pub(crate) fn shape_batch(
     batch: &RecordBatch,
     file: &DataFile,
@@ -64,6 +64,9 @@ pub(crate) fn shape_batch(
         .iter()
         .map(|field| match field.name().as_str() {
             SOURCE_ROW_COLUMN => Ok(row_numbers(rows_before, batch.num_rows())),
+            _ if file.nulls.contains(field.name()) => {
+                Ok(new_null_array(field.data_type(), batch.num_rows()))
+            }
             _ => shape_column(batch, &constants, field),
         })
         .collect::<Result<_, ShapeError>>()?;

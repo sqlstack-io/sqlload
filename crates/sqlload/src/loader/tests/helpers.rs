@@ -303,6 +303,7 @@ pub(crate) fn reload_keys(test_case: &ReloadOrderTestCase) -> Vec<String> {
                 modified_ms: *modified_ms,
                 member: None,
             },
+            nulls: Vec::new(),
             partitions: Vec::new(),
         })
         .collect();

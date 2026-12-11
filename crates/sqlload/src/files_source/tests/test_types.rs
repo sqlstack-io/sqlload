@@ -167,6 +167,14 @@ pub(crate) struct StoredRefusalTestCase {
     pub(crate) expected_read: Result<crate::files_source::models::StoredRead, &'static str>,
 }
 
+/// A file under `path_columns = "{region}/*.parquet"` with `unmatched_paths = "null"` that holds its own `region` column.
+pub(crate) struct UnmatchedNullTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) key: &'static str,
+    /// The loaded `region` values joined by `,`, NULL as `NULL`.
+    pub(crate) expected_region: &'static str,
+}
+
 pub(crate) struct PathColumnsTestCase {
     pub(crate) description: &'static str,
     pub(crate) template: &'static str,
