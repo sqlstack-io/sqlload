@@ -51,7 +51,7 @@ pub(crate) fn data_file(
     (Some(DataFile { file, partitions }), problem)
 }
 
-/// The values `template` captures from `relative_key`, each converted to its type; `None` when the key does not match.
+/// The values `template` captures from `relative_key`, each converted to its type; `None` when the key does not match. A formatted value matches only digits and its format's literals, so it is read as written, not percent-decoded.
 fn captured_values(
     template: &PathTemplate,
     relative_key: &str,
@@ -62,8 +62,15 @@ fn captured_values(
         .iter()
         .zip(groups.iter().skip(1))
         .map(|((name, column_type), group)| {
-            let raw = unescape_partition_value(group.map_or("", |group| group.as_str()));
-            let value = normalised(&raw, column_type).map_err(|reason| {
+            let captured = group.map_or("", |group| group.as_str());
+            let format = template.formats.get(name);
+            let raw = match format {
+                Some(_) => captured.to_owned(),
+                None => unescape_partition_value(captured),
+            };
+            let value = formatted(&raw, column_type, format)
+                .and_then(|written| normalised(&written, column_type))
+                .map_err(|reason| {
                 format!(
                     "{relative_key}: path column {name} is {raw:?}, which does not convert to {column_type}: {reason}"
                 )
@@ -72,6 +79,26 @@ fn captured_values(
         })
         .collect();
     Some(values)
+}
+
+/// `raw`, written in `format`, as the ISO text a date or timestamp converts from; `raw` itself without a format.
+fn formatted(
+    raw: &str,
+    column_type: &ColumnType,
+    format: Option<&String>,
+) -> Result<String, String> {
+    let Some(format) = format else {
+        return Ok(raw.to_owned());
+    };
+    let unread = |error: chrono::ParseError| format!("it does not read as {format:?}: {error}");
+    match column_type {
+        ColumnType::Date => chrono::NaiveDate::parse_from_str(raw, format)
+            .map(|date| date.format(NORMAL_DATE).to_string())
+            .map_err(unread),
+        _ => chrono::NaiveDateTime::parse_from_str(raw, format)
+            .map(|time| time.format(NORMAL_TIMESTAMP).to_string())
+            .map_err(unread),
+    }
 }
 
 /// `value` converted to `column_type` as SQLLoad's reader converts it, and printed back in one form every destination casts to that same value (`true`, `7`, `2026-11-08`, a timestamp in UTC); text, JSON, UUID, binary and types with no Arrow form are kept as written.

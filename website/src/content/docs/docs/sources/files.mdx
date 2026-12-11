@@ -327,6 +327,7 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
 | In a template | Matches |
 |---------------|---------|
 | `{name}` or `{name:type}` | A value inside one name, loaded as column `name`; any `partition_columns` type, `text` by default. |
+| `{name:date:format}`, `{name:timestamp_ntz:format}` | A date or time written in `format`, such as `{day:date:%Y_%m_%d}`. |
 | `*` | Any text inside one name. |
 | `**` | Any number of folders, as a whole segment: `**/{day:date}.json`. |
 | Anything else | Itself. |
@@ -334,6 +335,10 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
 - The template matches the whole path. A `date` capture matches `2026-11-08` or `20261108`, and an
   integer capture digits only. A text capture takes the shortest match, so keep a literal between
   two captures.
+- A format matches `%Y` as four digits; `%y`, `%m`, `%d`, `%H`, `%M` and `%S` as two; `%%` as `%`;
+  and any other character except `/` and `}` as itself. Other directives fail `plan`. A format
+  needs `%Y` or `%y`, `%m` and `%d`, and a timestamp's also `%H` and `%M`. `%y` reads `00` to `69`
+  as 2000 to 2069 and `70` to `99` as 1970 to 1999.
 - A path that doesn't match fails `plan` unless `unmatched_paths = "skip"`. A value that doesn't
   convert always fails.
 - `constant_columns` types TOML values: a string as `text`, an integer `int`, a float `float`, a

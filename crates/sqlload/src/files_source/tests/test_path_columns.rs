@@ -142,6 +142,70 @@ fn given_a_path_template_when_listing_keys_then_captures_become_typed_values() -
             expected_values: Some("at=2026-11-08 03:00:00.000000,source=lake"),
             expected_problem: "",
         },
+        PathColumnsTestCase {
+            description: "a date written with underscores reads through its format and is stored as an ISO date",
+            template: "{day:date:%Y_%m_%d}/*.json",
+            unmatched: UnmatchedPaths::Fail,
+            key: "2026_11_08/events.json",
+            expected_values: Some("day=2026-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a formatted date sits between literals, which stay literal",
+            template: "export-{day:date:%d.%m.%Y}-v{part:int}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "export-08.11.2026-v3.csv",
+            expected_values: Some("day=2026-11-08,part=3,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a formatted timestamp without a zone is stored as its time",
+            template: "{at:timestamp_ntz:%Y%m%d_%H%M%S}.parquet",
+            unmatched: UnmatchedPaths::Fail,
+            key: "20261108_053000.parquet",
+            expected_values: Some("at=2026-11-08 05:30:00.000000,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a percent sign in a format stays literal before digits",
+            template: "{day:date:%Y%%%m%%%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "2026%11%08.csv",
+            expected_values: Some("day=2026-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a two-digit year up to 69 reads in this century",
+            template: "{day:date:%y%m%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "691108.csv",
+            expected_values: Some("day=2069-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "a two-digit year from 70 reads in the last century",
+            template: "{day:date:%y%m%d}.csv",
+            unmatched: UnmatchedPaths::Fail,
+            key: "701108.csv",
+            expected_values: Some("day=1970-11-08,source=lake"),
+            expected_problem: "",
+        },
+        PathColumnsTestCase {
+            description: "an ISO date doesn't match a format with underscores",
+            template: "{day:date:%Y_%m_%d}/*.json",
+            unmatched: UnmatchedPaths::Fail,
+            key: "2026-11-08/events.json",
+            expected_values: Some("source=lake"),
+            expected_problem: "2026-11-08/events.json does not match path_columns",
+        },
+        PathColumnsTestCase {
+            description: "digits in the format's shape that aren't a date fail, naming the format",
+            template: "{day:date:%Y_%m_%d}/*.json",
+            unmatched: UnmatchedPaths::Fail,
+            key: "2026_13_08/events.json",
+            expected_values: Some("source=lake"),
+            expected_problem: "2026_13_08/events.json: path column day is \"2026_13_08\", which does not convert to date: it does not read as \"%Y_%m_%d\"",
+        },
     ];
     for test_case in test_cases {
         let values = PathValues {
@@ -215,6 +279,31 @@ fn given_a_malformed_path_template_when_compiling_then_the_error_says_what_is_wr
             description: "an unknown type",
             template: "{day:dat}/*",
             expected_error: "path_columns \"{day:dat}/*\": day: ",
+        },
+        PathTemplateErrorTestCase {
+            description: "a format on a type that has none",
+            template: "{region:text:%Y}/*",
+            expected_error: "region: format \"%Y\" is for date and timestamp_ntz captures",
+        },
+        PathTemplateErrorTestCase {
+            description: "a timestamp format without its hour and minute",
+            template: "{at:timestamp_ntz:%Y_%m_%d}/*",
+            expected_error: "at: format \"%Y_%m_%d\" must have %H and %M",
+        },
+        PathTemplateErrorTestCase {
+            description: "a date format without its day",
+            template: "{month:date:%Y%m}/*",
+            expected_error: "month: format \"%Y%m\" must have %Y or %y, %m and %d",
+        },
+        PathTemplateErrorTestCase {
+            description: "a literal %H is not an hour",
+            template: "{at:timestamp_ntz:%Y%m%d%%H%M}/*",
+            expected_error: "at: format \"%Y%m%d%%H%M\" must have %H and %M",
+        },
+        PathTemplateErrorTestCase {
+            description: "a format directive SQLLoad doesn't read",
+            template: "{day:date:%Y-%b-%d}/*",
+            expected_error: "day: format \"%Y-%b-%d\" has %b, but only %Y, %y, %m, %d, %H, %M, %S and %% are allowed",
         },
     ];
     for test_case in test_cases {

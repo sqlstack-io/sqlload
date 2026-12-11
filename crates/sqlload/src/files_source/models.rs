@@ -1,5 +1,7 @@
-use parquet::arrow::arrow_reader::ArrowReaderMetadata;
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use parquet::arrow::arrow_reader::ArrowReaderMetadata;
 
 use arrow_schema::SchemaRef;
 use parquet::file::metadata::ParquetMetaData;
@@ -57,6 +59,8 @@ pub struct PathTemplate {
     pub pattern: regex::Regex,
     /// Each capture's column and type, in the order of the regex's groups.
     pub captures: Vec<(String, ColumnType)>,
+    /// The `format` a date or timestamp capture is written in, by column (`%Y_%m_%d`).
+    pub formats: BTreeMap<String, String>,
 }
 
 /// Templates are equal when written alike, as their patterns are compiled from the text.
