@@ -1,8 +1,13 @@
 //! The pieces of a `path_columns` pattern.
 
+use std::collections::BTreeMap;
+
 use crate::column_types::main::parse_type::parse_type;
 use crate::column_types::models::{ColumnType, Warehouse};
-use crate::files_source::constants::DEFAULT_CAPTURE_TYPE;
+use crate::files_source::constants::{ANY_FOLDERS, DEFAULT_CAPTURE_TYPE};
+
+/// A template's regex, its captures in order and their formats by column.
+type KeysPattern = (String, Vec<(String, ColumnType)>, BTreeMap<String, String>);
 
 /// One capture's column, type and the `format` it is written in, if any.
 type Capture = (String, ColumnType, Option<String>);
@@ -42,6 +47,57 @@ pub(crate) fn segment_pattern(
         }
     }
     Ok((pattern, captures))
+}
+
+/// The regex for `relative`'s folders and file name, without anchors, its captures in order, and each formatted capture's format by column.
+pub(crate) fn keys_pattern(
+    relative: &str,
+    destinations: &[Warehouse],
+) -> Result<KeysPattern, String> {
+    let segments: Vec<&str> = relative.split('/').collect();
+    let mut pattern = String::new();
+    let mut captures: Vec<(String, ColumnType)> = Vec::new();
+    let mut formats: BTreeMap<String, String> = BTreeMap::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let last = index + 1 == segments.len();
+        if *segment == ANY_FOLDERS {
+            pattern.push_str(match last {
+                true => ".*",
+                false => "(?:[^/]+/)*",
+            });
+            continue;
+        }
+        if segment.is_empty() {
+            return Err("it has an empty folder (//)".to_owned());
+        }
+        let (segment_regex, found) = segment_pattern(segment, destinations)?;
+        add_captures(found, (&mut captures, &mut formats))?;
+        pattern.push_str(&segment_regex);
+        if !last {
+            pattern.push('/');
+        }
+    }
+    Ok((pattern, captures, formats))
+}
+
+/// `found`'s columns appended to `captures` and their formats to `formats`; a column already captured fails.
+fn add_captures(
+    found: Vec<Capture>,
+    (captures, formats): (
+        &mut Vec<(String, ColumnType)>,
+        &mut BTreeMap<String, String>,
+    ),
+) -> Result<(), String> {
+    for (name, column_type, format) in found {
+        if captures.iter().any(|(seen, _)| *seen == name) {
+            return Err(format!("{name} is captured twice"));
+        }
+        if let Some(format) = format {
+            formats.insert(name.clone(), format);
+        }
+        captures.push((name, column_type));
+    }
+    Ok(())
 }
 
 /// The column, type and format of one `{name}`, `{name:type}` or `{name:type:format}`; a format is for `date` and `timestamp_ntz` only.

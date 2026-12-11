@@ -51,7 +51,7 @@ pub(crate) fn data_file(
     (Some(DataFile { file, partitions }), problem)
 }
 
-/// The values `template` captures from `relative_key`, each converted to its type; `None` when the key does not match.
+/// The values `template` captures from `relative_key`, each converted to its type; `None` when the key does not match. A formatted value matches only digits and its format's literals, so it is read as written, not percent-decoded.
 fn captured_values(
     template: &PathTemplate,
     relative_key: &str,
@@ -64,7 +64,6 @@ fn captured_values(
         .map(|((name, column_type), group)| {
             let captured = group.map_or("", |group| group.as_str());
             let format = template.formats.get(name);
-            // A format matches digits and its own literals, so its value is never percent-encoded.
             let raw = match format {
                 Some(_) => captured.to_owned(),
                 None => unescape_partition_value(captured),
