@@ -164,6 +164,7 @@ pub(crate) fn data_file(key: &str, day: &str) -> DataFile {
             modified_ms: 0,
             member: None,
         },
+        nulls: Vec::new(),
         partitions: vec![("day".to_owned(), day.to_owned())],
     }
 }

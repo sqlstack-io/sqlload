@@ -40,7 +40,7 @@ cursor_column = "dt"
 | `on_empty` | `fail` (default) or `skip`. |
 | `shape` | `columns` (default) or `record`, into `record_column` (`record` by default). |
 | `partition_columns` | Hive `key=value` folders as typed columns, such as `{ dt = "date" }`. |
-| `path_columns` | A template capturing columns from paths; `unmatched_paths` is `fail` (default) or `skip`. |
+| `path_columns` | A template capturing columns from paths; `unmatched_paths` is `fail` (default), `skip` or `null`. |
 | `constant_columns` | The same value in every row, such as `{ region = "eu" }`. |
 | `transform` | A Python function run on each file. |
 | `copy_to_internal_stage` | Snowflake only: upload files no external stage covers ([Load methods](/docs/targets/snowflake/#files-into-snowflake)). |
@@ -339,8 +339,9 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
   and any other character except `/` and `}` as itself. Other directives fail `plan`. A format
   needs `%Y` or `%y`, `%m` and `%d`, and a timestamp's also `%H` and `%M`. `%y` reads `00` to `69`
   as 2000 to 2069 and `70` to `99` as 1970 to 1999.
-- A path that doesn't match fails `plan` unless `unmatched_paths = "skip"`. A value that doesn't
-  convert always fails.
+- A path that doesn't match fails `plan` unless `unmatched_paths = "skip"`, which leaves the file
+  out, or `"null"`, which loads it with NULL in every captured column. `"null"` can't be used when
+  `cursor_column` is a captured column. A value that doesn't convert always fails.
 - `constant_columns` types TOML values: a string as `text`, an integer `int`, a float `float`, a
   boolean `bool`, a date `date`, and a date-time `timestamp_tz` with an offset or `timestamp_ntz`
   without. Otherwise write `{ value = "12.50", type = "decimal(10,2)" }`.

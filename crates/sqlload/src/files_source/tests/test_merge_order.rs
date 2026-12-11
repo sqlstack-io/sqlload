@@ -79,6 +79,7 @@ fn given_listed_files_when_ordering_a_merge_then_the_oldest_modified_comes_first
                     modified_ms: *modified_ms,
                     member: None,
                 },
+                nulls: Vec::new(),
                 partitions: Vec::new(),
             })
             .collect();

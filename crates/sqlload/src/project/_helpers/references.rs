@@ -1,9 +1,11 @@
+use crate::column_types::models::ColumnType;
 use crate::files_source::constants::LOADER_COLUMNS;
 use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{
     AfterLoad, Compression, CsvQuote, FilePattern, FilesOrder, OnEmpty, RecordShape, SourceFormat,
+    UnmatchedPaths,
 };
 use crate::http_source::main::http_connection_problems::http_connection_problems;
 use crate::http_source::models::ConnectionLimits;
@@ -727,12 +729,15 @@ fn path_value_problems(place: &str, source: &SourceConfig) -> Vec<String> {
             "{place} unmatched_paths is for path_columns, which is not set"
         )),
         None => {}
-        Some(Ok(template)) => names.extend(
-            template
-                .captures
-                .into_iter()
-                .map(|(name, _)| (name, "path_columns")),
-        ),
+        Some(Ok(template)) => {
+            problems.extend(null_cursor_problem(place, source, &template.captures));
+            names.extend(
+                template
+                    .captures
+                    .into_iter()
+                    .map(|(name, _)| (name, "path_columns")),
+            );
+        }
         Some(Err(problem)) => problems.push(format!("{place} {problem}")),
     }
     if let Some(record) = &source.files_encoding().record {
@@ -753,6 +758,31 @@ fn path_value_problems(place: &str, source: &SourceConfig) -> Vec<String> {
         problems.extend(clashes(place, &named, filled));
     }
     problems
+}
+
+/// With `unmatched_paths = "null"`, a cursor on a captured column: a file whose path doesn't match would have no cursor value to place it in a window.
+fn null_cursor_problem(
+    place: &str,
+    source: &SourceConfig,
+    captures: &[(String, ColumnType)],
+) -> Option<String> {
+    if source.unmatched_paths != Some(UnmatchedPaths::Null) {
+        return None;
+    }
+    let cursor = sheet_settings(source)
+        .filter_map(|settings| settings.cursor_column.as_ref())
+        .flatten()
+        .find(|column| is_captured(column, captures))?;
+    Some(format!(
+        "{place} cursor_column {cursor} is captured by path_columns, so unmatched_paths = \"null\" would leave a file without a cursor value; use \"skip\" or \"fail\""
+    ))
+}
+
+/// Whether `column` is one of `captures`, ignoring case.
+fn is_captured(column: &str, captures: &[(String, ColumnType)]) -> bool {
+    captures
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(column))
 }
 
 /// A problem for each of `names` from `from` on that an earlier one also fills, ignoring case.

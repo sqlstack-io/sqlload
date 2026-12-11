@@ -82,6 +82,7 @@ fn data_file(partition: &PartitionFiles, index: usize) -> DataFile {
             modified_ms: 0,
             member: None,
         },
+        nulls: Vec::new(),
         partitions: vec![
             ("region".to_owned(), partition.region.to_owned()),
             ("day".to_owned(), partition.day.to_owned()),

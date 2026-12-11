@@ -19,6 +19,8 @@ pub struct DataFile {
     pub file: StoredFile,
     /// Values of the source's declared partition columns: from the file's `key=value` folders, captured by `path_columns`, and `constant_columns`.
     pub partitions: Vec<(String, String)>,
+    /// Columns `path_columns` captures that this file's key gave no value (`unmatched_paths = "null"`): NULL, never read from the file.
+    pub nulls: Vec<String>,
 }
 
 /// The columns a files source fills from each file's path or its configuration rather than from the files.
@@ -81,6 +83,8 @@ pub enum UnmatchedPaths {
     Fail,
     /// The file is not loaded; `plan` counts it.
     Skip,
+    /// The file loads with NULL in every column `path_columns` captures.
+    Null,
 }
 
 /// One column in the files, and the portable type it maps to (or why it has none).
