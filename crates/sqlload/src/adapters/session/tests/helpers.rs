@@ -224,7 +224,7 @@ fn session_project(
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse,
             motherduck: false,
             database: None,
@@ -367,7 +367,7 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
     let caller = Arc::new(RecordingCaller::default());
     let calls = caller.calls.clone();
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::Map::new(),
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -488,7 +488,7 @@ pub(crate) fn autocommit_refusal(
         references: Vec::new(),
     });
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::Map::new(),
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -524,7 +524,7 @@ pub(crate) fn reference_checks(
         ]],
     });
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::Map::new(),
         warehouse: Warehouse::Postgres,
         motherduck: false,
         database: None,
@@ -575,12 +575,8 @@ pub(crate) fn parity_cases() -> Result<Vec<SessionParityTestCase>, String> {
     let mut cases: Vec<SessionParityTestCase> = Vec::new();
     for warehouse in every_warehouse() {
         for (route, own, session) in warehouse_routes(warehouse)? {
-            let session = match session {
-                Ok((connection, motherduck)) => {
-                    runtime.block_on(session_capability(warehouse, motherduck, connection))
-                }
-                Err(why) => Err(why),
-            };
+            let (options, motherduck) = session;
+            let session = runtime.block_on(session_capability(warehouse, motherduck, options));
             let kind = match (warehouse, route.starts_with("motherduck")) {
                 (Warehouse::DuckDb, true) => "motherduck",
                 _ => warehouse_kind(warehouse),
@@ -632,17 +628,16 @@ fn warehouse_kind(warehouse: Warehouse) -> &'static str {
         motherduck: false,
         database: None,
         caller: Arc::new(RecordingCaller::default()),
-        load_method: None,
+        options: serde_json::Map::new(),
     }
     .kind()
 }
 
-/// A route's name, its capability on SQLLoad's own connection, and the session's settings for it (its `load_method` and whether it is MotherDuck's), or why a session cannot be given them.
-type Route = (
-    String,
-    Capability,
-    Result<(Option<LoadMethod>, bool), String>,
-);
+/// A route's name, its capability on SQLLoad's own connection, and the session's settings for it: the connection's options and whether it is MotherDuck's.
+type Route = (String, Capability, (Options, bool));
+
+/// A connection's SQLLoad keys, as a caller passes them.
+type Options = serde_json::Map<String, serde_json::Value>;
 
 /// Each route SQLLoad's own connection to `warehouse` takes.
 fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
@@ -650,13 +645,15 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         (
             DEFAULT_ROUTE.to_owned(),
             capability(&own),
-            Ok((None, false)),
+            (Options::new(), false),
         )
     };
     Ok(match warehouse {
         Warehouse::Snowflake => every_load_method()
             .into_iter()
-            .map(|(name, method)| {
+            .map(|(name, options)| {
+                let method: LoadMethod = serde_json::from_value(options["load_method"].clone())
+                    .map_err(|error| error.to_string())?;
                 let home = TableName {
                     database: Some("analytics".to_owned()),
                     schema: String::new(),
@@ -673,7 +670,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 Ok((
                     format!("load_method {name}"),
                     capability(&snowflake_accepts(Some(&own))),
-                    Ok((Some(method), false)),
+                    (options, false),
                 ))
             })
             .collect::<Result<Vec<Route>, String>>()?,
@@ -684,19 +681,15 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             duckdb.motherduck = true;
             let own = capability(&writer_accepts(&Destination::DuckDb(duckdb), None));
             let mut routes = vec![local];
-            for method in every_motherduck_load_method() {
-                routes.push(match method {
-                    MotherDuckLoadMethod::Local {} => (
-                        format!("motherduck {MOTHERDUCK_ROUTE}"),
-                        own.clone(),
-                        Ok((None, true)),
-                    ),
-                    MotherDuckLoadMethod::ExternalStage { .. } => (
-                        "motherduck load_method external_stage".to_owned(),
-                        own.clone(),
-                        Err("a SessionConnection's load_method is Snowflake's LoadMethod, which has no MotherDuck stage".to_owned()),
-                    ),
-                });
+            for options in every_motherduck_load_method() {
+                let method: MotherDuckLoadMethod =
+                    serde_json::from_value(options["load_method"].clone())
+                        .map_err(|error| error.to_string())?;
+                let name = match method {
+                    MotherDuckLoadMethod::Local {} => MOTHERDUCK_ROUTE,
+                    MotherDuckLoadMethod::ExternalStage { .. } => "load_method external_stage",
+                };
+                routes.push((format!("motherduck {name}"), own.clone(), (options, true)));
             }
             routes
         }
@@ -706,7 +699,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 arrow: true,
                 ..WriterAccepts::default()
             }),
-            Ok((None, false)),
+            (Options::new(), false),
         )],
         Warehouse::Databricks => {
             install_tls_provider();
@@ -730,7 +723,10 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                     &Destination::Databricks(Box::new(databricks)),
                     None,
                 )),
-                Ok((None, false)),
+                (
+                    options(serde_json::json!({ "volume": "main.raw.stage" })),
+                    false,
+                ),
             )]
         }
         Warehouse::BigQuery => {
@@ -791,80 +787,92 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
     })
 }
 
-/// One `LoadMethod` of each kind, by its name, with an existing stage and a managed one.
-fn every_load_method() -> Vec<(&'static str, LoadMethod)> {
-    let external =
-        |storage_integration: Option<&str>, name: Option<&str>| LoadMethod::ExternalStage {
-            url: "s3://lake/stage/".to_owned(),
-            storage_integration: storage_integration.map(str::to_owned),
-            name: name.map(str::to_owned),
-            region: None,
-            endpoint: None,
-            keep_staged_files: false,
-        };
+/// One Snowflake `load_method` of each kind, by its name, as a connection's options: with an existing stage and a managed one.
+fn every_load_method() -> Vec<(&'static str, Options)> {
+    let method = |value: serde_json::Value| options(serde_json::json!({ "load_method": value }));
     let all = vec![
         (
             "external_stage storage_integration",
-            external(Some("LAKE"), None),
+            method(
+                serde_json::json!({ "type": "external_stage", "url": "s3://lake/stage/", "storage_integration": "LAKE" }),
+            ),
         ),
         (
             SNOWFLAKE_STAGE_ROUTE.trim_start_matches("load_method "),
-            external(None, Some("RAW.PUBLIC.LAKE")),
+            method(
+                serde_json::json!({ "type": "external_stage", "url": "s3://lake/stage/", "name": "RAW.PUBLIC.LAKE" }),
+            ),
         ),
-        ("internal_user_stage", LoadMethod::InternalUserStage {}),
-        ("internal_table_stage", LoadMethod::InternalTableStage {}),
+        (
+            "internal_user_stage",
+            method(serde_json::json!({ "type": "internal_user_stage" })),
+        ),
+        (
+            "internal_table_stage",
+            method(serde_json::json!({ "type": "internal_table_stage" })),
+        ),
         (
             "internal_named_stage",
-            LoadMethod::InternalNamedStage {
-                name: "RAW.PUBLIC.LOADS".to_owned(),
-            },
+            method(
+                serde_json::json!({ "type": "internal_named_stage", "name": "RAW.PUBLIC.LOADS" }),
+            ),
         ),
-        ("streaming", LoadMethod::Streaming {}),
-        ("insert", LoadMethod::Insert {}),
+        (
+            "streaming",
+            method(serde_json::json!({ "type": "streaming" })),
+        ),
+        ("insert", method(serde_json::json!({ "type": "insert" }))),
     ];
-    for (_, method) in &all {
-        match method {
-            LoadMethod::ExternalStage { .. }
-            | LoadMethod::InternalUserStage {}
-            | LoadMethod::InternalTableStage {}
-            | LoadMethod::InternalNamedStage { .. }
-            | LoadMethod::Streaming {}
-            | LoadMethod::Insert {} => {}
+    for (_, options) in &all {
+        match serde_json::from_value::<LoadMethod>(options["load_method"].clone()) {
+            Ok(
+                LoadMethod::ExternalStage { .. }
+                | LoadMethod::InternalUserStage {}
+                | LoadMethod::InternalTableStage {}
+                | LoadMethod::InternalNamedStage { .. }
+                | LoadMethod::Streaming {}
+                | LoadMethod::Insert {},
+            )
+            | Err(_) => {}
         }
     }
     all
 }
 
-/// One `MotherDuckLoadMethod` of each kind.
-fn every_motherduck_load_method() -> Vec<MotherDuckLoadMethod> {
+/// One MotherDuck `load_method` of each kind, as a connection's options.
+fn every_motherduck_load_method() -> Vec<Options> {
     let all = vec![
-        MotherDuckLoadMethod::Local {},
-        MotherDuckLoadMethod::ExternalStage {
-            url: "s3://lake/stage/".to_owned(),
-            connection: None,
-            keep_staged_files: false,
-        },
+        options(serde_json::json!({ "load_method": { "type": "local" } })),
+        options(
+            serde_json::json!({ "load_method": { "type": "external_stage", "url": "s3://lake/stage/" } }),
+        ),
     ];
-    for method in &all {
-        match method {
-            MotherDuckLoadMethod::Local {} | MotherDuckLoadMethod::ExternalStage { .. } => {}
+    for options in &all {
+        match serde_json::from_value::<MotherDuckLoadMethod>(options["load_method"].clone()) {
+            Ok(MotherDuckLoadMethod::Local {} | MotherDuckLoadMethod::ExternalStage { .. })
+            | Err(_) => {}
         }
     }
     all
 }
 
-/// What a caller's session on `warehouse` takes given `load_method`, or why it refuses it.
+/// `value`'s keys, as a connection's options.
+fn options(value: serde_json::Value) -> Options {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+/// What a caller's session on `warehouse` takes given `options`, or why it refuses them.
 async fn session_capability(
     warehouse: Warehouse,
     motherduck: bool,
-    load_method: Option<LoadMethod>,
+    options: Options,
 ) -> Result<Capability, String> {
     let connection = SessionConnection {
         warehouse,
         motherduck,
         database: Some("analytics".to_owned()),
         caller: Arc::new(RecordingCaller::default()),
-        load_method: load_method.map(Box::new),
+        options,
     };
     let destination = connect_session(&connection, None)
         .await

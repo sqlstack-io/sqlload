@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::adapters::snowflake::models::ExternalStage;
 use crate::column_types::models::Warehouse;
-use crate::project::models::LoadMethod;
+use crate::project::models::{LoadMethod, MotherDuckLoadMethod};
 
 /// A connection the caller attaches to a project by name (as `ConnectionConfig::Session`, which no project file can write): the warehouse its SQL is rendered for, and the caller's connection that runs it.
 #[derive(Debug, Clone)]
@@ -15,9 +15,38 @@ pub struct SessionConnection {
     /// The database tables load into, which every name SQLLoad renders is qualified with; a target's `database` overrides it. `None` where the warehouse has no level above schemas (ClickHouse) or the session's current one is meant.
     pub database: Option<String>,
     pub caller: Arc<dyn CallerConnection>,
-    /// How Snowflake reads a files source's files in place: only `external_stage` with an existing stage's `name`; files that stage covers load with Snowflake's `COPY` through the session, never through SQLLoad. `None` sends every file's rows through SQLLoad.
+    /// The warehouse connection's SQLLoad keys as the caller has them, such as `load_method`, which SQLLoad parses for the connection's kind when it connects; a key it cannot honour through a caller's session fails then, never ignored. Empty sets none.
+    pub options: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The keys a caller's Snowflake session takes: `load_method`, only `external_stage` with an existing stage's `name`, whose covered files Snowflake `COPY`s in place.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnowflakeSessionOptions {
+    #[serde(default)]
     pub load_method: Option<Box<LoadMethod>>,
 }
+
+/// The keys a caller's MotherDuck session takes: `load_method`, only `local`.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotherDuckSessionOptions {
+    #[serde(default)]
+    pub load_method: Option<MotherDuckLoadMethod>,
+}
+
+/// The keys a caller's Databricks session takes: none yet, as it has no staging volume.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabricksSessionOptions {
+    #[serde(default)]
+    pub volume: Option<String>,
+}
+
+/// The keys a caller's session on DuckDB, BigQuery, ClickHouse or PostgreSQL takes: none.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoSessionOptions {}
 
 impl SessionConnection {
     /// The connection kind this one stands in for, as `kind` spells it.

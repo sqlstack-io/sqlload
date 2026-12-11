@@ -64,7 +64,7 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     UnsupportedRoute {
         warehouse: "motherduck",
         route: "load_method external_stage",
-        reason: "a caller's session takes only Snowflake's load_method, which has no MotherDuck stage",
+        reason: "a caller's MotherDuck session sends rows from this machine and refuses load_method external_stage",
     },
     UnsupportedRoute {
         warehouse: "filesystem",

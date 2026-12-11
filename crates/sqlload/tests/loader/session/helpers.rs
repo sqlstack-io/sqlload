@@ -14,7 +14,7 @@ use sqlload::loader::main::load_tables::load_tables;
 use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
-use sqlload::project::models::{LoadMethod, ProjectConfig};
+use sqlload::project::models::ProjectConfig;
 use sqlload::store_paths::models::{Location, StoreKind};
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 use sqlload_testkit::clickhouse::constants::{
@@ -175,7 +175,7 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse: Warehouse::Postgres,
             motherduck: false,
             database: None,
@@ -357,7 +357,7 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse: Warehouse::ClickHouse,
             motherduck: false,
             database: None,
@@ -464,10 +464,15 @@ pub(crate) async fn snowflake_session_project(
     let text = format!(
         "[connections.lake]\nkind = \"s3\"\nbucket = \"fake-bucket\"\nregion = \"us-east-1\"\nendpoint = \"{base}\"\n\n[targets.dev]\nconnection = \"caller\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\nwrite_strategy = \"append\"\n"
     );
-    let load_method = (!load_method.is_empty())
-        .then(|| toml::from_str::<LoadMethod>(&load_method.replace("FAKE", &base)))
+    let options: serde_json::Map<String, serde_json::Value> = (!load_method.is_empty())
+        .then(|| toml::from_str::<toml::Value>(&load_method.replace("FAKE", &base)))
         .transpose()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .map(|method| serde_json::to_value(method).map(|value| ("load_method".to_owned(), value)))
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .collect();
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
@@ -475,7 +480,7 @@ pub(crate) async fn snowflake_session_project(
             motherduck: false,
             database: Some("DB".to_owned()),
             caller: Arc::new(SnowflakeCaller { base_url: base }),
-            load_method: load_method.map(Box::new),
+            options,
         },
     )]);
     parse_python_project(&text, &|_| None, (&[], sessions)).map_err(|error| error.to_string())
