@@ -81,6 +81,8 @@ pub enum UnmatchedPaths {
     Fail,
     /// The file is not loaded; `plan` counts it.
     Skip,
+    /// The file loads with NULL in every column `path_columns` captures.
+    Null,
 }
 
 /// One column in the files, and the portable type it maps to (or why it has none).

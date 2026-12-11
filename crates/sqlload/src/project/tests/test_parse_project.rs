@@ -700,6 +700,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[sources.events] unmatched_paths is for path_columns, which is not set",
         },
         ParseProjectErrorTestCase {
+            description: "unmatched_paths = null refuses a cursor on a captured column",
+            text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\npath_columns = \"{day:date}/*\"\nunmatched_paths = \"null\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"day\"\n",
+            expected_message: "[sources.events] cursor_column day is captured by path_columns, so unmatched_paths = \"null\" would leave a file without a cursor value",
+        },
+        ParseProjectErrorTestCase {
             description: "a target cannot load into an HTTP API",
             text: "[connections.api]\nkind = \"http\"\nbase_url = \"https://api.example.com\"\n[targets.other]\nconnection = \"api\"\nloader_schema = \"RAW\"\n",
             expected_message: "is a http connection; targets load into snowflake, databricks, bigquery, clickhouse, duckdb, motherduck, postgres or write files to s3, gcs or filesystem",
