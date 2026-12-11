@@ -1,5 +1,5 @@
-use crate::http::errors::ApiError;
 use crate::sql_api::models::SqlRows;
+use sqlload_auth::http::errors::ApiError;
 
 /// The rows a result loaded, summed over its per-file rows; none for a statement that is not a `COPY`.
 pub(crate) fn rows_loaded(result: &SqlRows) -> Result<u64, ApiError> {

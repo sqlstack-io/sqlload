@@ -1,6 +1,6 @@
-use crate::auth::main::account_url::account_url;
-use crate::auth::models::Authenticator;
-use crate::config::models::SnowflakeConfig;
+use sqlload_auth::auth::main::account_url::account_url;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::auth::models::SnowflakeConfig;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;

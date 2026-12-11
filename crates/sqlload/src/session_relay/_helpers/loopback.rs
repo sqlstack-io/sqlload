@@ -6,13 +6,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 
-use crate::auth::models::Secret;
 use crate::session_relay::_helpers::startup::admitted_startup;
 use crate::session_relay::constants::{
     APPLICATION_NAME, RELAY_ACCEPT_TIMEOUT, RELAY_STARTUP_TIMEOUT, STARTUP_MESSAGE_LIMIT,
     STARTUP_MESSAGE_MINIMUM,
 };
 use crate::session_relay::models::RelayEndpoint;
+use sqlload_auth::auth::models::Secret;
 
 /// A port on 127.0.0.1 that pipes `server` to the first connection presenting the returned application name; it closes once that connection is admitted, or after [`RELAY_ACCEPT_TIMEOUT`] without one. Other connections are dropped, each after [`RELAY_STARTUP_TIMEOUT`] at most, without a byte of theirs reaching the server.
 pub(crate) async fn loopback_relay<S>(server: S) -> Result<RelayEndpoint, String>

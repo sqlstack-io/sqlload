@@ -2,7 +2,7 @@
 
 use crate::bigquery_api::_helpers::grpc::status_error;
 use crate::bigquery_api::models::AppendRowsResponse;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The next answer on `responses`, `None` once the call has ended cleanly; a call the server ended with an error gives that error.
 pub async fn append_answer(

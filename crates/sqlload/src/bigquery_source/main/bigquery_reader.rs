@@ -3,10 +3,10 @@
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::project::models::ConnectionConfig;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// A reader for a `bigquery` connection whose tables live in `project` (the connection's own project, or the credentials', when `None`); jobs and read sessions are billed to the connection's project, and the tables it reads directly are read as of now, when it is built (once per table load). Nothing is sent yet.
 pub fn bigquery_reader(

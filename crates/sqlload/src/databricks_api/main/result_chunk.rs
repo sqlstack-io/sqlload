@@ -4,7 +4,7 @@ use crate::databricks_api::_helpers::requests::json_with_retries;
 use crate::databricks_api::_helpers::statements::result_links;
 use crate::databricks_api::constants::STATEMENTS_PATH;
 use crate::databricks_api::models::{DatabricksClient, ResultLink};
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// A new link to chunk `chunk_index` of statement `statement_id`'s `EXTERNAL_LINKS` result, as a chunk's link expires within 15 minutes; retried like any read.
 pub async fn result_chunk(

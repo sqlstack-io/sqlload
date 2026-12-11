@@ -4,8 +4,8 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksSql};
 use crate::databricks_api::main::execute_statement::execute_statement;
-use crate::http::errors::ApiError;
 use crate::schema_plan::models::LiveColumn;
+use sqlload_auth::http::errors::ApiError;
 
 /// The table's columns in order, or `None` if it does not exist: the dialect's describe query, as a caller's session runs it too.
 pub(in crate::adapters) async fn describe_table(

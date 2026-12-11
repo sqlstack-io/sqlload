@@ -17,7 +17,6 @@ use crate::delivery::models::{
 use crate::file_format::main::copy_into::copy_into;
 use crate::file_format::main::encode_file::encode_file;
 use crate::file_format::main::file_extension::file_extension;
-use crate::http::errors::ApiError;
 use crate::naming::main::qualify_stage::qualify_stage;
 use crate::naming::main::quote_name::quote_name;
 use crate::naming::models::Stream;
@@ -32,9 +31,10 @@ use crate::stage_api::main::put_object::put_object;
 use crate::stage_api::main::put_stage_file::put_stage_file;
 use crate::stage_api::models::{ObjectPresence, ObjectUpload, PipeTarget, PutOutcome, StageInfo};
 use crate::time_text::main::iso_utc::iso_utc;
-use crate::time_text::main::now_ms::now_ms;
 use crate::time_text::main::utc_date::utc_date;
 use sha2::{Digest, Sha256};
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

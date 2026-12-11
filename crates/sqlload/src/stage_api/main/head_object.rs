@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::http::errors::ApiError;
 use crate::stage_api::_helpers::signed_request::signed_request;
 use crate::stage_api::constants::{BAD_REQUEST, NOT_FOUND};
 use crate::stage_api::models::{ObjectPresence, ObjectTarget, ObjectUpload};
+use sqlload_auth::http::errors::ApiError;
 
 /// Whether `key` exists under `target`; S3 answers a `HEAD` with expired credentials with a bodiless 400.
 pub async fn head_object(

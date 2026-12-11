@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use crate::adapters::snowflake::constants::{LOADER_STATEMENT_TIMEOUT_SECS, SESSION_SCHEMA};
 use crate::adapters::snowflake::models::{SnowflakeAccount, SnowflakeDestination};
-use crate::auth::models::Authenticator;
-use crate::config::models::SnowflakeConfig;
-use crate::http::errors::ApiError;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::sql_api::models::SqlClient;
 use crate::stage_api::models::DriverSession;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::auth::models::SnowflakeConfig;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// Clients for `account`; nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_snowflake(

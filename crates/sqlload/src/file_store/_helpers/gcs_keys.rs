@@ -6,13 +6,13 @@ use object_store::ClientOptions;
 use object_store::CredentialProvider;
 use object_store::gcp::{GcpCredential, GoogleCloudStorageBuilder};
 
-use crate::auth::models::Secret;
 use crate::file_store::constants::GCS_SCOPE;
-use crate::google_identity::main::google_access_token::google_access_token;
-use crate::google_identity::main::google_credentials::google_credentials;
-use crate::google_identity::models::GoogleCredentials;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_access_token::google_access_token;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::google_identity::models::GoogleCredentials;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// Cloud Storage tokens for Google's application default credentials, renewed before they expire.
 #[derive(Debug)]

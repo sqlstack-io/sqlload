@@ -7,8 +7,8 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
 use crate::bigquery_api::main::table_metadata::table_metadata;
 use crate::column_types::models::LiveColumnType;
-use crate::http::errors::ApiError;
 use crate::schema_plan::models::LiveColumn;
+use sqlload_auth::http::errors::ApiError;
 
 /// The table's columns in order, or `None` if it does not exist, from `tables.get` (metadata, so nothing is billed); a repeated column reads as `ARRAY<type>` and a record as `STRUCT`, which have no portable type.
 pub(in crate::adapters) async fn describe_table(

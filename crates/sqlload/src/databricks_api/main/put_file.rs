@@ -3,7 +3,7 @@
 use crate::databricks_api::_helpers::requests::send;
 use crate::databricks_api::constants::FILES_PATH;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Write `body` to `path` (`/Volumes/...`), replacing a file already there.
 pub async fn put_file(

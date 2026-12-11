@@ -3,8 +3,8 @@
 use crate::bigquery_api::_helpers::requests::google_response;
 use crate::bigquery_api::constants::{STORAGE_SCOPE, STORAGE_UPLOAD_URL, UNAUTHORIZED};
 use crate::bigquery_api::models::BigQueryClient;
-use crate::google_identity::main::google_access_token::google_access_token;
-use crate::http::errors::ApiError;
+use sqlload_auth::google_identity::main::google_access_token::google_access_token;
+use sqlload_auth::http::errors::ApiError;
 
 /// Write `body` as the object `name` in `bucket`, replacing one of that name, as the client's identity with a Cloud Storage token; a refused token is replaced once.
 pub async fn put_object_gcs(

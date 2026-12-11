@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::config::models::{AuthConfig, ByteSize};
+use crate::config::models::ByteSize;
 use crate::files_source::constants::RECORD_COLUMN;
 use crate::files_source::models::{
     AfterLoad, Compression, CsvOptions, FilePattern, FilesEncoding, FilesOrder, OnEmpty,
@@ -22,6 +22,7 @@ use crate::project::constants::{
     DEFAULT_TABLE_NAME,
 };
 use crate::row_batches::models::Flatten;
+use sqlload_auth::auth::models::AuthConfig;
 
 /// A loader project: `sqlload.toml` with `[connections]`, `[targets]` and `[sources]`.
 #[derive(Debug, Clone, Deserialize)]
@@ -170,7 +171,7 @@ pub enum ConnectionConfig {
         /// The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.
         host: String,
         client_id: String,
-        client_secret: crate::auth::models::Secret,
+        client_secret: sqlload_auth::auth::models::Secret,
         /// The SQL warehouse statements run on.
         warehouse_id: String,
         /// The Unity Catalog catalog tables load into.
@@ -189,7 +190,7 @@ pub enum ConnectionConfig {
         location: String,
         /// A service-account key file's JSON text, such as `${ENV:BIGQUERY_KEY}`; without it, Google's application default credentials: the file `GOOGLE_APPLICATION_CREDENTIALS` names, gcloud's login, else the machine's service account.
         #[serde(default)]
-        service_account_key: Option<crate::auth::models::Secret>,
+        service_account_key: Option<sqlload_auth::auth::models::Secret>,
         /// A service account to act as, with tokens from IAM Credentials, whichever identity signs in.
         #[serde(default)]
         impersonate_service_account: Option<String>,
@@ -210,7 +211,7 @@ pub enum ConnectionConfig {
         #[serde(default = "defaults::clickhouse_user")]
         user: String,
         #[serde(default)]
-        password: Option<crate::auth::models::Secret>,
+        password: Option<sqlload_auth::auth::models::Secret>,
         /// HTTPS instead of HTTP.
         #[serde(default)]
         secure: bool,
@@ -221,7 +222,7 @@ pub enum ConnectionConfig {
         port: u16,
         user: String,
         #[serde(default)]
-        password: Option<crate::auth::models::Secret>,
+        password: Option<sqlload_auth::auth::models::Secret>,
         database: String,
         /// Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default.
         #[serde(default)]
@@ -255,17 +256,17 @@ pub enum ConnectionConfig {
         access_key_id: Option<String>,
         /// That access key's secret, such as `${ENV:LAKE_SECRET}`.
         #[serde(default)]
-        secret_access_key: Option<crate::auth::models::Secret>,
+        secret_access_key: Option<sqlload_auth::auth::models::Secret>,
         /// The session token of temporary keys, with `access_key_id` and `secret_access_key`.
         #[serde(default)]
-        session_token: Option<crate::auth::models::Secret>,
+        session_token: Option<sqlload_auth::auth::models::Secret>,
     },
     /// A Google Cloud Storage bucket that files sources read from; credentials come from `service_account_key`, else Google's application default credentials (`GOOGLE_APPLICATION_CREDENTIALS`, the gcloud user's, or the instance's service account).
     Gcs {
         bucket: String,
         /// The service-account key file's JSON text, such as `${ENV:GCS_KEY}`.
         #[serde(default)]
-        service_account_key: Option<crate::auth::models::Secret>,
+        service_account_key: Option<sqlload_auth::auth::models::Secret>,
         /// A custom endpoint, for tests.
         #[serde(default)]
         endpoint: Option<String>,
@@ -274,7 +275,7 @@ pub enum ConnectionConfig {
         hmac_key_id: Option<String>,
         /// That HMAC key's secret, such as `${ENV:GCS_HMAC_SECRET}`.
         #[serde(default)]
-        hmac_secret: Option<crate::auth::models::Secret>,
+        hmac_secret: Option<sqlload_auth::auth::models::Secret>,
     },
     /// A directory on the machine SQLLoad runs on.
     Filesystem { root: String },
@@ -289,9 +290,9 @@ pub enum ConnectionConfig {
         #[serde(default)]
         private_key_file: Option<PathBuf>,
         #[serde(default)]
-        private_key_passphrase: Option<crate::auth::models::Secret>,
+        private_key_passphrase: Option<sqlload_auth::auth::models::Secret>,
         #[serde(default)]
-        password: Option<crate::auth::models::Secret>,
+        password: Option<sqlload_auth::auth::models::Secret>,
         /// The file the server's host key must be listed in; required, as SQLLoad never trusts a server on first use.
         known_hosts: PathBuf,
     },
@@ -308,7 +309,7 @@ pub enum ConnectionConfig {
         database: Option<String>,
         /// The access token; the `motherduck_token` or `MOTHERDUCK_TOKEN` environment variable when unset.
         #[serde(default)]
-        token: Option<crate::auth::models::Secret>,
+        token: Option<sqlload_auth::auth::models::Secret>,
         /// How rows get into MotherDuck; `local` when unset.
         #[serde(default)]
         load_method: Option<MotherDuckLoadMethod>,
@@ -316,13 +317,13 @@ pub enum ConnectionConfig {
     /// A database reached through an ODBC driver: a connection string, or a DSN with an optional user and password.
     Odbc {
         #[serde(default)]
-        connection_string: Option<crate::auth::models::Secret>,
+        connection_string: Option<sqlload_auth::auth::models::Secret>,
         #[serde(default)]
         dsn: Option<String>,
         #[serde(default)]
         user: Option<String>,
         #[serde(default)]
-        password: Option<crate::auth::models::Secret>,
+        password: Option<sqlload_auth::auth::models::Secret>,
     },
     /// Google Sheets, read with a service-account key (at most one of the three key settings, or the key file `GOOGLE_APPLICATION_CREDENTIALS` names), or as a Google user who consents to an installed app's OAuth client (`client_id` and `client_secret`).
     GoogleSheets {
@@ -331,18 +332,18 @@ pub enum ConnectionConfig {
         service_account_file: Option<PathBuf>,
         /// The key file's JSON text, such as `${ENV:GOOGLE_SA_JSON}`.
         #[serde(default)]
-        service_account_json: Option<crate::auth::models::Secret>,
+        service_account_json: Option<sqlload_auth::auth::models::Secret>,
         /// The key file's JSON text, base64-encoded.
         #[serde(default)]
-        service_account_json_base64: Option<crate::auth::models::Secret>,
+        service_account_json_base64: Option<sqlload_auth::auth::models::Secret>,
         /// An installed app's OAuth client, to read as the Google user who consents to it.
         #[serde(default)]
         client_id: Option<String>,
         #[serde(default)]
-        client_secret: Option<crate::auth::models::Secret>,
+        client_secret: Option<sqlload_auth::auth::models::Secret>,
         /// The user's refresh token, for unattended runs; without it, the one cached at consent.
         #[serde(default)]
-        refresh_token: Option<crate::auth::models::Secret>,
+        refresh_token: Option<sqlload_auth::auth::models::Secret>,
         /// Overrides the Sheets API's root, for tests.
         #[serde(default)]
         base_url: Option<String>,
@@ -357,20 +358,20 @@ pub enum ConnectionConfig {
         #[serde(default, deserialize_with = "deserialize_optional_auth")]
         auth: Option<crate::http_source::models::Auth>,
         #[serde(default)]
-        token: Option<crate::auth::models::Secret>,
+        token: Option<sqlload_auth::auth::models::Secret>,
         /// For `auth` `basic` and `oauth2_password`.
         #[serde(default)]
         username: Option<String>,
         #[serde(default)]
-        password: Option<crate::auth::models::Secret>,
+        password: Option<sqlload_auth::auth::models::Secret>,
         /// For `auth` `oauth2_client_credentials`, and `oauth2_refresh_token` or `oauth2_password` when the API wants the client too.
         #[serde(default)]
         client_id: Option<String>,
         #[serde(default)]
-        client_secret: Option<crate::auth::models::Secret>,
+        client_secret: Option<sqlload_auth::auth::models::Secret>,
         /// For `auth` `oauth2_refresh_token`.
         #[serde(default)]
-        refresh_token: Option<crate::auth::models::Secret>,
+        refresh_token: Option<sqlload_auth::auth::models::Secret>,
         #[serde(default)]
         headers: BTreeMap<String, String>,
         /// Requests started per second, minute or hour (`10/s`), shared by every request to the connection in the run.
@@ -593,7 +594,7 @@ pub struct SourceConfig {
     pub allow_columns: Vec<String>,
     /// The key for `mask = { col = "hmac" }`, normally `${ENV:MASK_KEY}`.
     #[serde(default)]
-    pub mask_key: Option<crate::auth::models::Secret>,
+    pub mask_key: Option<sqlload_auth::auth::models::Secret>,
     /// Defaults for every table of the source.
     #[serde(flatten)]
     pub defaults: TableSettings,

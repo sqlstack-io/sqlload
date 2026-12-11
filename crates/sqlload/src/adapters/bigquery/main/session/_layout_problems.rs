@@ -4,8 +4,8 @@ use crate::adapters::bigquery::_helpers::dialect::layout::layout_drift;
 use crate::adapters::bigquery::models::BigQueryDestination;
 use crate::adapters::contract::models::TableName;
 use crate::bigquery_api::main::table_metadata::table_metadata;
-use crate::http::errors::ApiError;
 use crate::loader::models::TableLayout;
+use sqlload_auth::http::errors::ApiError;
 
 /// How `table` is laid out otherwise than `layout`, from `tables.get` (metadata, so nothing is billed); `None` when it matches or does not exist.
 pub(in crate::adapters) async fn layout_problems(

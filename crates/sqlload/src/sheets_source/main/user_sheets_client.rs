@@ -1,8 +1,8 @@
 //! A Sheets API client reading as a Google user.
 
-use crate::auth::models::GoogleUser;
 use crate::sheets_source::constants::BASE_URL;
 use crate::sheets_source::models::{SheetsClient, SheetsCredential};
+use sqlload_auth::auth::models::GoogleUser;
 
 /// A client reading as the Google user who consents to `user`'s OAuth client, against `base_url` (the public API when `None`); nothing is sent, and nobody asked to sign in, until the first read.
 pub fn user_sheets_client(

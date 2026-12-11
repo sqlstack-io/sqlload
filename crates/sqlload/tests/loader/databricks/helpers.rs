@@ -78,15 +78,18 @@ pub(crate) async fn databricks_columns(
         state.chunk_rows = test_case.chunk_rows;
         state.pending_polls = test_case.pending_polls;
     }
-    let http = sqlload::http::main::http_client::build_http_client(
-        &sqlload::http::models::ConnectionCounter::default(),
+    let http = sqlload_auth::http::main::http_client::build_http_client(
+        &sqlload_auth::http::models::ConnectionCounter::default(),
     )
     .map_err(|error| error.to_string())?;
     let api = sqlload::databricks_api::models::DatabricksClient::new(
         http,
         &fake.base_url,
         "wh",
-        ("id", sqlload::auth::models::Secret("secret".to_owned())),
+        (
+            "id",
+            sqlload_auth::auth::models::Secret("secret".to_owned()),
+        ),
     );
     let execute = sqlload::databricks_api::main::execute_statement::execute_statement;
     execute(&api, "CREATE TABLE IF NOT EXISTS `main`.`raw`.`orders` (`id` BIGINT, `amount` decimal(12,2), `note` STRING)")
@@ -171,15 +174,15 @@ pub(crate) fn live_databricks_client(
     live: &LiveDatabricks,
 ) -> Result<sqlload::databricks_api::models::DatabricksClient, String> {
     Ok(sqlload::databricks_api::models::DatabricksClient::new(
-        sqlload::http::main::http_client::build_http_client(
-            &sqlload::http::models::ConnectionCounter::default(),
+        sqlload_auth::http::main::http_client::build_http_client(
+            &sqlload_auth::http::models::ConnectionCounter::default(),
         )
         .map_err(|error| error.to_string())?,
         &live.host,
         &live.warehouse_id,
         (
             &live.client_id,
-            sqlload::auth::models::Secret(live.client_secret.clone()),
+            sqlload_auth::auth::models::Secret(live.client_secret.clone()),
         ),
     ))
 }
@@ -250,15 +253,15 @@ pub(crate) async fn run_live_databricks(
     .await
     .map_err(|error| error.to_string())?;
     let api = sqlload::databricks_api::models::DatabricksClient::new(
-        sqlload::http::main::http_client::build_http_client(
-            &sqlload::http::models::ConnectionCounter::default(),
+        sqlload_auth::http::main::http_client::build_http_client(
+            &sqlload_auth::http::models::ConnectionCounter::default(),
         )
         .map_err(|error| error.to_string())?,
         host,
         warehouse_id,
         (
             client_id,
-            sqlload::auth::models::Secret(client_secret.clone()),
+            sqlload_auth::auth::models::Secret(client_secret.clone()),
         ),
     );
     let folders = sqlload::databricks_api::main::list_directory::list_directory(

@@ -2,19 +2,19 @@
 
 use std::sync::Arc;
 
-use crate::auth::main::account_url::account_url;
-use crate::auth::models::Authenticator;
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
 use crate::config::models::{Config, Destination, StagingKind};
 use crate::databricks_api::models::DatabricksClient;
 use crate::delivery::models::{DatabricksClients, SnowflakeClients, Warehouse, ZerobusSettings};
 use crate::exporter::models::Clients;
-use crate::http::errors::ApiError;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::{ConnectionCounter, InFlight};
 use crate::sql_api::models::SqlClient;
 use crate::stage_api::models::DriverSession;
 use crate::streaming_api::models::StreamingClient;
+use sqlload_auth::auth::main::account_url::account_url;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::{ConnectionCounter, InFlight};
 
 /// Build every client on one counted HTTP pool.
 pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {

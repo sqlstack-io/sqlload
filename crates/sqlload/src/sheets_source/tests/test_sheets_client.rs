@@ -3,14 +3,14 @@ use base64::engine::general_purpose::STANDARD;
 use rsa::pkcs8::{EncodePrivateKey, LineEnding};
 use serde_json::json;
 
-use crate::auth::models::Secret;
-use crate::google_identity::main::google_credentials::google_credentials;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::sheets_source::_helpers::keys::sheets_readable;
 use crate::sheets_source::main::sheets_client::sheets_client;
 use crate::sheets_source::models::KeySource;
 use crate::sheets_source::tests::test_types::{KeyTestCase, SheetsCredentialsTestCase};
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 #[test]
 fn given_a_connection_key_when_making_a_client_then_it_reads_as_the_keys_service_account()

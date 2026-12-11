@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::bigquery_api::_helpers::requests::{json_with_retries, send};
 use crate::bigquery_api::constants::{CONFLICT, JOB_POLL_FIRST, JOB_POLL_MAX};
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run the load job `job` (a `jobs.insert` body naming its own `jobId`) in the client's project and wait until it is done; returns its final resource, whose `status.errorResult` says whether it loaded. With `file`, the file is sent along with the job in a resumable upload, so no bucket is needed; without, the job reads the `sourceUris` or runs the query it names, and its start is retried on a transport failure, a 429 or a 5xx. A job id already taken (as by a retried start that reached BigQuery) is not run again: that job is waited on instead.
 pub async fn load_job(

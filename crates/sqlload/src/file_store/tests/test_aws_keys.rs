@@ -1,11 +1,11 @@
 use object_store::aws::AmazonS3ConfigKey;
 
-use crate::auth::models::Secret;
 use crate::file_store::_helpers::aws_keys::{key_source, keyed_builder, profile_credentials};
 use crate::file_store::tests::test_types::{
     KeySourceTestCase, KeyedBuilderTestCase, ProfileCredentialsTestCase,
 };
 use crate::stage_api::models::AwsCredentials;
+use sqlload_auth::auth::models::Secret;
 
 const FILE: &str = "[default]\naws_access_key_id = AKIADEFAULT\naws_secret_access_key = secret-a\n\n[temporary]\naws_access_key_id=ASIATEMP\naws_secret_access_key=secret-b\naws_session_token=token\n[empty]\naws_access_key_id =\n";
 

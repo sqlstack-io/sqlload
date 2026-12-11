@@ -19,13 +19,13 @@ use crate::adapters::duckdb::tests::test_types::{
     MotherDuckOpenTestCase, MotherDuckPathTestCase, MotherDuckRefusalTestCase,
     MotherDuckRouteTestCase, MotherDuckTokenTestCase, ResolvedDatabaseTestCase,
 };
-use crate::auth::models::Secret;
 use crate::column_types::models::Warehouse;
 use crate::loader::_helpers::resolve::source_target;
 use crate::project::main::parse_project::parse_project;
 use crate::project::models::ConnectionConfig;
 use crate::routing::main::plan_route::plan_route;
 use crate::routing::models::{FileFormat, ReadVia, ReaderOffer, RouteOverrides, Step, Store};
+use sqlload_auth::auth::models::Secret;
 
 /// What DuckDB 2.0.0 reports when MotherDuck's extension refuses to load on it, as Python's duckdb package 2.0.0 would in the bridge.
 const UNSUPPORTED_VERSION: &str = "Invalid Input Error: Initialization function \"motherduck_duckdb_cpp_init\" from file \"/home/u/.duckdb/extensions/v2.0.0/linux_amd64/motherduck.duckdb_extension\" threw an exception: \"\nYour DuckDB version (v2.0.0) is not yet supported by MotherDuck. The latest supported version is v1.5.6. Please downgrade to use MotherDuck.\n\nSee https://motherduck.com/docs/getting-started/connect-query-from-duckdb-cli for more information.\"";

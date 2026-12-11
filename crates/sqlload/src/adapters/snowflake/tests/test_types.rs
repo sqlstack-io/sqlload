@@ -86,7 +86,7 @@ pub(crate) struct HashParityTestCase {
 
 pub(crate) struct StepFailureTestCase {
     pub(crate) description: &'static str,
-    pub(crate) error: crate::http::errors::ApiError,
+    pub(crate) error: sqlload_auth::http::errors::ApiError,
     /// Whether the chain moves on past the step.
     pub(crate) expected_unusable: bool,
 }

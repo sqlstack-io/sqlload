@@ -1,5 +1,5 @@
 use crate::file_store::errors::StoreError;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Why reading from Snowflake failed.
 #[derive(Debug, thiserror::Error)]

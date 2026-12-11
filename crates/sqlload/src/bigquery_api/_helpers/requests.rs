@@ -1,12 +1,12 @@
 //! Authorized requests, with the token fetched and kept until shortly before it expires, and Google's error bodies read.
 
-use crate::auth::models::Secret;
 use crate::bigquery_api::constants::{RATE_LIMITED, SCOPE, UNAUTHORIZED};
 use crate::bigquery_api::models::BigQueryClient;
-use crate::google_identity::main::google_access_token::google_access_token;
-use crate::http::constants::TOO_MANY_REQUESTS;
-use crate::http::errors::ApiError;
-use crate::http::models::RetryPolicy;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_access_token::google_access_token;
+use sqlload_auth::http::constants::TOO_MANY_REQUESTS;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::models::RetryPolicy;
 
 /// A BigQuery token for the client: see [`google_access_token`].
 pub(crate) async fn access_token(

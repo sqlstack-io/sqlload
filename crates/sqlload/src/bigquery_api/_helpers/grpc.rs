@@ -5,14 +5,14 @@ use tonic::codegen::http::uri::PathAndQuery;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
-use crate::auth::models::Secret;
 use crate::bigquery_api::_helpers::requests::access_token;
 use crate::bigquery_api::constants::{
     GRPC_CONNECT_TIMEOUT, GRPC_KEEP_ALIVE_INTERVAL, GRPC_KEEP_ALIVE_TIMEOUT, GRPC_UNARY_TIMEOUT,
     REQUEST_PARAMS,
 };
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::http::errors::ApiError;
 
 /// The client's channel to the Storage Write API, opened (lazily, with TLS for `https`) on the first call; a connection that stops answering keep-alive pings fails its calls rather than hanging them.
 pub(crate) async fn channel(client: &BigQueryClient) -> Result<Channel, ApiError> {

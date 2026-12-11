@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use sqlload::time_text::main::now_ms::now_ms;
 use sqlload::time_text::main::utc_date::utc_date;
+use sqlload_auth::clock::main::now_ms::now_ms;
 use sqlload_testkit::configs::models::S3Settings;
 use sqlload_testkit::fake_snowflake::models::LoadOutcome;
 use sqlload_testkit::harness::main::read_metrics::read_metrics;

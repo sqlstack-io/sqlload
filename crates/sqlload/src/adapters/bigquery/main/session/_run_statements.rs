@@ -3,7 +3,7 @@
 use crate::adapters::bigquery::constants::TRANSACTION_STATEMENTS;
 use crate::adapters::bigquery::models::BigQueryDestination;
 use crate::bigquery_api::main::run_query::run_query;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statements` one after another, each its own query job committing on its own; a transaction statement is refused, since separate jobs cannot hold one open.
 pub(in crate::adapters) async fn run_statements(

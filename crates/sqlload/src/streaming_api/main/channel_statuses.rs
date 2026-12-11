@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
-use crate::http::errors::ApiError;
 use crate::streaming_api::_helpers::requests::{pipe_path, send};
 use crate::streaming_api::models::{BulkStatusResponse, ChannelStatus, StreamingClient};
+use sqlload_auth::http::errors::ApiError;
 
 /// Status of `channels` on `pipe`, keyed by upper-case channel name.
 pub async fn channel_statuses(

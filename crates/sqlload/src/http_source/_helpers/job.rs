@@ -25,7 +25,6 @@ use crate::row_batches::main::projection_problem::projection_problem;
 use crate::row_batches::models::{FieldFrom, Projection, ProjectionRules};
 use std::time::Duration;
 
-use crate::http::main::install_tls_provider::install_tls_provider;
 use crate::http_source::constants::{
     BODY_DROPPING_REDIRECTS, DEFAULT_RETRIES, MAX_READ_AHEAD, MAX_REDIRECTS, PAGES_AHEAD,
     SHOWN_KEYS,
@@ -34,6 +33,7 @@ use crate::http_source::models::{
     Calls, FanKey, FanOut, FanOutLevel, HttpJob, HttpPage, KeyFeed, Location, Method, Over,
     Paginator, Request, RowContext, Selector, Sink, StatusAction,
 };
+use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 
 /// Every problem the job's definition has, found before any request, including projected rows that break the table's `rules`.
 pub(crate) fn job_problems(job: &HttpJob, rules: ProjectionRules<'_>) -> Vec<String> {

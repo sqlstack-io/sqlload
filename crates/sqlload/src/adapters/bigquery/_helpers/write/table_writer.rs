@@ -14,8 +14,8 @@ use crate::bigquery_api::main::create_write_stream::create_write_stream;
 use crate::bigquery_api::main::finalize_write_stream::finalize_write_stream;
 use crate::bigquery_api::main::table_path::table_path;
 use crate::bigquery_api::models::{AppendRowsRequest, AppendRowsResponse, Int64Value};
-use crate::http::errors::ApiError;
 use crate::loader::errors::LoaderError;
+use sqlload_auth::http::errors::ApiError;
 
 impl TableWriter for BigQueryWriter {
     /// Never: a stream on a table that `replace` or a rebuild has just recreated is refused for a while, so rows always go to a staging or build table named for the load.

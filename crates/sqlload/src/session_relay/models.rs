@@ -5,5 +5,5 @@ pub struct RelayEndpoint {
     pub host: String,
     pub port: u16,
     /// `sqlload` on Unix. On Windows `sqlload-<secret of this relay>`, which the relay checks and replaces with `sqlload` before the server sees it.
-    pub application_name: crate::auth::models::Secret,
+    pub application_name: sqlload_auth::auth::models::Secret,
 }

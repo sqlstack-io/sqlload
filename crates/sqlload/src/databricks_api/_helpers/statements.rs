@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::databricks_api::_helpers::requests::{json_with_retries, send};
 use crate::databricks_api::constants::{POLL_INTERVAL, STATEMENTS_PATH};
 use crate::databricks_api::models::{DatabricksClient, ResultLink};
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Send the statement request `body`, then poll while it runs (each poll retried; a statement no longer polled is cancelled); returns the finished response.
 pub(crate) async fn run_statement(

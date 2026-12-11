@@ -10,11 +10,10 @@ use crate::auth::constants::{
     PROGRAMMATIC_ACCESS_TOKEN, TOKEN_CACHE_FILE,
 };
 use crate::auth::main::account_url::account_url;
-use crate::config::models::{AuthConfig, SnowflakeConfig};
+use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
-use crate::time_text::main::now_ms::now_ms;
 
 /// A credential that never appears in logs or debug output.
 #[derive(Clone, PartialEq, Eq, serde::Deserialize)]
@@ -251,4 +250,44 @@ impl Authenticator {
         *guard = Some((Secret(token.clone()), now + JWT_LIFETIME_SECS));
         Ok(token)
     }
+}
+
+/// A Snowflake account.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnowflakeConfig {
+    pub account: String,
+    pub user: String,
+    pub auth: AuthConfig,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub warehouse: Option<String>,
+    pub database: String,
+    pub schema: String,
+    #[serde(default)]
+    pub base_url: Option<String>,
+}
+
+/// How sqlload authenticates to the warehouse.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AuthConfig {
+    Pat {
+        token: Secret,
+    },
+    KeyPair {
+        private_key_file: PathBuf,
+    },
+    /// Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.
+    OauthAuthorizationCode {
+        /// A custom OAuth security integration's client; default Snowflake's built-in `LOCAL_APPLICATION`.
+        #[serde(default)]
+        client_id: Option<String>,
+        #[serde(default)]
+        client_secret: Option<Secret>,
+        /// The redirect URI registered on a custom integration, on 127.0.0.1; default a free local port.
+        #[serde(default)]
+        redirect_uri: Option<String>,
+    },
 }

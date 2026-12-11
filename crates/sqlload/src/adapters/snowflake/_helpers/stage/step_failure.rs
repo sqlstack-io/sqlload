@@ -2,8 +2,8 @@ use crate::adapters::snowflake::constants::{
     NOT_FOUND_CODES, PRIVILEGE_CODES, REFUSAL_PHRASES, REFUSING_HTTP_STATUSES,
 };
 use crate::adapters::snowflake::models::StepFailure;
-use crate::http::errors::ApiError;
 use crate::stage_api::constants::NON_S3_STAGE;
+use sqlload_auth::http::errors::ApiError;
 
 /// What a failed probe says: a missing privilege, a missing object or a stage not on S3 makes a step unusable (a refusing HTTP status covers Snowpipe Streaming, whose host answers with no Snowflake code, and a refusal's wording covers a code not listed); anything else, such as the network or a server failure, fails the plan.
 pub(crate) fn step_failure(error: &ApiError) -> StepFailure {

@@ -1,7 +1,7 @@
 //! An ODBC source's reader, from its connection's settings.
 
-use crate::auth::models::Secret;
 use crate::odbc_source::models::{OdbcReader, ValueLimits};
+use sqlload_auth::auth::models::Secret;
 
 /// A reader connecting with `connection_string` as given, or with `DSN=` and `UID=` from `dsn` and `user` as written (driver managers read them unbraced; validation refuses `;`, `{` and `}` in them) and `PWD=` from `password` in braces, so any character in it stays literal; nothing connects until the first read.
 pub(crate) fn odbc_reader(

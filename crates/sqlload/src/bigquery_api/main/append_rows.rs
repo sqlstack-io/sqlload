@@ -8,7 +8,7 @@ use crate::bigquery_api::constants::{APPEND_ROWS, APPENDS_IN_FLIGHT};
 use crate::bigquery_api::models::{
     AppendRowsRequest, AppendRowsResponse, AppendStream, BigQueryClient,
 };
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Open the bidirectional `AppendRows` call on `first`'s stream, sending `first` (which names the stream and carries the writer schema) before waiting for the call to start; later requests go through the returned sender, at most [`APPENDS_IN_FLIGHT`] waiting.
 pub async fn append_rows(

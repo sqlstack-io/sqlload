@@ -21,7 +21,8 @@ pub struct OpenStream {
     /// Where requests go; `None` once the stream is closed to appends.
     pub requests: Option<tokio::sync::mpsc::Sender<crate::bigquery_api::models::AppendRowsRequest>>,
     /// Reads every answer, failing on the first error or refused row; the requests it saw answered.
-    pub answers: Option<tokio::task::JoinHandle<Result<usize, crate::http::errors::ApiError>>>,
+    pub answers:
+        Option<tokio::task::JoinHandle<Result<usize, sqlload_auth::http::errors::ApiError>>>,
 }
 
 /// A table's BigQuery write session: each batch streams into its staging or build table through pending streams, committed together once the batch is sent.

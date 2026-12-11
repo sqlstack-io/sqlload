@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use crate::adapters::bigquery::models::BigQueryDestination;
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
-use crate::http::errors::ApiError;
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::project::models::ConnectionConfig;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// Clients for a `bigquery` connection, loading into `project` when the target overrides the connection's (which defaults to the credentials' own); jobs run in the connection's project. Nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_bigquery(

@@ -2,7 +2,7 @@
 
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::databricks_api::main::list_directory::list_directory;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// What `debug` says about the staging volume: that it lists, or why not.
 pub(in crate::adapters) async fn check_volume(

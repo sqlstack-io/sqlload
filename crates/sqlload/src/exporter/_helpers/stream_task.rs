@@ -16,7 +16,6 @@ use crate::delivery::errors::DeliveryError;
 use crate::delivery::models::{Delivery, DeliveryReport};
 use crate::envelope::main::encode_row::encode_row;
 use crate::envelope::models::{KafkaRecord, RowContext};
-use crate::http::models::RetryPolicy;
 use crate::kafka::main::build_consumer::build_consumer;
 use crate::kafka::main::partitions_of::partitions_of;
 use crate::kafka::main::to_record::to_record;
@@ -24,7 +23,8 @@ use crate::kafka::models::RebalanceEvent;
 use crate::kafka::types::StreamKafkaConsumer;
 use crate::metrics::models::Metrics;
 use crate::naming::models::Stream;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::models::RetryPolicy;
 
 const PRUNE_EVERY: Duration = Duration::from_secs(24 * 3600);
 const SHUTDOWN_CONFIRM_WAIT: Duration = Duration::from_secs(60);

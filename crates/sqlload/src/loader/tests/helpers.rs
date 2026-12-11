@@ -6,11 +6,9 @@ use arrow_cast::display::{ArrayFormatter, FormatOptions};
 
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 
-use crate::auth::models::Secret;
 use crate::column_types::constants::ARROW_TYPE_METADATA_KEY;
 use crate::file_store::errors::StoreError;
 use crate::files_source::models::{FilesEncoding, FilesRead, FilesTable, TextChecks};
-use crate::http::errors::ApiError;
 use crate::loader::_helpers::python::child_paths;
 use crate::loader::_helpers::python::{
     YieldedData, inferred_table, python_tables, source_spelling,
@@ -31,6 +29,8 @@ use crate::python_sources::models::PythonSource;
 use crate::routing::models::{FileFormat, FileSet, Route, Step, Store};
 use crate::schema_plan::models::LiveColumn;
 use crate::store_paths::models::{HmacKey, Location, StoreKind};
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::http::errors::ApiError;
 
 /// The columns of the inferred table, as `name:type` joined by commas.
 pub(crate) fn inferred_columns(test_case: &InferredTableTestCase) -> String {
@@ -254,7 +254,7 @@ pub(crate) fn http_store(kind: object_store::client::HttpErrorKind) -> LoaderErr
 
 /// A warehouse call whose request could not be built: a header value with a line break, such as a password read with its trailing newline.
 pub(crate) fn unbuildable_request() -> LoaderError {
-    crate::http::main::install_tls_provider::install_tls_provider();
+    sqlload_auth::http::main::install_tls_provider::install_tls_provider();
     let built = reqwest::Client::new()
         .get("http://127.0.0.1:1/")
         .header("X-Key", "secret\n")

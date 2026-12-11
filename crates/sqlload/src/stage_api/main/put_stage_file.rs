@@ -6,10 +6,10 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 
-use crate::http::errors::ApiError;
 use crate::stage_api::_helpers::encryption::encrypt;
 use crate::stage_api::main::put_object::put_object;
 use crate::stage_api::models::{ObjectUpload, PutOutcome, StageInfo};
+use sqlload_auth::http::errors::ApiError;
 
 /// Encrypt a gzip file with the stage key and upload it to the internal stage under `key`.
 pub async fn put_stage_file(

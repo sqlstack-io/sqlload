@@ -6,7 +6,7 @@ use crate::bigquery_api::models::{
     ArrowSerializationOptions, BigQueryClient, CreateReadSessionRequest, ReadSession,
     ReadSessionRequest, TableModifiers, TableReadOptions, Timestamp,
 };
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// A session reading `request`'s columns of `table` (`projects/p/datasets/d/tables/t`) as LZ4-compressed Arrow, billed to the client's project; BigQuery may split it into fewer streams than asked, and into none when no row matches.
 pub async fn create_read_session(

@@ -23,7 +23,7 @@ reason = "sqll is a launcher for the sqlload executable beside it and must not l
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSS201"
-path = "crates/sqlload/src/auth/models.rs"
+path = "crates/sqlload-auth/src/auth/models.rs"
 symbols = ["Secret"]
 reason = "Secret wraps credentials and implements Debug by hand so tokens, keys and passwords never reach logs; a derived Debug would print them."
 

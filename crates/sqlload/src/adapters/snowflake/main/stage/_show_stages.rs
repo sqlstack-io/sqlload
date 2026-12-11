@@ -2,8 +2,8 @@
 
 use crate::adapters::snowflake::models::ShownStage;
 use crate::adapters::snowflake::models::SnowflakeDestination;
-use crate::http::errors::ApiError;
 use crate::sql_api::main::execute_sql::execute_sql;
+use sqlload_auth::http::errors::ApiError;
 
 /// The name, URL and storage integration of each stage `query` (a `SHOW STAGES`) lists.
 pub(in crate::adapters) async fn show_stages(

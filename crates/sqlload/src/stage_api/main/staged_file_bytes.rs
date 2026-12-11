@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::http::errors::ApiError;
 use crate::stage_api::_helpers::encryption::decrypt;
 use crate::stage_api::_helpers::signed_request::signed_request;
 use crate::stage_api::constants::{IV_HEADER, KEY_HEADER, MATDESC_HEADER};
 use crate::stage_api::models::{EncryptionMetadata, ObjectTarget, ObjectUpload, StageFile};
+use sqlload_auth::http::errors::ApiError;
 
 /// The plaintext of `file` under `target`: its bytes from S3, decrypted with the file key wrapped in its metadata.
 pub async fn staged_file_bytes(

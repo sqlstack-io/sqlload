@@ -3,11 +3,11 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use crate::google_identity::main::environment_credentials::environment_credentials;
-use crate::google_identity::models::{GoogleCredentials, Signer};
-use crate::http::errors::ApiError;
 use crate::sheets_source::constants::CREDENTIALS_VARIABLE;
 use crate::sheets_source::models::KeySource;
+use sqlload_auth::google_identity::main::environment_credentials::environment_credentials;
+use sqlload_auth::google_identity::models::{GoogleCredentials, Signer};
+use sqlload_auth::http::errors::ApiError;
 
 /// Whoever the file `GOOGLE_APPLICATION_CREDENTIALS` names signs in as, when it can read Sheets; an error saying how to sign in when the variable is unset.
 pub(crate) fn environment_sheets_credentials() -> Result<GoogleCredentials, ApiError> {

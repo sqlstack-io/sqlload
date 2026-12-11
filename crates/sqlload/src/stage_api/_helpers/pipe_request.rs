@@ -1,5 +1,5 @@
-use crate::http::errors::ApiError;
 use crate::stage_api::models::PipeTarget;
+use sqlload_auth::http::errors::ApiError;
 
 /// A request to the pipe's Snowpipe REST `endpoint`; Snowpipe accepts only key-pair JWTs.
 pub(crate) async fn pipe_request(

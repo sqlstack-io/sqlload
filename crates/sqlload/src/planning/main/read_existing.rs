@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 
 use crate::config::models::{Config, Destination};
 use crate::delivery::models::Warehouse;
-use crate::http::errors::ApiError;
 use crate::naming::main::quote_name::quote_name;
 use crate::planning::_helpers::ddl::literal;
 use crate::planning::models::ExistingObjects;
 use crate::sql_api::models::SqlRows;
+use sqlload_auth::http::errors::ApiError;
 
 /// What exists now; nothing is cached between runs.
 pub async fn read_existing(

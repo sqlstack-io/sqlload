@@ -1,7 +1,5 @@
 use crate::adapters::contract::models::TableName;
-use crate::auth::models::Authenticator;
 use crate::column_types::models::ColumnType;
-use crate::config::models::{AuthConfig, SnowflakeConfig};
 use crate::file_store::models::OpenFolder;
 use crate::files_source::models::{DataFile, FilesEncoding, SourceFormat, StoredRead};
 use crate::load_naming::models::Compat;
@@ -15,6 +13,8 @@ use crate::stage_api::models::DriverSession;
 use crate::stage_api::models::StageInfo;
 use crate::store_paths::models::Location;
 use crate::streaming_api::models::StreamingClient;
+use sqlload_auth::auth::models::Authenticator;
+use sqlload_auth::auth::models::{AuthConfig, SnowflakeConfig};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 

@@ -14,7 +14,7 @@ pub enum StoreKind {
     /// A Google Cloud Storage bucket, read with `service_account_key`, else Google's application default credentials.
     Gcs {
         bucket: String,
-        service_account_key: Option<crate::auth::models::Secret>,
+        service_account_key: Option<sqlload_auth::auth::models::Secret>,
         /// A custom endpoint (tests).
         endpoint: Option<String>,
         /// The connection's HMAC key, with which DuckDB and MotherDuck read the bucket themselves.
@@ -60,5 +60,5 @@ impl std::fmt::Display for Location {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HmacKey {
     pub key_id: String,
-    pub secret: crate::auth::models::Secret,
+    pub secret: sqlload_auth::auth::models::Secret,
 }

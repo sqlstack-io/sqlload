@@ -3,7 +3,7 @@
 use crate::adapters::clickhouse::_helpers::session::http::send;
 use crate::adapters::clickhouse::_helpers::session::rows::text_rows;
 use crate::adapters::clickhouse::models::ClickHouseDestination;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Every row `query` returns, each value as text (`None` for NULL), read as `JSONCompactStrings`.
 pub(in crate::adapters) async fn query_rows(

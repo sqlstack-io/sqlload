@@ -2,7 +2,7 @@ use crate::stage_api::_helpers::sigv4::{SignInput, UNSIGNED_PAYLOAD, sign_v4, ur
 use crate::stage_api::constants::HOST_HEADER;
 use crate::stage_api::models::ObjectUpload;
 use crate::time_text::main::amz_date::amz_date;
-use crate::time_text::main::now_ms::now_ms;
+use sqlload_auth::clock::main::now_ms::now_ms;
 
 /// A SigV4-signed `method` request for the object, with its extra signed headers.
 pub(crate) fn signed_request(

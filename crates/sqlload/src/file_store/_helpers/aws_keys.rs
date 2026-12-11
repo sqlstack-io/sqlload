@@ -2,8 +2,8 @@
 
 use object_store::aws::{AmazonS3Builder, AmazonS3ConfigKey};
 
-use crate::auth::models::Secret;
 use crate::stage_api::models::AwsCredentials;
+use sqlload_auth::auth::models::Secret;
 
 /// Where an S3 client's keys come from.
 #[derive(Debug, Clone, PartialEq, Eq)]

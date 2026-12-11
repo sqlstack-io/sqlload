@@ -1,9 +1,9 @@
 use std::time::Instant;
 
-use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
 use crate::streaming_api::constants::{HTTP_SCHEME_PREFIX, SCOPED_TOKEN_LIFETIME, UNAUTHORIZED};
 use crate::streaming_api::models::{IngestAccess, StreamingClient};
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::main::check_response::check_response;
 
 /// `databases/{db}/schemas/{schema}/pipes/{pipe}`.
 pub(crate) fn pipe_path(client: &StreamingClient, pipe: &str) -> String {

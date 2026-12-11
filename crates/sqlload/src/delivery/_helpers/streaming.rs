@@ -7,12 +7,12 @@ use crate::config::models::OversizedPolicy;
 use crate::delivery::constants::CONFLICT;
 use crate::delivery::errors::DeliveryError;
 use crate::delivery::models::{Confirmation, DeliveryReport, StreamingDelivery};
-use crate::http::errors::ApiError;
 use crate::naming::models::Stream;
 use crate::streaming_api::main::append_rows::append_rows;
 use crate::streaming_api::main::channel_statuses::channel_statuses;
 use crate::streaming_api::main::open_channel::open_channel;
 use crate::streaming_api::models::{AppendRequest, ChannelStatus, StreamingClient};
+use sqlload_auth::http::errors::ApiError;
 
 /// Chunks that fit the request limit and how many rows were skipped to get there.
 struct Chunked {

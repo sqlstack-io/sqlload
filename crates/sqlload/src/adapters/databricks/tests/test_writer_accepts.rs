@@ -3,10 +3,10 @@ use std::sync::Arc;
 use crate::adapters::databricks::main::stage::_writer_accepts::writer_accepts;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::adapters::databricks::tests::test_types::WriterAcceptsTestCase;
-use crate::auth::models::Secret;
 use crate::databricks_api::models::DatabricksClient;
-use crate::http::main::install_tls_provider::install_tls_provider;
 use crate::routing::models::Store;
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 
 #[test]
 fn given_external_locations_when_databricks_says_what_it_reads_itself_then_only_s3_ones_count() {

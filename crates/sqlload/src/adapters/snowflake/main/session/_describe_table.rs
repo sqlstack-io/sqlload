@@ -4,9 +4,9 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::models::SnowflakeDestination;
 use crate::adapters::snowflake::models::SnowflakeSql;
-use crate::http::errors::ApiError;
 use crate::schema_plan::models::LiveColumn;
 use crate::sql_api::main::execute_sql::execute_sql;
+use sqlload_auth::http::errors::ApiError;
 
 /// The table's columns in order, or `None` if it does not exist: the dialect's describe query, as a caller's session runs it too.
 pub(in crate::adapters) async fn describe_table(

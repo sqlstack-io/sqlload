@@ -8,8 +8,8 @@ use crate::bigquery_api::_helpers::jobs::{
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::constants::QUERY_WAIT_MS;
 use crate::bigquery_api::models::BigQueryClient;
-use crate::http::errors::ApiError;
 use crate::sql_api::models::SqlRows;
+use sqlload_auth::http::errors::ApiError;
 
 /// Run `statement` in the client's project and location, waiting while the job runs and reading every page of its rows; a job whose polling fails is cancelled (one dropped mid-run keeps running). The request carries a `requestId`, so a retried request never runs it twice.
 pub async fn run_query(client: &BigQueryClient, statement: &str) -> Result<SqlRows, ApiError> {

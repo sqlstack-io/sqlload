@@ -5,7 +5,7 @@ use crate::bigquery_api::constants::BATCH_COMMIT_WRITE_STREAMS;
 use crate::bigquery_api::models::{
     BatchCommitWriteStreamsRequest, BatchCommitWriteStreamsResponse, BigQueryClient, Timestamp,
 };
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Commit the finalized `streams` of the table `parent` in one atomic step, so their rows appear together; when any stream cannot commit, none does, and the error names each one and why.
 pub async fn batch_commit_write_streams(

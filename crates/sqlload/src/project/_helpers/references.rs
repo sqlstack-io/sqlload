@@ -1,4 +1,3 @@
-use crate::auth::models::Secret;
 use crate::files_source::constants::LOADER_COLUMNS;
 use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
@@ -26,6 +25,7 @@ use crate::sheets_source::main::a1_range::a1_range;
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 use crate::table_options::main::option_problems::option_problems;
+use sqlload_auth::auth::models::Secret;
 
 /// Problems with names one section uses to refer to another, and with how each table's options combine.
 pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {

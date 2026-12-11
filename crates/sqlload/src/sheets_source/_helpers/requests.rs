@@ -1,14 +1,14 @@
 //! Reads of a spreadsheet: retried, with a new token when the server refuses one, and the parts of their answers.
 
-use crate::auth::main::google_user_token::google_user_token;
 use crate::bigquery_api::main::google_answer::google_answer;
-use crate::google_identity::main::google_access_token::google_access_token;
-use crate::http::errors::ApiError;
-use crate::http::models::RetryPolicy;
 use crate::sheets_source::constants::{
     FORBIDDEN, GRID_SHEET_TYPE, NOT_FOUND, RETRY_FIRST_DELAY, SCOPE, UNAUTHORIZED,
 };
 use crate::sheets_source::models::{SheetsClient, SheetsCredential};
+use sqlload_auth::auth::main::google_user_token::google_user_token;
+use sqlload_auth::google_identity::main::google_access_token::google_access_token;
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::models::RetryPolicy;
 
 /// The spreadsheet's title in a read's answer.
 pub(crate) fn spreadsheet_title(answer: &serde_json::Value) -> String {

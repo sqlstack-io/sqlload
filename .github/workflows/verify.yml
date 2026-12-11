@@ -96,10 +96,10 @@ jobs:
       # Checks what crates.io would receive (files, metadata, lockfile) without compiling it again:
       # the steps above already build it, and recompiling the packaged copy re-unpacks DuckDB's
       # bundled sources into a cached build folder, which fails when that folder is not empty.
-      # `cargo package` with both crates resolves sqlload-python-host's exact sqlload requirement against the sqlload
+      # `cargo package` with all three crates resolves each exact requirement on another of them against the copy
       # packaged beside it, which `cargo publish --dry-run` can't before that version is on crates.io.
       - name: Package the crates as crates.io would
-        run: cargo package --no-verify --locked -p sqlload -p sqlload-python-host
+        run: cargo package --no-verify --locked -p sqlload-auth -p sqlload -p sqlload-python-host
 
   containers:
     name: Container tests
@@ -272,7 +272,7 @@ jobs:
             [ -d "$dir" ] && [ ! -e "$dir.complete" ] && echo "removing incomplete $dir" && rm -rf "$dir"
           done; true
       - name: Unit tests
-        run: cargo test -p sqlload --lib --features odbc --quiet
+        run: cargo test -p sqlload -p sqlload-auth --lib --features sqlload/odbc --quiet
       - name: Build the executable
         run: cargo build -p sqlload --features odbc --bin sqlload --quiet
       - name: Start Postgres with logical replication

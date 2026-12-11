@@ -7,8 +7,8 @@ use crate::adapters::duckdb::_helpers::pull_sql::{
 use crate::adapters::duckdb::tests::test_types::{
     AwsVariablesTestCase, GcsAccessTestCase, S3SecretTestCase, SecretCurrentTestCase,
 };
-use crate::auth::models::Secret;
 use crate::store_paths::models::{HmacKey, StoreKind};
+use sqlload_auth::auth::models::Secret;
 
 #[test]
 fn given_an_s3_bucket_when_duckdb_reads_its_files_itself_then_its_secret_carries_sqlloads_keys_only_as_parameters()

@@ -2,7 +2,6 @@ use arrow_array::RecordBatch;
 use sqlload::adapters::dispatch::main::session::execute::execute;
 use sqlload::adapters::dispatch::main::session::single_text::single_text;
 use sqlload::adapters::dispatch::models::Destination;
-use sqlload::auth::models::Secret;
 use sqlload::file_store::main::list_files::list_files;
 use sqlload::file_store::main::open_folder::open_folder;
 use sqlload::file_store::main::read_file::read_file;
@@ -13,6 +12,7 @@ use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::main::render_plan::render_plan;
 use sqlload::loader::models::PlanOptions;
 use sqlload::store_paths::models::{Location, StoreKind};
+use sqlload_auth::auth::models::Secret;
 use sqlload_testkit::fake_gcs::constants::{BUCKET, SERVICE_ACCOUNT_KEY};
 
 use crate::helpers::{

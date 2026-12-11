@@ -9,7 +9,7 @@ pub struct ClickHouseDestination {
     /// The server's root, such as `http://localhost:8123/`.
     pub url: String,
     pub user: String,
-    pub password: Option<crate::auth::models::Secret>,
+    pub password: Option<sqlload_auth::auth::models::Secret>,
     /// Held while a load's tables change the schema, one at a time.
     pub ddl: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
@@ -27,7 +27,7 @@ pub struct ClickHouseWriter {
     /// The rows waiting for the next insert, and the statement they go in with.
     pub pending: PendingInsert,
     /// The insert being sent.
-    pub sending: Option<tokio::task::JoinHandle<Result<(), crate::http::errors::ApiError>>>,
+    pub sending: Option<tokio::task::JoinHandle<Result<(), sqlload_auth::http::errors::ApiError>>>,
     /// The build table whose first rows have been sent, after [`stage_build`](crate::adapters::clickhouse::_helpers::session::steps::stage_build) chose how it takes them.
     pub staged_build: Option<String>,
 }

@@ -5,7 +5,7 @@ use crate::bigquery_api::constants::FINALIZE_WRITE_STREAM;
 use crate::bigquery_api::models::{
     BigQueryClient, FinalizeWriteStreamRequest, FinalizeWriteStreamResponse,
 };
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Close the stream `name` to further appends, ready for commit; the rows it holds.
 pub async fn finalize_write_stream(client: &BigQueryClient, name: &str) -> Result<i64, ApiError> {

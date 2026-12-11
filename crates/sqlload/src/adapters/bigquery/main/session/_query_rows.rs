@@ -2,7 +2,7 @@
 
 use crate::adapters::bigquery::models::BigQueryDestination;
 use crate::bigquery_api::main::run_query::run_query;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The first column of every row `query` returns, NULL included.
 pub(in crate::adapters) async fn query_rows(

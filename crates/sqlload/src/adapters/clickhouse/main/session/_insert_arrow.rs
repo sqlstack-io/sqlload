@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 
 use crate::adapters::clickhouse::_helpers::session::http::send;
 use crate::adapters::clickhouse::models::ClickHouseDestination;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// Send `batches`, which share one schema, as one Arrow IPC stream read by `statement` (`INSERT INTO ... FORMAT ArrowStream`); nothing for no batches.
 pub(in crate::adapters) async fn insert_arrow(

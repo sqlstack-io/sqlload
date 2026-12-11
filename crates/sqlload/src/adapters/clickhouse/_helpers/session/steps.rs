@@ -13,7 +13,7 @@ use crate::adapters::clickhouse::models::{ClickHouseSql, PublishStep};
 use crate::adapters::clickhouse::types::StepRunner;
 use crate::adapters::contract::constants::SWAP_SUFFIX;
 use crate::adapters::contract::types::SqlAdapter;
-use crate::http::errors::ApiError;
+use sqlload_auth::http::errors::ApiError;
 
 /// The publish step `statement` stands for, if it is one.
 pub(crate) fn publish_step(statement: &str) -> Result<Option<PublishStep>, ApiError> {

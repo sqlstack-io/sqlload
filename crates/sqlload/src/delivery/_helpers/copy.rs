@@ -16,12 +16,12 @@ use crate::delivery::models::{CopyDelivery, DeliveryReport, StagedBatch, StagedF
 use crate::file_format::main::databricks_copy::databricks_copy;
 use crate::file_format::main::encode_file::encode_file;
 use crate::file_format::main::file_extension::file_extension;
-use crate::http::errors::ApiError;
 use crate::naming::main::quoted_table::quoted_table;
 use crate::stage_api::main::put_object::put_object;
 use crate::stage_api::models::{ObjectUpload, PutOutcome};
-use crate::time_text::main::now_ms::now_ms;
 use crate::time_text::main::utc_date::utc_date;
+use sqlload_auth::clock::main::now_ms::now_ms;
+use sqlload_auth::http::errors::ApiError;
 
 impl CopyDelivery {
     /// Upload the batch as Parquet, one file per folder, then load the files with `COPY INTO`; the offsets are confirmed once the load returns.

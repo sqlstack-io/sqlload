@@ -1,10 +1,10 @@
 use serde_json::Value;
 
-use crate::auth::models::Secret;
 use crate::stage_api::constants::{NON_S3_STAGE, S3_LOCATION, SUPPORTED_CIPHER};
 use crate::stage_api::models::{
     AwsCredentials, EncryptionMaterial, ObjectTarget, StageDownloads, StageFile, StageInfo,
 };
+use sqlload_auth::auth::models::Secret;
 
 fn text(value: &Value, name: &str) -> Result<String, String> {
     value[name]

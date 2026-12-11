@@ -1,4 +1,3 @@
-use crate::auth::models::{Authenticator, Secret};
 use crate::batching::models::{Batch, Partition};
 use crate::bigquery_api::main::run_query::run_query;
 use crate::bigquery_api::models::BigQueryClient;
@@ -8,14 +7,15 @@ use crate::databricks_api::models::DatabricksClient;
 use crate::delivery::_helpers::stage_paths::s3_target;
 use crate::delivery::constants::{STAGE_CONFIRM_POLL, STREAMING_CONFIRM_POLL};
 use crate::delivery::errors::DeliveryError;
-use crate::http::errors::ApiError;
-use crate::http::models::InFlight;
 use crate::naming::models::Stream;
 use crate::planning::models::LoadPath;
 use crate::sql_api::main::execute_sql::execute_sql;
 use crate::sql_api::models::{SqlClient, SqlRows};
 use crate::stage_api::models::{DriverSession, ObjectTarget, StageInfo};
 use crate::streaming_api::models::StreamingClient;
+use sqlload_auth::auth::models::{Authenticator, Secret};
+use sqlload_auth::http::errors::ApiError;
+use sqlload_auth::http::models::InFlight;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 

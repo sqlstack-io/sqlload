@@ -9,9 +9,6 @@ use tokio_postgres::Client;
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
-use crate::auth::constants::{GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL};
-use crate::auth::main::google_token_cache_file::google_token_cache_file;
-use crate::auth::models::GoogleUser;
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::bigquery_source::main::bigquery_reader::bigquery_reader;
 use crate::bigquery_source::main::read_catalog::read_catalog as read_bigquery_catalog;
@@ -20,7 +17,6 @@ use crate::bigquery_source::models::{BigQueryReadRequest, BigQueryReader};
 use crate::column_parse::main::parsed_batch::parsed_batch;
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::models::{ColumnType, Warehouse};
-use crate::config::models::SnowflakeConfig;
 use crate::databricks_source::main::databricks_reader::databricks_reader;
 use crate::databricks_source::main::read_catalog::read_catalog as read_databricks_catalog;
 use crate::databricks_source::main::read_rows::read_rows as read_databricks_rows;
@@ -49,8 +45,6 @@ use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
     FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
 };
-use crate::http::main::http_client::build_http_client;
-use crate::http::models::ConnectionCounter;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
@@ -132,6 +126,12 @@ use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::Location;
 use crate::table_options::main::table_compat::table_compat;
 use crate::table_options::main::table_naming::table_naming;
+use sqlload_auth::auth::constants::{GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL};
+use sqlload_auth::auth::main::google_token_cache_file::google_token_cache_file;
+use sqlload_auth::auth::models::GoogleUser;
+use sqlload_auth::auth::models::SnowflakeConfig;
+use sqlload_auth::http::main::http_client::build_http_client;
+use sqlload_auth::http::models::ConnectionCounter;
 
 /// The sources the plan running now has finished checking, which only the line `plan` shows on a terminal reads.
 pub(crate) static PLANNED_SOURCES: std::sync::atomic::AtomicUsize =

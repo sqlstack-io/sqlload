@@ -2,9 +2,9 @@
 
 use serde_json::json;
 
-use crate::http::errors::ApiError;
 use crate::streaming_api::_helpers::requests::{pipe_path, send};
 use crate::streaming_api::models::{OpenResponse, OpenedChannel, StreamingClient};
+use sqlload_auth::http::errors::ApiError;
 
 /// Open (or reopen) a named channel; reopening discards rows Snowflake has not committed.
 pub async fn open_channel(

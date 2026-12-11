@@ -10,8 +10,8 @@ use russh::keys::PublicKeyOrCertificate;
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use crate::auth::models::Secret;
 use crate::ssh_tunnel::constants::SSH_PORT;
+use sqlload_auth::auth::models::Secret;
 
 /// The bastion a database connection is reached through: `ssh = { host, user, ... }` on the connection.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
