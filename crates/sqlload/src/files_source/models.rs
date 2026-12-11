@@ -32,12 +32,14 @@ pub struct PathValues {
     pub template: Option<PathTemplate>,
     /// What a file whose key does not match `template` does.
     pub unmatched: UnmatchedPaths,
+    /// `relative_path_column`: the column holding each file's key below the source's path.
+    pub relative_path: Option<String>,
     /// `constant_columns`: the same value, as text, for every file.
     pub constants: Vec<(String, String)>,
 }
 
 impl PathValues {
-    /// Every column these values fill, in table order: Hive folders, captures, then constants.
+    /// Every column these values fill, in table order: Hive folders, captures, the relative path, then constants.
     pub fn names(&self) -> Vec<&str> {
         self.partition_columns
             .iter()
@@ -48,8 +50,27 @@ impl PathValues {
                     .flat_map(|template| template.captures.iter())
                     .map(|(name, _)| name.as_str()),
             )
+            .chain(self.relative_path.as_deref())
             .chain(self.constants.iter().map(|(name, _)| name.as_str()))
             .collect()
+    }
+
+    /// Why column `name` cannot be a `cursor_column`: it is the relative path, different for every file, or a capture `unmatched_paths = "null"` can leave without a value.
+    pub fn cursor_problem(&self, name: &str) -> Option<String> {
+        let captured = (self.template.iter())
+            .flat_map(|template| template.captures.iter())
+            .any(|(captured, _)| captured == name);
+        if self.relative_path.as_deref() == Some(name) {
+            Some(format!(
+                "cursor_column {name} is the relative_path_column, different for every file, so a new file whose path sorts below the last one loaded would be skipped; leave cursor_column unset, as each file loads once"
+            ))
+        } else if captured && self.unmatched == UnmatchedPaths::Null {
+            Some(format!(
+                "cursor_column {name} is captured by path_columns, so unmatched_paths = \"null\" would leave a file without a cursor value; use \"skip\" or \"fail\""
+            ))
+        } else {
+            None
+        }
     }
 }
 

@@ -340,6 +340,7 @@ A source or table may override `naming`, `compat` and `send`.
 | `record_column` | files | The column `shape = "record"` loads into. Default `record`. |
 | `partition_columns` | files | Hive `key=value` folders as typed columns, such as `{ dt = "date" }`. |
 | [`path_columns`](/docs/sources/files/#columns-from-paths) | files | A path template whose captures load as typed columns, such as `"{region}/{day:date}/*"`. |
+| `relative_path_column` | files | A text column holding each file's path below `path`. |
 | `unmatched_paths` | files | `fail` (default), `skip` (leave out) or `null` (load with NULL captured columns) a file that doesn't match `path_columns`. |
 | [`order`](/docs/sources/files/#merging-files) | files | `modified` (default) or `path`: the order `merge` and `delete_insert` by `replace_key` apply files in; the last wins. |
 | [`on_empty`](/docs/sources/files/#empty-folders) | files | `fail` (default) or `skip` when the folder holds no files. |

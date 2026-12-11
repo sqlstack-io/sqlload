@@ -13,7 +13,8 @@ use crate::files_source::main::constant_columns::constant_columns;
 use crate::files_source::main::path_template::path_template;
 use crate::files_source::models::{PathValues, UnmatchedPaths};
 use crate::files_source::tests::test_types::{
-    ConstantColumnsTestCase, PathColumnsTestCase, PathTemplateErrorTestCase, UnmatchedNullTestCase,
+    ConstantColumnsTestCase, CursorProblemTestCase, PathColumnsTestCase, PathTemplateErrorTestCase,
+    RelativePathTestCase, UnmatchedNullTestCase,
 };
 
 #[test]
@@ -324,6 +325,107 @@ fn given_unmatched_paths_null_when_a_file_holds_a_captured_column_then_the_path_
             found.join(","),
             test_case.expected_region,
             "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_relative_path_column_when_listing_keys_then_each_file_holds_its_key_below_path()
+-> Result<(), String> {
+    let test_cases = [
+        RelativePathTestCase {
+            description: "without path_columns the key below path is the only value besides constants",
+            template: None,
+            key: "2026/11/08/orders.json",
+            expected_values: "file_path=2026/11/08/orders.json,source=lake",
+        },
+        RelativePathTestCase {
+            description: "it follows the captures, as escaped in the key, which captures undo",
+            template: Some("{region}/*.json"),
+            key: "eu%7E1/orders.json",
+            expected_values: "region=eu~1,file_path=eu%7E1/orders.json,source=lake",
+        },
+        RelativePathTestCase {
+            description: "a file unmatched_paths = null loads still holds its key",
+            template: Some("{region}/{day:date}/*.json"),
+            key: "notes/readme.json",
+            expected_values: "file_path=notes/readme.json,source=lake",
+        },
+    ];
+    for test_case in test_cases {
+        let values = PathValues {
+            template: test_case
+                .template
+                .map(|text| path_template(text, &[Warehouse::DuckDb]))
+                .transpose()?,
+            unmatched: UnmatchedPaths::Null,
+            relative_path: Some("file_path".to_owned()),
+            constants: vec![("source".to_owned(), "lake".to_owned())],
+            ..PathValues::default()
+        };
+        let file = StoredFile {
+            path: object_store::path::Path::from(test_case.key),
+            relative_key: test_case.key.to_owned(),
+            size: 1,
+            etag: None,
+            modified_ms: 0,
+            member: None,
+        };
+        let (Some(data), None) = data_file(file, &values) else {
+            return Err(format!("{}: the file should load", test_case.description));
+        };
+        let found: Vec<String> = data
+            .partitions
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        assert_eq!(
+            found.join(","),
+            test_case.expected_values,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_cursor_on_a_path_value_when_planning_then_only_a_safe_one_is_accepted()
+-> Result<(), String> {
+    let test_cases = [
+        CursorProblemTestCase {
+            description: "the relative path is different for every file, so it can't pick files",
+            cursor: "file_path",
+            unmatched: UnmatchedPaths::Fail,
+            expected_problem: "cursor_column file_path is the relative_path_column",
+        },
+        CursorProblemTestCase {
+            description: "a capture under unmatched_paths = null can be missing",
+            cursor: "day",
+            unmatched: UnmatchedPaths::Null,
+            expected_problem: "cursor_column day is captured by path_columns",
+        },
+        CursorProblemTestCase {
+            description: "a capture every loaded file matches is a cursor",
+            cursor: "day",
+            unmatched: UnmatchedPaths::Skip,
+            expected_problem: "",
+        },
+    ];
+    for test_case in test_cases {
+        let values = PathValues {
+            template: Some(path_template("{day:date}/*", &[Warehouse::DuckDb])?),
+            unmatched: test_case.unmatched,
+            relative_path: Some("file_path".to_owned()),
+            ..PathValues::default()
+        };
+        let problem = values.cursor_problem(test_case.cursor).unwrap_or_default();
+        assert!(
+            problem.starts_with(test_case.expected_problem)
+                && problem.is_empty() == test_case.expected_problem.is_empty(),
+            "{}: {problem}",
             test_case.description
         );
     }

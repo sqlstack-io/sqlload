@@ -1131,7 +1131,7 @@ pub(crate) fn checked_key<'a>(
     }
 }
 
-/// What files source `source_name` fills from each file's path and its configuration, and the types of those columns in table order: `partition_columns`, `path_columns` captures, then its table's `constant_columns`; a `native(...)` type, which SQLLoad's reader cannot build, is refused.
+/// What files source `source_name` fills from each file's path and its configuration, and the types of those columns in table order: `partition_columns`, `path_columns` captures, `relative_path_column`, then its table's `constant_columns`; a `native(...)` type, which SQLLoad's reader cannot build, is refused.
 pub(crate) fn path_values(
     (source_name, source): (&str, &SourceConfig),
     warehouse: Warehouse,
@@ -1158,6 +1158,8 @@ pub(crate) fn path_values(
             .iter()
             .flat_map(|template| template.captures.clone()),
     );
+    let relative_path = source.relative_path_column.clone();
+    types.extend(relative_path.clone().map(|name| (name, ColumnType::Text)));
     let constants = constant_columns(&source.table_constants(source_name), &[warehouse])
         .map_err(LoaderError::Invalid)?;
     let typed = types
@@ -1179,6 +1181,7 @@ pub(crate) fn path_values(
         partition_columns: source.partition_columns.keys().cloned().collect(),
         template,
         unmatched: source.unmatched_paths.unwrap_or_default(),
+        relative_path,
         constants: constants
             .iter()
             .map(|(name, _, text)| (name.clone(), text.clone()))

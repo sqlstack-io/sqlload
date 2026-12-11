@@ -41,6 +41,7 @@ cursor_column = "dt"
 | `shape` | `columns` (default) or `record`, into `record_column` (`record` by default). |
 | `partition_columns` | Hive `key=value` folders as typed columns, such as `{ dt = "date" }`. |
 | `path_columns` | A template capturing columns from paths; `unmatched_paths` is `fail` (default), `skip` or `null`. |
+| `relative_path_column` | A text column holding each file's path below `path`, such as `"file_path"`. |
 | `constant_columns` | The same value in every row, such as `{ region = "eu" }`. |
 | `transform` | A Python function run on each file. |
 | `copy_to_internal_stage` | Snowflake only: upload files no external stage covers ([Load methods](/docs/targets/snowflake/#files-into-snowflake)). |
@@ -347,7 +348,12 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
   without. Otherwise write `{ value = "12.50", type = "decimal(10,2)" }`.
 - Both work like Hive partition columns. A captured date can be the `cursor_column` of
   `delete_insert`; a constant can't. A same-named column in the files is replaced. Each column comes
-  from only one of `partition_columns`, `path_columns` and `constant_columns`, ignoring case.
+  from only one of `partition_columns`, `path_columns`, `relative_path_column` and
+  `constant_columns`, ignoring case.
+- `relative_path_column = "file_path"` adds a text column holding each file's path below `path`
+  as listed, such as `eu/web/2026-11-08/part-0.parquet`, with or without `path_columns`.
+  `_sqlload_source_file` keeps the full location, such as `s3://bucket/orders/eu/...`, which
+  SQLLoad uses to tell which files are loaded.
 
 ## Whole records
 

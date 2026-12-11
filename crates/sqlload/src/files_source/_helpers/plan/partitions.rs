@@ -14,7 +14,7 @@ use crate::files_source::models::{DataFile, PathTemplate, PathValues, UnmatchedP
 use crate::store_paths::main::hive_values::hive_values;
 use crate::store_paths::main::unescape_partition_value::unescape_partition_value;
 
-/// `file` with its values for `values` (Hive folders, `path_columns` captures and constants), and a problem if a partition folder is missing, its key does not match `path_columns` (with `unmatched_paths = "fail"`; with `"null"` its captured columns are listed in `nulls`, so they load as NULL), or a captured value does not convert; `None` for a file skipped because its key does not match.
+/// `file` with its values for `values` (Hive folders, `path_columns` captures, its key as `relative_path_column` and constants), and a problem if a partition folder is missing, its key does not match `path_columns` (with `unmatched_paths = "fail"`; with `"null"` its captured columns are listed in `nulls`, so they load as NULL), or a captured value does not convert; `None` for a file skipped because its key does not match.
 pub(crate) fn data_file(
     file: StoredFile,
     values: &PathValues,
@@ -50,6 +50,9 @@ pub(crate) fn data_file(
                 });
             }
         }
+    }
+    if let Some(name) = &values.relative_path {
+        partitions.push((name.clone(), file.relative_key.clone()));
     }
     partitions.extend(values.constants.iter().cloned());
     let data = DataFile {

@@ -175,6 +175,24 @@ pub(crate) struct UnmatchedNullTestCase {
     pub(crate) expected_region: &'static str,
 }
 
+/// A file's values under `relative_path_column = "file_path"`, with or without a `path_columns` template.
+pub(crate) struct RelativePathTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) template: Option<&'static str>,
+    pub(crate) key: &'static str,
+    /// The file's values as `name=value` joined by `,`.
+    pub(crate) expected_values: &'static str,
+}
+
+/// A `cursor_column` over `path_columns = "{day:date}/*"` with `relative_path_column = "file_path"`, and why it is refused.
+pub(crate) struct CursorProblemTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) cursor: &'static str,
+    pub(crate) unmatched: UnmatchedPaths,
+    /// The start of the refusal; empty for none.
+    pub(crate) expected_problem: &'static str,
+}
+
 pub(crate) struct PathColumnsTestCase {
     pub(crate) description: &'static str,
     pub(crate) template: &'static str,
