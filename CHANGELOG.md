@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.96.0](https://github.com/sqlstack-io/sqlload/compare/v0.95.0...v0.96.0) (2026-12-11)
+
+
+### Features
+
+* add relative_path_column for each file's path below the source's path ([#421](https://github.com/sqlstack-io/sqlload/issues/421)) ([7443167](https://github.com/sqlstack-io/sqlload/commit/7443167678f47312f7527e6e4df5cc742fc66db8))
+* load files whose paths don't match path_columns with NULL path columns ([#419](https://github.com/sqlstack-io/sqlload/issues/419)) ([e3054ab](https://github.com/sqlstack-io/sqlload/commit/e3054abb274b84fd2e5c972f23893501fc6b71f0))
+
 ## [0.95.0](https://github.com/sqlstack-io/sqlload/compare/v0.94.0...v0.95.0) (2026-12-11)
 
 
