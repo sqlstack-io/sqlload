@@ -7,12 +7,13 @@ use crate::adapters::snowflake::main::session::_connect_caller::connect_caller a
 
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_connect_caller::connect_caller as connect_duckdb_caller;
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink};
 use crate::adapters::session::main::_query_rows::query_rows;
 use crate::adapters::session::models::{Primitive, SessionDestination};
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
 
-/// The warehouse's own destination, reached through the caller's `session`, where the warehouse has one that runs through a caller; otherwise the session's own destination. A ClickHouse session must take rows as an `INSERT`'s input; a BigQuery session must load Parquet files and run BigQuery jobs; a Databricks session must name its staging volume, run its files' statements and name a result's columns; a DuckDB or MotherDuck session inserts each batch from a Parquet file on this machine, with no memory budget of SQLLoad's.
+/// The warehouse's own destination, reached through the caller's `session`. A ClickHouse session must take rows as an `INSERT`'s input, and a Postgres one a `COPY FROM STDIN`'s; a BigQuery session must load Parquet files and run BigQuery jobs; a Databricks session must name its staging volume, run its files' statements and name a result's columns; a DuckDB or MotherDuck session inserts each batch from a Parquet file on this machine, with no memory budget of SQLLoad's.
 pub(in crate::adapters) async fn caller_destination(
     session: SessionDestination,
     schema: &str,
@@ -33,7 +34,18 @@ pub(in crate::adapters) async fn caller_destination(
             session, schema,
         )?))),
         Warehouse::Databricks => Ok(Destination::Databricks(Box::new(connect_caller(session)?))),
-        _ => Ok(Destination::Session(Box::new(session))),
+        Warehouse::Postgres => match session.connection.caller.supports(Primitive::CopyIn) {
+            true => Ok(Destination::Postgres(Box::new(PostgresDestination {
+                ddl: session.ddl.clone(),
+                link: PostgresLink::Caller(Box::new(session)),
+            }))),
+            false => Err(LoaderError::Invalid(
+                "a caller's Postgres session must implement copy_in, which sends rows as a COPY FROM STDIN's input".to_owned(),
+            )),
+        },
+        Warehouse::Parquet => Err(LoaderError::Invalid(
+            "a caller's session loads into a warehouse; files targets write through SQLLoad's own connections".to_owned(),
+        )),
     }
 }
 

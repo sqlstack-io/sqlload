@@ -7,7 +7,6 @@ use crate::adapters::session::_helpers::options::parsed;
 use crate::adapters::session::models::{
     DatabricksSessionOptions, NoSessionOptions, SessionConnection, SessionDestination,
 };
-use crate::adapters::snowflake::models::ExternalStage;
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
 
@@ -24,8 +23,8 @@ pub(in crate::adapters) async fn connect_session(
     let database = database
         .map(str::to_owned)
         .or_else(|| connection.database.clone());
+    check_options(connection)?;
     let destination = SessionDestination {
-        stage: session_stage(connection)?,
         connection: connection.clone(),
         database,
         session: Arc::default(),
@@ -35,19 +34,11 @@ pub(in crate::adapters) async fn connect_session(
     Ok(destination)
 }
 
-/// The existing external stage `connection`'s Snowflake `load_method` names; any other key a session cannot honour fails, as it has no route through a caller's session.
-fn session_stage(
-    connection: &SessionConnection,
-) -> Result<Option<Box<ExternalStage>>, LoaderError> {
+/// Fail on a key `connection`'s options name that a caller's session cannot honour; Snowflake's and MotherDuck's adapters parse their own when they connect.
+fn check_options(connection: &SessionConnection) -> Result<(), LoaderError> {
     match (connection.warehouse, connection.motherduck) {
-        (Warehouse::Snowflake, _) | (Warehouse::DuckDb, true) => Ok(None),
-        (Warehouse::Databricks, _) => {
-            let _: DatabricksSessionOptions = parsed(connection)?;
-            Ok(None)
-        }
-        _ => {
-            let _: NoSessionOptions = parsed(connection)?;
-            Ok(None)
-        }
+        (Warehouse::Snowflake, _) | (Warehouse::DuckDb, true) => Ok(()),
+        (Warehouse::Databricks, _) => parsed::<DatabricksSessionOptions>(connection).map(|_| ()),
+        _ => parsed::<NoSessionOptions>(connection).map(|_| ()),
     }
 }

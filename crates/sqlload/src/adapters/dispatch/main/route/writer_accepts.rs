@@ -53,18 +53,6 @@ pub fn writer_accepts(destination: &Destination, stage: Option<&StageRoute>) -> 
             pull_formats: vec![FileFormat::Parquet],
             ..WriterAccepts::default()
         },
-        Destination::Session(_) => match stage {
-            Some(StageRoute::External(stage)) => WriterAccepts {
-                arrow: true,
-                pulls_from: vec![Store::ObjectStore(stage.location.to_string())],
-                pull_formats: vec![FileFormat::Parquet, FileFormat::Json, FileFormat::Csv],
-                ..WriterAccepts::default()
-            },
-            _ => WriterAccepts {
-                arrow: true,
-                ..WriterAccepts::default()
-            },
-        },
         Destination::Files(_) | Destination::Postgres(_) => WriterAccepts {
             arrow: true,
             ..WriterAccepts::default()

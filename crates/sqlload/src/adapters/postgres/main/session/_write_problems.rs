@@ -10,8 +10,9 @@ use crate::adapters::postgres::_helpers::write_checks::{
     nullable_keys, reference_outcome, sorted_key,
 };
 use crate::adapters::postgres::constants::{KEY_INDEX_SQL, REFERENCES_SQL, SERVER_VERSION_SQL};
+use crate::adapters::postgres::main::session::_session_write_problems::session_write_problems;
 use crate::adapters::postgres::models::{
-    KeyIndexes, PostgresDestination, PostgresSql, ReferenceRow,
+    KeyIndexes, PostgresDestination, PostgresLink, PostgresSql, ReferenceRow,
 };
 use crate::loader::errors::LoaderError;
 
@@ -21,7 +22,13 @@ pub(in crate::adapters) async fn write_problems(
     table: &TableName,
     (mode, exists): (&WriteMode, bool),
 ) -> Result<(Vec<String>, Vec<String>), LoaderError> {
-    let held = session(destination).await?;
+    let own = match &destination.link {
+        PostgresLink::Own(own) => own,
+        PostgresLink::Caller(caller) => {
+            return session_write_problems(caller, table, (mode, exists)).await;
+        }
+    };
+    let held = session(own).await?;
     let Some((client, _)) = held.as_ref() else {
         return Ok((Vec::new(), Vec::new()));
     };

@@ -72,6 +72,10 @@ impl CallerConnection for PostgresCaller {
     fn describe(&self) -> String {
         format!("{USER} on a test server")
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::CopyIn
+    }
 }
 
 impl Drop for PostgresCallerSession {

@@ -15,7 +15,7 @@ use crate::adapters::dispatch::main::session::_caller_destination::caller_destin
 use crate::adapters::dispatch::main::write::open_table_writer::open_table_writer;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
-use crate::adapters::postgres::models::PostgresDestination;
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::adapters::session::constants::{
     DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SNOWFLAKE_STAGE_ROUTE, UNSUPPORTED_ROUTES,
 };
@@ -595,11 +595,13 @@ pub(crate) fn reference_checks(
     };
     on_load_stack(move || {
         runtime()?.block_on(async {
-            let destination = Destination::Session(Box::new(
-                connect_session(&connection, None)
-                    .await
-                    .map_err(|error| error.to_string())?,
-            ));
+            let session = connect_session(&connection, None)
+                .await
+                .map_err(|error| error.to_string())?;
+            let destination = Destination::Postgres(Box::new(PostgresDestination {
+                ddl: session.ddl.clone(),
+                link: PostgresLink::Caller(Box::new(session)),
+            }));
             write_problems(&destination, &table, (&mode, true, false))
                 .await
                 .map_err(|error| error.to_string())
@@ -817,11 +819,13 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             )
             .map_err(|error| error.to_string())?;
             let postgres = PostgresDestination {
-                project: Arc::new(project),
-                connection: "app".to_owned(),
-                database: None,
-                session: Arc::default(),
-                reconnects: true,
+                link: PostgresLink::Own(PostgresOwn {
+                    project: Arc::new(project),
+                    connection: "app".to_owned(),
+                    database: None,
+                    session: Arc::default(),
+                    reconnects: true,
+                }),
                 ddl: Arc::default(),
             };
             vec![default(writer_accepts(

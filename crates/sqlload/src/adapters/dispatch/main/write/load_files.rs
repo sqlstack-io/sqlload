@@ -14,7 +14,6 @@ pub async fn load_files(
         Writer::ClickHouse(clickhouse) => clickhouse.copy_files(batch).await,
         Writer::Databricks(databricks) => databricks.copy_files(batch).await,
         Writer::BigQuery(bigquery) => bigquery.copy_files(batch).await,
-        Writer::Session(session) => session.copy_files(batch).await,
         Writer::DuckDb(duckdb) => duckdb.copy_files(batch).await,
         _ => Ok(None),
     }

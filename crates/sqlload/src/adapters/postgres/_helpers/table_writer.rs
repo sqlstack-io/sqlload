@@ -1,4 +1,4 @@
-//! Postgres's write session: each batch sent by binary `COPY` into the temporary staging table on the table's own session; the commit applies the write from it in one transaction.
+//! Postgres's write session: each batch sent by binary `COPY` into the temporary staging table on the table's own session (a caller's takes it as one `copy_in`); the commit applies the write from it in one transaction.
 
 use arrow_array::RecordBatch;
 use futures_util::SinkExt;
@@ -8,7 +8,8 @@ use crate::adapters::contract::types::{SqlAdapter, TableWriter};
 use crate::adapters::postgres::_helpers::copy_rows::copy_chunks;
 use crate::adapters::postgres::_helpers::session::{query_error, session};
 use crate::adapters::postgres::constants::COPY_CHUNK_BYTES;
-use crate::adapters::postgres::models::{PostgresSql, PostgresWriter};
+use crate::adapters::postgres::models::{PostgresLink, PostgresSql, PostgresWriter};
+use crate::adapters::session::main::_copy_data::copy_data;
 use crate::loader::errors::LoaderError;
 
 impl TableWriter for PostgresWriter {
@@ -45,7 +46,13 @@ impl TableWriter for PostgresWriter {
                     LoaderError::Invalid(format!("the COPY encoding thread failed: {error}"))
                 })?
                 .map_err(LoaderError::Invalid)?;
-        let held = session(&self.destination).await?;
+        let own = match &self.destination.link {
+            PostgresLink::Own(own) => own,
+            PostgresLink::Caller(caller) => {
+                return copy_data(caller, copy, chunks.concat()).await;
+            }
+        };
+        let held = session(own).await?;
         let Some((client, _)) = held.as_ref() else {
             return Ok(());
         };

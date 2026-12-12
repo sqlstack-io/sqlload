@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::adapters::session::types::{CallerConnection, CallerSession};
-use crate::adapters::snowflake::models::ExternalStage;
 use crate::column_types::models::Warehouse;
 
 /// A connection the caller attaches to a project by name (as `ConnectionConfig::Session`, which no project file can write): the warehouse its SQL is rendered for, and the caller's connection that runs it.
@@ -55,20 +54,6 @@ pub struct SessionDestination {
     pub session: Arc<tokio::sync::OnceCell<Arc<dyn CallerSession>>>,
     /// Held while schema changes run, so tables loading at once never change the catalog together.
     pub ddl: Arc<tokio::sync::Mutex<()>>,
-    /// The existing external stage the connection's `load_method` names, which Snowflake `COPY`s covered files from.
-    pub stage: Option<Box<ExternalStage>>,
-}
-
-/// One table's write session through the caller's session: every batch goes into the staging table, as files SQLLoad writes in a folder of its own.
-#[derive(Debug)]
-pub struct SessionWriter {
-    pub destination: SessionDestination,
-    /// The batch's files uploaded to the stage, by name ([`SessionRows::StagedParquet`](crate::adapters::contract::models::SessionRows::StagedParquet)).
-    pub staged: Vec<String>,
-    /// Files written so far, for their names.
-    pub written: u64,
-    /// Where the files SQLLoad writes for the session wait until they load; removed with the writer.
-    pub folder: tempfile::TempDir,
 }
 
 /// A route SQLLoad's own connection to `warehouse` takes that a caller's session does not, named as the session parity test names it, with why.

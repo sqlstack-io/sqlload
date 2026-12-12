@@ -4,7 +4,8 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::postgres::_helpers::session::{query_error, session};
 use crate::adapters::postgres::constants::DESCRIBE_TABLE_SQL;
-use crate::adapters::postgres::models::{PostgresDestination, PostgresSql};
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresSql};
+use crate::adapters::session::main::_describe_table::describe_table as describe_caller;
 use crate::column_types::models::LiveColumnType;
 use crate::loader::errors::LoaderError;
 use crate::schema_plan::models::LiveColumn;
@@ -14,7 +15,11 @@ pub(in crate::adapters) async fn describe_table(
     destination: &PostgresDestination,
     table: &TableName,
 ) -> Result<Option<Vec<LiveColumn>>, LoaderError> {
-    let held = session(destination).await?;
+    let own = match &destination.link {
+        PostgresLink::Own(own) => own,
+        PostgresLink::Caller(caller) => return describe_caller(caller, table).await,
+    };
+    let held = session(own).await?;
     let Some((client, _)) = held.as_ref() else {
         return Ok(None);
     };
