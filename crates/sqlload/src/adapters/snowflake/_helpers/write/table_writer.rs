@@ -15,9 +15,7 @@ use crate::adapters::snowflake::main::stage::_remove_staged::remove_staged;
 use crate::adapters::snowflake::main::stage::_route_reference::route_reference;
 use crate::adapters::snowflake::main::stage::_sends_rows::sends_rows;
 use crate::adapters::snowflake::main::stage::_stage_parquet::stage_parquet;
-use crate::adapters::snowflake::models::{
-    CopyStaged, SnowflakeLink, SnowflakeWriter, StageRoute, StagedFile,
-};
+use crate::adapters::snowflake::models::{CopyStaged, SnowflakeWriter, StageRoute, StagedFile};
 use crate::column_types::models::ColumnType;
 use crate::file_store::main::delete_files::delete_files;
 use crate::file_store::main::write_file::write_file;
@@ -137,7 +135,7 @@ fn batch_folder(writer: &SnowflakeWriter, target: &WriteTarget<'_>) -> String {
 }
 
 impl SnowflakeWriter {
-    /// Stage one Parquet file of the batch in the background, at most a few at once: on the external stage's folder with SQLLoad's own client, or uploaded to the internal stage (its first file inline, fetching the credentials the rest share); a caller's session runs one call at a time, so its uploads all run inline.
+    /// Stage one Parquet file of the batch in the background, at most a few at once: on the external stage's folder with SQLLoad's own client, or uploaded to the internal stage (its first file inline, fetching the credentials the rest share); a caller's session runs one call at a time, and as its stage is never known, each upload runs inline.
     async fn put_file(
         &mut self,
         target: &WriteTarget<'_>,
@@ -167,15 +165,6 @@ impl SnowflakeWriter {
             self.stage = stage_parquet(&self.destination, None, file).await?;
             return Ok(());
         };
-        if let SnowflakeLink::Caller(_) = &self.destination.link {
-            let file = StagedFile {
-                stage: reference.trim_start_matches('@'),
-                key: &key,
-                body: &body,
-            };
-            stage_parquet(&self.destination, Some(known), file).await?;
-            return Ok(());
-        }
         let destination = self.destination.clone();
         self.uploads.spawn(async move {
             let file = StagedFile {
