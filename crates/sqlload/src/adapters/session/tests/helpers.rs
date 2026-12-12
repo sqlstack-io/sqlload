@@ -1045,3 +1045,29 @@ fn forced_route(destination: &Destination) -> Option<StageRoute> {
         ForcedStage::External(stage) => StageRoute::External(stage.clone()),
     })
 }
+
+/// The loads `kind`'s session option `key` applies to in `schema`, resolving its `$ref` into `$defs`; `None` when the session takes no such key.
+pub(crate) fn session_option_applies_to(
+    schema: &serde_json::Value,
+    kind: &str,
+    key: &str,
+) -> Option<Vec<String>> {
+    let entry = &schema["properties"][kind];
+    assert!(
+        entry.is_object(),
+        "the session options schema has no kind {kind}"
+    );
+    let resolved = entry["$ref"]
+        .as_str()
+        .and_then(|reference| reference.rsplit('/').next())
+        .map_or(entry, |name| &schema["$defs"][name]);
+    let option = resolved["properties"].get(key)?;
+    Some(
+        option["x-sqlload-applies-to"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|load| load.as_str().map(str::to_owned))
+            .collect(),
+    )
+}

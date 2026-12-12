@@ -3,3 +3,5 @@
 crates/sqlload/src/playground/_helpers/shop/** -text
 # The exported config schema, which a test compares byte for byte with the one it generates.
 crates/sqlload/src/project/config.schema.json -text
+# The exported session options schema, compared byte for byte in the same way.
+crates/sqlload/src/adapters/session/session_options.schema.json -text

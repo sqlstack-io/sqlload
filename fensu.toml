@@ -377,6 +377,11 @@ path = "crates/sqlload/src/project/main/config_schema.rs"
 reason = "Part of sqlload's public library interface: callers such as SQLBuild read the schema of the connections and targets they pass on; its importers are other projects."
 
 [[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/adapters/session/main/session_options_schema.rs"
+reason = "Part of sqlload's public library interface: callers such as SQLBuild read which of a warehouse connection's keys a caller's session takes, and for which loads; its importers are other projects."
+
+[[targets.rust.rule_exceptions]]
 rule = "FPRST104"
 path = "crates/sqlload/src/adapters/session/tests/helpers.rs"
 symbols = ["parity_cases", "every_warehouse", "warehouse_routes", "every_load_method", "every_motherduck_load_method", "forced_route"]
