@@ -46,7 +46,7 @@ impl BigQueryWriter {
             loaded_at: batch.loaded_at,
             query,
         });
-        let rows = insert_job(&self.destination.api, &insert, None, "the source's rows").await?;
+        let rows = insert_job(&self.destination, &insert, None, "the source's rows").await?;
         Ok(DirectLoaded::Staged(rows))
     }
 }

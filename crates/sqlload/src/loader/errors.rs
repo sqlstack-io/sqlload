@@ -3,7 +3,6 @@ use std::io::ErrorKind;
 
 use object_store::client::HttpErrorKind;
 
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::files::errors::FilesDestinationError;
 use crate::adapters::session::errors::{SessionError, SessionErrorKind};
@@ -22,7 +21,6 @@ use sqlload_auth::http::errors::ApiError;
 pub enum LoaderError {
     #[error(transparent)]
     Postgres(#[from] PostgresError),
-    #[cfg(feature = "duckdb")]
     #[error(transparent)]
     DuckDb(#[from] DuckDbError),
     #[error(transparent)]

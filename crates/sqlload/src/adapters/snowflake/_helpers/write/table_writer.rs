@@ -135,7 +135,7 @@ fn batch_folder(writer: &SnowflakeWriter, target: &WriteTarget<'_>) -> String {
 }
 
 impl SnowflakeWriter {
-    /// Stage one Parquet file of the batch in the background, at most a few at once: on the external stage's folder with SQLLoad's own client, or uploaded to the internal stage (its first file inline, fetching the credentials the rest share).
+    /// Stage one Parquet file of the batch in the background, at most a few at once: on the external stage's folder with SQLLoad's own client, or uploaded to the internal stage (its first file inline, fetching the credentials the rest share); a caller's session runs one call at a time, and as its stage is never known, each upload runs inline.
     async fn put_file(
         &mut self,
         target: &WriteTarget<'_>,
@@ -162,7 +162,7 @@ impl SnowflakeWriter {
                 key: &key,
                 body: &body,
             };
-            self.stage = Some(stage_parquet(&self.destination, None, file).await?);
+            self.stage = stage_parquet(&self.destination, None, file).await?;
             return Ok(());
         };
         let destination = self.destination.clone();

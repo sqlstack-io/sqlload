@@ -13,7 +13,7 @@ use crate::adapters::duckdb::main::_append_batch::append_batch;
 use crate::adapters::duckdb::main::_execute_statements::execute_statements;
 use crate::adapters::duckdb::main::_open_bucket::open_bucket;
 use crate::adapters::duckdb::main::_pull_files::pull_files;
-use crate::adapters::duckdb::models::{DuckDbSql, DuckDbWriter, ExternalStage};
+use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbSql, DuckDbWriter, ExternalStage};
 use crate::adapters::motherduck_bridge::main::_chunk_parquet::chunk_parquet;
 use crate::column_types::main::is_variant::is_variant;
 use crate::file_store::main::delete_files::delete_files;
@@ -60,6 +60,10 @@ impl TableWriter for DuckDbWriter {
             .filter(|column| is_variant(&column.column_type))
             .map(|column| column.name.as_str())
             .collect();
+        let batch = match &self.destination.connection {
+            DuckDbConnection::Caller(_) => written_columns(target, batch)?,
+            _ => batch,
+        };
         Ok(append_batch(&self.destination, (into, &variants), batch).await?)
     }
 
@@ -257,4 +261,25 @@ fn key_safe(name: &str) -> String {
             },
         )
         .collect()
+}
+
+/// `batch` with only the columns the table it goes into has, in its order: a caller's session inserts by name from a Parquet file, so a column `on_schema_change = "ignore"` leaves out must not reach it.
+fn written_columns(
+    target: &WriteTarget<'_>,
+    batch: RecordBatch,
+) -> Result<RecordBatch, LoaderError> {
+    let columns = match (target.staging, target.builds) {
+        (Some(_), false) => target.columns,
+        _ => target.write_columns,
+    };
+    let schema = batch.schema();
+    let mut kept = Vec::with_capacity(columns.len());
+    for column in columns {
+        if let Ok(index) = schema.index_of(&column.name) {
+            kept.push(index);
+        }
+    }
+    batch.project(&kept).map_err(|error| {
+        LoaderError::Invalid(format!("cannot select the batch's columns: {error}"))
+    })
 }

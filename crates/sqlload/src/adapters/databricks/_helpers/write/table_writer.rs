@@ -4,13 +4,13 @@ use arrow_array::RecordBatch;
 
 use crate::adapters::contract::models::WriteTarget;
 use crate::adapters::contract::types::TableWriter;
+use crate::adapters::databricks::_helpers::session::link::{delete_volume_path, put_volume_file};
 use crate::adapters::databricks::_helpers::stage::folders::{batch_folder, load_folder};
 use crate::adapters::databricks::_helpers::write::copy_select::{copy_statement, readable_batch};
 use crate::adapters::databricks::constants::CONCURRENT_UPLOADS;
 use crate::adapters::databricks::main::session::_run_statements::run_statements;
 use crate::adapters::databricks::main::stage::_remove_folder::remove_folder;
-use crate::adapters::databricks::models::DatabricksWriter;
-use crate::databricks_api::main::put_file::put_file;
+use crate::adapters::databricks::models::{DatabricksLink, DatabricksWriter};
 use crate::loader::errors::LoaderError;
 use crate::parquet_parts::main::finish_part::finish_part;
 use crate::parquet_parts::main::write_part::write_part;
@@ -93,7 +93,7 @@ async fn encode<T: Send + 'static>(
 }
 
 impl DatabricksWriter {
-    /// Upload one Parquet file of the batch in the background, at most a few at once.
+    /// Upload one Parquet file of the batch in the background, at most a few at once; inline through a caller's session, which runs one call at a time.
     async fn put_file(
         &mut self,
         target: &WriteTarget<'_>,
@@ -105,9 +105,13 @@ impl DatabricksWriter {
         while self.uploads.len() >= CONCURRENT_UPLOADS {
             self.join_upload().await?;
         }
-        let api = self.destination.api.clone();
+        if let DatabricksLink::Caller(_) = &self.destination.link {
+            put_volume_file(&self.destination, &path, bytes::Bytes::from(body)).await?;
+            return Ok(());
+        }
+        let destination = self.destination.clone();
         self.uploads.spawn(async move {
-            put_file(&api, &path, bytes::Bytes::from(body)).await?;
+            put_volume_file(&destination, &path, bytes::Bytes::from(body)).await?;
             Ok(())
         });
         Ok(())
@@ -134,19 +138,13 @@ impl DatabricksWriter {
     /// Delete the batch's folder, then the load's folder once it is empty; a failure only warns, and a later load removes the folder after a day.
     async fn remove_files(&mut self, target: &WriteTarget<'_>) {
         let volume = &self.destination.volume;
-        let removed = remove_folder(&self.destination.api, &batch_folder(volume, target)).await;
+        let removed = remove_folder(&self.destination, &batch_folder(volume, target)).await;
         if let Err(error) = removed {
             tracing::warn!(%error, load_id = %target.load_id, "cannot remove a batch's staged files; a later load removes them after a day");
             return;
         }
         let load = load_folder(volume, target.load_id);
-        if let Err(error) = crate::databricks_api::main::delete_path::delete_path(
-            &self.destination.api,
-            &load,
-            true,
-        )
-        .await
-        {
+        if let Err(error) = delete_volume_path(&self.destination, &load, true).await {
             tracing::debug!(%error, "the load's folder still holds files");
         }
     }

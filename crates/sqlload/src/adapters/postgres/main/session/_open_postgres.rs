@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::adapters::postgres::models::PostgresDestination;
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::loader::errors::LoaderError;
 use crate::project::models::{ConnectionConfig, ProjectConfig};
 
@@ -18,11 +18,13 @@ pub(in crate::adapters) fn open_postgres(
         )));
     };
     Ok(PostgresDestination {
-        project: Arc::new(project.clone()),
-        connection: connection.to_owned(),
-        database: database.map(str::to_owned),
-        session: Arc::default(),
-        reconnects: true,
+        link: PostgresLink::Own(PostgresOwn {
+            project: Arc::new(project.clone()),
+            connection: connection.to_owned(),
+            database: database.map(str::to_owned),
+            session: Arc::default(),
+            reconnects: true,
+        }),
         ddl: Arc::default(),
     })
 }

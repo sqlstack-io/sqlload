@@ -379,20 +379,10 @@ reason = "Part of sqlload's public library interface: callers such as SQLBuild r
 [[targets.rust.rule_exceptions]]
 rule = "FPRST104"
 path = "crates/sqlload/src/adapters/session/tests/helpers.rs"
-symbols = ["parity_cases", "every_warehouse", "warehouse_routes", "every_load_method", "every_motherduck_load_method"]
-reason = "The session parity guard lists every Warehouse, LoadMethod and MotherDuckLoadMethod variant through exhaustive matches, so a new warehouse or route fails to compile until it has a parity case; a test_cases array could not catch a missing variant."
+symbols = ["parity_cases", "every_warehouse", "warehouse_routes", "every_load_method", "every_motherduck_load_method", "forced_route"]
+reason = "The session parity guard lists every Warehouse, LoadMethod and MotherDuckLoadMethod variant through exhaustive matches, so a new warehouse or route fails to compile until it has a parity case (forced_route maps every ForcedStage to the route plan takes, so a session's destination is compared on the same route); a test_cases array could not catch a missing variant."
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRST408"
 path = "crates/sqlload/src/adapters/session/tests/test_session_parity.rs"
 reason = "Its cases are generated from every warehouse and every route variant, so a new route gets a case without anyone writing one; an inline array would go stale exactly when the guard matters."
-
-[[targets.rust.rule_exceptions]]
-rule = "XSL005"
-path = "crates/sqlload/src/adapters/session/models.rs"
-reason = "Declared gap: SessionConnection still carries Snowflake's load_method until the session becomes a transport for each warehouse's own destination, which removes this exception."
-
-[[targets.rust.rule_exceptions]]
-rule = "XSL005"
-path = "crates/sqlload/src/adapters/session/main/_connect_session.rs"
-reason = "Declared gap: the session still checks Snowflake's existing stage itself until it becomes a transport for each warehouse's own destination, which removes this exception."

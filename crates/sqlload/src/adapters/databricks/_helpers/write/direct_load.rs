@@ -4,13 +4,13 @@ use crate::adapters::contract::main::_batch_direct_problem::batch_direct_problem
 use crate::adapters::contract::main::_footer_rows::footer_rows;
 use crate::adapters::contract::models::{DirectBatch, DirectLoaded, TableName};
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::databricks::_helpers::session::link::statement_rows;
 use crate::adapters::databricks::_helpers::write::s3_copy::{
     S3Batch, S3File, copy_groups, s3_copy_statement,
 };
 use crate::adapters::databricks::constants::{INSERTED_ROWS_COLUMN, MAX_FILES_PER_COPY};
 use crate::adapters::databricks::main::stage::_direct_problem::direct_problem;
 use crate::adapters::databricks::models::{DatabricksSql, DatabricksWriter};
-use crate::databricks_api::main::execute_statement::execute_statement;
 use crate::files_source::constants::{SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN};
 use crate::files_source::main::normal_value::normal_value;
 use crate::files_source::models::DataFile;
@@ -68,7 +68,7 @@ impl DatabricksWriter {
         let mut copied = false;
         for group in copy_groups(schemas, MAX_FILES_PER_COPY) {
             let statement = group_statement(batch, &group, (into, columns), folder.clone())?;
-            let result = match execute_statement(&self.destination.api, &statement).await {
+            let result = match statement_rows(&self.destination, &statement).await {
                 Ok(result) => {
                     copied = true;
                     inserted_rows(&result)
@@ -119,7 +119,7 @@ impl DatabricksWriter {
             DatabricksSql.render_identifier(SOURCE_FILE_COLUMN),
             paths.join(", ")
         );
-        match execute_statement(&self.destination.api, &statement).await {
+        match statement_rows(&self.destination, &statement).await {
             Ok(_) => error,
             Err(undo) => LoaderError::Invalid(format!(
                 "{error}; taking back the rows it committed then failed too, so the table holds them: {undo}"

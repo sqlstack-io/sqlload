@@ -1,6 +1,5 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
-use crate::adapters::session::constants::UNSUPPORTED_ROUTES;
 use crate::adapters::session::tests::helpers::{
     autocommit_refusal, caller_parse_problem, database_route_project, delete_insert_mode,
     files_route_project, masked_files_route_project, planned_lines, reference_checks, replace_mode,
@@ -8,7 +7,7 @@ use crate::adapters::session::tests::helpers::{
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
-    ReferenceCheckTestCase, SessionReasonTestCase, SessionRouteTestCase,
+    ReferenceCheckTestCase, SessionInPlaceTestCase, SessionRouteTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -19,6 +18,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         SessionRouteTestCase {
             description: "Snowflake checks autocommit, runs in UTC, puts the file on the user stage, copies it into staging and removes it",
             warehouse: Warehouse::Snowflake,
+            options: "{}",
             expected_calls: &[
                 "SHOW PARAMETERS LIKE 'AUTOCOMMIT' IN SESSION",
                 "ALTER SESSION SET TIMEZONE = 'UTC'",
@@ -30,28 +30,38 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         SessionRouteTestCase {
             description: "Postgres copies the rows in as binary COPY data",
             warehouse: Warehouse::Postgres,
+            options: "{}",
             expected_calls: &[
                 "COPY \"raw\".\"orders__sqlload_staging_1\" (\"id\", \"name\") FROM STDIN (FORMAT binary) <- PGCOPY",
             ],
         },
         SessionRouteTestCase {
-            description: "BigQuery's session loads the Parquet file itself",
+            description: "BigQuery's session loads the Parquet file itself, cast as the Storage Write API takes rows",
             warehouse: Warehouse::BigQuery,
+            options: "{}",
             expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
         },
         SessionRouteTestCase {
-            description: "ClickHouse's session loads the Parquet file itself",
+            description: "ClickHouse's session takes the rows as an Arrow INSERT's input",
             warehouse: Warehouse::ClickHouse,
-            expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
+            options: "{}",
+            expected_calls: &[
+                "INSERT INTO `raw`.`orders__sqlload_staging_1` (`id`, `name`) FORMAT ArrowStream <- ",
+            ],
         },
         SessionRouteTestCase {
-            description: "Databricks' session loads the Parquet file itself",
+            description: "Databricks' session puts the Parquet file in the volume, copies the batch's folder into staging, then lists the folder to remove what it staged",
             warehouse: Warehouse::Databricks,
-            expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
+            options: r#"{"volume": "main.raw.stage"}"#,
+            expected_calls: &[
+                "PUT '",
+                "COPY INTO `analytics`.`raw`.`orders__sqlload_staging_1` FROM (SELECT CAST(`id` AS BIGINT) AS `id`, CAST(`name` AS STRING) AS `name` FROM '/Volumes/main/raw/stage/sqlload/load1/00001/')",
+                "LIST '/Volumes/main/raw/stage/sqlload/load1/00001'",
+            ],
         },
     ];
     for test_case in test_cases {
-        let calls = written_batch(test_case.warehouse)
+        let calls = written_batch(test_case.warehouse, test_case.options)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let starts: Vec<bool> = calls
             .iter()
@@ -290,28 +300,26 @@ fn given_a_foreign_key_referencing_a_postgres_table_when_a_write_through_a_calle
 }
 
 #[test]
-fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_says_why() {
+fn given_files_through_a_callers_duckdb_session_when_planning_then_duckdb_reads_them_in_place_unless_sqlload_must()
+ {
     let test_cases = [
-        SessionReasonTestCase {
-            description: "local Parquet DuckDB would read itself shows the declared reason",
+        SessionInPlaceTestCase {
+            description: "local Parquet is read by DuckDB itself, as on SQLLoad's own connection",
             project: files_route_project,
-            expected_reason: true,
+            expected_in_place: true,
         },
-        SessionReasonTestCase {
-            description: "hmac-masked Parquet SQLLoad reads on any destination keeps its own reason",
+        SessionInPlaceTestCase {
+            description: "hmac-masked Parquet goes through SQLLoad's reader, as on any destination",
             project: masked_files_route_project,
-            expected_reason: false,
+            expected_in_place: false,
         },
-        SessionReasonTestCase {
-            description: "a database source DuckDB never reads in place shows none",
+        SessionInPlaceTestCase {
+            description: "a database source is never read in place",
             project: database_route_project,
-            expected_reason: false,
+            expected_in_place: false,
         },
     ];
-    let reason = UNSUPPORTED_ROUTES
-        .iter()
-        .find(|declared| declared.warehouse == "duckdb")
-        .map_or("", |declared| declared.reason);
+    let in_place = "(nothing through the loader)";
     for test_case in test_cases {
         let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let source = folder.path().join("shop.duckdb");
@@ -332,8 +340,8 @@ fn given_files_a_callers_session_cannot_read_in_place_when_planning_then_plan_sa
         )
         .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         assert_eq!(
-            lines.iter().any(|line| line.contains(reason)),
-            test_case.expected_reason,
+            lines.iter().any(|line| line.contains(in_place)),
+            test_case.expected_in_place,
             "{}: {lines:#?}",
             test_case.description
         );

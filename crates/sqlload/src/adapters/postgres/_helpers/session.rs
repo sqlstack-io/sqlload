@@ -2,7 +2,7 @@
 
 use tokio_postgres::Client;
 
-use crate::adapters::postgres::models::PostgresDestination;
+use crate::adapters::postgres::models::PostgresOwn;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
@@ -10,9 +10,7 @@ use crate::postgres_source::models::Encryption;
 use crate::project::main::postgres_address::postgres_address;
 
 /// A new session on the target, with the address and TLS settings a Postgres source on the connection uses (the target's database instead of the connection's when it names one), and what protects it.
-async fn connect_session(
-    destination: &PostgresDestination,
-) -> Result<(Client, Encryption), LoaderError> {
+async fn connect_session(destination: &PostgresOwn) -> Result<(Client, Encryption), LoaderError> {
     let mut address = postgres_address(&destination.project, &destination.connection)
         .map_err(LoaderError::Invalid)?;
     if let Some(database) = &destination.database {
@@ -23,7 +21,7 @@ async fn connect_session(
 
 /// The target's session and what protects it, opened on first use. The shared session opens again when it closed; a table's own session does not, since its temporary staging table and open transaction went with it, so its load fails instead.
 pub(crate) async fn session(
-    destination: &PostgresDestination,
+    destination: &PostgresOwn,
 ) -> Result<tokio::sync::OwnedMutexGuard<Option<(Client, Encryption)>>, LoaderError> {
     let mut held = destination.session.clone().lock_owned().await;
     let closed = held.as_ref().map(|(client, _)| client.is_closed());

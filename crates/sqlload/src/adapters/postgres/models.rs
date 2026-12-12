@@ -6,9 +6,26 @@ use crate::project::models::ProjectConfig;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PostgresSql;
 
-/// A Postgres target: where it connects, and its session, opened on first use.
+/// A Postgres target, reached over SQLLoad's own session or a caller's.
 #[derive(Debug, Clone)]
 pub struct PostgresDestination {
+    pub link: PostgresLink,
+    /// Held while a load's tables change the schema, one at a time.
+    pub ddl: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// How SQLLoad reaches a Postgres server: every statement, query and `COPY` goes through this alone.
+#[derive(Debug, Clone)]
+pub enum PostgresLink {
+    /// SQLLoad's own session.
+    Own(PostgresOwn),
+    /// A caller's session, which runs SQLLoad's statements as written and takes rows by `copy_in`.
+    Caller(Box<crate::adapters::session::models::SessionDestination>),
+}
+
+/// SQLLoad's own Postgres session: where it connects, and the session, opened on first use.
+#[derive(Debug, Clone)]
+pub struct PostgresOwn {
     /// The project, whose Postgres connection `connection` names how to connect.
     pub project: Arc<ProjectConfig>,
     pub connection: String,
@@ -25,8 +42,6 @@ pub struct PostgresDestination {
     >,
     /// Whether a closed session is opened again: the shared one is; a table's own is not, since its temporary staging table went with it.
     pub reconnects: bool,
-    /// Held while a load's tables change the schema, one at a time.
-    pub ddl: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// An existing table's unique indexes on a merge key, as `KEY_INDEX_SQL` reads them.

@@ -22,9 +22,6 @@ pub async fn drop_stale_staging(
         Destination::Snowflake(snowflake) => Some(snowflake.database.as_str()),
         Destination::Databricks(databricks) => Some(databricks.catalog.as_str()),
         Destination::BigQuery(bigquery) => Some(bigquery.project.as_str()),
-        Destination::Session(session) if warehouse != Warehouse::DuckDb => {
-            session.database.as_deref()
-        }
         _ => None,
     };
     let adapter = sql_adapter(warehouse);
@@ -43,17 +40,10 @@ pub async fn drop_stale_staging(
 /// The name whose schema DuckDB lists staging tables in: without its database, as DuckDB has no `<catalog>.information_schema` and lists only the current database's (where MotherDuck's tables are); `name` elsewhere.
 fn listed_name(destination: &Destination, name: &TableName) -> TableName {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(_) => TableName {
             database: None,
             ..name.clone()
         },
-        Destination::Session(session) if session.connection.warehouse == Warehouse::DuckDb => {
-            TableName {
-                database: None,
-                ..name.clone()
-            }
-        }
         _ => name.clone(),
     }
 }

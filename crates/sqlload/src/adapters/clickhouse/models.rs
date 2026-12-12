@@ -2,22 +2,31 @@
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ClickHouseSql;
 
-/// A ClickHouse server reached over HTTP, sharing one connection pool.
+/// A ClickHouse server, reached over SQLLoad's own HTTP connection or a caller's session.
 #[derive(Debug, Clone)]
 pub struct ClickHouseDestination {
+    pub link: ClickHouseLink,
+    /// Held while a load's tables change the schema, one at a time.
+    pub ddl: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
+/// How SQLLoad reaches a ClickHouse server: every statement, query and insert goes through this alone.
+#[derive(Debug, Clone)]
+pub enum ClickHouseLink {
+    /// SQLLoad's own HTTP connection, sharing one connection pool.
+    Http(ClickHouseHttp),
+    /// A caller's session, which runs SQLLoad's statements as written.
+    Caller(Box<crate::adapters::session::models::SessionDestination>),
+}
+
+/// SQLLoad's own connection to ClickHouse's HTTP interface.
+#[derive(Debug, Clone)]
+pub struct ClickHouseHttp {
     pub http: reqwest::Client,
     /// The server's root, such as `http://localhost:8123/`.
     pub url: String,
     pub user: String,
     pub password: Option<sqlload_auth::auth::models::Secret>,
-    /// Held while a load's tables change the schema, one at a time.
-    pub ddl: std::sync::Arc<tokio::sync::Mutex<()>>,
-}
-
-/// A caller's ClickHouse session as the runner of a write's statements and publish steps.
-#[derive(Debug, Clone, Copy)]
-pub struct SessionSteps<'a> {
-    pub destination: &'a crate::adapters::session::models::SessionDestination,
 }
 
 /// A table's ClickHouse write session: Arrow rows gathered into inserts of a few dozen megabytes, each sent while the next fills.

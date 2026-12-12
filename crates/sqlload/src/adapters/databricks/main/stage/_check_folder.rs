@@ -1,8 +1,8 @@
 //! Check that Databricks can read a folder of files through its external location.
 
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::databricks::_helpers::session::link::statement_rows;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksSql};
-use crate::databricks_api::main::execute_statement::execute_statement;
 use sqlload_auth::http::errors::ApiError;
 
 /// Check that `destination`'s service principal can read `folder`, which a location it sees covers: seeing a location does not grant READ FILES on it, which `LIST` needs as `COPY INTO` does.
@@ -14,7 +14,5 @@ pub(in crate::adapters) async fn check_folder(
         "LIST {} LIMIT 1",
         DatabricksSql.render_loader_value_literal(folder)
     );
-    execute_statement(&destination.api, &statement)
-        .await
-        .map(|_| ())
+    statement_rows(destination, &statement).await.map(|_| ())
 }

@@ -1,4 +1,2 @@
 pub(crate) mod blocking;
-pub(crate) mod direct_load;
-pub(crate) mod table_writer;
-pub(crate) mod unsupported_reason;
+pub(crate) mod options;

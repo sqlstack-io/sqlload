@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::adapters::databricks::_helpers::stage::folders::volume_path;
-use crate::adapters::databricks::models::DatabricksDestination;
+use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
 use crate::databricks_api::models::DatabricksClient;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::http::errors::ApiError;
@@ -37,7 +37,12 @@ pub(in crate::adapters) fn connect_databricks(
     })?;
     let http = build_http_client(&ConnectionCounter::default())?;
     Ok(DatabricksDestination {
-        api: DatabricksClient::new(http, host, warehouse_id, (client_id, client_secret.clone())),
+        link: DatabricksLink::Api(Box::new(DatabricksClient::new(
+            http,
+            host,
+            warehouse_id,
+            (client_id, client_secret.clone()),
+        ))),
         catalog: catalog.unwrap_or(own_catalog).to_owned(),
         volume: volume_path(volume),
         ddl: Arc::default(),

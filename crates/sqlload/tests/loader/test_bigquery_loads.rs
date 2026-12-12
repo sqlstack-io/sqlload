@@ -3,10 +3,11 @@ use sqlload::bigquery_api::main::run_query::run_query;
 use crate::bigquery_helpers::{
     append_refused, commit_refused, live_bigquery, live_bigquery_client, nothing_in_bigquery,
     orders_filtered, orders_partitioned, orders_unpartitioned, orders_without_score,
-    reset_live_bigquery, run_bigquery, run_live_bigquery, stale_staging, stream_into_live_table,
-    token_expired,
+    own_bigquery_project, reset_live_bigquery, run_bigquery, run_live_bigquery, stale_staging,
+    stream_into_live_table, token_expired,
 };
 use crate::helpers::{found, not_found, past_and_recent_days, run_async, two_batches, two_days};
+use crate::session_helpers::caller_bigquery_project;
 use crate::test_types::{BigQueryLoadTestCase, LiveBigQueryLoadTestCase, LiveWriteApiTestCase};
 
 const LIVE_APPEND: LiveBigQueryLoadTestCase = LiveBigQueryLoadTestCase {
@@ -33,6 +34,7 @@ const BASE: BigQueryLoadTestCase = BigQueryLoadTestCase {
     expected_commits: &[STAGED],
     reload: false,
     expected_layout: None,
+    project: own_bigquery_project,
 };
 
 const BLOCKED: BigQueryLoadTestCase = BigQueryLoadTestCase {
@@ -83,6 +85,36 @@ fn given_a_bigquery_target_when_loading_files_then_rows_stream_into_staging_and_
             expected_unsent: &["INSERT INTO `raw`.`orders` ("],
             expected_rows: None,
             ..BASE
+        },
+        BigQueryLoadTestCase {
+            description: "append through a caller's session: the same statements, names qualified with the session's project, one commit of the file the caller loads per batch",
+            expected_sent: &[
+                "INSERT INTO `fake-project`.`raw`.`orders` (",
+                "DROP TABLE IF EXISTS `fake-project`.`raw`.`orders__sqlload_staging_",
+            ],
+            expected_unsent: &["BEGIN", "COMMIT"],
+            project: caller_bigquery_project,
+            ..BASE
+        },
+        BigQueryLoadTestCase {
+            description: "replace through a caller's session: the build table swaps in LIKE itself",
+            settings: "write_strategy = \"replace\"\npartition_by = \"day\"",
+            prepare: orders_partitioned,
+            expected_sent: &[
+                "CREATE OR REPLACE TABLE `fake-project`.`raw`.`orders` LIKE `fake-project`.`raw`.`orders__sqlload_staging_",
+            ],
+            expected_layout: Some("PARTITION BY `day`"),
+            project: caller_bigquery_project,
+            ..BASE
+        },
+        BigQueryLoadTestCase {
+            description: "a caller's session reads the live layout from the table's metadata: one laid out otherwise fails at plan",
+            settings: "write_strategy = \"replace\"\npartition_by = \"day\"",
+            prepare: orders_unpartitioned,
+            expected_error: "the table is unpartitioned, unclustered, but its config lays it out partitioned by DAY of day, unclustered; load with --reload",
+            expected_layout: Some(""),
+            project: caller_bigquery_project,
+            ..BLOCKED
         },
         BigQueryLoadTestCase {
             description: "an append BigQuery refuses a row of fails the load with its message, commits nothing and drops the staging table",

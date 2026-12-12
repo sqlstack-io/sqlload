@@ -20,7 +20,7 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::route::check_reach::check_reach;
 use crate::adapters::dispatch::main::route::choose_stage::choose_stage;
 use crate::adapters::dispatch::main::route::direct_blocked::direct_blocked;
-use crate::adapters::dispatch::main::route::hash_refused::hash_refused;
+use crate::adapters::dispatch::main::route::in_place_refused::in_place_refused;
 use crate::adapters::dispatch::main::route::route_warning::route_warning;
 use crate::adapters::dispatch::main::route::stage_misses::stage_misses;
 use crate::adapters::dispatch::main::route::unload_blocked::unload_blocked;
@@ -33,7 +33,6 @@ use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
 use crate::adapters::files::models::{OutputCheck, PartitionBy, TablePath};
-use crate::adapters::session::main::explained_route::explained_route;
 use crate::adapters::snowflake::models::StageRoute;
 use crate::batch_plan::main::file_groups::file_groups;
 use crate::batch_plan::main::ignored_batch::ignored_batch;
@@ -1204,7 +1203,7 @@ pub(crate) async fn table_route(
 ) -> Result<Route, String> {
     let mut reader = reader_offer(spec, read, stage);
     let refused =
-        unload_refused(destination, &reader.unload_to).or_else(|| hash_refused(destination, spec));
+        unload_refused(destination, &reader.unload_to).or_else(|| in_place_refused(destination));
     reader.direct_blocked = reader.direct_blocked.or(refused);
     let in_place = reader.needs_loader.is_none() && reader.direct_blocked.is_none();
     if in_place {
@@ -1215,7 +1214,6 @@ pub(crate) async fn table_route(
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
-    .map(|route| explained_route(destination, spec.files.is_some() && in_place, route))
     .map_err(|error| error.to_string())
 }
 

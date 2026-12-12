@@ -4,11 +4,9 @@ use crate::adapters::bigquery::models::BigQueryWriter;
 use crate::adapters::clickhouse::models::ClickHouseWriter;
 use crate::adapters::databricks::models::DatabricksWriter;
 use crate::adapters::dispatch::models::{Destination, Writer};
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::models::DuckDbWriter;
 use crate::adapters::files::models::ParquetFiles;
 use crate::adapters::postgres::models::PostgresWriter;
-use crate::adapters::session::main::_open_writer::open_writer;
 use crate::adapters::snowflake::models::{SnowflakeWriter, StageRoute};
 use crate::file_store::main::open_folder::open_folder;
 use crate::loader::errors::LoaderError;
@@ -20,7 +18,6 @@ pub fn open_table_writer(
     route: Option<StageRoute>,
 ) -> Result<Writer, LoaderError> {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => Ok(Writer::DuckDb(DuckDbWriter {
             destination: duckdb.clone(),
             open_transaction: false,
@@ -64,6 +61,5 @@ pub fn open_table_writer(
             staged_build: None,
         }))),
         Destination::Files(_) => Ok(Writer::Files(ParquetFiles)),
-        Destination::Session(session) => Ok(Writer::Session(Box::new(open_writer(session)?))),
     }
 }

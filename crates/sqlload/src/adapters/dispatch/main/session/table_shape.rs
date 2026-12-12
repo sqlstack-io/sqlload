@@ -2,7 +2,6 @@
 
 use crate::adapters::contract::models::{TableName, TableShape};
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_table_shape::table_shape as duckdb_table_shape;
 use crate::loader::errors::LoaderError;
 
@@ -14,7 +13,6 @@ pub async fn table_shape(
     #[cfg(not(feature = "duckdb"))]
     let _ = table;
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => Ok(duckdb_table_shape(duckdb, table).await?),
         _ => Ok(None),
     }

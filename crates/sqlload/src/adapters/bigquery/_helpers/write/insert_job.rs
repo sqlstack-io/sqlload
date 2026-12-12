@@ -2,13 +2,13 @@
 
 use serde_json::{Value, json};
 
-use crate::bigquery_api::main::load_job::load_job;
-use crate::bigquery_api::models::BigQueryClient;
+use crate::adapters::bigquery::_helpers::session::link::run_job;
+use crate::adapters::bigquery::models::BigQueryDestination;
 use crate::loader::errors::LoaderError;
 
 /// Run `query` as one query job, with its temporary external tables `definitions` when it reads files: the rows it inserted. A job BigQuery fails, or whose count is not a number, fails the batch; `what` names what the job loads in the error.
 pub(in crate::adapters::bigquery) async fn insert_job(
-    api: &BigQueryClient,
+    destination: &BigQueryDestination,
     query: &str,
     definitions: Option<Value>,
     what: &str,
@@ -19,13 +19,11 @@ pub(in crate::adapters::bigquery) async fn insert_job(
     }
     let job = json!({
         "jobReference": {
-            "projectId": api.project,
             "jobId": format!("sqlload_insert_{}", uuid::Uuid::new_v4().simple()),
-            "location": api.location,
         },
         "configuration": {"query": configuration},
     });
-    let resource = load_job(api, &job, None).await?;
+    let resource = run_job(destination, job).await?;
     let error = &resource["status"]["errorResult"];
     if !error.is_null() {
         return Err(LoaderError::Invalid(format!(

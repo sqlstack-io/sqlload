@@ -4,22 +4,24 @@ use std::sync::{Arc, Mutex};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 
-use crate::adapters::bigquery::models::BigQueryDestination;
-use crate::adapters::clickhouse::models::ClickHouseDestination;
+use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
+use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
-use crate::adapters::databricks::models::DatabricksDestination;
+use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
+use crate::adapters::dispatch::main::route::check_reach::check_reach;
 use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
+use crate::adapters::dispatch::main::session::_caller_destination::caller_destination;
+use crate::adapters::dispatch::main::write::open_table_writer::open_table_writer;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
-use crate::adapters::postgres::models::PostgresDestination;
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::adapters::session::constants::{
     DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SNOWFLAKE_STAGE_ROUTE, UNSUPPORTED_ROUTES,
 };
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
-use crate::adapters::session::main::_open_writer::open_writer;
-use crate::adapters::session::models::SessionConnection;
+use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
     Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession,
 };
@@ -41,8 +43,9 @@ use crate::project::main::parse_project::parse_project;
 use crate::project::main::parse_python_project::parse_python_project;
 use crate::project::models::ProjectConfig;
 use crate::project::models::{LoadMethod, MotherDuckLoadMethod};
-use crate::routing::models::WriterAccepts;
+use crate::routing::models::{Store, WriterAccepts};
 use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
+use crate::sql_api::models::SqlRows;
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::models::{CredentialOrigin, GoogleCredentials, Signer};
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
@@ -84,6 +87,10 @@ impl CallerConnection for DuckDbCaller {
     fn describe(&self) -> String {
         "a test's DuckDB".to_owned()
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::ExecuteBound
+    }
 }
 
 impl CallerSession for DuckDbSession {
@@ -111,6 +118,16 @@ impl CallerSession for DuckDbSession {
             .map_err(|_| SessionError::new("the session's lock is poisoned"))?;
         texts(&connection, query).map_err(|error| SessionError::new(error.to_string()))
     }
+
+    fn execute_bound(&self, statement: &str, parameters: &[String]) -> Result<(), SessionError> {
+        record(&self.calls, statement.to_owned())?;
+        self.connection
+            .lock()
+            .map_err(|_| SessionError::new("the session's lock is poisoned"))?
+            .execute(statement, duckdb::params_from_iter(parameters))
+            .map(|_| ())
+            .map_err(|error| SessionError::new(error.to_string()))
+    }
 }
 
 impl CallerConnection for RecordingCaller {
@@ -124,6 +141,10 @@ impl CallerConnection for RecordingCaller {
 
     fn describe(&self) -> String {
         "a recording".to_owned()
+    }
+
+    fn supports(&self, _primitive: Primitive) -> bool {
+        true
     }
 }
 
@@ -143,9 +164,29 @@ impl CallerSession for RecordingSession {
         Ok(answer.into_iter().chain(references).collect())
     }
 
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
+        record(&self.calls, query.to_owned())?;
+        let answer = NAMED_ANSWERS
+            .iter()
+            .find(|(asked, _, _)| query.starts_with(asked))
+            .map(|(_, column, value)| SqlRows {
+                columns: vec![(*column).to_owned()],
+                rows: vec![vec![Some((*value).to_owned())]],
+            });
+        Ok(answer.unwrap_or_default())
+    }
+
     fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
         let signature = String::from_utf8_lossy(data.get(..6).unwrap_or_default()).into_owned();
         record(&self.calls, format!("{statement} <- {signature}"))
+    }
+
+    fn write_rows(
+        &self,
+        statement: &str,
+        _parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        record(&self.calls, statement.to_owned()).map(|()| 0)
     }
 
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
@@ -159,6 +200,12 @@ impl CallerSession for RecordingSession {
         )
     }
 }
+
+/// What a recording session answers a query by name with, by how the query starts: its one column and value.
+const NAMED_ANSWERS: [(&str, &str, &str); 2] = [
+    ("SHOW EXTERNAL LOCATIONS", "url", "s3://lake/raw/"),
+    ("COPY INTO", "num_inserted_rows", "2"),
+];
 
 /// Add `call` to `calls`.
 fn record(calls: &Calls, call: String) -> Result<(), SessionError> {
@@ -224,7 +271,7 @@ fn session_project(
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse,
             motherduck: false,
             database: None,
@@ -363,11 +410,11 @@ pub(crate) fn refused_commit(
 }
 
 /// Write one batch of two rows (`id`, `name`) through a writer on `warehouse`'s session, then load the batch: every call the session got, the writer's folder written `<folder>` (and on Windows the separator after it `/`), as plain or as a SQL literal writes it.
-pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String> {
+pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<String>, String> {
     let caller = Arc::new(RecordingCaller::default());
     let calls = caller.calls.clone();
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::from_str(options).map_err(|error| error.to_string())?,
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -411,32 +458,44 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
         ),
     ])
     .map_err(|error| error.to_string())?;
-    let folder = on_load_stack(move || {
+    on_load_stack(move || {
         runtime()?.block_on(async {
-            let destination = connect_session(&connection, None)
+            let session = connect_session(&connection, None)
                 .await
                 .map_err(|error| error.to_string())?;
-            let mut writer = open_writer(&destination).map_err(|error| error.to_string())?;
-            let folder = writer.folder.path().display().to_string();
+            let destination = caller_destination(session, "raw")
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut writer = open_table_writer(&destination, forced_route(&destination))
+                .map_err(|error| error.to_string())?;
             writer
                 .write_batch(&target, batch)
+                .await
+                .map_err(|error| error.to_string())?;
+            writer
+                .finish_files(&target)
                 .await
                 .map_err(|error| error.to_string())?;
             writer
                 .load_batch(&target)
                 .await
                 .map_err(|error| error.to_string())?;
-            Ok::<String, String>(folder)
+            Ok::<(), String>(())
         })
     })?;
     let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
-    // A SQL literal doubles a Windows path's backslashes, the separator before the file name among them.
-    let escaped = folder.replace('\\', "\\\\");
+    // The folder a writer puts its files in, as the call naming a file spells it: a SQL literal doubles a Windows path's backslashes, the separator before the file name among them.
+    let Some(folder) = calls.iter().find_map(|call| {
+        let (_, path) = call.split_once("file://")?;
+        let (folder, _) = path.split_once("part-")?;
+        Some(folder.trim_end_matches(['/', '\\']).to_owned())
+    }) else {
+        return Ok(calls);
+    };
     Ok(calls
         .into_iter()
         .map(|call| {
-            call.replace(&escaped, "<folder>")
-                .replace(&folder, "<folder>")
+            call.replace(&folder, "<folder>")
                 .replace("<folder>\\\\", "<folder>/")
         })
         .collect())
@@ -488,7 +547,7 @@ pub(crate) fn autocommit_refusal(
         references: Vec::new(),
     });
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::Map::new(),
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -508,7 +567,6 @@ pub(crate) fn reference_checks(
     mode: WriteMode,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     use crate::adapters::dispatch::main::session::write_problems::write_problems;
-    use crate::adapters::dispatch::models::Destination;
 
     let text = |value: &str| Some(value.to_owned());
     let flag = |value: bool| Some(value.to_string());
@@ -524,7 +582,7 @@ pub(crate) fn reference_checks(
         ]],
     });
     let connection = SessionConnection {
-        load_method: None,
+        options: serde_json::Map::new(),
         warehouse: Warehouse::Postgres,
         motherduck: false,
         database: None,
@@ -537,11 +595,13 @@ pub(crate) fn reference_checks(
     };
     on_load_stack(move || {
         runtime()?.block_on(async {
-            let destination = Destination::Session(Box::new(
-                connect_session(&connection, None)
-                    .await
-                    .map_err(|error| error.to_string())?,
-            ));
+            let session = connect_session(&connection, None)
+                .await
+                .map_err(|error| error.to_string())?;
+            let destination = Destination::Postgres(Box::new(PostgresDestination {
+                ddl: session.ddl.clone(),
+                link: PostgresLink::Caller(Box::new(session)),
+            }));
             write_problems(&destination, &table, (&mode, true, false))
                 .await
                 .map_err(|error| error.to_string())
@@ -575,12 +635,8 @@ pub(crate) fn parity_cases() -> Result<Vec<SessionParityTestCase>, String> {
     let mut cases: Vec<SessionParityTestCase> = Vec::new();
     for warehouse in every_warehouse() {
         for (route, own, session) in warehouse_routes(warehouse)? {
-            let session = match session {
-                Ok((connection, motherduck)) => {
-                    runtime.block_on(session_capability(warehouse, motherduck, connection))
-                }
-                Err(why) => Err(why),
-            };
+            let (options, motherduck) = session;
+            let session = runtime.block_on(session_capability(warehouse, motherduck, options));
             let kind = match (warehouse, route.starts_with("motherduck")) {
                 (Warehouse::DuckDb, true) => "motherduck",
                 _ => warehouse_kind(warehouse),
@@ -632,17 +688,16 @@ fn warehouse_kind(warehouse: Warehouse) -> &'static str {
         motherduck: false,
         database: None,
         caller: Arc::new(RecordingCaller::default()),
-        load_method: None,
+        options: serde_json::Map::new(),
     }
     .kind()
 }
 
-/// A route's name, its capability on SQLLoad's own connection, and the session's settings for it (its `load_method` and whether it is MotherDuck's), or why a session cannot be given them.
-type Route = (
-    String,
-    Capability,
-    Result<(Option<LoadMethod>, bool), String>,
-);
+/// A route's name, its capability on SQLLoad's own connection, and the session's settings for it: the connection's options and whether it is MotherDuck's.
+type Route = (String, Capability, (Options, bool));
+
+/// A connection's SQLLoad keys, as a caller passes them.
+type Options = serde_json::Map<String, serde_json::Value>;
 
 /// Each route SQLLoad's own connection to `warehouse` takes.
 fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
@@ -650,13 +705,15 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         (
             DEFAULT_ROUTE.to_owned(),
             capability(&own),
-            Ok((None, false)),
+            (Options::new(), false),
         )
     };
     Ok(match warehouse {
         Warehouse::Snowflake => every_load_method()
             .into_iter()
-            .map(|(name, method)| {
+            .map(|(name, options)| {
+                let method: LoadMethod = serde_json::from_value(options["load_method"].clone())
+                    .map_err(|error| error.to_string())?;
                 let home = TableName {
                     database: Some("analytics".to_owned()),
                     schema: String::new(),
@@ -673,7 +730,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 Ok((
                     format!("load_method {name}"),
                     capability(&snowflake_accepts(Some(&own))),
-                    Ok((Some(method), false)),
+                    (options, false),
                 ))
             })
             .collect::<Result<Vec<Route>, String>>()?,
@@ -684,19 +741,15 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             duckdb.motherduck = true;
             let own = capability(&writer_accepts(&Destination::DuckDb(duckdb), None));
             let mut routes = vec![local];
-            for method in every_motherduck_load_method() {
-                routes.push(match method {
-                    MotherDuckLoadMethod::Local {} => (
-                        format!("motherduck {MOTHERDUCK_ROUTE}"),
-                        own.clone(),
-                        Ok((None, true)),
-                    ),
-                    MotherDuckLoadMethod::ExternalStage { .. } => (
-                        "motherduck load_method external_stage".to_owned(),
-                        own.clone(),
-                        Err("a SessionConnection's load_method is Snowflake's LoadMethod, which has no MotherDuck stage".to_owned()),
-                    ),
-                });
+            for options in every_motherduck_load_method() {
+                let method: MotherDuckLoadMethod =
+                    serde_json::from_value(options["load_method"].clone())
+                        .map_err(|error| error.to_string())?;
+                let name = match method {
+                    MotherDuckLoadMethod::Local {} => MOTHERDUCK_ROUTE,
+                    MotherDuckLoadMethod::ExternalStage { .. } => "load_method external_stage",
+                };
+                routes.push((format!("motherduck {name}"), own.clone(), (options, true)));
             }
             routes
         }
@@ -706,17 +759,17 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 arrow: true,
                 ..WriterAccepts::default()
             }),
-            Ok((None, false)),
+            (Options::new(), false),
         )],
         Warehouse::Databricks => {
             install_tls_provider();
             let databricks = DatabricksDestination {
-                api: DatabricksClient::new(
+                link: DatabricksLink::Api(Box::new(DatabricksClient::new(
                     reqwest::Client::new(),
                     "example.cloud.databricks.com",
                     "w1",
                     ("id", Secret(String::new())),
-                ),
+                ))),
                 catalog: "main".to_owned(),
                 volume: "/Volumes/main/raw/stage".to_owned(),
                 ddl: Arc::default(),
@@ -730,7 +783,10 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                     &Destination::Databricks(Box::new(databricks)),
                     None,
                 )),
-                Ok((None, false)),
+                (
+                    options(serde_json::json!({ "volume": "main.raw.stage" })),
+                    false,
+                ),
             )]
         }
         Warehouse::BigQuery => {
@@ -742,12 +798,12 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 impersonate: None,
             };
             let bigquery = BigQueryDestination {
-                api: BigQueryClient::new(
+                link: BigQueryLink::Api(Box::new(BigQueryClient::new(
                     reqwest::Client::new(),
                     ("demo", "EU"),
                     credentials,
                     (None, None),
-                ),
+                ))),
                 project: "demo".to_owned(),
                 ddl: Arc::default(),
             };
@@ -763,11 +819,13 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             )
             .map_err(|error| error.to_string())?;
             let postgres = PostgresDestination {
-                project: Arc::new(project),
-                connection: "app".to_owned(),
-                database: None,
-                session: Arc::default(),
-                reconnects: true,
+                link: PostgresLink::Own(PostgresOwn {
+                    project: Arc::new(project),
+                    connection: "app".to_owned(),
+                    database: None,
+                    session: Arc::default(),
+                    reconnects: true,
+                }),
                 ddl: Arc::default(),
             };
             vec![default(writer_accepts(
@@ -777,10 +835,12 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         }
         Warehouse::ClickHouse => {
             let clickhouse = ClickHouseDestination {
-                http: reqwest::Client::new(),
-                url: "http://localhost:8123/".to_owned(),
-                user: "default".to_owned(),
-                password: None,
+                link: ClickHouseLink::Http(ClickHouseHttp {
+                    http: reqwest::Client::new(),
+                    url: "http://localhost:8123/".to_owned(),
+                    user: "default".to_owned(),
+                    password: None,
+                }),
                 ddl: Arc::default(),
             };
             vec![default(writer_accepts(
@@ -791,89 +851,107 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
     })
 }
 
-/// One `LoadMethod` of each kind, by its name, with an existing stage and a managed one.
-fn every_load_method() -> Vec<(&'static str, LoadMethod)> {
-    let external =
-        |storage_integration: Option<&str>, name: Option<&str>| LoadMethod::ExternalStage {
-            url: "s3://lake/stage/".to_owned(),
-            storage_integration: storage_integration.map(str::to_owned),
-            name: name.map(str::to_owned),
-            region: None,
-            endpoint: None,
-            keep_staged_files: false,
-        };
+/// One Snowflake `load_method` of each kind, by its name, as a connection's options: with an existing stage and a managed one.
+fn every_load_method() -> Vec<(&'static str, Options)> {
+    let method = |value: serde_json::Value| options(serde_json::json!({ "load_method": value }));
     let all = vec![
         (
             "external_stage storage_integration",
-            external(Some("LAKE"), None),
+            method(
+                serde_json::json!({ "type": "external_stage", "url": "s3://lake/stage/", "storage_integration": "LAKE" }),
+            ),
         ),
         (
             SNOWFLAKE_STAGE_ROUTE.trim_start_matches("load_method "),
-            external(None, Some("RAW.PUBLIC.LAKE")),
+            method(
+                serde_json::json!({ "type": "external_stage", "url": "s3://lake/stage/", "name": "RAW.PUBLIC.LAKE" }),
+            ),
         ),
-        ("internal_user_stage", LoadMethod::InternalUserStage {}),
-        ("internal_table_stage", LoadMethod::InternalTableStage {}),
+        (
+            "internal_user_stage",
+            method(serde_json::json!({ "type": "internal_user_stage" })),
+        ),
+        (
+            "internal_table_stage",
+            method(serde_json::json!({ "type": "internal_table_stage" })),
+        ),
         (
             "internal_named_stage",
-            LoadMethod::InternalNamedStage {
-                name: "RAW.PUBLIC.LOADS".to_owned(),
-            },
+            method(
+                serde_json::json!({ "type": "internal_named_stage", "name": "RAW.PUBLIC.LOADS" }),
+            ),
         ),
-        ("streaming", LoadMethod::Streaming {}),
-        ("insert", LoadMethod::Insert {}),
+        (
+            "streaming",
+            method(serde_json::json!({ "type": "streaming" })),
+        ),
+        ("insert", method(serde_json::json!({ "type": "insert" }))),
     ];
-    for (_, method) in &all {
-        match method {
-            LoadMethod::ExternalStage { .. }
-            | LoadMethod::InternalUserStage {}
-            | LoadMethod::InternalTableStage {}
-            | LoadMethod::InternalNamedStage { .. }
-            | LoadMethod::Streaming {}
-            | LoadMethod::Insert {} => {}
+    for (_, options) in &all {
+        match serde_json::from_value::<LoadMethod>(options["load_method"].clone()) {
+            Ok(
+                LoadMethod::ExternalStage { .. }
+                | LoadMethod::InternalUserStage {}
+                | LoadMethod::InternalTableStage {}
+                | LoadMethod::InternalNamedStage { .. }
+                | LoadMethod::Streaming {}
+                | LoadMethod::Insert {},
+            )
+            | Err(_) => {}
         }
     }
     all
 }
 
-/// One `MotherDuckLoadMethod` of each kind.
-fn every_motherduck_load_method() -> Vec<MotherDuckLoadMethod> {
+/// One MotherDuck `load_method` of each kind, as a connection's options.
+fn every_motherduck_load_method() -> Vec<Options> {
     let all = vec![
-        MotherDuckLoadMethod::Local {},
-        MotherDuckLoadMethod::ExternalStage {
-            url: "s3://lake/stage/".to_owned(),
-            connection: None,
-            keep_staged_files: false,
-        },
+        options(serde_json::json!({ "load_method": { "type": "local" } })),
+        options(
+            serde_json::json!({ "load_method": { "type": "external_stage", "url": "s3://lake/stage/" } }),
+        ),
     ];
-    for method in &all {
-        match method {
-            MotherDuckLoadMethod::Local {} | MotherDuckLoadMethod::ExternalStage { .. } => {}
+    for options in &all {
+        match serde_json::from_value::<MotherDuckLoadMethod>(options["load_method"].clone()) {
+            Ok(MotherDuckLoadMethod::Local {} | MotherDuckLoadMethod::ExternalStage { .. })
+            | Err(_) => {}
         }
     }
     all
 }
 
-/// What a caller's session on `warehouse` takes given `load_method`, or why it refuses it.
+/// `value`'s keys, as a connection's options.
+fn options(value: serde_json::Value) -> Options {
+    value.as_object().cloned().unwrap_or_default()
+}
+
+/// What a caller's session on `warehouse` takes given `options`, or why it refuses them.
 async fn session_capability(
     warehouse: Warehouse,
     motherduck: bool,
-    load_method: Option<LoadMethod>,
+    options: Options,
 ) -> Result<Capability, String> {
     let connection = SessionConnection {
         warehouse,
         motherduck,
         database: Some("analytics".to_owned()),
         caller: Arc::new(RecordingCaller::default()),
-        load_method: load_method.map(Box::new),
+        options,
     };
     let destination = connect_session(&connection, None)
         .await
         .map_err(|error| error.to_string())?;
-    let stage = destination.stage.clone().map(StageRoute::External);
-    Ok(capability(&writer_accepts(
-        &Destination::Session(Box::new(destination)),
-        stage.as_ref(),
-    )))
+    let destination = caller_destination(destination, "")
+        .await
+        .map_err(|error| error.to_string())?;
+    let stage = forced_route(&destination);
+    check_reach(
+        &destination,
+        (None, &[Store::ObjectStore("s3://".to_owned())]),
+        None,
+    )
+    .await?;
+    Ok(capability(&writer_accepts(&destination, stage.as_ref())))
 }
 
 /// The parts of `accepts` that decide a route.
@@ -951,4 +1029,19 @@ write_strategy = \"replace\"
 {settings}",
         root = folder.display().to_string()
     )
+}
+
+/// The route a Snowflake destination's `load_method` sets, as plan takes it once its probes pass; `None` for any other destination.
+fn forced_route(destination: &Destination) -> Option<StageRoute> {
+    let Destination::Snowflake(snowflake) = destination else {
+        return None;
+    };
+    Some(match &snowflake.stage {
+        ForcedStage::User => StageRoute::User,
+        ForcedStage::Table => StageRoute::TargetTable,
+        ForcedStage::Streaming => StageRoute::Streaming,
+        ForcedStage::Insert => StageRoute::Insert,
+        ForcedStage::Internal { name } => StageRoute::Internal { name: name.clone() },
+        ForcedStage::External(stage) => StageRoute::External(stage.clone()),
+    })
 }

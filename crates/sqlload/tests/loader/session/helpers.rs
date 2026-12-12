@@ -1,10 +1,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use arrow_array::RecordBatch;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use sqlload::adapters::contract::models::TableName;
 use sqlload::adapters::session::errors::SessionError;
-use sqlload::adapters::session::models::SessionConnection;
+use sqlload::adapters::session::models::{Primitive, SessionConnection};
 use sqlload::adapters::session::types::{CallerConnection, CallerSession};
+use sqlload::bigquery_api::main::append_rows::append_rows;
+use sqlload::bigquery_api::main::arrow_request::arrow_request;
+use sqlload::bigquery_api::main::batch_commit_write_streams::batch_commit_write_streams;
+use sqlload::bigquery_api::main::create_write_stream::create_write_stream;
+use sqlload::bigquery_api::main::finalize_write_stream::finalize_write_stream;
+use sqlload::bigquery_api::main::load_job::load_job;
+use sqlload::bigquery_api::main::run_query::run_query;
+use sqlload::bigquery_api::main::table_metadata::table_metadata;
+use sqlload::bigquery_api::main::table_path::table_path;
+use sqlload::bigquery_api::models::{AppendStream, BigQueryClient};
 use sqlload::column_types::models::Warehouse;
 use sqlload::file_store::main::open_folder::open_folder;
 use sqlload::file_store::main::write_file::write_file;
@@ -14,19 +26,25 @@ use sqlload::loader::main::load_tables::load_tables;
 use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
-use sqlload::project::models::{LoadMethod, ProjectConfig};
+use sqlload::project::models::ProjectConfig;
+use sqlload::sql_api::models::SqlRows;
 use sqlload::store_paths::models::{Location, StoreKind};
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 use sqlload_testkit::clickhouse::constants::{
     PASSWORD as CLICKHOUSE_PASSWORD, USER as CLICKHOUSE_USER,
 };
+use sqlload_testkit::fake_bigquery::models::FakeBigQuery;
 use sqlload_testkit::fake_snowflake::models::FakeSnowflake;
 use sqlload_testkit::postgres::constants::{DATABASE, PASSWORD, USER};
 
-use crate::helpers::two_days;
+use crate::clickhouse_helpers::clickhouse_files_project;
+use crate::helpers::{described, two_days};
 use crate::test_types::{
-    ClickHouseCaller, ClickHouseCallerSession, PostgresCaller, PostgresCallerSession,
-    SnowflakeCaller, SnowflakeCallerSession,
+    BigQueryCaller, BigQueryCallerSession, ClickHouseCaller, ClickHouseCallerSession,
+    PostgresCaller, PostgresCallerSession, SnowflakeCaller, SnowflakeCallerSession,
 };
 
 impl CallerConnection for PostgresCaller {
@@ -53,6 +71,10 @@ impl CallerConnection for PostgresCaller {
 
     fn describe(&self) -> String {
         format!("{USER} on a test server")
+    }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::CopyIn
     }
 }
 
@@ -175,7 +197,7 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse: Warehouse::Postgres,
             motherduck: false,
             database: None,
@@ -249,6 +271,10 @@ impl CallerConnection for ClickHouseCaller {
     fn describe(&self) -> String {
         format!("{CLICKHOUSE_USER} on a test server")
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        matches!(primitive, Primitive::CopyIn | Primitive::WriteRows)
+    }
 }
 
 impl Drop for ClickHouseCallerSession {
@@ -260,6 +286,49 @@ impl Drop for ClickHouseCallerSession {
 }
 
 impl ClickHouseCallerSession {
+    /// Run `statement` with its query `parameters` as URL parameters, and the rows it wrote, from the summary header ClickHouse sends once the query has finished.
+    fn written(
+        &self,
+        statement: &str,
+        parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        on_own_thread(|| {
+            let runtime = self
+                .runtime
+                .as_ref()
+                .ok_or_else(|| SessionError::new("the session is closed"))?;
+            runtime.block_on(async {
+                let failed = |error: reqwest::Error| SessionError::transient(error.to_string());
+                let response = self
+                    .http
+                    .post(format!("http://127.0.0.1:{}/", self.port))
+                    .query(&[("wait_end_of_query", "1")])
+                    .query(parameters)
+                    .header("X-ClickHouse-User", CLICKHOUSE_USER)
+                    .header("X-ClickHouse-Key", CLICKHOUSE_PASSWORD)
+                    .body(statement.to_owned())
+                    .send()
+                    .await
+                    .map_err(failed)?;
+                let status = response.status();
+                let summary = response
+                    .headers()
+                    .get("X-ClickHouse-Summary")
+                    .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+                let text = response.text().await.map_err(failed)?;
+                (status.is_success())
+                    .then_some(())
+                    .ok_or_else(|| SessionError::new(text.trim().to_owned()))?;
+                let summary: serde_json::Value = serde_json::from_str(&summary.unwrap_or_default())
+                    .map_err(|error| SessionError::new(format!("no summary: {error}")))?;
+                summary["written_rows"]
+                    .as_str()
+                    .and_then(|rows| rows.parse().ok())
+                    .ok_or_else(|| SessionError::new("the summary has no written_rows"))
+            })
+        })
+    }
+
     /// Send `body` to the server, a statement, or the data of `query`: its answer, or its exception's text (`Code: N. DB::Exception: ...`) as the error, as a ClickHouse client reports it.
     fn send(&self, query: Option<&str>, body: Vec<u8>) -> Result<String, SessionError> {
         on_own_thread(|| {
@@ -312,13 +381,16 @@ impl CallerSession for ClickHouseCallerSession {
             .collect())
     }
 
-    fn load_parquet(&self, table: &TableName, file: &std::path::Path) -> Result<(), SessionError> {
-        let data = std::fs::read(file).map_err(|error| SessionError::new(error.to_string()))?;
-        let insert = format!(
-            "INSERT INTO `{}`.`{}` FORMAT Parquet",
-            table.schema, table.table
-        );
-        self.send(Some(&insert), data).map(|_| ())
+    fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
+        self.send(Some(statement), data.to_vec()).map(|_| ())
+    }
+
+    fn write_rows(
+        &self,
+        statement: &str,
+        parameters: &[(String, String)],
+    ) -> Result<u64, SessionError> {
+        self.written(statement, parameters)
     }
 }
 
@@ -357,7 +429,7 @@ description = "Test accounts."
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            load_method: None,
+            options: serde_json::Map::new(),
             warehouse: Warehouse::ClickHouse,
             motherduck: false,
             database: None,
@@ -385,6 +457,10 @@ impl CallerConnection for SnowflakeCaller {
     fn describe(&self) -> String {
         "LOADER on a fake Snowflake".to_owned()
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::NamedRows
+    }
 }
 
 impl CallerSession for SnowflakeCallerSession {
@@ -393,6 +469,10 @@ impl CallerSession for SnowflakeCallerSession {
     }
 
     fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        self.query_named(query).map(|rows| rows.rows)
+    }
+
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
         let runtime = self
             .runtime
             .as_ref()
@@ -416,7 +496,13 @@ impl CallerSession for SnowflakeCallerSession {
         })?;
         ok.then_some(())
             .ok_or_else(|| SessionError::new(reply["message"].to_string()))?;
-        Ok(reply["data"]
+        let columns = reply["resultSetMetaData"]["rowType"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|column| column["name"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        let rows = reply["data"]
             .as_array()
             .into_iter()
             .flatten()
@@ -427,7 +513,8 @@ impl CallerSession for SnowflakeCallerSession {
                     .map(|value| value.as_str().map(str::to_owned))
                     .collect()
             })
-            .collect())
+            .collect();
+        Ok(SqlRows { columns, rows })
     }
 }
 
@@ -464,10 +551,15 @@ pub(crate) async fn snowflake_session_project(
     let text = format!(
         "[connections.lake]\nkind = \"s3\"\nbucket = \"fake-bucket\"\nregion = \"us-east-1\"\nendpoint = \"{base}\"\n\n[targets.dev]\nconnection = \"caller\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\nwrite_strategy = \"append\"\n"
     );
-    let load_method = (!load_method.is_empty())
-        .then(|| toml::from_str::<LoadMethod>(&load_method.replace("FAKE", &base)))
+    let options: serde_json::Map<String, serde_json::Value> = (!load_method.is_empty())
+        .then(|| toml::from_str::<toml::Value>(&load_method.replace("FAKE", &base)))
         .transpose()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?
+        .map(|method| serde_json::to_value(method).map(|value| ("load_method".to_owned(), value)))
+        .transpose()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .collect();
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
@@ -475,8 +567,215 @@ pub(crate) async fn snowflake_session_project(
             motherduck: false,
             database: Some("DB".to_owned()),
             caller: Arc::new(SnowflakeCaller { base_url: base }),
-            load_method: load_method.map(Box::new),
+            options,
         },
     )]);
     parse_python_project(&text, &|_| None, (&[], sessions)).map_err(|error| error.to_string())
+}
+
+/// [`clickhouse_files_project`]'s files loading into the ClickHouse on `clickhouse_port` through a caller's session on it, every table described.
+pub(crate) fn clickhouse_files_session_project(
+    endpoint: &str,
+    clickhouse_port: u16,
+    place: (&str, &str),
+) -> Result<ProjectConfig, String> {
+    let text = clickhouse_files_project(endpoint, clickhouse_port, place).replace(
+        "[targets.dev]\nconnection = \"serving\"",
+        "[targets.dev]\nconnection = \"caller\"",
+    );
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            options: serde_json::Map::new(),
+            warehouse: Warehouse::ClickHouse,
+            motherduck: false,
+            database: None,
+            caller: Arc::new(ClickHouseCaller {
+                port: clickhouse_port,
+            }),
+        },
+    )]);
+    let mut project = parse_python_project(&text, &|_| None, (&[], sessions))
+        .map_err(|error| error.to_string())?;
+    project
+        .sources
+        .values_mut()
+        .flat_map(|source| source.tables.values_mut())
+        .for_each(|entry| {
+            entry
+                .description
+                .get_or_insert_with(|| "Test table.".to_owned());
+        });
+    Ok(project)
+}
+
+/// The case's project loading through a caller's BigQuery session on `fake`, signed in with the fake's key, in the key's project.
+pub(crate) fn caller_bigquery_project(
+    text: &str,
+    fake: &FakeBigQuery,
+) -> Result<ProjectConfig, String> {
+    let project = google_credentials(Some(&Secret(fake.key_json.clone())), None, &|_| None)?
+        .project()
+        .ok_or_else(|| "the fake's key names no project".to_owned())?;
+    let text = text.replace(
+        "[targets.dev]\nconnection = \"bq\"",
+        "[targets.dev]\nconnection = \"caller\"",
+    );
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            options: serde_json::Map::new(),
+            warehouse: Warehouse::BigQuery,
+            motherduck: false,
+            database: Some(project.clone()),
+            caller: Arc::new(BigQueryCaller {
+                key: fake.key_json.clone(),
+                project: project.clone(),
+                urls: (fake.base_url.clone(), fake.storage_url.clone()),
+            }),
+        },
+    )]);
+    described(
+        parse_python_project(&text, &|_| None, (&[], sessions))
+            .map_err(|error| error.to_string())?,
+    )
+}
+
+impl CallerConnection for BigQueryCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| SessionError::new(error.to_string()))?;
+        let credentials = google_credentials(Some(&Secret(self.key.clone())), None, &|_| None)
+            .map_err(SessionError::new)?;
+        let client = BigQueryClient::new(
+            reqwest::Client::new(),
+            (&self.project, "EU"),
+            credentials,
+            (Some(&self.urls.0), Some(&self.urls.1)),
+        );
+        Ok(Arc::new(BigQueryCallerSession {
+            runtime: Some(runtime),
+            client,
+        }) as Arc<dyn CallerSession>)
+    }
+
+    fn describe(&self) -> String {
+        "a service account on a fake BigQuery".to_owned()
+    }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        matches!(primitive, Primitive::LoadParquet | Primitive::BigQueryApi)
+    }
+}
+
+impl Drop for BigQueryCallerSession {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+impl BigQueryCallerSession {
+    /// `work` run to its end on the session's runtime, BigQuery's not found as the session's.
+    fn block_on<T>(
+        &self,
+        work: impl std::future::Future<Output = Result<T, ApiError>>,
+    ) -> Result<T, SessionError> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| SessionError::new("the session is closed"))?;
+        runtime.block_on(work).map_err(|error| {
+            let not_found = error.status() == Some(404);
+            let kinds: [fn(String) -> SessionError; 2] =
+                [SessionError::new, SessionError::not_found];
+            kinds[usize::from(not_found)](error.to_string())
+        })
+    }
+}
+
+impl CallerSession for BigQueryCallerSession {
+    fn execute(&self, statement: &str) -> Result<(), SessionError> {
+        self.block_on(run_query(&self.client, statement))
+            .map(|_| ())
+    }
+
+    fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        self.block_on(run_query(&self.client, query))
+            .map(|rows| rows.rows)
+    }
+
+    fn bigquery_job(&self, job: &serde_json::Value) -> Result<serde_json::Value, SessionError> {
+        self.block_on(load_job(&self.client, job, None))
+    }
+
+    fn bigquery_table(&self, table: &TableName) -> Result<Option<serde_json::Value>, SessionError> {
+        let project = table.database.clone().unwrap_or_default();
+        self.block_on(table_metadata(
+            &self.client,
+            (&project, &table.schema, &table.table),
+        ))
+    }
+
+    fn load_parquet(&self, table: &TableName, file: &std::path::Path) -> Result<(), SessionError> {
+        let failed = |error: String| SessionError::new(error);
+        let reader = std::fs::File::open(file)
+            .map_err(|error| error.to_string())
+            .and_then(|file| {
+                ParquetRecordBatchReaderBuilder::try_new(file).map_err(|error| error.to_string())
+            })
+            .and_then(|builder| builder.build().map_err(|error| error.to_string()))
+            .map_err(failed)?;
+        let batches = reader
+            .collect::<Result<Vec<RecordBatch>, _>>()
+            .map_err(|error| failed(error.to_string()))?;
+        let project = table.database.clone().unwrap_or_default();
+        let parent = table_path(&project, &table.schema, &table.table);
+        self.block_on(stream_batches(&self.client, &parent, &batches))
+    }
+}
+
+/// Append `batches` (at least one, as a written Parquet file holds) to the table at `parent` through one pending Write API stream, reading each answer, then finalize and commit it.
+async fn stream_batches(
+    client: &BigQueryClient,
+    parent: &str,
+    batches: &[RecordBatch],
+) -> Result<(), ApiError> {
+    let protocol = |error: String| ApiError::Protocol(error);
+    let stream = create_write_stream(client, parent).await?;
+    let (first, rest) = batches
+        .split_first()
+        .ok_or_else(|| protocol("the file holds no row group".to_owned()))?;
+    let mut appends = append_rows(client, arrow_request(&stream.name, 0, first, true)?).await?;
+    let mut offset =
+        i64::try_from(first.num_rows()).map_err(|error| protocol(error.to_string()))?;
+    answered(&mut appends).await?;
+    for batch in rest {
+        let request = arrow_request(&stream.name, offset, batch, false)?;
+        offset += i64::try_from(batch.num_rows()).map_err(|error| protocol(error.to_string()))?;
+        appends
+            .requests
+            .send(request)
+            .await
+            .map_err(|error| protocol(error.to_string()))?;
+        answered(&mut appends).await?;
+    }
+    drop(appends);
+    finalize_write_stream(client, &stream.name).await?;
+    batch_commit_write_streams(client, parent, std::slice::from_ref(&stream.name)).await?;
+    Ok(())
+}
+
+/// Wait for the next answer on `appends`.
+async fn answered(appends: &mut AppendStream) -> Result<(), ApiError> {
+    appends
+        .responses
+        .message()
+        .await
+        .map_err(|status| ApiError::Protocol(status.to_string()))?
+        .map(|_| ())
+        .ok_or_else(|| ApiError::Protocol("the append stream ended early".to_owned()))
 }

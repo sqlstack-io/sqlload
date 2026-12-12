@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use crate::adapters::duckdb::_helpers::motherduck_connection::{
-    chosen_token, connection_string, environment_variable, path_text, query_value, refused,
+    chosen_token, connection_string, path_text, query_value, refused,
 };
+use crate::adapters::duckdb::_helpers::pull_sql::environment_variable;
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination};
 use crate::adapters::motherduck_bridge::main::_open_bridge::open_bridge;

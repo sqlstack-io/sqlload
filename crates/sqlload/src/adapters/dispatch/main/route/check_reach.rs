@@ -5,7 +5,6 @@ use crate::adapters::databricks::main::stage::_check_folder::check_folder;
 use crate::adapters::databricks::main::stage::_external_locations::external_locations;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_check_files::check_files;
 use crate::files_source::models::FilesRead;
 use crate::loader::models::FilesSource;
@@ -55,7 +54,6 @@ pub async fn check_reach(
                 )
             })
         }
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => {
             let Some(data) = first else {
                 return Ok(());

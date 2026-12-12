@@ -10,7 +10,6 @@ pub async fn load_unloaded(
     batch: &UnloadedBatch<'_>,
 ) -> Result<Option<DirectLoaded>, LoaderError> {
     match writer {
-        #[cfg(feature = "duckdb")]
         Writer::DuckDb(duckdb) => duckdb.pull_unloaded(batch).await.map(Some),
         Writer::Snowflake(snowflake) => snowflake.pull_unloaded(batch).await.map(Some),
         Writer::ClickHouse(clickhouse) => clickhouse.pull_unloaded(batch).await.map(Some),

@@ -2,10 +2,11 @@
 
 use crate::adapters::contract::constants::{BEGIN_STATEMENT, COMMIT_STATEMENT};
 use crate::adapters::postgres::_helpers::session::{query_error, session};
-use crate::adapters::postgres::models::PostgresDestination;
+use crate::adapters::postgres::models::{PostgresDestination, PostgresLink};
+use crate::adapters::session::main::_run_statements::run_statements as run_caller;
 use crate::loader::errors::LoaderError;
 
-/// Run each statement in order on the target's session, stopping at the first failure; an open transaction is rolled back, so a failed write leaves the table as it was.
+/// Run each statement in order on the target's session (a caller's rolls back the same way), stopping at the first failure; an open transaction is rolled back, so a failed write leaves the table as it was.
 pub(in crate::adapters) async fn run_statements(
     destination: &PostgresDestination,
     statements: &[String],
@@ -13,7 +14,11 @@ pub(in crate::adapters) async fn run_statements(
     if statements.is_empty() {
         return Ok(());
     }
-    let held = session(destination).await?;
+    let own = match &destination.link {
+        PostgresLink::Own(own) => own,
+        PostgresLink::Caller(caller) => return run_caller(caller, statements.to_vec()).await,
+    };
+    let held = session(own).await?;
     let Some((client, _)) = held.as_ref() else {
         return Ok(());
     };

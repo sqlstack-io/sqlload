@@ -5,7 +5,7 @@ use object_store::aws::AmazonS3ConfigKey;
 use crate::adapters::clickhouse::_helpers::dialect::pull::{
     PullCredentials, PulledFile, credential_parameters, object_url, pull_insert,
 };
-use crate::adapters::clickhouse::_helpers::session::http::written_rows;
+use crate::adapters::clickhouse::_helpers::session::link::written;
 use crate::adapters::clickhouse::main::plan::_direct_problem::direct_problem;
 use crate::adapters::clickhouse::models::{ClickHouseSql, ClickHouseWriter};
 use crate::adapters::contract::main::_batch_direct_problem::batch_direct_problem;
@@ -80,7 +80,7 @@ impl ClickHouseWriter {
                 (&file, credentials.as_ref()),
                 (target.compat, target.load_id, batch.loaded_at),
             );
-            rows += written_rows(&self.destination, &insert, &parameters)
+            rows += written(&self.destination, &insert, &parameters)
                 .await
                 .map_err(|error| LoaderError::Invalid(format!("{key}: {error}")))?;
         }

@@ -1,12 +1,12 @@
 //! The destination check behind `debug`.
 
+use crate::adapters::bigquery::models::BigQueryLink;
 use crate::adapters::databricks::main::stage::_check_volume::check_volume;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::postgres::main::session::_check_session::check_session;
-use crate::adapters::session::main::_check_session::check_session as check_caller_session;
 use crate::adapters::snowflake::main::stage::_check_stage::check_stage;
-use crate::adapters::snowflake::models::ForcedStage;
+use crate::adapters::snowflake::models::{ForcedStage, SnowflakeLink};
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::probe_folder::probe_folder;
 use crate::loader::errors::LoaderError;
@@ -37,12 +37,17 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
         }
         Destination::BigQuery(bigquery) => {
             let query = "SELECT SESSION_USER() || ' in project ' || @@project_id";
-            let location = bigquery.api.location().to_owned();
+            let runs = match &bigquery.link {
+                BigQueryLink::Api(api) => format!("jobs in {}", api.location()),
+                BigQueryLink::Caller(session) => {
+                    format!("through {}", session.connection.caller.describe())
+                }
+            };
             let destination = Destination::BigQuery(bigquery);
             let answer = single_text(&destination, query.to_owned())
                 .await?
                 .unwrap_or_default();
-            Ok(format!("{answer}, jobs in {location}"))
+            Ok(format!("{answer}, {runs}"))
         }
         Destination::ClickHouse(clickhouse) => {
             let query = "SELECT currentUser() || ' on ClickHouse ' || version() || ', time zone ' || timezone()";
@@ -56,7 +61,14 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
             let answer = single_text(&destination, query.to_owned())
                 .await?
                 .unwrap_or_default();
-            let answer = format!("{answer}, signed in with {}", snowflake.auth.describe());
+            let answer = match &snowflake.link {
+                SnowflakeLink::Api(api) => {
+                    format!("{answer}, signed in with {}", api.auth.describe())
+                }
+                SnowflakeLink::Caller(session) => {
+                    format!("{answer}, through {}", session.connection.caller.describe())
+                }
+            };
             let ForcedStage::External(stage) = &snowflake.stage else {
                 return Ok(answer);
             };
@@ -64,8 +76,6 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
             Ok(format!("{answer}; {checked}"))
         }
         Destination::Postgres(postgres) => check_session(&postgres).await,
-        Destination::Session(session) => check_caller_session(&session).await,
-        #[cfg(feature = "duckdb")]
         destination @ Destination::DuckDb(_) => {
             let answer = single_text(&destination, version_query(&destination).to_owned()).await?;
             Ok(answer.unwrap_or_default())
@@ -74,7 +84,6 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
 }
 
 /// The query naming a DuckDB destination's engine: MotherDuck's with its database.
-#[cfg(feature = "duckdb")]
 fn version_query(destination: &Destination) -> &'static str {
     match destination {
         Destination::DuckDb(duckdb) if duckdb.motherduck => {

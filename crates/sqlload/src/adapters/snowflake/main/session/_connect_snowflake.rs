@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use crate::adapters::snowflake::constants::{LOADER_STATEMENT_TIMEOUT_SECS, SESSION_SCHEMA};
-use crate::adapters::snowflake::models::{SnowflakeAccount, SnowflakeDestination};
+use crate::adapters::snowflake::models::{
+    SnowflakeAccount, SnowflakeApi, SnowflakeDestination, SnowflakeLink,
+};
 use crate::sql_api::models::SqlClient;
 use crate::stage_api::models::DriverSession;
 use sqlload_auth::auth::models::Authenticator;
@@ -29,16 +31,18 @@ pub(in crate::adapters) fn connect_snowflake(
     let http = build_http_client(&ConnectionCounter::default())?;
     let auth = Arc::new(Authenticator::from_config(&destination)?);
     Ok(SnowflakeDestination {
-        sql: SqlClient::new(http.clone(), auth.clone(), &destination)
-            .in_utc()
-            .with_timeout(LOADER_STATEMENT_TIMEOUT_SECS),
-        driver: Arc::new(DriverSession::new(http.clone(), auth.clone(), &destination)),
-        http,
+        link: SnowflakeLink::Api(Box::new(SnowflakeApi {
+            sql: SqlClient::new(http.clone(), auth.clone(), &destination)
+                .in_utc()
+                .with_timeout(LOADER_STATEMENT_TIMEOUT_SECS),
+            driver: Arc::new(DriverSession::new(http.clone(), auth.clone(), &destination)),
+            http,
+            auth,
+            config: destination,
+        })),
         database: account.database,
         ddl: Arc::default(),
         stage: account.stage,
         stage_checks: Arc::default(),
-        auth,
-        config: destination,
     })
 }

@@ -1,3 +1,4 @@
+pub(in crate::adapters) mod _connect_caller;
 pub(in crate::adapters) mod _connect_snowflake;
 pub(in crate::adapters) mod _describe_table;
 pub(in crate::adapters) mod _is_not_found;

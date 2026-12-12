@@ -785,7 +785,15 @@ pub(crate) struct BigQueryLoadTestCase {
     pub(crate) reload: bool,
     /// `raw.orders`'s layout clauses in the fake afterwards; `None` when the case doesn't check it.
     pub(crate) expected_layout: Option<&'static str>,
+    /// The project the case loads, from its text and the fake: through SQLLoad's own connection, or a caller's session on the fake.
+    pub(crate) project: BigQueryProject,
 }
+
+/// A project from its text, loading into the fake BigQuery.
+pub(crate) type BigQueryProject = fn(
+    &str,
+    &sqlload_testkit::fake_bigquery::models::FakeBigQuery,
+) -> Result<sqlload::project::models::ProjectConfig, String>;
 
 /// What a load into the fake BigQuery did.
 #[derive(Debug, Default)]
@@ -1824,6 +1832,23 @@ pub(crate) struct CommittedReloadTestCase {
     pub(crate) description: &'static str,
     /// Each total the callback hears, in order: on the first load, then on the `--reload`.
     pub(crate) expected_totals: [&'static [u64]; 2],
+}
+
+/// A caller's BigQuery connection on the fake BigQuery, which runs SQLLoad's statements, jobs and metadata reads with SQLLoad's own client calls, as a host's BigQuery client would, and streams each Parquet file it loads through the Storage Write API.
+#[derive(Debug)]
+pub(crate) struct BigQueryCaller {
+    /// The fake's key, project and REST and Storage Write API roots; each session signs in with a client of its own, since a connection pool or gRPC channel opened on one session's runtime hangs on another's.
+    pub(crate) key: String,
+    pub(crate) project: String,
+    pub(crate) urls: (String, String),
+}
+
+/// One session of a [`BigQueryCaller`]: its client, and the runtime that drives it.
+#[derive(Debug)]
+pub(crate) struct BigQueryCallerSession {
+    /// Taken when the session drops, which may happen on an async worker, where a runtime only shuts down in the background.
+    pub(crate) runtime: Option<tokio::runtime::Runtime>,
+    pub(crate) client: sqlload::bigquery_api::models::BigQueryClient,
 }
 
 /// A caller's Snowflake connection that sends every statement to the fake Snowflake at `base_url`.

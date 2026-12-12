@@ -6,7 +6,6 @@ use crate::adapters::clickhouse::constants::NO_INTERNAL_STAGE_COPY as CLICKHOUSE
 use crate::adapters::clickhouse::main::plan::_direct_problem::direct_problem as clickhouse_direct_problem;
 use crate::adapters::databricks::constants::NO_INTERNAL_STAGE_COPY;
 use crate::adapters::databricks::main::stage::_direct_problem::direct_problem as databricks_direct_problem;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_direct_problem::direct_problem;
 use crate::adapters::postgres::constants::NO_INTERNAL_STAGE_COPY as POSTGRES_NO_INTERNAL_STAGE_COPY;
 use crate::adapters::snowflake::main::copy::_direct_check::direct_check;
@@ -39,7 +38,6 @@ pub fn direct_blocked(
             (false, _) => None,
         };
     }
-    #[cfg(feature = "duckdb")]
     if spec.warehouse == Warehouse::DuckDb {
         return direct_problem(spec, read);
     }

@@ -6,6 +6,7 @@ use crate::adapters::snowflake::_helpers::dialect::text_values::{
     json_file_format, key_type, keys_query,
 };
 use crate::adapters::snowflake::_helpers::dialect::values::plain_key;
+use crate::adapters::snowflake::_helpers::session::link::script_rows;
 use crate::adapters::snowflake::constants::KEYS_FILE_FORMAT;
 use crate::adapters::snowflake::main::stage::_stage_reference::stage_reference;
 use crate::adapters::snowflake::models::{SnowflakeSql, SnowflakeWriter, StageRoute};
@@ -13,7 +14,6 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::models::{DataFile, SourceFormat};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::TableSpec;
-use crate::sql_api::main::execute_script_rows::execute_script_rows;
 
 /// Every key the records of a JSON or NDJSON batch's `files` hold and the type its values suggest (`None` when all were NULL), read by Snowflake from the external stage the writer loads through, so a key the sample missed is found before the `COPY`, which would silently skip it; `None` when Snowflake does not read these files itself.
 impl SnowflakeWriter {
@@ -65,7 +65,7 @@ impl SnowflakeWriter {
                 &pattern,
             ),
         ];
-        let results = execute_script_rows(&self.destination.sql, &script).await?;
+        let results = script_rows(&self.destination, &script).await?;
         let rows = results
             .last()
             .map(|result| result.rows.as_slice())

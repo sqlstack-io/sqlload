@@ -105,9 +105,13 @@ exclude_columns = ["*email*"]
     )
 }
 
-/// `text` parsed, with a description for every `[sources.*.tables]` entry that gives none, as plan requires one for a table someone wrote; an entry giving `description = ""` keeps it, so the plan fails.
+/// `text` parsed, then [`described`].
 pub(crate) async fn described_project(text: &str) -> Result<ProjectConfig, String> {
-    let mut project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
+    described(parse_project(text, &|_| None).map_err(|error| error.to_string())?)
+}
+
+/// `project` with a description for every `[sources.*.tables]` entry that gives none, as plan requires one for a table someone wrote; an entry giving `description = ""` keeps it, so the plan fails.
+pub(crate) fn described(mut project: ProjectConfig) -> Result<ProjectConfig, String> {
     for entry in project
         .sources
         .values_mut()

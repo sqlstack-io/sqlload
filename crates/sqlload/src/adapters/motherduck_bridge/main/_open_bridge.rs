@@ -3,7 +3,8 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use crate::adapters::motherduck_bridge::_helpers::process::{failure, send, start};
+use crate::adapters::motherduck_bridge::_helpers::process::{failure, send};
+use crate::adapters::motherduck_bridge::_helpers::spawn::start;
 use crate::adapters::motherduck_bridge::constants::{
     DEFAULT_PYTHON, MISSING_PACKAGE_ERRORS, PYTHON_VARIABLE, SUPPORTED_DUCKDB,
 };

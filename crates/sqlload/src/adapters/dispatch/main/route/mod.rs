@@ -1,7 +1,7 @@
 pub mod check_reach;
 pub mod choose_stage;
 pub mod direct_blocked;
-pub mod hash_refused;
+pub mod in_place_refused;
 pub mod route_warning;
 pub mod sends_rows;
 pub mod stage_misses;

@@ -25,11 +25,13 @@ use sqlload::adapters::dispatch::main::session::single_text::single_text;
 use sqlload::loader::main::connect_targets::connect_targets;
 use sqlload::loader::models::PlanOptions;
 
-use crate::helpers::{described_project, plan_apply_load};
+use crate::helpers::{described, described_project, plan_apply_load};
 use crate::test_types::{
     BigQueryLoadTestCase, BigQueryOutcome, LiveBigQuery, LiveBigQueryLoadTestCase,
     LiveWriteApiTestCase, WriteApiOutcome,
 };
+use sqlload::project::main::parse_project::parse_project;
+use sqlload::project::models::ProjectConfig;
 use sqlload_testkit::fake_bigquery::models::FakeBigQuery;
 
 /// The key's project and the dataset the live BigQuery tests use; `Ok(None)` when `SQLLOAD_BIGQUERY_DATASET` is unset, which skips them.
@@ -394,7 +396,7 @@ pub(crate) async fn run_bigquery(
         "[connections.bq]\nkind = \"bigquery\"\nlocation = \"EU\"\nservice_account_key = \'\'\'{}\'\'\'\nbase_url = \"{}\"\nstorage_url = \"{}\"\n\n[connections.lake]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[targets.dev]\nconnection = \"bq\"\nloader_schema = \"raw\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
         fake.key_json, fake.base_url, fake.storage_url, test_case.settings
     );
-    let project = described_project(&text).await?;
+    let project = (test_case.project)(&text, &fake)?;
     let destinations = connect_targets(&project)
         .await
         .map_err(|error| error.to_string())?;
@@ -433,6 +435,14 @@ pub(crate) async fn run_bigquery(
             .map(|table| table.layout.clone())
             .unwrap_or_default(),
     })
+}
+
+/// The case's project, loading through SQLLoad's own connection to the fake.
+pub(crate) fn own_bigquery_project(
+    text: &str,
+    _fake: &FakeBigQuery,
+) -> Result<ProjectConfig, String> {
+    described(parse_project(text, &|_| None).map_err(|error| error.to_string())?)
 }
 
 /// A project loading the fake's `marts` dataset into DuckDB at `database`, with `tables` (TOML table entries) appended to its source.

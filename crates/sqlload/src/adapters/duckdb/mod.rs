@@ -2,9 +2,7 @@
 
 pub(crate) mod _helpers;
 pub mod constants;
-#[cfg(feature = "duckdb")]
 pub mod errors;
-#[cfg(feature = "duckdb")]
 pub mod main;
 pub mod models;
 

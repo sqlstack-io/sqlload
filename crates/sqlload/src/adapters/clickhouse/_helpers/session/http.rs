@@ -4,12 +4,12 @@ use crate::adapters::clickhouse::constants::{
     ERROR_PREVIEW, EXCEPTION_CODE_HEADER, FORM_BOUNDARY, INSERT_COMPRESSION_LEVEL, INSERT_SETTINGS,
     REQUEST_TIMEOUT, SESSION_SETTINGS, SUMMARY_HEADER,
 };
-use crate::adapters::clickhouse::models::ClickHouseDestination;
+use crate::adapters::clickhouse::models::ClickHouseHttp;
 use sqlload_auth::http::errors::ApiError;
 
 /// Send `body` with the session settings, signed in by headers so the password never sits in a URL: the SQL itself when `query` is `None`, otherwise the data `query` (an `INSERT ... FORMAT`) reads, sent zstd-compressed. Returns the response text; a failure carries the server's exception code and message.
 pub(crate) async fn send(
-    destination: &ClickHouseDestination,
+    destination: &ClickHouseHttp,
     query: Option<&str>,
     body: Vec<u8>,
 ) -> Result<String, ApiError> {
@@ -20,7 +20,7 @@ pub(crate) async fn send(
 
 /// Run `statement` (an `INSERT ... SELECT`) with the query `parameters` it names (`param_<name>` and value), sent as form fields beside it, and return the rows it wrote, from the summary the server sends once the query has finished.
 pub(crate) async fn written_rows(
-    destination: &ClickHouseDestination,
+    destination: &ClickHouseHttp,
     statement: &str,
     parameters: &[(String, String)],
 ) -> Result<u64, ApiError> {
@@ -69,7 +69,7 @@ fn form(statement: &str, parameters: &[(String, String)]) -> Result<Vec<u8>, Api
 
 /// [`send`], with the response's query summary header; `body` goes with its content type when it has one.
 async fn request(
-    destination: &ClickHouseDestination,
+    destination: &ClickHouseHttp,
     query: Option<&str>,
     (body, content_type): (Vec<u8>, Option<String>),
 ) -> Result<(String, Option<String>), ApiError> {

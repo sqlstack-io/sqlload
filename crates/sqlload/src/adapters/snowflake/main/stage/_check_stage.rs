@@ -1,5 +1,6 @@
 //! Whether a Snowflake external stage works, behind `debug`.
 
+use crate::adapters::snowflake::_helpers::session::link::sql_rows;
 use crate::adapters::snowflake::constants::EXTERNAL_STAGE_FOLDER;
 use crate::adapters::snowflake::main::session::_is_not_found::is_not_found;
 use crate::adapters::snowflake::main::stage::_show_stages::show_stages;
@@ -10,7 +11,6 @@ use crate::adapters::snowflake::models::{ExternalStage, SnowflakeDestination, St
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::probe_folder::probe_folder;
 use crate::loader::errors::LoaderError;
-use crate::sql_api::main::execute_sql::execute_sql;
 
 /// Whether the external stage works: SQLLoad can list the stage URL; the stage exists, reads that URL and lists its own folder (or SQLLoad creates it at `apply`, as it does a missing schema).
 pub(in crate::adapters) async fn check_stage(
@@ -38,8 +38,8 @@ pub(in crate::adapters) async fn check_stage(
     if let Some(problem) = stage_problem(stage, &lookup, &shown) {
         return Err(LoaderError::Invalid(problem));
     }
-    execute_sql(
-        &snowflake.sql,
+    sql_rows(
+        snowflake,
         &format!("LIST {reference}/{EXTERNAL_STAGE_FOLDER}/"),
     )
     .await?;

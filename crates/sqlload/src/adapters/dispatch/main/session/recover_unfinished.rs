@@ -1,22 +1,15 @@
 //! Before a load runs: remove what loads that stopped between their pieces committed, for the tables it loads, so it reads each one's position from before them.
 
-#[cfg(feature = "duckdb")]
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::adapters::contract::models::TableName;
-#[cfg(feature = "duckdb")]
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
-#[cfg(feature = "duckdb")]
 use crate::adapters::dispatch::main::session::execute::execute;
-#[cfg(feature = "duckdb")]
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
-#[cfg(feature = "duckdb")]
 use crate::run_log::constants::{RUNS_TABLE, UNFINISHED_SEPARATOR, UNFINISHED_TABLE};
-#[cfg(feature = "duckdb")]
 use crate::run_log::main::unfinished_recovery::unfinished_recovery;
 
 /// On a DuckDB or MotherDuck destination, every load a recovery marker names for one of `tables`, the tables this run loads there (one that committed some of a table's rows in pieces and stopped before its last commit): its rows, its run records and its mark go, in one transaction per load. Markers of other tables stay, since on MotherDuck another process may be loading them now. Other destinations commit whole and have none. Returns a line per load removed, for the plan's warnings.
@@ -24,7 +17,6 @@ pub async fn recover_unfinished(
     destination: &Destination,
     tables: &[&TableName],
 ) -> Result<Vec<String>, LoaderError> {
-    #[cfg(feature = "duckdb")]
     if let Destination::DuckDb(_) = destination {
         return recover_duckdb(destination, tables).await;
     }
@@ -33,7 +25,6 @@ pub async fn recover_unfinished(
 }
 
 /// The recovery on DuckDB: per schema of `tables`, the marked loads of its tables.
-#[cfg(feature = "duckdb")]
 async fn recover_duckdb(
     destination: &Destination,
     tables: &[&TableName],
@@ -53,7 +44,6 @@ async fn recover_duckdb(
 }
 
 /// The recovery in one schema: its marker table if it has one, and the marked loads of `names` in it.
-#[cfg(feature = "duckdb")]
 async fn recover_schema(
     destination: &Destination,
     (database, schema): (Option<String>, String),
