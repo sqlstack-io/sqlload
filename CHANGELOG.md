@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.97.0](https://github.com/sqlstack-io/sqlload/compare/v0.96.0...v0.97.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **session:** SessionConnection.load_method is replaced by options.
+
+### Features
+
+* **session:** reach every warehouse through a caller's session as through SQLLoad's own connection ([#423](https://github.com/sqlstack-io/sqlload/issues/423)) ([d5059dc](https://github.com/sqlstack-io/sqlload/commit/d5059dc614326271a41ef98cb4bf28c29e7d8d42))
+
 ## [0.96.0](https://github.com/sqlstack-io/sqlload/compare/v0.95.0...v0.96.0) (2026-12-11)
 
 
