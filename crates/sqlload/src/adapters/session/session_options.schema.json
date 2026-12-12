@@ -13,6 +13,9 @@
           ]
         }
       },
+      "required": [
+        "volume"
+      ],
       "type": "object"
     },
     "LoadMethod": {

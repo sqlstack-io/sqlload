@@ -20,6 +20,7 @@ pub struct SessionConnection {
 /// The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("required" = ["volume"]))]
 pub struct DatabricksSessionOptions {
     #[serde(default)]
     #[schemars(required, extend("x-sqlload-applies-to" = ["sources", "python_tables"]))]
