@@ -5,7 +5,6 @@
       "description": "The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.",
       "properties": {
         "volume": {
-          "default": null,
           "type": "string",
           "x-sqlload-applies-to": [
             "sources",

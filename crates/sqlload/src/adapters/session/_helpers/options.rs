@@ -18,3 +18,14 @@ pub(crate) fn refused(connection: &SessionConnection, reason: &str) -> LoaderErr
         connection.kind()
     ))
 }
+
+/// Drop the `default` serde gives the Databricks session's `volume` from its schema: the session refuses a load without one, so the schema requires it.
+pub(crate) fn without_volume_default(schema: &mut schemars::Schema) {
+    if let Some(volume) = schema
+        .get_mut("properties")
+        .and_then(|properties| properties.get_mut("volume"))
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        volume.remove("default");
+    }
+}
