@@ -21,9 +21,7 @@ use std::sync::{Arc, Mutex};
 /// An authenticated Snowflake account, sharing one HTTP pool.
 #[derive(Debug, Clone)]
 pub struct SnowflakeDestination {
-    pub sql: SqlClient,
-    pub driver: Arc<DriverSession>,
-    pub http: reqwest::Client,
+    pub link: SnowflakeLink,
     pub database: String,
     /// Held while a load's tables change the schema, one at a time.
     pub ddl: Arc<tokio::sync::Mutex<()>>,
@@ -31,7 +29,23 @@ pub struct SnowflakeDestination {
     pub stage: ForcedStage,
     /// What this run's plan already found out about stages, by what was probed: usable (and whether `apply` must create it), or why not.
     pub stage_checks: Arc<Mutex<BTreeMap<String, Result<bool, StepFailure>>>>,
-    /// What a streaming client for this account needs.
+}
+
+/// How a destination reaches Snowflake.
+#[derive(Debug, Clone)]
+pub enum SnowflakeLink {
+    /// SQLLoad's own clients, signed in to the account.
+    Api(Box<SnowflakeApi>),
+    /// A caller's session, which runs SQLLoad's statements, scripts statement by statement, and its stage files' `PUT`s.
+    Caller(Box<crate::adapters::session::models::SessionDestination>),
+}
+
+/// SQLLoad's own clients to an account, sharing one HTTP pool: statements over the SQL API, stage uploads with the driver's credentials, and what a streaming client needs.
+#[derive(Debug, Clone)]
+pub struct SnowflakeApi {
+    pub sql: SqlClient,
+    pub driver: Arc<DriverSession>,
+    pub http: reqwest::Client,
     pub auth: Arc<Authenticator>,
     pub config: SnowflakeConfig,
 }
@@ -352,4 +366,12 @@ pub(in crate::adapters) struct HashedScript {
     pub(in crate::adapters) finish: Vec<String>,
     /// Dropped after the split batch, whether or not it loaded; a failed drop only warns.
     pub(in crate::adapters) drop_delta: String,
+}
+
+/// The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnowflakeCallerOptions {
+    #[serde(default)]
+    pub load_method: Option<Box<crate::project::models::LoadMethod>>,
 }

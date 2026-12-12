@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::adapters::snowflake::models::ExternalStage;
 use crate::column_types::models::Warehouse;
-use crate::project::models::{LoadMethod, MotherDuckLoadMethod};
 
 /// A connection the caller attaches to a project by name (as `ConnectionConfig::Session`, which no project file can write): the warehouse its SQL is rendered for, and the caller's connection that runs it.
 #[derive(Debug, Clone)]
@@ -17,22 +16,6 @@ pub struct SessionConnection {
     pub caller: Arc<dyn CallerConnection>,
     /// The warehouse connection's SQLLoad keys as the caller has them, such as `load_method`, which SQLLoad parses for the connection's kind when it connects; a key it cannot honour through a caller's session fails then, never ignored. Empty sets none.
     pub options: serde_json::Map<String, serde_json::Value>,
-}
-
-/// The keys a caller's Snowflake session takes: `load_method`, only `external_stage` with an existing stage's `name`, whose covered files Snowflake `COPY`s in place.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SnowflakeSessionOptions {
-    #[serde(default)]
-    pub load_method: Option<Box<LoadMethod>>,
-}
-
-/// The keys a caller's MotherDuck session takes: `load_method`, only `local`.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MotherDuckSessionOptions {
-    #[serde(default)]
-    pub load_method: Option<MotherDuckLoadMethod>,
 }
 
 /// The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.

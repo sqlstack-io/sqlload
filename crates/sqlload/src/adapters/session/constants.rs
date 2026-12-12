@@ -11,45 +11,12 @@ pub const DATABRICKS_ROUTE: &str = "volume and external locations";
 /// The route a Snowflake session takes with an existing external stage.
 pub const SNOWFLAKE_STAGE_ROUTE: &str = "load_method external_stage name";
 
-/// The session stages every batch itself and takes only an existing external stage.
-const SESSION_STAGES_ITSELF: &str = "a caller's session stages every batch through the user stage @~ itself and takes no load_method but an existing external stage";
-
 /// Every route SQLLoad's own connection to a warehouse takes that a caller's session on that warehouse does not, with why. The session parity test fails when a route differs and is not listed here, and when a listed one no longer differs, so the list only shrinks.
 pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     UnsupportedRoute {
         warehouse: "snowflake",
-        route: "load_method external_stage storage_integration",
-        reason: "a caller's session takes only an existing stage's name; SQLLoad creates no stage through a caller's connection",
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
-        route: SNOWFLAKE_STAGE_ROUTE,
-        reason: "a caller's session COPYs the files the stage covers, but reads uncovered files itself instead of refusing them, offers no copy_to_internal_stage, and stages other sources' Parquet in @~ instead of the stage",
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
-        route: "load_method internal_user_stage",
-        reason: SESSION_STAGES_ITSELF,
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
-        route: "load_method internal_table_stage",
-        reason: SESSION_STAGES_ITSELF,
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
-        route: "load_method internal_named_stage",
-        reason: SESSION_STAGES_ITSELF,
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
         route: "load_method streaming",
-        reason: SESSION_STAGES_ITSELF,
-    },
-    UnsupportedRoute {
-        warehouse: "snowflake",
-        route: "load_method insert",
-        reason: SESSION_STAGES_ITSELF,
+        reason: "Snowpipe Streaming signs in with SQLLoad's own credentials, which a caller's session does not give",
     },
     UnsupportedRoute {
         warehouse: "motherduck",

@@ -1,7 +1,5 @@
 use crate::adapters::contract::types::SqlAdapter;
-use crate::adapters::snowflake::_helpers::session::link::{
-    driver_run, sql_rows, stage_credentials,
-};
+use crate::adapters::snowflake::_helpers::session::link::{driver_run, probe_stage, sql_rows};
 use crate::adapters::snowflake::models::SnowflakeSql;
 use std::future::Future;
 
@@ -63,7 +61,8 @@ pub(crate) async fn probed_step(
         .map(|_| StageRoute::Internal { name: name.clone() }),
         ForcedStage::Table => table_step(request).await,
         ForcedStage::Streaming => checked(snowflake, "streaming".to_owned(), async {
-            let client = streaming_client(snowflake, request.destination);
+            let client = streaming_client(snowflake, request.destination)
+                .map_err(|error| step_failure(&error))?;
             ingest_host(&client)
                 .await
                 .map(|_| false)
@@ -115,7 +114,7 @@ async fn table_step(request: &RouteRequest<'_>) -> Result<StageRoute, StepFailur
 
 /// The no-bytes `PUT` that fetches a stage's upload credentials.
 async fn probe_put(snowflake: &SnowflakeDestination, stage: &str) -> Result<bool, StepFailure> {
-    stage_credentials(snowflake, stage)
+    probe_stage(snowflake, stage)
         .await
         .map(|_| false)
         .map_err(|error| step_failure(&error))

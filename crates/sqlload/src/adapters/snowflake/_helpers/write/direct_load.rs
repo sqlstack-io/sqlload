@@ -118,7 +118,7 @@ impl SnowflakeWriter {
                 key: &key,
                 body: &body,
             };
-            known = Some(stage_parquet(&self.destination, known, file).await?);
+            known = stage_parquet(&self.destination, known, file).await?;
         }
         Ok(())
     }

@@ -7,7 +7,7 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::postgres::main::session::_check_session::check_session;
 use crate::adapters::session::main::_check_session::check_session as check_caller_session;
 use crate::adapters::snowflake::main::stage::_check_stage::check_stage;
-use crate::adapters::snowflake::models::ForcedStage;
+use crate::adapters::snowflake::models::{ForcedStage, SnowflakeLink};
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::probe_folder::probe_folder;
 use crate::loader::errors::LoaderError;
@@ -62,7 +62,14 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
             let answer = single_text(&destination, query.to_owned())
                 .await?
                 .unwrap_or_default();
-            let answer = format!("{answer}, signed in with {}", snowflake.auth.describe());
+            let answer = match &snowflake.link {
+                SnowflakeLink::Api(api) => {
+                    format!("{answer}, signed in with {}", api.auth.describe())
+                }
+                SnowflakeLink::Caller(session) => {
+                    format!("{answer}, through {}", session.connection.caller.describe())
+                }
+            };
             let ForcedStage::External(stage) = &snowflake.stage else {
                 return Ok(answer);
             };

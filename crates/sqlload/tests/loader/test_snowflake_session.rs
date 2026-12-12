@@ -26,13 +26,13 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
             expected_loads: true,
         },
         SnowflakeSessionTestCase {
-            description: "no load_method: SQLLoad reads the files and puts Parquet on the user stage",
+            description: "no load_method: the user stage, which reaches no file in S3, so the plan refuses the table with the fix, as through SQLLoad's own connection",
             load_method: "",
             stages: &["LAKE_STAGE"],
-            expected_plan: &[" into Arrow"],
-            expected_sent: &[PUT],
+            expected_plan: &["cannot be read by Snowflake: no external stage covers it"],
+            expected_sent: &[],
             expected_unsent: &[FROM_STAGE],
-            expected_error: "",
+            expected_error: "no external stage covers it",
             expected_loads: false,
         },
         SnowflakeSessionTestCase {
@@ -46,14 +46,17 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
             expected_loads: false,
         },
         SnowflakeSessionTestCase {
-            description: "a stage SQLLoad would create: refused before planning, as a session only uses an existing one",
-            load_method: "type = \"external_stage\"\nurl = \"s3://fake-bucket/\"\nstorage_integration = \"LAKE_INT\"",
-            stages: &["LAKE_STAGE"],
+            description: "a stage SQLLoad creates with a storage integration: created through the session, then COPYed from, as through SQLLoad's own connection",
+            load_method: "type = \"external_stage\"\nurl = \"s3://fake-bucket/\"\nstorage_integration = \"LAKE_INT\"\nregion = \"us-east-1\"\nendpoint = \"FAKE\"",
+            stages: &[],
             expected_plan: &[],
-            expected_sent: &[],
-            expected_unsent: &[FROM_STAGE, PUT],
-            expected_error: "only external_stage with the name of an existing stage",
-            expected_loads: false,
+            expected_sent: &[
+                "STORAGE_INTEGRATION = \"LAKE_INT\"",
+                "FROM @\"DB\".\"RAW\".\"_SQLLOAD_STAGE\"/src/",
+            ],
+            expected_unsent: &[PUT],
+            expected_error: "",
+            expected_loads: true,
         },
     ];
     run_async(|| async move {
@@ -70,6 +73,7 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
                         ("s3://fake-bucket/".to_owned(), String::new()),
                     )
                 }));
+            fake.state.lock().integrations.insert("LAKE_INT".to_owned());
             let project = snowflake_session_project(&fake, test_case.load_method).await?;
             let (plan, outcome) = async {
                 let destinations = connect_targets(&project)

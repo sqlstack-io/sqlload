@@ -84,3 +84,11 @@ pub struct DuckDbWriter {
     /// Under an [`ExternalStage`], its chunks.
     pub staged: Box<StagedChunks>,
 }
+
+/// The keys a caller's MotherDuck session takes: `load_method`, only `local`.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MotherDuckCallerOptions {
+    #[serde(default)]
+    pub load_method: Option<crate::project::models::MotherDuckLoadMethod>,
+}

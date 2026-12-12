@@ -67,7 +67,7 @@ impl SnowflakeWriter {
         if self.stream.is_some() {
             return Ok(());
         }
-        let client = streaming_client(&self.destination, staging);
+        let client = streaming_client(&self.destination, staging)?;
         let pipe = format!(
             "{}{STREAM_PIPE_SUFFIX}",
             SnowflakeSql.stored_name(&staging.table)

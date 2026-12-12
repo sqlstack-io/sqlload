@@ -162,7 +162,7 @@ impl SnowflakeWriter {
                 key: &key,
                 body: &body,
             };
-            self.stage = Some(stage_parquet(&self.destination, None, file).await?);
+            self.stage = stage_parquet(&self.destination, None, file).await?;
             return Ok(());
         };
         let destination = self.destination.clone();

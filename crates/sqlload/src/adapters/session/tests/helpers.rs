@@ -463,11 +463,11 @@ pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<S
             let session = connect_session(&connection, None)
                 .await
                 .map_err(|error| error.to_string())?;
-            let destination = caller_destination(session)
+            let destination = caller_destination(session, "raw")
                 .await
                 .map_err(|error| error.to_string())?;
-            let mut writer =
-                open_table_writer(&destination, None).map_err(|error| error.to_string())?;
+            let mut writer = open_table_writer(&destination, forced_route(&destination))
+                .map_err(|error| error.to_string())?;
             writer
                 .write_batch(&target, batch)
                 .await
@@ -937,10 +937,10 @@ async fn session_capability(
     let destination = connect_session(&connection, None)
         .await
         .map_err(|error| error.to_string())?;
-    let stage = destination.stage.clone().map(StageRoute::External);
-    let destination = caller_destination(destination)
+    let destination = caller_destination(destination, "")
         .await
         .map_err(|error| error.to_string())?;
+    let stage = forced_route(&destination);
     check_reach(
         &destination,
         (None, &[Store::ObjectStore("s3://".to_owned())]),
@@ -1025,4 +1025,19 @@ write_strategy = \"replace\"
 {settings}",
         root = folder.display().to_string()
     )
+}
+
+/// The route a Snowflake destination's `load_method` sets, as plan takes it once its probes pass; `None` for any other destination.
+fn forced_route(destination: &Destination) -> Option<StageRoute> {
+    let Destination::Snowflake(snowflake) = destination else {
+        return None;
+    };
+    Some(match &snowflake.stage {
+        ForcedStage::User => StageRoute::User,
+        ForcedStage::Table => StageRoute::TargetTable,
+        ForcedStage::Streaming => StageRoute::Streaming,
+        ForcedStage::Insert => StageRoute::Insert,
+        ForcedStage::Internal { name } => StageRoute::Internal { name: name.clone() },
+        ForcedStage::External(stage) => StageRoute::External(stage.clone()),
+    })
 }

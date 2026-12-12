@@ -27,6 +27,7 @@ use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
 use sqlload::project::models::ProjectConfig;
+use sqlload::sql_api::models::SqlRows;
 use sqlload::store_paths::models::{Location, StoreKind};
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::main::google_credentials::google_credentials;
@@ -452,6 +453,10 @@ impl CallerConnection for SnowflakeCaller {
     fn describe(&self) -> String {
         "LOADER on a fake Snowflake".to_owned()
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::NamedRows
+    }
 }
 
 impl CallerSession for SnowflakeCallerSession {
@@ -460,6 +465,10 @@ impl CallerSession for SnowflakeCallerSession {
     }
 
     fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        self.query_named(query).map(|rows| rows.rows)
+    }
+
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
         let runtime = self
             .runtime
             .as_ref()
@@ -483,7 +492,13 @@ impl CallerSession for SnowflakeCallerSession {
         })?;
         ok.then_some(())
             .ok_or_else(|| SessionError::new(reply["message"].to_string()))?;
-        Ok(reply["data"]
+        let columns = reply["resultSetMetaData"]["rowType"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|column| column["name"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        let rows = reply["data"]
             .as_array()
             .into_iter()
             .flatten()
@@ -494,7 +509,8 @@ impl CallerSession for SnowflakeCallerSession {
                     .map(|value| value.as_str().map(str::to_owned))
                     .collect()
             })
-            .collect())
+            .collect();
+        Ok(SqlRows { columns, rows })
     }
 }
 
