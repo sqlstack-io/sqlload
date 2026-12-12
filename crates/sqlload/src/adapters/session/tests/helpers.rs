@@ -1053,6 +1053,10 @@ pub(crate) fn session_option_applies_to(
     key: &str,
 ) -> Option<Vec<String>> {
     let entry = &schema["properties"][kind];
+    assert!(
+        entry.is_object(),
+        "the session options schema has no kind {kind}"
+    );
     let resolved = entry["$ref"]
         .as_str()
         .and_then(|reference| reference.rsplit('/').next())

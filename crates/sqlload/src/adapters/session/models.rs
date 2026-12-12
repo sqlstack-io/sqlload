@@ -22,7 +22,7 @@ pub struct SessionConnection {
 #[serde(deny_unknown_fields)]
 pub struct DatabricksSessionOptions {
     #[serde(default)]
-    #[schemars(extend("x-sqlload-applies-to" = ["sources", "python_tables"]))]
+    #[schemars(required, extend("x-sqlload-applies-to" = ["sources", "python_tables"]))]
     pub volume: Option<String>,
 }
 

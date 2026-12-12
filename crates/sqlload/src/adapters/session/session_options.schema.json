@@ -6,10 +6,7 @@
       "properties": {
         "volume": {
           "default": null,
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": "string",
           "x-sqlload-applies-to": [
             "sources",
             "python_tables"
@@ -232,7 +229,7 @@
     },
     "SnowflakeCallerOptions": {
       "additionalProperties": false,
-      "description": "The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. It applies to a project's sources; a caller leaves it out of a session that loads Python tables, whose rows the caller's host writes.",
+      "description": "The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. Every table the session loads stages by it, a Python table's rows too.",
       "properties": {
         "load_method": {
           "anyOf": [
@@ -244,7 +241,8 @@
             }
           ],
           "x-sqlload-applies-to": [
-            "sources"
+            "sources",
+            "python_tables"
           ]
         }
       },

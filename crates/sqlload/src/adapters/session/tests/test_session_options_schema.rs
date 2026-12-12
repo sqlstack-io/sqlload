@@ -38,10 +38,10 @@ fn given_a_connection_kind_s_key_when_reading_the_session_options_schema_then_on
     let schema = session_options_schema();
     let test_cases = [
         SessionOptionKeyTestCase {
-            description: "Snowflake's load_method routes a project's sources, not rows a host writes",
+            description: "Snowflake's load_method stages every load, a Python table's rows too",
             kind: "snowflake",
             key: "load_method",
-            expected_applies_to: Some(&["sources"]),
+            expected_applies_to: Some(&["sources", "python_tables"]),
         },
         SessionOptionKeyTestCase {
             description: "Databricks stages every load's files in its volume",
