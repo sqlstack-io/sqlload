@@ -43,7 +43,6 @@ pub async fn drop_stale_staging(
 /// The name whose schema DuckDB lists staging tables in: without its database, as DuckDB has no `<catalog>.information_schema` and lists only the current database's (where MotherDuck's tables are); `name` elsewhere.
 fn listed_name(destination: &Destination, name: &TableName) -> TableName {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(_) => TableName {
             database: None,
             ..name.clone()

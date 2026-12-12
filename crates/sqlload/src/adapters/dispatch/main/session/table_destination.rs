@@ -2,16 +2,22 @@
 
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseLink};
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_own_connection::own_connection;
+use crate::adapters::duckdb::models::DuckDbConnection;
 use crate::adapters::session::main::_table_session::table_session;
 use crate::loader::errors::LoaderError;
 
 /// The destination for one table's load: a caller's session (also one reaching ClickHouse) gets a session of its own, for the same reasons as the warehouse's own destination; DuckDB gets a connection of its own, so the table's transactions never mix with another table loading at the same time; BigQuery a Storage Write API connection of its own, so a table's open streams never wait on another table's for the connection's stream limit; Postgres a session of its own, which holds the table's temporary staging table and its transactions.
 pub fn table_destination(destination: &Destination) -> Result<Destination, LoaderError> {
     match destination {
-        #[cfg(feature = "duckdb")]
-        Destination::DuckDb(duckdb) => Ok(Destination::DuckDb(own_connection(duckdb)?)),
+        Destination::DuckDb(duckdb) => match &duckdb.connection {
+            DuckDbConnection::Caller(session) => {
+                let mut own = duckdb.clone();
+                own.connection = DuckDbConnection::Caller(Box::new(table_session(session)));
+                Ok(Destination::DuckDb(own))
+            }
+            _ => Ok(Destination::DuckDb(own_connection(duckdb)?)),
+        },
         Destination::BigQuery(bigquery) => {
             let mut own = (**bigquery).clone();
             own.api.channel = std::sync::Arc::default();

@@ -2,7 +2,7 @@
 
 use crate::adapters::session::models::UnsupportedRoute;
 
-/// The route a session on DuckDB or BigQuery takes for every table, as `UNSUPPORTED_ROUTES` names it.
+/// The route a session on BigQuery takes for every table, as `UNSUPPORTED_ROUTES` names it.
 pub const DEFAULT_ROUTE: &str = "default";
 /// The route a MotherDuck session takes, sending rows from this machine.
 pub const MOTHERDUCK_ROUTE: &str = "load_method local";
@@ -52,19 +52,9 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
         reason: SESSION_STAGES_ITSELF,
     },
     UnsupportedRoute {
-        warehouse: "duckdb",
-        route: DEFAULT_ROUTE,
-        reason: "a caller's session reads no files in place: SQLLoad reads s3://, gs:// and local Parquet itself and sends the rows",
-    },
-    UnsupportedRoute {
-        warehouse: "motherduck",
-        route: MOTHERDUCK_ROUTE,
-        reason: "a caller's session reads no files in place: SQLLoad reads s3:// and gs:// Parquet itself, and sends rows as local Parquet the caller inserts",
-    },
-    UnsupportedRoute {
         warehouse: "motherduck",
         route: "load_method external_stage",
-        reason: "a caller's MotherDuck session sends rows from this machine and refuses load_method external_stage",
+        reason: "a caller's MotherDuck session sends rows from this machine: its options cannot name the s3 or gcs connection SQLLoad writes the stage's chunks with",
     },
     UnsupportedRoute {
         warehouse: "filesystem",

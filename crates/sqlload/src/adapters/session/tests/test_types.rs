@@ -142,10 +142,10 @@ pub(crate) struct SessionParityTestCase {
     pub(crate) expected_reason: Option<&'static str>,
 }
 
-/// A load planned through a caller's DuckDB session, and whether `plan` says why SQLLoad reads its files.
-pub(crate) struct SessionReasonTestCase {
+/// A load planned through a caller's DuckDB session, and whether `plan` routes its files in place.
+pub(crate) struct SessionInPlaceTestCase {
     pub(crate) description: &'static str,
     /// The project, given the folder of the Parquet files and the DuckDB source file.
     pub(crate) project: fn(&std::path::Path, &std::path::Path) -> String,
-    pub(crate) expected_reason: bool,
+    pub(crate) expected_in_place: bool,
 }

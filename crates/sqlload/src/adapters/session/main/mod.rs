@@ -2,6 +2,7 @@ pub(in crate::adapters) mod _check_session;
 pub(in crate::adapters) mod _connect_session;
 pub(in crate::adapters) mod _copy_data;
 pub(in crate::adapters) mod _describe_table;
+pub(in crate::adapters) mod _execute_bound;
 pub(in crate::adapters) mod _execute_statement;
 pub(in crate::adapters) mod _open_writer;
 pub(in crate::adapters) mod _query_rows;

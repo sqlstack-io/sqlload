@@ -105,4 +105,6 @@ pub enum Primitive {
     CopyIn,
     /// [`CallerSession::write_rows`](crate::adapters::session::types::CallerSession::write_rows).
     WriteRows,
+    /// [`CallerSession::execute_bound`](crate::adapters::session::types::CallerSession::execute_bound).
+    ExecuteBound,
 }

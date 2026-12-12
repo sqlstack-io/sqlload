@@ -1,7 +1,7 @@
 //! Give one table's load its own connection.
 
-use std::sync::{Arc, Mutex};
-
+#[cfg(feature = "duckdb")]
+use crate::adapters::duckdb::_helpers::blocking::own_local;
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination};
 use crate::adapters::motherduck_bridge::main::fork_connection::fork_connection;
@@ -14,25 +14,15 @@ pub(in crate::adapters) fn own_connection(
     let watched = table_memory();
     let (sender, receiver) = std::sync::mpsc::channel::<()>();
     let connection = match &destination.connection {
-        DuckDbConnection::Local(connection) => {
-            let connection = connection
-                .lock()
-                .map_err(|_| DuckDbError::Task("the connection lock is poisoned".to_owned()))?
-                .try_clone()?;
-            if watched.is_some() {
-                let handle = connection.interrupt_handle();
-                std::thread::spawn(move || {
-                    for () in receiver {
-                        handle.interrupt();
-                    }
-                });
-            }
-            DuckDbConnection::Local(Arc::new(Mutex::new(connection)))
-        }
+        #[cfg(feature = "duckdb")]
+        DuckDbConnection::Local(connection) => own_local(connection, watched.is_some(), receiver)?,
         DuckDbConnection::Bridge(bridge) => {
             let forked = fork_connection(bridge);
             if watched.is_some() {
-                let (process, cursor) = (Arc::downgrade(&forked.cursor.process), forked.cursor.id);
+                let (process, cursor) = (
+                    std::sync::Arc::downgrade(&forked.cursor.process),
+                    forked.cursor.id,
+                );
                 std::thread::spawn(move || {
                     for () in receiver {
                         let Some(process) = process.upgrade() else {
@@ -45,6 +35,7 @@ pub(in crate::adapters) fn own_connection(
             }
             DuckDbConnection::Bridge(forked)
         }
+        DuckDbConnection::Caller(session) => DuckDbConnection::Caller(session.clone()),
     };
     if let Some(watched) = watched {
         watched

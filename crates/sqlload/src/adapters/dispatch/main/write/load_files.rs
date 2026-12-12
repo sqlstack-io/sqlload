@@ -15,7 +15,6 @@ pub async fn load_files(
         Writer::Databricks(databricks) => databricks.copy_files(batch).await,
         Writer::BigQuery(bigquery) => bigquery.copy_files(batch).await,
         Writer::Session(session) => session.copy_files(batch).await,
-        #[cfg(feature = "duckdb")]
         Writer::DuckDb(duckdb) => duckdb.copy_files(batch).await,
         _ => Ok(None),
     }

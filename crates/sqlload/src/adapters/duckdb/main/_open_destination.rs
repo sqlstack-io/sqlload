@@ -1,6 +1,7 @@
 //! Open the DuckDB database a destination connection names.
 
 use crate::adapters::duckdb::errors::DuckDbError;
+#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::duckdb::main::_open_motherduck::open_motherduck;
 use crate::adapters::duckdb::models::DuckDbDestination;
@@ -15,6 +16,7 @@ pub(in crate::adapters) fn open_destination(
 ) -> Result<DuckDbDestination, DuckDbError> {
     let memory = budget.and_then(|budget| budget.duckdb);
     match connection {
+        #[cfg(feature = "duckdb")]
         ConnectionConfig::DuckDb { database } => open_duckdb(database, memory),
         ConnectionConfig::MotherDuck { .. } => {
             open_motherduck(connection, target_database, (None, memory))

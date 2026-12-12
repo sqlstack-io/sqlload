@@ -2,7 +2,9 @@
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
+#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::_helpers::blocking::with_connection;
+use crate::adapters::duckdb::_helpers::caller::{caller_rows, with_literals};
 use crate::adapters::duckdb::constants::DESCRIBE_TABLE_SQL;
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination, DuckDbSql};
@@ -17,35 +19,43 @@ pub(in crate::adapters) async fn describe_table(
 ) -> Result<Option<Vec<LiveColumn>>, DuckDbError> {
     let schema = table.schema.clone();
     let name = table.table.clone();
-    if let DuckDbConnection::Bridge(bridge) = &destination.connection {
-        let rows = run_statement(bridge, DESCRIBE_TABLE_SQL.to_owned(), vec![schema, name]).await?;
-        let columns = rows
-            .iter()
-            .map(|row| bridged_column(row))
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok((!columns.is_empty()).then_some(columns));
-    }
-    let columns = with_connection(destination, move |connection| {
-        let mut statement = connection.prepare(DESCRIBE_TABLE_SQL)?;
-        let rows = statement.query_map([schema, name], |row| {
-            Ok(LiveColumn {
-                name: row.get(0)?,
-                column_type: DuckDbSql.live_type(&LiveColumnType {
-                    data_type: row.get(1)?,
-                    precision: row.get(2)?,
-                    scale: row.get(3)?,
-                    char_length: row.get(4)?,
-                }),
-                fraction_digits: None,
+    let rows = match &destination.connection {
+        DuckDbConnection::Caller(session) => {
+            caller_rows(session, with_literals(DESCRIBE_TABLE_SQL, &[schema, name])).await?
+        }
+        DuckDbConnection::Bridge(bridge) => {
+            run_statement(bridge, DESCRIBE_TABLE_SQL.to_owned(), vec![schema, name]).await?
+        }
+        #[cfg(feature = "duckdb")]
+        DuckDbConnection::Local(_) => {
+            let columns = with_connection(destination, move |connection| {
+                let mut statement = connection.prepare(DESCRIBE_TABLE_SQL)?;
+                let rows = statement.query_map([schema, name], |row| {
+                    Ok(LiveColumn {
+                        name: row.get(0)?,
+                        column_type: DuckDbSql.live_type(&LiveColumnType {
+                            data_type: row.get(1)?,
+                            precision: row.get(2)?,
+                            scale: row.get(3)?,
+                            char_length: row.get(4)?,
+                        }),
+                        fraction_digits: None,
+                    })
+                })?;
+                Ok(rows.collect::<Result<Vec<_>, _>>()?)
             })
-        })?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    })
-    .await?;
+            .await?;
+            return Ok((!columns.is_empty()).then_some(columns));
+        }
+    };
+    let columns = rows
+        .iter()
+        .map(|row| bridged_column(row))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((!columns.is_empty()).then_some(columns))
 }
 
-/// A column from a bridged row of `DESCRIBE_TABLE_SQL`: its name, type, precision, scale and length, as text.
+/// A column from a bridged or caller's row of `DESCRIBE_TABLE_SQL`: its name, type, precision, scale and length, as text.
 fn bridged_column(row: &[Option<String>]) -> Result<LiveColumn, DuckDbError> {
     let value = |index: usize| row.get(index).cloned().flatten();
     let number = |index: usize| {

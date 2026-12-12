@@ -2,7 +2,9 @@
 
 use std::time::Instant;
 
+#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::_helpers::blocking::with_connection;
+use crate::adapters::duckdb::_helpers::caller::caller_bound;
 use crate::adapters::duckdb::_helpers::pull_sql::{bucket_access, secret_current};
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination};
@@ -25,10 +27,15 @@ pub(in crate::adapters) async fn open_bucket(
     }
     set.remove(&access.bucket);
     match &destination.connection {
+        DuckDbConnection::Caller(session) => {
+            caller_bound(session, access.extensions.to_owned(), Vec::new()).await?;
+            caller_bound(session, access.statement, access.parameters).await?;
+        }
         DuckDbConnection::Bridge(bridge) => {
             run_statement(bridge, access.extensions.to_owned(), Vec::new()).await?;
             run_statement(bridge, access.statement, access.parameters).await?;
         }
+        #[cfg(feature = "duckdb")]
         DuckDbConnection::Local(_) => {
             let (extensions, statement, values) =
                 (access.extensions, access.statement, access.parameters);

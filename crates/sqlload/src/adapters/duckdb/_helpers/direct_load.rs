@@ -11,6 +11,7 @@ use crate::adapters::duckdb::main::_open_bucket::open_bucket;
 use crate::adapters::duckdb::main::_pull_files::pull_files;
 use crate::adapters::duckdb::models::DuckDbWriter;
 use crate::files_source::constants::{SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN};
+use crate::files_source::models::FileColumn;
 use crate::files_source::models::{BatchFooters, DataFile};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{FilesSource, TableSpec};
@@ -126,4 +127,17 @@ fn in_any_footer(footers: &BatchFooters, name: &str) -> bool {
         fields.iter().any(|field| field.name() == name)
     };
     footers.parquet.values().any(has)
+}
+
+/// A file column whose name DuckDB's file reader uses itself, in any case: such a column would take the place of `file_index`, which picks each row's per-file values.
+pub(crate) fn reserved_name(column: &FileColumn) -> Option<String> {
+    ["filename", "file_row_number", "file_index"]
+        .iter()
+        .any(|reserved| column.name.eq_ignore_ascii_case(reserved))
+        .then(|| {
+            format!(
+                "the files have a column named {}, which DuckDB's file reader adds itself",
+                column.name
+            )
+        })
 }

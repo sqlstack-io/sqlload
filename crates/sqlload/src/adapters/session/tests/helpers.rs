@@ -85,6 +85,10 @@ impl CallerConnection for DuckDbCaller {
     fn describe(&self) -> String {
         "a test's DuckDB".to_owned()
     }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        primitive == Primitive::ExecuteBound
+    }
 }
 
 impl CallerSession for DuckDbSession {
@@ -111,6 +115,16 @@ impl CallerSession for DuckDbSession {
             .lock()
             .map_err(|_| SessionError::new("the session's lock is poisoned"))?;
         texts(&connection, query).map_err(|error| SessionError::new(error.to_string()))
+    }
+
+    fn execute_bound(&self, statement: &str, parameters: &[String]) -> Result<(), SessionError> {
+        record(&self.calls, statement.to_owned())?;
+        self.connection
+            .lock()
+            .map_err(|_| SessionError::new("the session's lock is poisoned"))?
+            .execute(statement, duckdb::params_from_iter(parameters))
+            .map(|_| ())
+            .map_err(|error| SessionError::new(error.to_string()))
     }
 }
 

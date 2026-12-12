@@ -5,7 +5,6 @@ use crate::adapters::clickhouse::main::session::_query_rows::query_rows as query
 use crate::adapters::databricks::main::session::_query_rows::query_rows;
 use crate::adapters::dispatch::_helpers::no_sql::no_sql;
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_query_texts::query_texts as query_duckdb_texts;
 use crate::adapters::postgres::main::session::_query_rows::query_rows as query_postgres;
 use crate::adapters::session::main::_query_rows::query_rows as query_session;
@@ -18,7 +17,6 @@ pub async fn text_values(
     query: String,
 ) -> Result<Vec<String>, LoaderError> {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => Ok(query_duckdb_texts(duckdb, query).await?),
         Destination::Snowflake(snowflake) => Ok(query_snowflake_texts(snowflake, &query).await?),
         Destination::Databricks(databricks) => Ok(query_rows(databricks, &query)

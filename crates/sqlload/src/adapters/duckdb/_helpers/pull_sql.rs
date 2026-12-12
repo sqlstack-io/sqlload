@@ -6,7 +6,6 @@ use std::time::Instant;
 use crate::adapters::contract::constants::{UNLOADED_BATCH_ROWS, UNLOADED_FILE_ROWS};
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
-use crate::adapters::duckdb::_helpers::motherduck_connection::environment_variable;
 use crate::adapters::duckdb::constants::{CHAIN_SECRET_REFRESH, UTC_OFFSET};
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbSql, SetSecret};
@@ -361,4 +360,12 @@ fn gcs_access(bucket: &str, key: &HmacKey) -> BucketAccess {
 fn secret_parameters(keys: AwsCredentials) -> [String; 3] {
     let token = keys.session_token.map(|token| token.0).unwrap_or_default();
     [keys.key_id, keys.secret.0, token]
+}
+
+/// `name`'s value in the process environment, when set as text.
+pub(crate) fn environment_variable(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent | std::env::VarError::NotUnicode(_)) => None,
+    }
 }

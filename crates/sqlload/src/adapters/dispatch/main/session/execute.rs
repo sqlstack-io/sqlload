@@ -5,7 +5,6 @@ use crate::adapters::clickhouse::main::session::_run_statements::run_statements 
 use crate::adapters::databricks::main::session::_run_statements::run_statements as run_databricks;
 use crate::adapters::dispatch::_helpers::no_sql::no_sql;
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_execute_statements::execute_statements;
 use crate::adapters::postgres::main::session::_run_statements::run_statements as run_postgres;
 use crate::adapters::session::main::_run_statements::run_statements as run_session;
@@ -18,7 +17,6 @@ pub async fn execute(
     statements: Vec<String>,
 ) -> Result<(), LoaderError> {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => Ok(execute_statements(duckdb, statements).await?),
         Destination::Snowflake(snowflake) => Ok(run_statements(snowflake, &statements).await?),
         Destination::Databricks(databricks) => Ok(run_databricks(databricks, &statements).await?),

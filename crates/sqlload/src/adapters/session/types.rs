@@ -19,6 +19,12 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         Err(SessionError::new("this session cannot run COPY FROM STDIN"))
     }
 
+    /// Run one statement whose `?` placeholders take `parameters` in order (DuckDB and MotherDuck sessions), so values such as a bucket's keys never appear in SQL text; the caller must not log them.
+    fn execute_bound(&self, statement: &str, parameters: &[String]) -> Result<(), SessionError> {
+        let _ = (statement, parameters);
+        Err(SessionError::new("this session cannot bind parameters"))
+    }
+
     /// Run `statement`, a ClickHouse `INSERT ... SELECT` whose `{name:Type}` placeholders take `parameters` (each `param_<name>` and its value), and return the rows it wrote, from the query's summary.
     fn write_rows(
         &self,

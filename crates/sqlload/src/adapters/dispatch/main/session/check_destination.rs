@@ -65,7 +65,6 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
         }
         Destination::Postgres(postgres) => check_session(&postgres).await,
         Destination::Session(session) => check_caller_session(&session).await,
-        #[cfg(feature = "duckdb")]
         destination @ Destination::DuckDb(_) => {
             let answer = single_text(&destination, version_query(&destination).to_owned()).await?;
             Ok(answer.unwrap_or_default())
@@ -74,7 +73,6 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
 }
 
 /// The query naming a DuckDB destination's engine: MotherDuck's with its database.
-#[cfg(feature = "duckdb")]
 fn version_query(destination: &Destination) -> &'static str {
     match destination {
         Destination::DuckDb(duckdb) if duckdb.motherduck => {

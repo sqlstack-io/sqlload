@@ -1,11 +1,10 @@
+use std::sync::Arc;
 #[cfg(feature = "duckdb")]
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-#[cfg(feature = "duckdb")]
 use crate::adapters::motherduck_bridge::models::BridgeConnection;
 
 /// An open DuckDB database shared by the load's tasks.
-#[cfg(feature = "duckdb")]
 #[derive(Debug, Clone)]
 pub struct DuckDbDestination {
     pub connection: DuckDbConnection,
@@ -28,7 +27,6 @@ pub struct DuckDbDestination {
 }
 
 /// Where a MotherDuck target's `external_stage` writes each chunk as zstd Parquet, which MotherDuck's servers read in the commit.
-#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub struct ExternalStage {
     pub folder: crate::file_store::models::OpenFolder,
@@ -39,7 +37,6 @@ pub struct ExternalStage {
 }
 
 /// The chunks a table wrote to its [`ExternalStage`] that MotherDuck hasn't read yet, and those read inside the open transaction, whose files go after it commits.
-#[cfg(feature = "duckdb")]
 #[derive(Debug, Default)]
 pub struct StagedChunks {
     /// The `INSERT INTO … SELECT … FROM` the waiting chunks load with, up to their file list.
@@ -55,7 +52,6 @@ pub struct StagedChunks {
 }
 
 /// A bucket's secret as it was set: a hash of its statement and parameters, never the keys themselves; whether DuckDB resolved its keys through the AWS credential chain, once, when it was set; and when.
-#[cfg(feature = "duckdb")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SetSecret {
     pub hash: u64,
@@ -64,13 +60,15 @@ pub struct SetSecret {
 }
 
 /// Where a destination's SQL runs.
-#[cfg(feature = "duckdb")]
 #[derive(Debug, Clone)]
 pub enum DuckDbConnection {
     /// The DuckDB SQLLoad bundles.
+    #[cfg(feature = "duckdb")]
     Local(Arc<Mutex<duckdb::Connection>>),
     /// MotherDuck, through the bridge's DuckDB (`adapters::motherduck_bridge`), as MotherDuck doesn't accept SQLLoad's DuckDB yet.
     Bridge(BridgeConnection),
+    /// A caller's session on DuckDB or MotherDuck, which runs SQLLoad's statements as written.
+    Caller(Box<crate::adapters::session::models::SessionDestination>),
 }
 
 /// DuckDB's SQL dialect.
@@ -78,7 +76,6 @@ pub enum DuckDbConnection {
 pub struct DuckDbSql;
 
 /// One table's write session on DuckDB: Arrow batches appended inside a transaction on the table's own connection.
-#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub struct DuckDbWriter {
     pub destination: DuckDbDestination,

@@ -9,7 +9,6 @@ pub fn unload_refused(destination: &Destination, unload_to: &[Store]) -> Option<
         return None;
     }
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) if duckdb.motherduck => Some(
             "MotherDuck reads only a files source's Parquet in S3 itself, not a warehouse's unload"
                 .to_owned(),

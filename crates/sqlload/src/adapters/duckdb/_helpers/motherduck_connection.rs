@@ -8,7 +8,6 @@ use crate::adapters::motherduck_bridge::constants::{PYTHON_VARIABLE, SUPPORTED_D
 use crate::project::constants::MOTHERDUCK_PREFIX;
 use crate::project::main::motherduck_path::motherduck_path;
 use sqlload_auth::auth::models::Secret;
-
 /// `database` as an `md:` path, with its options. A token in its options or name is refused, as the path appears in messages.
 pub(in crate::adapters::duckdb) fn path_text(database: &str) -> Result<String, DuckDbError> {
     let parts = motherduck_path(database);
@@ -47,14 +46,6 @@ pub(in crate::adapters::duckdb) fn chosen_token(
         }
     }
     None
-}
-
-/// `name`'s value in the process environment, when set as text.
-pub(in crate::adapters::duckdb) fn environment_variable(name: &str) -> Option<String> {
-    match std::env::var(name) {
-        Ok(value) => Some(value),
-        Err(std::env::VarError::NotPresent | std::env::VarError::NotUnicode(_)) => None,
-    }
 }
 
 /// The connection string DuckDB opens: `path` with the percent-encoded `token` as its `motherduck_token` option.

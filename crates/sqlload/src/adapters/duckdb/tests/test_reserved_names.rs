@@ -1,4 +1,4 @@
-use crate::adapters::duckdb::_helpers::direct_checks::reserved_name;
+use crate::adapters::duckdb::_helpers::direct_load::reserved_name;
 use crate::adapters::duckdb::tests::test_types::ReservedNameTestCase;
 use crate::column_types::models::ColumnType;
 use crate::files_source::models::{FileColumn, StoredRead};

@@ -1,3 +1,6 @@
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
+
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination};
 
@@ -20,4 +23,25 @@ pub(crate) async fn with_connection<T: Send + 'static>(
     })
     .await
     .map_err(|error| DuckDbError::Task(error.to_string()))?
+}
+
+/// A new connection to `connection`'s database; when `watched`, each message on `interrupts` interrupts its running statement.
+pub(crate) fn own_local(
+    connection: &Arc<Mutex<duckdb::Connection>>,
+    watched: bool,
+    interrupts: Receiver<()>,
+) -> Result<DuckDbConnection, DuckDbError> {
+    let connection = connection
+        .lock()
+        .map_err(|_| DuckDbError::Task("the connection lock is poisoned".to_owned()))?
+        .try_clone()?;
+    if watched {
+        let handle = connection.interrupt_handle();
+        std::thread::spawn(move || {
+            for () in interrupts {
+                handle.interrupt();
+            }
+        });
+    }
+    Ok(DuckDbConnection::Local(Arc::new(Mutex::new(connection))))
 }

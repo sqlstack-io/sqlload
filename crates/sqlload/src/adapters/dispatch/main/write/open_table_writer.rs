@@ -4,7 +4,6 @@ use crate::adapters::bigquery::models::BigQueryWriter;
 use crate::adapters::clickhouse::models::ClickHouseWriter;
 use crate::adapters::databricks::models::DatabricksWriter;
 use crate::adapters::dispatch::models::{Destination, Writer};
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::models::DuckDbWriter;
 use crate::adapters::files::models::ParquetFiles;
 use crate::adapters::postgres::models::PostgresWriter;
@@ -20,7 +19,6 @@ pub fn open_table_writer(
     route: Option<StageRoute>,
 ) -> Result<Writer, LoaderError> {
     match destination {
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => Ok(Writer::DuckDb(DuckDbWriter {
             destination: duckdb.clone(),
             open_transaction: false,

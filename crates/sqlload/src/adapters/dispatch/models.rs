@@ -1,7 +1,6 @@
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryWriter};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseWriter};
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksWriter};
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::models::{DuckDbDestination, DuckDbWriter};
 use crate::adapters::files::models::{FilesDestination, ParquetFiles};
 use crate::adapters::postgres::models::{PostgresDestination, PostgresWriter};
@@ -11,7 +10,6 @@ use crate::adapters::snowflake::models::{SnowflakeDestination, SnowflakeWriter};
 /// An open destination.
 #[derive(Debug, Clone)]
 pub enum Destination {
-    #[cfg(feature = "duckdb")]
     DuckDb(DuckDbDestination),
     Snowflake(Box<SnowflakeDestination>),
     Databricks(Box<DatabricksDestination>),
@@ -27,7 +25,6 @@ pub enum Destination {
 /// One table's write session, on the destination it loads into.
 #[derive(Debug)]
 pub enum Writer {
-    #[cfg(feature = "duckdb")]
     DuckDb(DuckDbWriter),
     Snowflake(Box<SnowflakeWriter>),
     Databricks(Box<DatabricksWriter>),

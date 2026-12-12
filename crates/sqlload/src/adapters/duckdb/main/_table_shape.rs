@@ -2,7 +2,9 @@
 
 use crate::adapters::contract::models::{TableName, TableShape};
 use crate::adapters::contract::types::SqlAdapter;
+#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::_helpers::blocking::with_connection;
+use crate::adapters::duckdb::_helpers::caller::{caller_rows, with_literals};
 use crate::adapters::duckdb::constants::{DEFINITION_QUERY, INDEXES_QUERY};
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination, DuckDbSql};
@@ -14,21 +16,29 @@ pub(in crate::adapters) async fn table_shape(
     table: &TableName,
 ) -> Result<Option<TableShape>, DuckDbError> {
     let (schema, name) = (table.schema.clone(), table.table.clone());
+    let first = |rows: Vec<Vec<Option<String>>>| -> Vec<String> {
+        rows.into_iter()
+            .filter_map(|row| row.into_iter().next().flatten())
+            .collect()
+    };
     let (definitions, indexes) = match &destination.connection {
+        DuckDbConnection::Caller(session) => {
+            let values = [schema.clone(), name.clone()];
+            (
+                first(caller_rows(session, with_literals(DEFINITION_QUERY, &values)).await?),
+                first(caller_rows(session, with_literals(INDEXES_QUERY, &values)).await?),
+            )
+        }
         DuckDbConnection::Bridge(bridge) => {
             let found = |query: &str| {
                 run_statement(bridge, query.to_owned(), vec![schema.clone(), name.clone()])
-            };
-            let first = |rows: Vec<Vec<Option<String>>>| -> Vec<String> {
-                rows.into_iter()
-                    .filter_map(|row| row.into_iter().next().flatten())
-                    .collect()
             };
             (
                 first(found(DEFINITION_QUERY).await?),
                 first(found(INDEXES_QUERY).await?),
             )
         }
+        #[cfg(feature = "duckdb")]
         DuckDbConnection::Local(_) => {
             with_connection(destination, move |connection| {
                 let found = |query: &str| -> Result<Vec<String>, DuckDbError> {

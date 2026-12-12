@@ -11,7 +11,7 @@ pub fn open_source_bridge(connection: &ConnectionConfig) -> Result<BridgeConnect
     let opened = open_motherduck(connection, None, (None, None))?;
     match opened.connection {
         DuckDbConnection::Bridge(bridge) => Ok(bridge),
-        DuckDbConnection::Local(_) => Err(DuckDbError::MotherDuck(
+        _ => Err(DuckDbError::MotherDuck(
             "a MotherDuck database opens on the MotherDuck bridge".to_owned(),
         )),
     }

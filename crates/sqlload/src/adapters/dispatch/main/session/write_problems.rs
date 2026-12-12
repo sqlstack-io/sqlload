@@ -2,9 +2,7 @@
 
 use crate::adapters::contract::models::{TableName, WriteMode};
 use crate::adapters::dispatch::models::Destination;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_stage_problems::stage_problems;
-#[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::main::_variant_problems::variant_problems;
 use crate::adapters::postgres::main::session::_session_write_problems::session_write_problems as session_postgres_write_problems;
 use crate::adapters::postgres::main::session::_write_problems::write_problems as postgres_write_problems;
@@ -26,7 +24,6 @@ pub async fn write_problems(
         Destination::Session(session) if session.connection.warehouse == Warehouse::Postgres => {
             session_postgres_write_problems(session, table, (mode, exists)).await
         }
-        #[cfg(feature = "duckdb")]
         Destination::DuckDb(duckdb) => {
             let (mut problems, warnings) = match variants {
                 true => variant_problems(duckdb).await,
