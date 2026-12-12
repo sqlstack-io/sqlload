@@ -1,10 +1,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use arrow_array::RecordBatch;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use sqlload::adapters::contract::models::TableName;
 use sqlload::adapters::session::errors::SessionError;
 use sqlload::adapters::session::models::{Primitive, SessionConnection};
 use sqlload::adapters::session::types::{CallerConnection, CallerSession};
+use sqlload::bigquery_api::main::append_rows::append_rows;
+use sqlload::bigquery_api::main::arrow_request::arrow_request;
+use sqlload::bigquery_api::main::batch_commit_write_streams::batch_commit_write_streams;
+use sqlload::bigquery_api::main::create_write_stream::create_write_stream;
+use sqlload::bigquery_api::main::finalize_write_stream::finalize_write_stream;
+use sqlload::bigquery_api::main::load_job::load_job;
+use sqlload::bigquery_api::main::run_query::run_query;
+use sqlload::bigquery_api::main::table_metadata::table_metadata;
+use sqlload::bigquery_api::main::table_path::table_path;
+use sqlload::bigquery_api::models::{AppendStream, BigQueryClient};
 use sqlload::column_types::models::Warehouse;
 use sqlload::file_store::main::open_folder::open_folder;
 use sqlload::file_store::main::write_file::write_file;
@@ -16,18 +28,22 @@ use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::main::parse_python_project::parse_python_project;
 use sqlload::project::models::ProjectConfig;
 use sqlload::store_paths::models::{Location, StoreKind};
+use sqlload_auth::auth::models::Secret;
+use sqlload_auth::google_identity::main::google_credentials::google_credentials;
+use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
 use sqlload_testkit::clickhouse::constants::{
     PASSWORD as CLICKHOUSE_PASSWORD, USER as CLICKHOUSE_USER,
 };
+use sqlload_testkit::fake_bigquery::models::FakeBigQuery;
 use sqlload_testkit::fake_snowflake::models::FakeSnowflake;
 use sqlload_testkit::postgres::constants::{DATABASE, PASSWORD, USER};
 
 use crate::clickhouse_helpers::clickhouse_files_project;
-use crate::helpers::two_days;
+use crate::helpers::{described, two_days};
 use crate::test_types::{
-    ClickHouseCaller, ClickHouseCallerSession, PostgresCaller, PostgresCallerSession,
-    SnowflakeCaller, SnowflakeCallerSession,
+    BigQueryCaller, BigQueryCallerSession, ClickHouseCaller, ClickHouseCallerSession,
+    PostgresCaller, PostgresCallerSession, SnowflakeCaller, SnowflakeCallerSession,
 };
 
 impl CallerConnection for PostgresCaller {
@@ -571,4 +587,175 @@ pub(crate) fn clickhouse_files_session_project(
                 .get_or_insert_with(|| "Test table.".to_owned());
         });
     Ok(project)
+}
+
+/// The case's project loading through a caller's BigQuery session on `fake`, signed in with the fake's key, in the key's project.
+pub(crate) fn caller_bigquery_project(
+    text: &str,
+    fake: &FakeBigQuery,
+) -> Result<ProjectConfig, String> {
+    let project = google_credentials(Some(&Secret(fake.key_json.clone())), None, &|_| None)?
+        .project()
+        .ok_or_else(|| "the fake's key names no project".to_owned())?;
+    let text = text.replace(
+        "[targets.dev]\nconnection = \"bq\"",
+        "[targets.dev]\nconnection = \"caller\"",
+    );
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            options: serde_json::Map::new(),
+            warehouse: Warehouse::BigQuery,
+            motherduck: false,
+            database: Some(project.clone()),
+            caller: Arc::new(BigQueryCaller {
+                key: fake.key_json.clone(),
+                project: project.clone(),
+                urls: (fake.base_url.clone(), fake.storage_url.clone()),
+            }),
+        },
+    )]);
+    described(
+        parse_python_project(&text, &|_| None, (&[], sessions))
+            .map_err(|error| error.to_string())?,
+    )
+}
+
+impl CallerConnection for BigQueryCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| SessionError::new(error.to_string()))?;
+        let credentials = google_credentials(Some(&Secret(self.key.clone())), None, &|_| None)
+            .map_err(SessionError::new)?;
+        let client = BigQueryClient::new(
+            reqwest::Client::new(),
+            (&self.project, "EU"),
+            credentials,
+            (Some(&self.urls.0), Some(&self.urls.1)),
+        );
+        Ok(Arc::new(BigQueryCallerSession {
+            runtime: Some(runtime),
+            client,
+        }) as Arc<dyn CallerSession>)
+    }
+
+    fn describe(&self) -> String {
+        "a service account on a fake BigQuery".to_owned()
+    }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        matches!(primitive, Primitive::LoadParquet | Primitive::BigQueryApi)
+    }
+}
+
+impl Drop for BigQueryCallerSession {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+impl BigQueryCallerSession {
+    /// `work` run to its end on the session's runtime, BigQuery's not found as the session's.
+    fn block_on<T>(
+        &self,
+        work: impl std::future::Future<Output = Result<T, ApiError>>,
+    ) -> Result<T, SessionError> {
+        let runtime = self
+            .runtime
+            .as_ref()
+            .ok_or_else(|| SessionError::new("the session is closed"))?;
+        runtime.block_on(work).map_err(|error| {
+            let not_found = error.status() == Some(404);
+            let kinds: [fn(String) -> SessionError; 2] =
+                [SessionError::new, SessionError::not_found];
+            kinds[usize::from(not_found)](error.to_string())
+        })
+    }
+}
+
+impl CallerSession for BigQueryCallerSession {
+    fn execute(&self, statement: &str) -> Result<(), SessionError> {
+        self.block_on(run_query(&self.client, statement))
+            .map(|_| ())
+    }
+
+    fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        self.block_on(run_query(&self.client, query))
+            .map(|rows| rows.rows)
+    }
+
+    fn bigquery_job(&self, job: &serde_json::Value) -> Result<serde_json::Value, SessionError> {
+        self.block_on(load_job(&self.client, job, None))
+    }
+
+    fn bigquery_table(&self, table: &TableName) -> Result<Option<serde_json::Value>, SessionError> {
+        let project = table.database.clone().unwrap_or_default();
+        self.block_on(table_metadata(
+            &self.client,
+            (&project, &table.schema, &table.table),
+        ))
+    }
+
+    fn load_parquet(&self, table: &TableName, file: &std::path::Path) -> Result<(), SessionError> {
+        let failed = |error: String| SessionError::new(error);
+        let reader = std::fs::File::open(file)
+            .map_err(|error| error.to_string())
+            .and_then(|file| {
+                ParquetRecordBatchReaderBuilder::try_new(file).map_err(|error| error.to_string())
+            })
+            .and_then(|builder| builder.build().map_err(|error| error.to_string()))
+            .map_err(failed)?;
+        let batches = reader
+            .collect::<Result<Vec<RecordBatch>, _>>()
+            .map_err(|error| failed(error.to_string()))?;
+        let project = table.database.clone().unwrap_or_default();
+        let parent = table_path(&project, &table.schema, &table.table);
+        self.block_on(stream_batches(&self.client, &parent, &batches))
+    }
+}
+
+/// Append `batches` (at least one, as a written Parquet file holds) to the table at `parent` through one pending Write API stream, reading each answer, then finalize and commit it.
+async fn stream_batches(
+    client: &BigQueryClient,
+    parent: &str,
+    batches: &[RecordBatch],
+) -> Result<(), ApiError> {
+    let protocol = |error: String| ApiError::Protocol(error);
+    let stream = create_write_stream(client, parent).await?;
+    let (first, rest) = batches
+        .split_first()
+        .ok_or_else(|| protocol("the file holds no row group".to_owned()))?;
+    let mut appends = append_rows(client, arrow_request(&stream.name, 0, first, true)?).await?;
+    let mut offset =
+        i64::try_from(first.num_rows()).map_err(|error| protocol(error.to_string()))?;
+    answered(&mut appends).await?;
+    for batch in rest {
+        let request = arrow_request(&stream.name, offset, batch, false)?;
+        offset += i64::try_from(batch.num_rows()).map_err(|error| protocol(error.to_string()))?;
+        appends
+            .requests
+            .send(request)
+            .await
+            .map_err(|error| protocol(error.to_string()))?;
+        answered(&mut appends).await?;
+    }
+    drop(appends);
+    finalize_write_stream(client, &stream.name).await?;
+    batch_commit_write_streams(client, parent, std::slice::from_ref(&stream.name)).await?;
+    Ok(())
+}
+
+/// Wait for the next answer on `appends`.
+async fn answered(appends: &mut AppendStream) -> Result<(), ApiError> {
+    appends
+        .responses
+        .message()
+        .await
+        .map_err(|status| ApiError::Protocol(status.to_string()))?
+        .map(|_| ())
+        .ok_or_else(|| ApiError::Protocol("the append stream ended early".to_owned()))
 }

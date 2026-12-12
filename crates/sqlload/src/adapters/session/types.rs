@@ -37,6 +37,20 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         ))
     }
 
+    /// Run the BigQuery job `job`, a `jobs.insert` body (its `configuration`, and `jobReference.jobId` when set), in the session's project and location; wait until it is done and return its final resource, whose `status.errorResult` says whether it ran and whose `statistics` say what it did. A dry run (`configuration.dryRun`) returns at once with the query's schema. With google-cloud-bigquery: `client.create_job(job)`, then `result()` unless it is a dry run, then `_properties`.
+    fn bigquery_job(&self, job: &serde_json::Value) -> Result<serde_json::Value, SessionError> {
+        let _ = job;
+        Err(SessionError::new("this session cannot run BigQuery jobs"))
+    }
+
+    /// `tables.get` for `table` (`database` its project, else the session's), or `None` when the table or its dataset does not exist. With google-cloud-bigquery: `client.get_table(...).to_api_repr()`, `NotFound` as `None`.
+    fn bigquery_table(&self, table: &TableName) -> Result<Option<serde_json::Value>, SessionError> {
+        let _ = table;
+        Err(SessionError::new(
+            "this session cannot read BigQuery tables' metadata",
+        ))
+    }
+
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
         let _ = (table, file);

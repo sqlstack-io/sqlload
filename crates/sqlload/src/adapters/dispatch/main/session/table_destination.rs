@@ -1,5 +1,6 @@
 //! The destination one table loads through.
 
+use crate::adapters::bigquery::models::BigQueryLink;
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseLink};
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_own_connection::own_connection;
@@ -20,7 +21,16 @@ pub fn table_destination(destination: &Destination) -> Result<Destination, Loade
         },
         Destination::BigQuery(bigquery) => {
             let mut own = (**bigquery).clone();
-            own.api.channel = std::sync::Arc::default();
+            own.link = match &bigquery.link {
+                BigQueryLink::Api(api) => {
+                    let mut api = api.clone();
+                    api.channel = std::sync::Arc::default();
+                    BigQueryLink::Api(api)
+                }
+                BigQueryLink::Caller(session) => {
+                    BigQueryLink::Caller(Box::new(table_session(session)))
+                }
+            };
             Ok(Destination::BigQuery(Box::new(own)))
         }
         Destination::Postgres(postgres) => {

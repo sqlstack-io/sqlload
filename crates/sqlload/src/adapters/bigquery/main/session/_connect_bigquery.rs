@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::adapters::bigquery::models::BigQueryDestination;
+use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::http::errors::ApiError;
@@ -39,7 +39,7 @@ pub(in crate::adapters) fn connect_bigquery(
     )?;
     Ok(BigQueryDestination {
         project: project.map_or_else(|| api.project.clone(), str::to_owned),
-        api,
+        link: BigQueryLink::Api(Box::new(api)),
         ddl: Arc::default(),
     })
 }

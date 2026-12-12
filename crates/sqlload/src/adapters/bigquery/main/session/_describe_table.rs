@@ -2,10 +2,10 @@
 
 use serde_json::Value;
 
+use crate::adapters::bigquery::_helpers::session::link::table_resource;
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQuerySql};
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
-use crate::bigquery_api::main::table_metadata::table_metadata;
 use crate::column_types::models::LiveColumnType;
 use crate::schema_plan::models::LiveColumn;
 use sqlload_auth::http::errors::ApiError;
@@ -15,10 +15,7 @@ pub(in crate::adapters) async fn describe_table(
     destination: &BigQueryDestination,
     table: &TableName,
 ) -> Result<Option<Vec<LiveColumn>>, ApiError> {
-    let project = table.database.as_deref().unwrap_or(&destination.project);
-    let Some(found) =
-        table_metadata(&destination.api, (project, &table.schema, &table.table)).await?
-    else {
+    let Some(found) = table_resource(destination, table).await? else {
         return Ok(None);
     };
     let number = |value: &Value| match value {

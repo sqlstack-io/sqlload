@@ -1,5 +1,6 @@
 //! The destination check behind `debug`.
 
+use crate::adapters::bigquery::models::BigQueryLink;
 use crate::adapters::databricks::main::stage::_check_volume::check_volume;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::models::Destination;
@@ -37,12 +38,17 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
         }
         Destination::BigQuery(bigquery) => {
             let query = "SELECT SESSION_USER() || ' in project ' || @@project_id";
-            let location = bigquery.api.location().to_owned();
+            let runs = match &bigquery.link {
+                BigQueryLink::Api(api) => format!("jobs in {}", api.location()),
+                BigQueryLink::Caller(session) => {
+                    format!("through {}", session.connection.caller.describe())
+                }
+            };
             let destination = Destination::BigQuery(bigquery);
             let answer = single_text(&destination, query.to_owned())
                 .await?
                 .unwrap_or_default();
-            Ok(format!("{answer}, jobs in {location}"))
+            Ok(format!("{answer}, {runs}"))
         }
         Destination::ClickHouse(clickhouse) => {
             let query = "SELECT currentUser() || ' on ClickHouse ' || version() || ', time zone ' || timezone()";

@@ -66,9 +66,4 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
         route: DATABRICKS_ROUTE,
         reason: "a caller's session has no staging volume or external locations: SQLLoad reads the files itself and the caller loads its Parquet",
     },
-    UnsupportedRoute {
-        warehouse: "bigquery",
-        route: DEFAULT_ROUTE,
-        reason: "a caller's session reads no gs:// Parquet in place: SQLLoad reads it itself and the caller loads its Parquet",
-    },
 ];

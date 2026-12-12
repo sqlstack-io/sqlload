@@ -107,4 +107,8 @@ pub enum Primitive {
     WriteRows,
     /// [`CallerSession::execute_bound`](crate::adapters::session::types::CallerSession::execute_bound).
     ExecuteBound,
+    /// [`CallerSession::load_parquet`](crate::adapters::session::types::CallerSession::load_parquet).
+    LoadParquet,
+    /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
+    BigQueryApi,
 }

@@ -64,7 +64,7 @@ impl BigQueryWriter {
         let mut rows = 0;
         for (query, definitions) in queries {
             rows += insert_job(
-                &self.destination.api,
+                &self.destination,
                 &query,
                 Some(definitions),
                 "this batch's files from GCS",

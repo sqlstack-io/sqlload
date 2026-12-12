@@ -34,14 +34,16 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
             ],
         },
         SessionRouteTestCase {
-            description: "BigQuery's session loads the Parquet file itself",
+            description: "BigQuery's session loads the Parquet file itself, cast as the Storage Write API takes rows",
             warehouse: Warehouse::BigQuery,
             expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
         },
         SessionRouteTestCase {
-            description: "ClickHouse's session loads the Parquet file itself",
+            description: "ClickHouse's session takes the rows as an Arrow INSERT's input",
             warehouse: Warehouse::ClickHouse,
-            expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
+            expected_calls: &[
+                "INSERT INTO `raw`.`orders__sqlload_staging_1` (`id`, `name`) FORMAT ArrowStream <- ",
+            ],
         },
         SessionRouteTestCase {
             description: "Databricks' session loads the Parquet file itself",

@@ -18,7 +18,7 @@ pub async fn connect_destination(
         .ok_or_else(|| LoaderError::Invalid(format!("target {name:?} does not exist")))?;
     match project.connections.get(&target.connection) {
         Some(ConnectionConfig::Session(session)) => {
-            caller_destination(connect_session(session, target.database.as_deref()).await?)
+            caller_destination(connect_session(session, target.database.as_deref()).await?).await
         }
         connection => own_destination(project, (name, target), connection),
     }

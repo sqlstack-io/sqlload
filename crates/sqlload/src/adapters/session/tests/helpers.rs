@@ -4,13 +4,14 @@ use std::sync::{Arc, Mutex};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 
-use crate::adapters::bigquery::models::BigQueryDestination;
+use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::databricks::models::DatabricksDestination;
 use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::main::session::_caller_destination::caller_destination;
+use crate::adapters::dispatch::main::write::open_table_writer::open_table_writer;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::PostgresDestination;
@@ -19,7 +20,6 @@ use crate::adapters::session::constants::{
 };
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
-use crate::adapters::session::main::_open_writer::open_writer;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
     Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession,
@@ -438,13 +438,16 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
         ),
     ])
     .map_err(|error| error.to_string())?;
-    let folder = on_load_stack(move || {
+    on_load_stack(move || {
         runtime()?.block_on(async {
-            let destination = connect_session(&connection, None)
+            let session = connect_session(&connection, None)
                 .await
                 .map_err(|error| error.to_string())?;
-            let mut writer = open_writer(&destination).map_err(|error| error.to_string())?;
-            let folder = writer.folder.path().display().to_string();
+            let destination = caller_destination(session)
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut writer =
+                open_table_writer(&destination, None).map_err(|error| error.to_string())?;
             writer
                 .write_batch(&target, batch)
                 .await
@@ -453,17 +456,22 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
                 .load_batch(&target)
                 .await
                 .map_err(|error| error.to_string())?;
-            Ok::<String, String>(folder)
+            Ok::<(), String>(())
         })
     })?;
     let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
-    // A SQL literal doubles a Windows path's backslashes, the separator before the file name among them.
-    let escaped = folder.replace('\\', "\\\\");
+    // The folder a writer puts its files in, as the call naming a file spells it: a SQL literal doubles a Windows path's backslashes, the separator before the file name among them.
+    let Some(folder) = calls.iter().find_map(|call| {
+        let (_, path) = call.split_once("file://")?;
+        let (folder, _) = path.split_once("part-")?;
+        Some(folder.trim_end_matches(['/', '\\']).to_owned())
+    }) else {
+        return Ok(calls);
+    };
     Ok(calls
         .into_iter()
         .map(|call| {
-            call.replace(&escaped, "<folder>")
-                .replace(&folder, "<folder>")
+            call.replace(&folder, "<folder>")
                 .replace("<folder>\\\\", "<folder>/")
         })
         .collect())
@@ -535,7 +543,6 @@ pub(crate) fn reference_checks(
     mode: WriteMode,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     use crate::adapters::dispatch::main::session::write_problems::write_problems;
-    use crate::adapters::dispatch::models::Destination;
 
     let text = |value: &str| Some(value.to_owned());
     let flag = |value: bool| Some(value.to_string());
@@ -765,12 +772,12 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                 impersonate: None,
             };
             let bigquery = BigQueryDestination {
-                api: BigQueryClient::new(
+                link: BigQueryLink::Api(Box::new(BigQueryClient::new(
                     reqwest::Client::new(),
                     ("demo", "EU"),
                     credentials,
                     (None, None),
-                ),
+                ))),
                 project: "demo".to_owned(),
                 ddl: Arc::default(),
             };
@@ -907,7 +914,9 @@ async fn session_capability(
         .await
         .map_err(|error| error.to_string())?;
     let stage = destination.stage.clone().map(StageRoute::External);
-    let destination = caller_destination(destination).map_err(|error| error.to_string())?;
+    let destination = caller_destination(destination)
+        .await
+        .map_err(|error| error.to_string())?;
     Ok(capability(&writer_accepts(&destination, stage.as_ref())))
 }
 
