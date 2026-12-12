@@ -2,6 +2,7 @@
 
 use crate::adapters::contract::models::{DirectLoaded, UnloadedBatch, UnloadedSource};
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::snowflake::_helpers::session::link::sql_rows;
 use crate::adapters::snowflake::_helpers::write::direct_load::staged_as_text;
 use crate::adapters::snowflake::constants::MAX_COPY_SQL_BYTES;
 use crate::adapters::snowflake::main::copy::_stage_covers::stage_covers;
@@ -11,7 +12,6 @@ use crate::adapters::snowflake::models::{
     SnowflakeSql, SnowflakeWriter, StageRoute, UnloadedFrom, UnloadedLoad,
 };
 use crate::loader::errors::LoaderError;
-use crate::sql_api::main::execute_sql::execute_sql;
 
 impl SnowflakeWriter {
     /// Load `batch` inside Snowflake, where Arrow batches would go: the load's staging table, the build table, or the table itself. Unloaded files are `COPY`d from the external stage the writer loads through, which must cover them, as [`unloaded_requests`] sends them, and the batch fails unless they load as many rows as the unload reports; a query's rows are selected by one `INSERT ... SELECT`.
@@ -86,7 +86,7 @@ impl SnowflakeWriter {
         .map_err(LoaderError::Invalid)?;
         let mut rows: u64 = 0;
         for request in &requests {
-            let answer = execute_sql(&self.destination.sql, request).await?;
+            let answer = sql_rows(&self.destination, request).await?;
             let returned = answer
                 .rows
                 .first()

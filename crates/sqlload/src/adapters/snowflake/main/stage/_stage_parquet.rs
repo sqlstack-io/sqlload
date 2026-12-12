@@ -1,7 +1,7 @@
 //! Upload a Parquet file to an internal stage.
 
+use crate::adapters::snowflake::_helpers::session::link::{put_staged, stage_credentials};
 use crate::adapters::snowflake::models::{SnowflakeDestination, StagedFile};
-use crate::stage_api::main::put_stage_file::put_stage_file;
 use crate::stage_api::models::{PutOutcome, StageInfo};
 use sqlload_auth::http::errors::ApiError;
 
@@ -14,9 +14,9 @@ pub(in crate::adapters) async fn stage_parquet(
     for _ in 0..2 {
         let stage = match known.take() {
             Some(stage) => stage,
-            None => destination.driver.stage_info(file.stage).await?,
+            None => stage_credentials(destination, file.stage).await?,
         };
-        let outcome = put_stage_file(&destination.http, &stage, file.key, file.body).await?;
+        let outcome = put_staged(destination, &stage, file.key, file.body).await?;
         if outcome == PutOutcome::Uploaded {
             return Ok(stage);
         }

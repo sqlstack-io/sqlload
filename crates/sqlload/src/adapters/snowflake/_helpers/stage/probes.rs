@@ -1,4 +1,7 @@
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::snowflake::_helpers::session::link::{
+    driver_run, sql_rows, stage_credentials,
+};
 use crate::adapters::snowflake::models::SnowflakeSql;
 use std::future::Future;
 
@@ -19,7 +22,6 @@ use crate::adapters::snowflake::models::{
 use crate::adapters::snowflake::models::{PlannedStage, RouteRequest, StepFailure};
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::probe_folder::probe_folder;
-use crate::sql_api::main::execute_sql::execute_sql;
 use crate::streaming_api::main::ingest_host::ingest_host;
 
 pub(crate) fn step_name(step: &ForcedStage) -> String {
@@ -96,13 +98,12 @@ async fn table_step(request: &RouteRequest<'_>) -> Result<StageRoute, StepFailur
     let key = format!("@%{}.{}", target.schema, STAGE_PROBE_TABLE);
     checked(snowflake, key, async {
         let name = SnowflakeSql.render_qualified_name(&probe);
-        snowflake
-            .driver
-            .run(&format!(
-                "CREATE TEMPORARY TABLE IF NOT EXISTS {name} (ID INT)"
-            ))
-            .await
-            .map_err(|error| step_failure(&error))?;
+        driver_run(
+            snowflake,
+            &format!("CREATE TEMPORARY TABLE IF NOT EXISTS {name} (ID INT)"),
+        )
+        .await
+        .map_err(|error| step_failure(&error))?;
         probe_put(snowflake, &table_stage(&probe)).await
     })
     .await?;
@@ -114,9 +115,7 @@ async fn table_step(request: &RouteRequest<'_>) -> Result<StageRoute, StepFailur
 
 /// The no-bytes `PUT` that fetches a stage's upload credentials.
 async fn probe_put(snowflake: &SnowflakeDestination, stage: &str) -> Result<bool, StepFailure> {
-    snowflake
-        .driver
-        .stage_info(stage)
+    stage_credentials(snowflake, stage)
         .await
         .map(|_| false)
         .map_err(|error| step_failure(&error))
@@ -182,7 +181,7 @@ async fn external_state(
             "SHOW INTEGRATIONS LIKE '{}'",
             integration.replace('\'', "''")
         );
-        let found = execute_sql(&snowflake.sql, &query)
+        let found = sql_rows(snowflake, &query)
             .await
             .map_err(|error| failed(&error))?;
         let visible = found.rows.iter().any(|row| {
@@ -200,8 +199,8 @@ async fn external_state(
     if let Some(problem) = stage_problem(stage, &lookup, &shown) {
         return Err(StepFailure::Unusable(problem));
     }
-    execute_sql(
-        &snowflake.sql,
+    sql_rows(
+        snowflake,
         &format!("LIST {reference}/{EXTERNAL_STAGE_FOLDER}/"),
     )
     .await
