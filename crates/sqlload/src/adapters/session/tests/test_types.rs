@@ -151,3 +151,18 @@ pub(crate) struct SessionInPlaceTestCase {
     pub(crate) project: fn(&std::path::Path, &std::path::Path) -> String,
     pub(crate) expected_in_place: bool,
 }
+
+/// Whether the exported session options schema is the committed file.
+pub(crate) struct SessionOptionsFileTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) expected_current: bool,
+}
+
+/// One key of one connection kind, and whether a caller's session takes it, with the loads it applies to.
+pub(crate) struct SessionOptionKeyTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) kind: &'static str,
+    pub(crate) key: &'static str,
+    /// The loads the key applies to; `None` when the session takes no such key.
+    pub(crate) expected_applies_to: Option<&'static [&'static str]>,
+}

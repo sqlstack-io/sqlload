@@ -86,9 +86,10 @@ pub struct DuckDbWriter {
 }
 
 /// The keys a caller's MotherDuck session takes: `load_method`, only `local`.
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MotherDuckCallerOptions {
     #[serde(default)]
+    #[schemars(extend("x-sqlload-applies-to" = ["sources", "python_tables"]))]
     pub load_method: Option<crate::project::models::MotherDuckLoadMethod>,
 }

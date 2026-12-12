@@ -13,3 +13,4 @@ pub(in crate::adapters) mod _run_statements;
 pub(in crate::adapters) mod _session_volume;
 pub(in crate::adapters) mod _table_session;
 pub(in crate::adapters) mod _write_rows;
+pub mod session_options_schema;

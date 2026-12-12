@@ -368,10 +368,11 @@ pub(in crate::adapters) struct HashedScript {
     pub(in crate::adapters) drop_delta: String,
 }
 
-/// The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset.
-#[derive(Debug, Default, serde::Deserialize)]
+/// The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. It applies to a project's sources; a caller leaves it out of a session that loads Python tables, whose rows the caller's host writes.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SnowflakeCallerOptions {
     #[serde(default)]
+    #[schemars(extend("x-sqlload-applies-to" = ["sources"]))]
     pub load_method: Option<Box<crate::project::models::LoadMethod>>,
 }

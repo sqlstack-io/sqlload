@@ -1,0 +1,281 @@
+{
+  "$defs": {
+    "DatabricksSessionOptions": {
+      "additionalProperties": false,
+      "description": "The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.",
+      "properties": {
+        "volume": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-sqlload-applies-to": [
+            "sources",
+            "python_tables"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LoadMethod": {
+      "description": "How a Snowflake connection's loads get into Snowflake: required, with no default; one it cannot use fails at plan, never falling back.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "An external stage on an S3 prefix: Snowflake reads a files source's files under it directly, and SQLLoad writes other sources' Parquet there.",
+          "properties": {
+            "endpoint": {
+              "default": null,
+              "description": "A custom S3 endpoint for SQLLoad's own writes (tests); Snowflake always reads the bucket itself.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "keep_staged_files": {
+              "default": false,
+              "description": "Keep staged files after their batch commits, and leave this stage out of the cleanup of old ones.",
+              "type": "boolean"
+            },
+            "name": {
+              "default": null,
+              "description": "An existing stage on `url` to use instead, `DATABASE.SCHEMA.STAGE`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "region": {
+              "default": null,
+              "description": "The bucket's region, for SQLLoad's own writes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "storage_integration": {
+              "default": null,
+              "description": "The storage integration of the stage SQLLoad creates (`_SQLLOAD_STAGE` in each loader schema).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "external_stage",
+              "type": "string"
+            },
+            "url": {
+              "description": "The stage's location, `s3://bucket/prefix/`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The user stage `@~`.",
+          "properties": {
+            "type": {
+              "const": "internal_user_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The table stage `@%table`: the target's for an owned direct append, otherwise the staging table's.",
+          "properties": {
+            "type": {
+              "const": "internal_table_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A named internal stage.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "internal_named_stage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Snowpipe Streaming into a transient staging table.",
+          "properties": {
+            "type": {
+              "const": "streaming",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Batched multi-row `INSERT` into a transient staging table (very slow).",
+          "properties": {
+            "type": {
+              "const": "insert",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MotherDuckCallerOptions": {
+      "additionalProperties": false,
+      "description": "The keys a caller's MotherDuck session takes: `load_method`, only `local`.",
+      "properties": {
+        "load_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MotherDuckLoadMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "x-sqlload-applies-to": [
+            "sources",
+            "python_tables"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MotherDuckLoadMethod": {
+      "description": "How a MotherDuck connection's rows get into MotherDuck; a stage it cannot use fails at plan, never falling back.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "zstd Parquet chunks sent from this machine, each loaded with `COPY`.",
+          "properties": {
+            "type": {
+              "const": "local",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "zstd Parquet chunks written under an S3 or GCS prefix, which MotherDuck's servers read in the commit (`MD_RUN = REMOTE`).",
+          "properties": {
+            "connection": {
+              "default": null,
+              "description": "An `s3` or `gcs` connection to the bucket, whose credentials SQLLoad writes with and MotherDuck reads with; required for `gs://`, whose HMAC key MotherDuck reads with. Without it, S3 keys come from the environment, the shared credentials file or the AWS credential chain.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "keep_staged_files": {
+              "default": false,
+              "description": "Keep each chunk's file after its commit.",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "external_stage",
+              "type": "string"
+            },
+            "url": {
+              "description": "The prefix, `s3://bucket/prefix/` or `gs://bucket/prefix/`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NoSessionOptions": {
+      "additionalProperties": false,
+      "description": "The keys a caller's session on DuckDB, BigQuery, ClickHouse or PostgreSQL takes: none.",
+      "type": "object"
+    },
+    "SnowflakeCallerOptions": {
+      "additionalProperties": false,
+      "description": "The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. It applies to a project's sources; a caller leaves it out of a session that loads Python tables, whose rows the caller's host writes.",
+      "properties": {
+        "load_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoadMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "x-sqlload-applies-to": [
+            "sources"
+          ]
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bigquery": {
+      "$ref": "#/$defs/NoSessionOptions"
+    },
+    "clickhouse": {
+      "$ref": "#/$defs/NoSessionOptions"
+    },
+    "databricks": {
+      "$ref": "#/$defs/DatabricksSessionOptions"
+    },
+    "duckdb": {
+      "$ref": "#/$defs/NoSessionOptions"
+    },
+    "motherduck": {
+      "$ref": "#/$defs/MotherDuckCallerOptions"
+    },
+    "postgres": {
+      "$ref": "#/$defs/NoSessionOptions"
+    },
+    "snowflake": {
+      "$ref": "#/$defs/SnowflakeCallerOptions"
+    }
+  },
+  "title": "SQLLoad session options by connection kind",
+  "type": "object"
+}
