@@ -1,9 +1,11 @@
 //! Run statements and scripts and reach stages over whichever link reaches Snowflake.
 
+use crate::adapters::contract::constants::{BEGIN_STATEMENT, COMMIT_STATEMENT, ROLLBACK_STATEMENT};
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::session::errors::SessionErrorKind;
 use crate::adapters::session::main::_execute_statement::execute_statement;
 use crate::adapters::session::main::_query_named::query_named;
+use crate::adapters::session::main::_run_statements::run_statements;
 use crate::adapters::session::models::SessionDestination;
 use crate::adapters::snowflake::constants::STAGE_FOLDER;
 use crate::adapters::snowflake::models::{
@@ -29,7 +31,7 @@ pub(crate) async fn sql_rows(
     }
 }
 
-/// Run `statements` in order in one session, so `BEGIN` ... `COMMIT` among them is one transaction: one script over the SQL API, one statement after another on a caller's session.
+/// Run `statements` in order in one session, so `BEGIN` ... `COMMIT` among them is one transaction: one script over the SQL API, whose failure ends the transaction, or one statement after another on a caller's session, which SQLLoad rolls back on a failure, since the session outlives the statements and the next DDL would commit what it holds.
 pub(crate) async fn run_script(
     destination: &SnowflakeDestination,
     statements: &[String],
@@ -38,10 +40,9 @@ pub(crate) async fn run_script(
         SnowflakeLink::Api(api) => return execute_script(&api.sql, statements).await,
         SnowflakeLink::Caller(session) => session,
     };
-    for statement in statements {
-        run(session, statement.clone()).await?;
-    }
-    Ok(())
+    run_statements(session, statements.to_vec())
+        .await
+        .map_err(caller_error)
 }
 
 /// Run `statements` in order in one session and return each one's result.
@@ -54,8 +55,25 @@ pub(crate) async fn script_rows(
         SnowflakeLink::Caller(session) => session,
     };
     let mut results: Vec<SqlRows> = Vec::with_capacity(statements.len());
+    let mut in_transaction = false;
     for statement in statements {
-        results.push(named(session, statement).await?);
+        let opens = statement.trim() == BEGIN_STATEMENT;
+        match named(session, statement).await {
+            Ok(rows) => results.push(rows),
+            Err(error) => {
+                if (in_transaction || opens)
+                    && let Err(rollback) = run(session, ROLLBACK_STATEMENT.to_owned()).await
+                {
+                    tracing::warn!(error = %rollback, "cannot roll back after a failed statement");
+                }
+                return Err(error);
+            }
+        }
+        in_transaction = match statement.trim() {
+            BEGIN_STATEMENT => true,
+            COMMIT_STATEMENT | ROLLBACK_STATEMENT => false,
+            _ => in_transaction,
+        };
     }
     Ok(results)
 }

@@ -3,12 +3,12 @@
 use crate::adapters::databricks::_helpers::session::link::{delete_volume_path, list_volume};
 use crate::adapters::databricks::_helpers::stage::folders::stale_removals;
 use crate::adapters::databricks::constants::{STAGE_FOLDER, STALE_STAGE_HOURS};
-use crate::adapters::databricks::models::{DatabricksDestination, ListedLoad};
+use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink, ListedLoad};
 use crate::databricks_api::constants::CONFLICT;
 use sqlload_auth::clock::main::now_ms::now_ms;
 use sqlload_auth::http::errors::ApiError;
 
-/// Remove the files of load folders in `<volume>/sqlload` whose files are all over a day old, then those folders and empty ones while they stay empty; how many load folders went. A folder another load writes into meanwhile is kept; a load folder that cannot be listed is kept, and a removal that fails only warns.
+/// Remove the files of load folders in `<volume>/sqlload` whose files are all over a day old, then those folders and empty ones while they stay empty; how many load folders went (none through a caller's session, which removes files only, so its emptied folders stay). A folder another load writes into meanwhile is kept; a load folder that cannot be listed is kept, and a removal that fails only warns.
 pub(in crate::adapters) async fn remove_stale(
     destination: &DatabricksDestination,
 ) -> Result<usize, ApiError> {
@@ -35,12 +35,13 @@ pub(in crate::adapters) async fn remove_stale(
         .iter()
         .map(|load| load.folder.trim_end_matches('/'))
         .collect();
+    let removes_folders = matches!(destination.link, DatabricksLink::Api(_));
     let mut removed = 0;
     for folder in &removals.folders {
         let deleted = delete_volume_path(destination, folder, true).await;
         match (deleted, loads.contains(&folder.as_str())) {
-            (Ok(()), true) => removed += 1,
-            (Ok(()), false) => {}
+            (Ok(()), true) if removes_folders => removed += 1,
+            (Ok(()), _) => {}
             (Err(error), _) if error.status() == Some(CONFLICT) => {
                 tracing::debug!(%error, folder, "a staged folder is not empty; kept")
             }

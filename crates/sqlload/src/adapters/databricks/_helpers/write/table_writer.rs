@@ -10,7 +10,7 @@ use crate::adapters::databricks::_helpers::write::copy_select::{copy_statement, 
 use crate::adapters::databricks::constants::CONCURRENT_UPLOADS;
 use crate::adapters::databricks::main::session::_run_statements::run_statements;
 use crate::adapters::databricks::main::stage::_remove_folder::remove_folder;
-use crate::adapters::databricks::models::DatabricksWriter;
+use crate::adapters::databricks::models::{DatabricksLink, DatabricksWriter};
 use crate::loader::errors::LoaderError;
 use crate::parquet_parts::main::finish_part::finish_part;
 use crate::parquet_parts::main::write_part::write_part;
@@ -93,7 +93,7 @@ async fn encode<T: Send + 'static>(
 }
 
 impl DatabricksWriter {
-    /// Upload one Parquet file of the batch in the background, at most a few at once.
+    /// Upload one Parquet file of the batch in the background, at most a few at once; inline through a caller's session, which runs one call at a time.
     async fn put_file(
         &mut self,
         target: &WriteTarget<'_>,
@@ -104,6 +104,10 @@ impl DatabricksWriter {
         self.staged.push(name);
         while self.uploads.len() >= CONCURRENT_UPLOADS {
             self.join_upload().await?;
+        }
+        if let DatabricksLink::Caller(_) = &self.destination.link {
+            put_volume_file(&self.destination, &path, bytes::Bytes::from(body)).await?;
+            return Ok(());
         }
         let destination = self.destination.clone();
         self.uploads.spawn(async move {
