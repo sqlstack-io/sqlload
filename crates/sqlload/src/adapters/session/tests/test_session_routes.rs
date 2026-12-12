@@ -18,6 +18,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         SessionRouteTestCase {
             description: "Snowflake checks autocommit, runs in UTC, puts the file on the user stage, copies it into staging and removes it",
             warehouse: Warehouse::Snowflake,
+            options: "{}",
             expected_calls: &[
                 "SHOW PARAMETERS LIKE 'AUTOCOMMIT' IN SESSION",
                 "ALTER SESSION SET TIMEZONE = 'UTC'",
@@ -29,6 +30,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         SessionRouteTestCase {
             description: "Postgres copies the rows in as binary COPY data",
             warehouse: Warehouse::Postgres,
+            options: "{}",
             expected_calls: &[
                 "COPY \"raw\".\"orders__sqlload_staging_1\" (\"id\", \"name\") FROM STDIN (FORMAT binary) <- PGCOPY",
             ],
@@ -36,23 +38,30 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         SessionRouteTestCase {
             description: "BigQuery's session loads the Parquet file itself, cast as the Storage Write API takes rows",
             warehouse: Warehouse::BigQuery,
+            options: "{}",
             expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
         },
         SessionRouteTestCase {
             description: "ClickHouse's session takes the rows as an Arrow INSERT's input",
             warehouse: Warehouse::ClickHouse,
+            options: "{}",
             expected_calls: &[
                 "INSERT INTO `raw`.`orders__sqlload_staging_1` (`id`, `name`) FORMAT ArrowStream <- ",
             ],
         },
         SessionRouteTestCase {
-            description: "Databricks' session loads the Parquet file itself",
+            description: "Databricks' session puts the Parquet file in the volume, copies the batch's folder into staging, then lists the folder to remove what it staged",
             warehouse: Warehouse::Databricks,
-            expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
+            options: r#"{"volume": "main.raw.stage"}"#,
+            expected_calls: &[
+                "PUT '",
+                "COPY INTO `analytics`.`raw`.`orders__sqlload_staging_1` FROM (SELECT CAST(`id` AS BIGINT) AS `id`, CAST(`name` AS STRING) AS `name` FROM '/Volumes/main/raw/stage/sqlload/load1/00001/')",
+                "LIST '/Volumes/main/raw/stage/sqlload/load1/00001'",
+            ],
         },
     ];
     for test_case in test_cases {
-        let calls = written_batch(test_case.warehouse)
+        let calls = written_batch(test_case.warehouse, test_case.options)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let starts: Vec<bool> = calls
             .iter()

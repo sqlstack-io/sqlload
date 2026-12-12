@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::adapters::databricks::main::stage::_writer_accepts::writer_accepts;
-use crate::adapters::databricks::models::DatabricksDestination;
+use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
 use crate::adapters::databricks::tests::test_types::WriterAcceptsTestCase;
 use crate::databricks_api::models::DatabricksClient;
 use crate::routing::models::Store;
@@ -25,12 +25,12 @@ fn given_external_locations_when_databricks_says_what_it_reads_itself_then_only_
     install_tls_provider();
     for test_case in test_cases {
         let destination = DatabricksDestination {
-            api: DatabricksClient::new(
+            link: DatabricksLink::Api(Box::new(DatabricksClient::new(
                 reqwest::Client::new(),
                 "example.cloud.databricks.com",
                 "w1",
                 ("id", Secret(String::new())),
-            ),
+            ))),
             catalog: "main".to_owned(),
             volume: "/Volumes/main/raw/stage".to_owned(),
             ddl: Arc::default(),

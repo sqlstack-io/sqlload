@@ -2,6 +2,7 @@
 
 use crate::adapters::bigquery::models::BigQueryLink;
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseLink};
+use crate::adapters::databricks::models::DatabricksLink;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_own_connection::own_connection;
 use crate::adapters::duckdb::models::DuckDbConnection;
@@ -39,6 +40,14 @@ pub fn table_destination(destination: &Destination) -> Result<Destination, Loade
             own.reconnects = false;
             Ok(Destination::Postgres(Box::new(own)))
         }
+        Destination::Databricks(databricks) => match &databricks.link {
+            DatabricksLink::Caller(session) => {
+                let mut own = (**databricks).clone();
+                own.link = DatabricksLink::Caller(Box::new(table_session(session)));
+                Ok(Destination::Databricks(Box::new(own)))
+            }
+            DatabricksLink::Api(_) => Ok(destination.clone()),
+        },
         Destination::ClickHouse(clickhouse) => match &clickhouse.link {
             ClickHouseLink::Caller(session) => {
                 Ok(Destination::ClickHouse(Box::new(ClickHouseDestination {

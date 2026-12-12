@@ -2,8 +2,8 @@
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::databricks::_helpers::session::link::statement_rows;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksSql};
-use crate::databricks_api::main::execute_statement::execute_statement;
 use crate::schema_plan::models::LiveColumn;
 use sqlload_auth::http::errors::ApiError;
 
@@ -15,7 +15,7 @@ pub(in crate::adapters) async fn describe_table(
     let Some(query) = DatabricksSql.render_describe_table(table, Some(&destination.catalog)) else {
         return Ok(None);
     };
-    let rows = execute_statement(&destination.api, &query).await?;
+    let rows = statement_rows(destination, &query).await?;
     let columns = DatabricksSql
         .describe_text_rows(&rows.rows)
         .map_err(ApiError::Protocol)?;

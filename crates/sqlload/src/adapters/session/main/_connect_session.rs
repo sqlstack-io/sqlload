@@ -57,14 +57,8 @@ fn session_stage(
             };
         }
         (Warehouse::Databricks, _) => {
-            let options: DatabricksSessionOptions = parsed(connection)?;
-            return match options.volume {
-                None => Ok(None),
-                Some(_) => Err(refused(
-                    connection,
-                    "volume: a caller's Databricks session has no staging volume",
-                )),
-            };
+            let _: DatabricksSessionOptions = parsed(connection)?;
+            return Ok(None);
         }
         _ => {
             let _: NoSessionOptions = parsed(connection)?;

@@ -8,10 +8,10 @@ use crate::parquet_parts::models::PartWriter;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DatabricksSql;
 
-/// An authenticated Databricks workspace and SQL warehouse, sharing one HTTP pool.
+/// A Databricks workspace and SQL warehouse, reached over SQLLoad's own API client or a caller's session.
 #[derive(Debug, Clone)]
 pub struct DatabricksDestination {
-    pub api: DatabricksClient,
+    pub link: DatabricksLink,
     pub catalog: String,
     /// The staging volume's path, `/Volumes/catalog/schema/volume`.
     pub volume: String,
@@ -19,6 +19,15 @@ pub struct DatabricksDestination {
     pub ddl: Arc<tokio::sync::Mutex<()>>,
     /// The URLs (each ending in `/`) of the Unity Catalog external locations it reads files through, listed once, at plan, when a table's files are in S3.
     pub external_locations: Arc<tokio::sync::OnceCell<Vec<String>>>,
+}
+
+/// How a destination reaches Databricks.
+#[derive(Debug, Clone)]
+pub enum DatabricksLink {
+    /// SQLLoad's own client, sharing one HTTP pool: statements over the Statement Execution API and volume files over the Files API.
+    Api(Box<DatabricksClient>),
+    /// A caller's session, which runs SQLLoad's statements and its volume files' `PUT`, `REMOVE` and `LIST`.
+    Caller(Box<crate::adapters::session::models::SessionDestination>),
 }
 
 /// One table's write session on Databricks: Parquet parts uploaded to the volume, then loaded by `COPY INTO`.

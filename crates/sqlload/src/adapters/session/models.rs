@@ -35,7 +35,7 @@ pub struct MotherDuckSessionOptions {
     pub load_method: Option<MotherDuckLoadMethod>,
 }
 
-/// The keys a caller's Databricks session takes: none yet, as it has no staging volume.
+/// The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatabricksSessionOptions {
@@ -109,6 +109,10 @@ pub enum Primitive {
     ExecuteBound,
     /// [`CallerSession::load_parquet`](crate::adapters::session::types::CallerSession::load_parquet).
     LoadParquet,
+    /// [`CallerSession::query_named`](crate::adapters::session::types::CallerSession::query_named).
+    NamedRows,
+    /// [`CallerSession::execute`](crate::adapters::session::types::CallerSession::execute) runs Databricks' `PUT '<file>' INTO '/Volumes/...' OVERWRITE` of a file on this machine and `REMOVE '/Volumes/...'`, as a Databricks connector does once it allows local staging (`staging_allowed_local_path` in the Python connector) for SQLLoad's temporary folder.
+    VolumeFiles,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
     BigQueryApi,
 }

@@ -1,8 +1,8 @@
 //! Run SQL statements in order.
 
+use crate::adapters::databricks::_helpers::session::link::statement_rows;
 use crate::adapters::databricks::constants::TRANSACTION_STATEMENTS;
 use crate::adapters::databricks::models::DatabricksDestination;
-use crate::databricks_api::main::execute_statement::execute_statement;
 use sqlload_auth::http::errors::ApiError;
 
 /// Run `statements` one after another, each committing on its own; a transaction statement is refused, since the Statement Execution API cannot hold one open across requests.
@@ -18,7 +18,7 @@ pub(in crate::adapters) async fn run_statements(
         )));
     }
     for statement in statements {
-        execute_statement(&destination.api, statement).await?;
+        statement_rows(destination, statement).await?;
     }
     Ok(())
 }

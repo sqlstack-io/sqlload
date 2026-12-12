@@ -61,9 +61,4 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
         route: "files target",
         reason: "a caller's session loads only into a warehouse; files targets write through SQLLoad's own connections",
     },
-    UnsupportedRoute {
-        warehouse: "databricks",
-        route: DATABRICKS_ROUTE,
-        reason: "a caller's session has no staging volume or external locations: SQLLoad reads the files itself and the caller loads its Parquet",
-    },
 ];

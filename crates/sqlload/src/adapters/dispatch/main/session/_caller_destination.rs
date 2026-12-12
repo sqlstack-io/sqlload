@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseLink};
+use crate::adapters::databricks::main::session::_connect_caller::connect_caller;
 
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination};
@@ -12,7 +13,7 @@ use crate::adapters::session::models::{Primitive, SessionDestination};
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
 
-/// The warehouse's own destination, reached through the caller's `session`, where the warehouse has one that runs through a caller; otherwise the session's own destination. A ClickHouse session must take rows as an `INSERT`'s input; a BigQuery session must load Parquet files and run BigQuery jobs; a DuckDB or MotherDuck session inserts each batch from a Parquet file on this machine, with no memory budget of SQLLoad's.
+/// The warehouse's own destination, reached through the caller's `session`, where the warehouse has one that runs through a caller; otherwise the session's own destination. A ClickHouse session must take rows as an `INSERT`'s input; a BigQuery session must load Parquet files and run BigQuery jobs; a Databricks session must name its staging volume, run its files' statements and name a result's columns; a DuckDB or MotherDuck session inserts each batch from a Parquet file on this machine, with no memory budget of SQLLoad's.
 pub(in crate::adapters) async fn caller_destination(
     session: SessionDestination,
 ) -> Result<Destination, LoaderError> {
@@ -38,6 +39,7 @@ pub(in crate::adapters) async fn caller_destination(
             connection: DuckDbConnection::Caller(Box::new(session)),
         })),
         Warehouse::BigQuery => bigquery_destination(session).await,
+        Warehouse::Databricks => Ok(Destination::Databricks(Box::new(connect_caller(session)?))),
         _ => Ok(Destination::Session(Box::new(session))),
     }
 }

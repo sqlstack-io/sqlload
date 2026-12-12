@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::adapters::contract::models::TableName;
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::models::Primitive;
+use crate::sql_api::models::SqlRows;
 
 /// One session on the caller's connection, SQLLoad's alone until its last handle drops: SQLLoad may set session parameters on it (Snowflake's `TIMEZONE`) and runs one table's load on it, holding that table's temporary tables and transactions; every call blocks, and SQLLoad makes them from a blocking thread.
 pub trait CallerSession: Send + Sync + std::fmt::Debug {
@@ -12,6 +13,14 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
 
     /// Run exactly this one query and return its rows, each value as text and `None` for NULL; a Snowflake session runs nothing else in between, as SQLLoad reads a `SHOW`'s rows with `RESULT_SCAN(LAST_QUERY_ID())` in its next query.
     fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError>;
+
+    /// Run exactly this one query and return its column names with its rows, each value as text and `None` for NULL; a Databricks session reads results such as `COPY INTO`'s and `SHOW EXTERNAL LOCATIONS`' by name. With a DB-API cursor: the names in `cursor.description`.
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
+        let _ = query;
+        Err(SessionError::new(
+            "this session cannot name a result's columns",
+        ))
+    }
 
     /// Run `statement` with `data` as its input: a Postgres `COPY ... FROM STDIN (FORMAT binary)`, or a ClickHouse `INSERT INTO ... FORMAT ArrowStream`.
     fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {

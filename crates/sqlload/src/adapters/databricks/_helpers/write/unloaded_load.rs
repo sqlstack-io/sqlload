@@ -2,13 +2,13 @@
 
 use crate::adapters::contract::models::{DirectLoaded, UnloadedBatch, UnloadedSource};
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::databricks::_helpers::session::link::statement_rows;
 use crate::adapters::databricks::_helpers::write::direct_load::inserted_rows;
 use crate::adapters::databricks::_helpers::write::unloaded_copy::{
     UnloadedGroup, unloaded_copy_statement,
 };
 use crate::adapters::databricks::constants::MAX_FILES_PER_COPY;
 use crate::adapters::databricks::models::{DatabricksSql, DatabricksWriter};
-use crate::databricks_api::main::execute_statement::execute_statement;
 use crate::loader::errors::LoaderError;
 
 impl DatabricksWriter {
@@ -50,7 +50,7 @@ impl DatabricksWriter {
                 ),
                 batch.loaded_at,
             );
-            let result = execute_statement(&self.destination.api, &statement).await?;
+            let result = statement_rows(&self.destination, &statement).await?;
             rows += inserted_rows(&result)?;
         }
         if rows != files.rows {

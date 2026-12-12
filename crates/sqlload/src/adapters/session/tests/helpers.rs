@@ -8,7 +8,8 @@ use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
-use crate::adapters::databricks::models::DatabricksDestination;
+use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
+use crate::adapters::dispatch::main::route::check_reach::check_reach;
 use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::main::session::_caller_destination::caller_destination;
 use crate::adapters::dispatch::main::write::open_table_writer::open_table_writer;
@@ -42,8 +43,9 @@ use crate::project::main::parse_project::parse_project;
 use crate::project::main::parse_python_project::parse_python_project;
 use crate::project::models::ProjectConfig;
 use crate::project::models::{LoadMethod, MotherDuckLoadMethod};
-use crate::routing::models::WriterAccepts;
+use crate::routing::models::{Store, WriterAccepts};
 use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
+use crate::sql_api::models::SqlRows;
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::models::{CredentialOrigin, GoogleCredentials, Signer};
 use sqlload_auth::http::main::install_tls_provider::install_tls_provider;
@@ -162,6 +164,18 @@ impl CallerSession for RecordingSession {
         Ok(answer.into_iter().chain(references).collect())
     }
 
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
+        record(&self.calls, query.to_owned())?;
+        let answer = NAMED_ANSWERS
+            .iter()
+            .find(|(asked, _, _)| query.starts_with(asked))
+            .map(|(_, column, value)| SqlRows {
+                columns: vec![(*column).to_owned()],
+                rows: vec![vec![Some((*value).to_owned())]],
+            });
+        Ok(answer.unwrap_or_default())
+    }
+
     fn copy_in(&self, statement: &str, data: &[u8]) -> Result<(), SessionError> {
         let signature = String::from_utf8_lossy(data.get(..6).unwrap_or_default()).into_owned();
         record(&self.calls, format!("{statement} <- {signature}"))
@@ -186,6 +200,12 @@ impl CallerSession for RecordingSession {
         )
     }
 }
+
+/// What a recording session answers a query by name with, by how the query starts: its one column and value.
+const NAMED_ANSWERS: [(&str, &str, &str); 2] = [
+    ("SHOW EXTERNAL LOCATIONS", "url", "s3://lake/raw/"),
+    ("COPY INTO", "num_inserted_rows", "2"),
+];
 
 /// Add `call` to `calls`.
 fn record(calls: &Calls, call: String) -> Result<(), SessionError> {
@@ -390,11 +410,11 @@ pub(crate) fn refused_commit(
 }
 
 /// Write one batch of two rows (`id`, `name`) through a writer on `warehouse`'s session, then load the batch: every call the session got, the writer's folder written `<folder>` (and on Windows the separator after it `/`), as plain or as a SQL literal writes it.
-pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String> {
+pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<String>, String> {
     let caller = Arc::new(RecordingCaller::default());
     let calls = caller.calls.clone();
     let connection = SessionConnection {
-        options: serde_json::Map::new(),
+        options: serde_json::from_str(options).map_err(|error| error.to_string())?,
         warehouse,
         motherduck: false,
         database: Some("analytics".to_owned()),
@@ -450,6 +470,10 @@ pub(crate) fn written_batch(warehouse: Warehouse) -> Result<Vec<String>, String>
                 open_table_writer(&destination, None).map_err(|error| error.to_string())?;
             writer
                 .write_batch(&target, batch)
+                .await
+                .map_err(|error| error.to_string())?;
+            writer
+                .finish_files(&target)
                 .await
                 .map_err(|error| error.to_string())?;
             writer
@@ -738,12 +762,12 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         Warehouse::Databricks => {
             install_tls_provider();
             let databricks = DatabricksDestination {
-                api: DatabricksClient::new(
+                link: DatabricksLink::Api(Box::new(DatabricksClient::new(
                     reqwest::Client::new(),
                     "example.cloud.databricks.com",
                     "w1",
                     ("id", Secret(String::new())),
-                ),
+                ))),
                 catalog: "main".to_owned(),
                 volume: "/Volumes/main/raw/stage".to_owned(),
                 ddl: Arc::default(),
@@ -917,6 +941,12 @@ async fn session_capability(
     let destination = caller_destination(destination)
         .await
         .map_err(|error| error.to_string())?;
+    check_reach(
+        &destination,
+        (None, &[Store::ObjectStore("s3://".to_owned())]),
+        None,
+    )
+    .await?;
     Ok(capability(&writer_accepts(&destination, stage.as_ref())))
 }
 

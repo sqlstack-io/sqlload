@@ -72,6 +72,8 @@ pub(crate) struct RefusedCommitTestCase {
 pub(crate) struct SessionRouteTestCase {
     pub(crate) description: &'static str,
     pub(crate) warehouse: Warehouse,
+    /// The connection's options, as JSON.
+    pub(crate) options: &'static str,
     /// How each call the session gets starts, in order (the writer's folder written `<folder>`).
     pub(crate) expected_calls: &'static [&'static str],
 }
