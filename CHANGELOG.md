@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.98.0](https://github.com/sqlstack-io/sqlload/compare/v0.97.0...v0.98.0) (2026-12-12)
+
+
+### Features
+
+* **session:** publish the options a caller's session takes for each warehouse ([#425](https://github.com/sqlstack-io/sqlload/issues/425)) ([8993841](https://github.com/sqlstack-io/sqlload/commit/89938418d39c03735554cd99f3d80e0d69f4afeb))
+
 ## [0.97.0](https://github.com/sqlstack-io/sqlload/compare/v0.96.0...v0.97.0) (2026-12-12)
 
 
