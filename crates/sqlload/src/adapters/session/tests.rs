@@ -2,6 +2,8 @@
 mod helpers;
 #[path = "tests/test_session_loads.rs"]
 mod session_loads;
+#[path = "tests/test_session_parity.rs"]
+mod session_parity;
 #[path = "tests/test_session_routes.rs"]
 mod session_routes;
 #[path = "tests/test_types.rs"]

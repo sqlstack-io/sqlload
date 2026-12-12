@@ -193,7 +193,7 @@ pub struct PostgresTls<'a> {
 }
 
 /// libpq's `sslmode`: whether to encrypt and what to check of the server's certificate.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum SslMode {
     /// Plain text only.

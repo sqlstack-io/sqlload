@@ -33,6 +33,7 @@ use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
 use crate::adapters::files::models::{OutputCheck, PartitionBy, TablePath};
+use crate::adapters::session::main::explained_route::explained_route;
 use crate::adapters::snowflake::models::StageRoute;
 use crate::batch_plan::main::file_groups::file_groups;
 use crate::batch_plan::main::ignored_batch::ignored_batch;
@@ -100,10 +101,9 @@ use crate::routing::main::plan_route::plan_route;
 use crate::routing::models::FileFormat;
 use crate::routing::models::FileSet;
 use crate::routing::models::ReaderOffer;
-use crate::routing::models::Route;
-use crate::routing::models::RouteOverrides;
 use crate::routing::models::Step;
 use crate::routing::models::Store;
+use crate::routing::models::{Route, RouteOverrides};
 use crate::row_batches::models::Unnest;
 use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_COLUMN};
 use crate::schema_plan::main::metadata_columns::metadata_columns;
@@ -1215,6 +1215,7 @@ pub(crate) async fn table_route(
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
+    .map(|route| explained_route(destination, spec.files.is_some() && in_place, route))
     .map_err(|error| error.to_string())
 }
 

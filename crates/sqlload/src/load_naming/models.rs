@@ -1,7 +1,7 @@
 use crate::column_types::models::Warehouse;
 
 /// How a load names the source's tables and columns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Naming {
     /// dlt's snake_case: `OrderID` loads as `order_id`, shortened past the destination's name limit.
@@ -12,7 +12,7 @@ pub enum Naming {
 }
 
 /// Whose names the columns a load adds beside the data take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Compat {
     /// `_sqlload_*` names.

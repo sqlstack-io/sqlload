@@ -14,7 +14,7 @@ use crate::ssh_tunnel::constants::SSH_PORT;
 use sqlload_auth::auth::models::Secret;
 
 /// The bastion a database connection is reached through: `ssh = { host, user, ... }` on the connection.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SshTunnel {
     pub host: String,

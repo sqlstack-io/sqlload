@@ -92,6 +92,7 @@ rsa.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 rustls.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

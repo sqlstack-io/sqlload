@@ -58,3 +58,13 @@ pub struct SessionWriter {
     /// Where the files SQLLoad writes for the session wait until they load; removed with the writer.
     pub folder: tempfile::TempDir,
 }
+
+/// A route SQLLoad's own connection to `warehouse` takes that a caller's session does not, named as the session parity test names it, with why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedRoute {
+    /// The connection kind, as [`SessionConnection::kind`] spells it.
+    pub warehouse: &'static str,
+    /// The route, such as `pulls_from s3://` or `load_method external_stage storage_integration`.
+    pub route: &'static str,
+    pub reason: &'static str,
+}

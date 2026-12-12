@@ -120,3 +120,32 @@ pub(crate) struct ReferenceCheckTestCase {
     pub(crate) expected_problem: Option<&'static str>,
     pub(crate) expected_warning: Option<&'static str>,
 }
+
+/// What a destination reads where the files lie, and how it takes rows: the parts of [`WriterAccepts`](crate::routing::models::WriterAccepts) that decide a route.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Capability {
+    pub(crate) pulls_from: Vec<crate::routing::models::Store>,
+    pub(crate) pull_formats: Vec<crate::routing::models::FileFormat>,
+    pub(crate) staging: Vec<crate::routing::models::Store>,
+    pub(crate) rows_into: bool,
+    pub(crate) reads_files_itself: Option<&'static str>,
+    pub(crate) copies_files_to: Option<crate::routing::models::Store>,
+    pub(crate) must_pull: Option<crate::routing::models::Store>,
+}
+
+/// One route of SQLLoad's own connection to a warehouse beside a caller's session given the same settings: how each takes it (the session's `Err` says why it cannot), and the reason `UNSUPPORTED_ROUTES` declares when the two may differ.
+#[derive(Debug)]
+pub(crate) struct SessionParityTestCase {
+    pub(crate) description: String,
+    pub(crate) own: Capability,
+    pub(crate) session: Result<Capability, String>,
+    pub(crate) expected_reason: Option<&'static str>,
+}
+
+/// A load planned through a caller's DuckDB session, and whether `plan` says why SQLLoad reads its files.
+pub(crate) struct SessionReasonTestCase {
+    pub(crate) description: &'static str,
+    /// The project, given the folder of the Parquet files and the DuckDB source file.
+    pub(crate) project: fn(&std::path::Path, &std::path::Path) -> String,
+    pub(crate) expected_reason: bool,
+}
