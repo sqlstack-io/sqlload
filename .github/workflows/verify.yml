@@ -121,6 +121,7 @@ jobs:
         with:
           shared-key: containers
       - run: make clean-partial-duckdb-sources
+      - uses: ./.github/actions/docker-hub-mirror
       # GHCR rate-limits pulls by runner address even when signed in, so the SSH bastion's image is kept in the
       # Actions cache, keyed by its digest. The tests name it by digest, which Docker's classic image store drops
       # on `docker load`; the containerd image store keeps it, so the job switches Docker to that store first.
@@ -341,6 +342,7 @@ jobs:
         with:
           shared-key: e2e
       - run: make clean-partial-duckdb-sources
+      - uses: ./.github/actions/docker-hub-mirror
       - run: docker pull postgres:17
       - uses: astral-sh/setup-uv@v6
         with:

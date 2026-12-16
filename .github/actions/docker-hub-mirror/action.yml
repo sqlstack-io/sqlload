@@ -1,0 +1,21 @@
+name: Pull Docker Hub images through a mirror
+description: >-
+  Point the runner's Docker daemon at mirror.gcr.io for docker.io pulls, so jobs don't depend on
+  Docker Hub's anonymous limits for the hosted runners' shared addresses. Each pull falls back to
+  docker.io when the mirror lacks the image. Run it on Linux before the job's first pull.
+runs:
+  using: composite
+  steps:
+    - name: Mirror docker.io for the Docker daemon
+      shell: bash
+      run: |
+        set -euo pipefail
+        config=/etc/docker/daemon.json
+        current="$(sudo cat "${config}" 2>/dev/null || echo '{}')"
+        jq --arg mirror "${DOCKER_HUB_MIRROR}" '.["registry-mirrors"] = [$mirror]' <<<"${current}" \
+          | sudo tee "${config}" > /dev/null
+        sudo systemctl restart docker
+        timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+        docker info --format '{{json .RegistryConfig.Mirrors}}' | grep -F "${DOCKER_HUB_MIRROR}"
+      env:
+        DOCKER_HUB_MIRROR: https://mirror.gcr.io
