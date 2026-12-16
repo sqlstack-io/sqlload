@@ -520,3 +520,24 @@ pub(crate) fn unloaded_requests_for(
     );
     Ok((requests.len(), requests[0].contains("IF (loaded = ")))
 }
+
+/// An S3 store in bucket `lake` with `region`, `endpoint` and the connection's own key `key_id`.
+pub(crate) fn lake_store(
+    region: Option<&str>,
+    endpoint: Option<&str>,
+    key_id: Option<&str>,
+) -> crate::store_paths::models::StoreKind {
+    crate::store_paths::models::StoreKind::S3 {
+        bucket: "lake".to_owned(),
+        region: region.map(str::to_owned),
+        endpoint: endpoint.map(str::to_owned),
+        profile: None,
+        keys: key_id.map(|key_id| {
+            Box::new(crate::stage_api::models::AwsCredentials {
+                key_id: key_id.to_owned(),
+                secret: sqlload_auth::auth::models::Secret("s".to_owned()),
+                session_token: None,
+            })
+        }),
+    }
+}

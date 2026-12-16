@@ -1,6 +1,6 @@
 //! What a caller's session cannot do that SQLLoad's own connection to the same warehouse can.
 
-use crate::adapters::session::models::UnsupportedRoute;
+use crate::adapters::session::models::{Primitive, SessionCalls, UnsupportedRoute};
 
 /// The route a session on BigQuery takes for every table, as `UNSUPPORTED_ROUTES` names it.
 pub const DEFAULT_ROUTE: &str = "default";
@@ -27,5 +27,47 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
         warehouse: "filesystem",
         route: "files target",
         reason: "a caller's session loads only into a warehouse; files targets write through SQLLoad's own connections",
+    },
+];
+
+/// The route a ClickHouse or DuckDB session takes when its destination reads a files source's files from S3 itself.
+pub const IN_PLACE_ROUTE: &str = "files read in place";
+
+/// The calls a caller's session on each warehouse needs, by connection kind; the session test fails when a warehouse asks for a call not listed here, or a listed one stops mattering.
+pub const SESSION_CALLS: &[SessionCalls] = &[
+    SessionCalls {
+        warehouse: "duckdb",
+        required: &[],
+        optional: &[(Primitive::ExecuteBound, IN_PLACE_ROUTE)],
+    },
+    SessionCalls {
+        warehouse: "motherduck",
+        required: &[],
+        optional: &[(Primitive::ExecuteBound, IN_PLACE_ROUTE)],
+    },
+    SessionCalls {
+        warehouse: "snowflake",
+        required: &[Primitive::NamedRows],
+        optional: &[],
+    },
+    SessionCalls {
+        warehouse: "databricks",
+        required: &[Primitive::NamedRows, Primitive::VolumeFiles],
+        optional: &[],
+    },
+    SessionCalls {
+        warehouse: "bigquery",
+        required: &[Primitive::LoadParquet, Primitive::BigQueryApi],
+        optional: &[],
+    },
+    SessionCalls {
+        warehouse: "clickhouse",
+        required: &[Primitive::CopyIn],
+        optional: &[(Primitive::WriteRows, IN_PLACE_ROUTE)],
+    },
+    SessionCalls {
+        warehouse: "postgres",
+        required: &[Primitive::CopyIn],
+        optional: &[],
     },
 ];

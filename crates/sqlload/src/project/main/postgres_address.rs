@@ -1,7 +1,8 @@
 //! Where and how a Postgres connection connects.
 
-use crate::postgres_source::models::{PostgresAddress, PostgresTls};
+use crate::postgres_source::models::PostgresAddress;
 use crate::project::models::{ConnectionConfig, ProjectConfig};
+use sqlload_auth::postgres_tls::models::PostgresTls;
 
 /// Postgres connection `name`'s address and TLS settings, or why it has none.
 pub fn postgres_address<'a>(

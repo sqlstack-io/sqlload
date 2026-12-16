@@ -46,6 +46,16 @@ pub(crate) struct ConnectionVariablesTestCase {
     pub(crate) expected_variables: &'static [&'static str],
 }
 
+/// A Snowflake connection's `load_method` and the bucket connection its stage takes keys from.
+pub(crate) struct SnowflakeStageTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) text: String,
+    /// The stage URL in the named connection's bucket (`Some(None)` when it names none); `None` when the project is refused.
+    pub(crate) expected_location: Option<Option<crate::store_paths::models::Location>>,
+    /// Text the error message must contain; empty when there is none.
+    pub(crate) expected_error: &'static str,
+}
+
 /// A MotherDuck connection's `load_method` and where it stages.
 pub(crate) struct MotherDuckStageTestCase {
     pub(crate) description: &'static str,

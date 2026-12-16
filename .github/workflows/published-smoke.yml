@@ -99,7 +99,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            .github/actions
+      - uses: ./.github/actions/docker-hub-mirror
+        if: runner.os == 'Linux'
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

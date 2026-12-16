@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sqlload_auth::auth::models::Secret;
+use sqlload_auth::databricks_token::models::DatabricksOauth;
 
 /// What the Databricks REST APIs need: the shared HTTP pool, the workspace, the SQL warehouse, and OAuth credentials with the token they last gave.
 #[derive(Debug, Clone)]
@@ -9,8 +10,7 @@ pub struct DatabricksClient {
     /// The workspace URL, with its scheme and no trailing `/`.
     pub(crate) host: String,
     pub(crate) warehouse_id: String,
-    pub(crate) client_id: String,
-    pub(crate) client_secret: Secret,
+    pub(crate) oauth: DatabricksOauth,
     /// The current access token and when it expires, in milliseconds since the epoch.
     pub(crate) token: Arc<tokio::sync::Mutex<Option<(Secret, i64)>>>,
 }
@@ -32,8 +32,10 @@ impl DatabricksClient {
             http,
             host,
             warehouse_id: warehouse_id.to_owned(),
-            client_id: client_id.to_owned(),
-            client_secret,
+            oauth: DatabricksOauth {
+                client_id: client_id.to_owned(),
+                client_secret,
+            },
             token: Arc::default(),
         }
     }

@@ -12,9 +12,11 @@ use crate::adapters::session::main::_query_rows::query_rows;
 use crate::adapters::session::models::{Primitive, SessionDestination};
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
+use crate::project::models::ProjectConfig;
 
 /// The warehouse's own destination, reached through the caller's `session`. A ClickHouse session must take rows as an `INSERT`'s input, and a Postgres one a `COPY FROM STDIN`'s; a BigQuery session must load Parquet files and run BigQuery jobs; a Databricks session must name its staging volume, run its files' statements and name a result's columns; a DuckDB or MotherDuck session inserts each batch from a Parquet file on this machine, with no memory budget of SQLLoad's.
 pub(in crate::adapters) async fn caller_destination(
+    project: &ProjectConfig,
     session: SessionDestination,
     schema: &str,
 ) -> Result<Destination, LoaderError> {
@@ -31,7 +33,7 @@ pub(in crate::adapters) async fn caller_destination(
         Warehouse::DuckDb => Ok(Destination::DuckDb(connect_duckdb_caller(session)?)),
         Warehouse::BigQuery => bigquery_destination(session).await,
         Warehouse::Snowflake => Ok(Destination::Snowflake(Box::new(connect_snowflake_caller(
-            session, schema,
+            project, session, schema,
         )?))),
         Warehouse::Databricks => Ok(Destination::Databricks(Box::new(connect_caller(session)?))),
         Warehouse::Postgres => match session.connection.caller.supports(Primitive::CopyIn) {

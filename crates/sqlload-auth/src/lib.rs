@@ -4,6 +4,8 @@
 
 pub mod auth;
 pub mod clock;
+pub mod databricks_token;
 pub mod google_identity;
 pub mod http;
+pub mod postgres_tls;
 pub mod snowflake_session;

@@ -70,11 +70,26 @@ auth.redirect_uri = "http://127.0.0.1:8765/"
 | `storage_integration` | SQLLoad creates `_SQLLOAD_STAGE` in each loader schema with this integration, at `apply`. |
 | `name` | Or an existing stage on `url`, as `DATABASE.SCHEMA.STAGE`. Give exactly one of `storage_integration` and `name`. |
 | `region` | The bucket's region, for SQLLoad's own writes. |
+| `connection` | An [`s3`](/docs/configuration/#s3) connection to the stage's bucket, for its region, profile and keys. Without it, keys come from the environment, the shared credentials file or the AWS credential chain. |
 | `keep_staged_files` | Keep staged files after their batch commits, and leave this stage out of the cleanup. Default `false`. |
 
-SQLLoad writes the Parquet it stages with your AWS credentials, found as for an
-[`s3` connection](/docs/configuration/#s3). Staged files are deleted once their batch commits; the
-next load removes what failed runs left, after a day.
+SQLLoad checks the stage, writes the Parquet it stages and cleans up with those credentials. The
+stage's own `region` and `endpoint` win over the connection's. Files of a files source load in place only from the
+stage's bucket at the same `endpoint`, so give the stage's connection and the source's the same one. Staged files are deleted once their
+batch commits; the next load removes what failed runs left, after a day.
+
+```toml
+[connections.lake]
+kind = "s3"
+bucket = "example-bucket"
+region = "eu-west-1"
+access_key_id = "${ENV:LAKE_KEY_ID}"
+secret_access_key = "${ENV:LAKE_SECRET}"
+
+[connections.wh]
+# ...
+load_method = { type = "external_stage", url = "s3://example-bucket/sqlload/", storage_integration = "LAKE_INT", connection = "lake" }
+```
 
 ## Files into Snowflake
 

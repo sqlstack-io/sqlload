@@ -1,7 +1,5 @@
-use serde_json::{Value, json};
 use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::auth::models::Secret;
-use sqlload_auth::http::errors::ApiError;
 use std::collections::BTreeMap;
 
 /// Temporary or static AWS credentials.

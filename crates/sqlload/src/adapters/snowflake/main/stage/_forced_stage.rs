@@ -6,10 +6,11 @@ use crate::project::models::LoadMethod;
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 
-/// The route a Snowflake connection's `load_method` sets.
+/// The route a Snowflake connection's `load_method` sets; an external stage is checked, written and cleaned up in `connected`, the stage URL in the bucket of the `s3` connection it names, when it names one.
 pub(in crate::adapters) fn forced_stage(
     stage: &LoadMethod,
     home: TableName,
+    connected: Option<Location>,
 ) -> Result<ForcedStage, String> {
     let (url, integration, name, store) = match stage {
         LoadMethod::InternalUserStage {} => return Ok(ForcedStage::User),
@@ -28,8 +29,18 @@ pub(in crate::adapters) fn forced_stage(
             ..
         } => (url, storage_integration, name, (region, endpoint)),
     };
-    let location = resolve_location(None, url).map_err(|error| error.to_string())?;
-    let StoreKind::S3 { bucket, .. } = location.store else {
+    let location = match connected {
+        Some(location) => location,
+        None => resolve_location(None, url).map_err(|error| error.to_string())?,
+    };
+    let StoreKind::S3 {
+        bucket,
+        region,
+        endpoint,
+        profile,
+        keys,
+    } = location.store
+    else {
         return Err(format!("load_method url {url:?} must be an s3:// URL"));
     };
     let object = match (integration, name) {
@@ -50,10 +61,10 @@ pub(in crate::adapters) fn forced_stage(
         location: Location {
             store: StoreKind::S3 {
                 bucket,
-                region: store.0.clone(),
-                endpoint: store.1.clone(),
-                profile: None,
-                keys: None,
+                region: store.0.clone().or(region),
+                endpoint: store.1.clone().or(endpoint),
+                profile,
+                keys,
             },
             prefix: location.prefix,
         },

@@ -111,6 +111,9 @@ pub enum LoadMethod {
         /// A custom S3 endpoint for SQLLoad's own writes (tests); Snowflake always reads the bucket itself.
         #[serde(default)]
         endpoint: Option<String>,
+        /// An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad checks, writes and cleans up the stage with (`region` and `endpoint` above win). Without it, keys come from the environment, the shared credentials file or the AWS credential chain.
+        #[serde(default)]
+        connection: Option<String>,
         /// Keep staged files after their batch commits, and leave this stage out of the cleanup of old ones.
         #[serde(default)]
         keep_staged_files: bool,
@@ -226,7 +229,7 @@ pub enum ConnectionConfig {
         database: String,
         /// Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default.
         #[serde(default)]
-        sslmode: crate::postgres_source::models::SslMode,
+        sslmode: sqlload_auth::postgres_tls::models::SslMode,
         /// CA certificates (PEM) to trust instead of the built-in public roots.
         #[serde(default)]
         sslrootcert: Option<PathBuf>,

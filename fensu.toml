@@ -335,7 +335,7 @@ reason = "get_credential is object_store's CredentialProvider trait method."
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSS120"
-path = "crates/sqlload/src/postgres_source/_helpers/tls.rs"
+path = "crates/sqlload-auth/src/postgres_tls/_helpers/verifiers.rs"
 symbols = ["Unchecked::verify_server_cert", "AnyHost::verify_server_cert"]
 reason = "rustls's ServerCertVerifier trait fixes this method's parameters."
 
@@ -382,6 +382,11 @@ path = "crates/sqlload/src/adapters/session/main/session_options_schema.rs"
 reason = "Part of sqlload's public library interface: callers such as SQLBuild read which of a warehouse connection's keys a caller's session takes, and for which loads; its importers are other projects."
 
 [[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/adapters/session/main/session_calls.rs"
+reason = "Part of sqlload's public library interface: callers such as SQLBuild check the calls their sessions implement against it; its importers are other projects."
+
+[[targets.rust.rule_exceptions]]
 rule = "FPRST104"
 path = "crates/sqlload/src/adapters/session/tests/helpers.rs"
 symbols = ["parity_cases", "every_warehouse", "warehouse_routes", "every_load_method", "every_motherduck_load_method", "forced_route"]
@@ -391,3 +396,8 @@ reason = "The session parity guard lists every Warehouse, LoadMethod and MotherD
 rule = "FPRST408"
 path = "crates/sqlload/src/adapters/session/tests/test_session_parity.rs"
 reason = "Its cases are generated from every warehouse and every route variant, so a new route gets a case without anyone writing one; an inline array would go stale exactly when the guard matters."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRST408"
+path = "crates/sqlload/src/adapters/session/tests/test_session_calls.rs"
+reason = "Its cases are generated from every SESSION_CALLS entry and each of its calls, so a new warehouse or call gets a case without anyone writing one; an inline array would go stale exactly when the guard matters."
