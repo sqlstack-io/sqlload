@@ -1,5 +1,5 @@
 /// Signature algorithm OIDs (DER contents) whose certificates bind with SHA-256: sha256WithRSAEncryption, sha1WithRSAEncryption, md5WithRSAEncryption, ecdsa-with-SHA256, ecdsa-with-SHA1.
-pub const SHA256_SIGNATURES: &[&[u8]] = &[
+pub(crate) const SHA256_SIGNATURES: &[&[u8]] = &[
     &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b],
     &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05],
     &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x04],
@@ -8,19 +8,19 @@ pub const SHA256_SIGNATURES: &[&[u8]] = &[
 ];
 
 /// sha384WithRSAEncryption and ecdsa-with-SHA384.
-pub const SHA384_SIGNATURES: &[&[u8]] = &[
+pub(crate) const SHA384_SIGNATURES: &[&[u8]] = &[
     &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c],
     &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03],
 ];
 
 /// sha512WithRSAEncryption and ecdsa-with-SHA512.
-pub const SHA512_SIGNATURES: &[&[u8]] = &[
+pub(crate) const SHA512_SIGNATURES: &[&[u8]] = &[
     &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d],
     &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x04],
 ];
 
 /// A DER length byte with this bit set counts the length bytes that follow.
-pub const DER_LONG_FORM: u8 = 0x80;
+pub(crate) const DER_LONG_FORM: u8 = 0x80;
 
 /// The most length bytes a DER element in a certificate takes here (lengths below 4 GiB).
-pub const DER_LENGTH_BYTES: usize = 4;
+pub(crate) const DER_LENGTH_BYTES: usize = 4;

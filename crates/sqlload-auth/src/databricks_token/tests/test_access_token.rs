@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::extract::State;
@@ -17,12 +17,15 @@ use crate::http::models::ConnectionCounter;
 /// `id:secret` in HTTP basic auth.
 const BASIC: &str = "Basic aWQ6c2VjcmV0";
 
-/// Hands out `token-1`, `token-2`, ... to the right client, each for an hour.
-async fn token(
-    State(issued): State<Arc<AtomicUsize>>,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
+/// The fake's tokens issued so far, and the lifetime in seconds it gives the next one.
+#[derive(Default)]
+struct Issuer {
+    issued: AtomicUsize,
+    lifetime: AtomicI64,
+}
+
+/// Hands out `token-1`, `token-2`, ... to the right client, each for the issuer's lifetime.
+async fn token(State(issuer): State<Arc<Issuer>>, headers: HeaderMap, body: String) -> Response {
     let authorized = headers
         .get("authorization")
         .and_then(|value| value.to_str().ok())
@@ -33,10 +36,10 @@ async fn token(
     {
         return (StatusCode::UNAUTHORIZED, "invalid_client").into_response();
     }
-    let number = issued.fetch_add(1, Ordering::SeqCst) + 1;
+    let number = issuer.issued.fetch_add(1, Ordering::SeqCst) + 1;
     (
         [("content-type", "application/json")],
-        json!({"access_token": format!("token-{number}"), "expires_in": 3600}).to_string(),
+        json!({"access_token": format!("token-{number}"), "expires_in": issuer.lifetime.load(Ordering::SeqCst)}).to_string(),
     )
         .into_response()
 }
@@ -49,7 +52,10 @@ fn given_oauth_credentials_when_asking_for_tokens_then_one_is_kept_until_the_ser
         .build()
         .map_err(|error| error.to_string())?
         .block_on(async {
-            let issued = Arc::new(AtomicUsize::new(0));
+            let issuer = Arc::new(Issuer {
+                lifetime: AtomicI64::new(3600),
+                ..Issuer::default()
+            });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                 .await
                 .map_err(|error| error.to_string())?;
@@ -59,7 +65,7 @@ fn given_oauth_credentials_when_asking_for_tokens_then_one_is_kept_until_the_ser
             );
             let router = Router::new()
                 .route("/oidc/v1/token", post(token))
-                .with_state(issued.clone());
+                .with_state(issuer.clone());
             tokio::spawn(async move { axum::serve(listener, router).await });
             let http = build_http_client(&ConnectionCounter::default())
                 .map_err(|error| error.to_string())?;
@@ -94,9 +100,20 @@ fn given_oauth_credentials_when_asking_for_tokens_then_one_is_kept_until_the_ser
                 "a refusal of the kept token fetches a new one"
             );
             assert_eq!(
-                issued.load(Ordering::SeqCst),
+                issuer.issued.load(Ordering::SeqCst),
                 2,
                 "only two tokens were fetched"
+            );
+            issuer.lifetime.store(60, Ordering::SeqCst);
+            assert_eq!(
+                ask(Some(Secret("token-2".to_owned()))).await?,
+                "token-3",
+                "a refused token is replaced, this time by one that expires within the refresh margin"
+            );
+            assert_eq!(
+                ask(None).await?,
+                "token-4",
+                "a token within two minutes of its expiry is not kept"
             );
             let wrong = DatabricksOauth {
                 client_id: "id".to_owned(),
