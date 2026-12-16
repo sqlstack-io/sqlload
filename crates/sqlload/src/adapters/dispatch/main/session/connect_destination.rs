@@ -19,6 +19,7 @@ pub async fn connect_destination(
     match project.connections.get(&target.connection) {
         Some(ConnectionConfig::Session(session)) => {
             caller_destination(
+                project,
                 connect_session(session, target.database.as_deref()).await?,
                 target.loader_schema.as_deref().unwrap_or_default(),
             )

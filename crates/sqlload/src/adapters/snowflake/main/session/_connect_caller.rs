@@ -9,10 +9,12 @@ use crate::adapters::snowflake::models::{
     ForcedStage, SnowflakeCallerOptions, SnowflakeDestination, SnowflakeLink,
 };
 use crate::loader::errors::LoaderError;
-use crate::project::models::LoadMethod;
+use crate::project::main::snowflake_stage_location::snowflake_stage_location;
+use crate::project::models::{LoadMethod, ProjectConfig};
 
 /// The destination through the caller's `session`, loading into the session's database by the route its `load_method` sets, the user stage when it sets none, with `schema` the target's loader schema, where a managed external stage lives. Refused without a database, without named results, or with `streaming`, which needs SQLLoad's own credentials.
 pub(in crate::adapters) fn connect_caller(
+    project: &ProjectConfig,
     session: SessionDestination,
     schema: &str,
 ) -> Result<SnowflakeDestination, LoaderError> {
@@ -42,7 +44,9 @@ pub(in crate::adapters) fn connect_caller(
     let method = options
         .load_method
         .map_or(LoadMethod::InternalUserStage {}, |method| *method);
-    let stage = forced_stage(&method, home).map_err(|reason| refused(&reason))?;
+    let connected = snowflake_stage_location(project, "the session's load_method", &method)
+        .map_err(|reason| refused(&reason))?;
+    let stage = forced_stage(&method, home, connected).map_err(|reason| refused(&reason))?;
     (stage != ForcedStage::Streaming)
         .then_some(())
         .ok_or_else(|| {

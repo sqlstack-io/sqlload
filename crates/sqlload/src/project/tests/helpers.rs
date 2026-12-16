@@ -135,6 +135,13 @@ pub(crate) fn parse_with_python(
 pub(crate) const LAKE: &str =
     "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-1\"\n";
 
+/// A project loading into Snowflake connection `wh` with `load_method`, and the connections in `more`.
+pub(crate) fn sf_stage(load_method: &str, more: &str) -> String {
+    format!(
+        "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"D\"\nload_method = {load_method}\n{more}[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
+    )
+}
+
 /// A project loading into MotherDuck connection `md` with `load_method`, and the connections in `more`.
 pub(crate) fn md_stage(load_method: &str, more: &str) -> String {
     format!(

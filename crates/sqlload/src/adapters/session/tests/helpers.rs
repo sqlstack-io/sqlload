@@ -463,7 +463,7 @@ pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<S
             let session = connect_session(&connection, None)
                 .await
                 .map_err(|error| error.to_string())?;
-            let destination = caller_destination(session, "raw")
+            let destination = caller_destination(&no_project()?, session, "raw")
                 .await
                 .map_err(|error| error.to_string())?;
             let mut writer = open_table_writer(&destination, forced_route(&destination))
@@ -525,6 +525,12 @@ fn on_load_stack<T: Send>(body: impl FnOnce() -> Result<T, String> + Send) -> Re
 /// `texts` as owned strings, as expected values compare with results.
 pub(crate) fn owned(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|text| (*text).to_owned()).collect()
+}
+
+/// A project with no connections, for a session whose options name none.
+fn no_project() -> Result<ProjectConfig, String> {
+    crate::project::main::parse_project::parse_project("", &|_| None)
+        .map_err(|error| error.to_string())
 }
 
 /// Why `project`'s TOML, with a recording caller's connection attached as `caller`, does not parse; `None` when it does.
@@ -719,7 +725,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                     schema: String::new(),
                     table: String::new(),
                 };
-                let own = match forced_stage(&method, home)? {
+                let own = match forced_stage(&method, home, None)? {
                     ForcedStage::User => StageRoute::User,
                     ForcedStage::Table => StageRoute::TargetTable,
                     ForcedStage::Streaming => StageRoute::Streaming,
@@ -941,7 +947,7 @@ async fn session_capability(
     let destination = connect_session(&connection, None)
         .await
         .map_err(|error| error.to_string())?;
-    let destination = caller_destination(destination, "")
+    let destination = caller_destination(&no_project()?, destination, "")
         .await
         .map_err(|error| error.to_string())?;
     let stage = forced_route(&destination);
