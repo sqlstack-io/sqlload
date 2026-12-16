@@ -347,3 +347,53 @@ fn given_files_through_a_callers_duckdb_session_when_planning_then_duckdb_reads_
         );
     }
 }
+
+#[test]
+fn given_a_callers_session_whose_load_method_names_an_s3_connection_when_connecting_then_its_stage_takes_that_connections_keys()
+-> Result<(), String> {
+    let project = crate::project::main::parse_project::parse_project(
+        "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+        &|_| None,
+    )
+    .map_err(|error| error.to_string())?;
+    let options = serde_json::json!({ "load_method": {
+        "type": "external_stage", "url": "s3://lake/stage/", "name": "D.RAW.LAKE", "connection": "lake"
+    } });
+    let session = crate::adapters::session::models::SessionDestination {
+        connection: crate::adapters::session::models::SessionConnection {
+            warehouse: crate::column_types::models::Warehouse::Snowflake,
+            motherduck: false,
+            database: Some("D".to_owned()),
+            caller: std::sync::Arc::new(
+                crate::adapters::session::tests::test_types::RecordingCaller::default(),
+            ),
+            options: options.as_object().cloned().unwrap_or_default(),
+        },
+        database: Some("D".to_owned()),
+        session: std::sync::Arc::default(),
+        ddl: std::sync::Arc::default(),
+    };
+    let destination = crate::adapters::snowflake::main::session::_connect_caller::connect_caller(
+        &project, session, "RAW",
+    )
+    .map_err(|error| error.to_string())?;
+    let crate::adapters::snowflake::models::ForcedStage::External(stage) = destination.stage else {
+        return Err("not an external stage".to_owned());
+    };
+    assert_eq!(
+        stage.location.store,
+        crate::store_paths::models::StoreKind::S3 {
+            bucket: "lake".to_owned(),
+            region: Some("eu-west-2".to_owned()),
+            endpoint: None,
+            profile: None,
+            keys: Some(Box::new(crate::stage_api::models::AwsCredentials {
+                key_id: "AKIALAKE".to_owned(),
+                secret: sqlload_auth::auth::models::Secret("s".to_owned()),
+                session_token: None,
+            })),
+        },
+        "the session's stage is checked, written and cleaned up with the named connection's keys"
+    );
+    Ok(())
+}

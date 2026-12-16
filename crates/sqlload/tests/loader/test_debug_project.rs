@@ -71,6 +71,18 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
             ],
             expected_ok: true,
         },
+        DebugProjectTestCase {
+            description: "an s3 connection a Snowflake external stage takes its keys from is in use",
+            extra: |_, _| {
+                "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\n\n[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\nload_method = { type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\", connection = \"lake\" }\n".to_owned()
+            },
+            connect: false,
+            expected_lines: &[
+                "ok    config  4 connections, 1 targets, 1 sources",
+                "warn  connection wh  not used by any target or source",
+            ],
+            expected_ok: true,
+        },
     ];
     run_async(|| async move {
         let postgres = start_postgres().await?;

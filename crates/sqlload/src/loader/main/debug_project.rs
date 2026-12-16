@@ -6,7 +6,7 @@ use crate::file_store::main::gcs_key_source::gcs_key_source;
 use crate::file_store::main::s3_key_source::s3_key_source;
 use crate::http_source::main::http_credential_source::http_credential_source;
 use crate::loader::main::_check_source::check_source;
-use crate::project::models::{ConnectionConfig, ProjectConfig};
+use crate::project::models::{ConnectionConfig, LoadMethod, ProjectConfig};
 use crate::store_paths::main::connection_store::connection_store;
 use crate::store_paths::models::StoreKind;
 use sqlload_auth::auth::models::Secret;
@@ -25,6 +25,24 @@ pub async fn debug_project(project: &ProjectConfig, connect: bool) -> (Vec<Strin
         .values()
         .map(|target| &target.connection)
         .chain(project.sources.values().map(|source| &source.connection))
+        .chain(
+            project
+                .connections
+                .values()
+                .filter_map(|connection| match connection {
+                    ConnectionConfig::Snowflake {
+                        load_method: Some(load_method),
+                        ..
+                    } => match load_method.as_ref() {
+                        LoadMethod::ExternalStage {
+                            connection: Some(name),
+                            ..
+                        } => Some(name),
+                        _ => None,
+                    },
+                    _ => None,
+                }),
+        )
         .collect();
     lines.extend(
         project

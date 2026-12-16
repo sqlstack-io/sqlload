@@ -74,7 +74,8 @@ auth.redirect_uri = "http://127.0.0.1:8765/"
 | `keep_staged_files` | Keep staged files after their batch commits, and leave this stage out of the cleanup. Default `false`. |
 
 SQLLoad checks the stage, writes the Parquet it stages and cleans up with those credentials. The
-stage's own `region` and `endpoint` win over the connection's. Staged files are deleted once their
+stage's own `region` and `endpoint` win over the connection's. Files of a files source load in place only from the
+stage's bucket at the same `endpoint`, so give the stage's connection and the source's the same one. Staged files are deleted once their
 batch commits; the next load removes what failed runs left, after a day.
 
 ```toml

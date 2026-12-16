@@ -19,6 +19,9 @@ pub fn snowflake_stage_location(
     else {
         return Ok(None);
     };
+    if !url.starts_with("s3://") {
+        return Err(format!("{place} url {url:?} must be an s3:// URL"));
+    }
     let Some(store @ StoreKind::S3 { .. }) =
         project.connections.get(bucket).and_then(connection_store)
     else {

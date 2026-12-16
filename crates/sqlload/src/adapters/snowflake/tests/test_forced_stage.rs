@@ -62,6 +62,24 @@ fn given_an_external_stage_in_a_named_connections_bucket_when_choosing_the_route
             ),
         },
         ForcedStageTestCase {
+            description: "load_method's own endpoint wins over the connection's",
+            method: LoadMethod::ExternalStage {
+                url: "s3://lake/stage/".to_owned(),
+                storage_integration: None,
+                name: Some("D.RAW.LAKE".to_owned()),
+                region: None,
+                endpoint: Some("http://own:9000".to_owned()),
+                connection: Some("lake".to_owned()),
+                keep_staged_files: false,
+            },
+            connected: Some(connected(lake(
+                None,
+                Some("http://lake:9000"),
+                Some("AKIALAKE"),
+            ))),
+            expected_store: lake(None, Some("http://own:9000"), Some("AKIALAKE")),
+        },
+        ForcedStageTestCase {
             description: "load_method's own region wins over the connection's",
             method: method(Some("us-east-1")),
             connected: Some(connected(lake(Some("eu-west-2"), None, Some("AKIALAKE")))),

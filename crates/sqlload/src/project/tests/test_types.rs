@@ -46,7 +46,7 @@ pub(crate) struct ConnectionVariablesTestCase {
     pub(crate) expected_variables: &'static [&'static str],
 }
 
-/// A MotherDuck connection's `load_method` and where it stages.
+/// A Snowflake connection's `load_method` and the bucket connection its stage takes keys from.
 pub(crate) struct SnowflakeStageTestCase {
     pub(crate) description: &'static str,
     pub(crate) text: String,
@@ -56,6 +56,7 @@ pub(crate) struct SnowflakeStageTestCase {
     pub(crate) expected_error: &'static str,
 }
 
+/// A MotherDuck connection's `load_method` and where it stages.
 pub(crate) struct MotherDuckStageTestCase {
     pub(crate) description: &'static str,
     pub(crate) text: String,
