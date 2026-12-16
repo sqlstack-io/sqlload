@@ -690,9 +690,14 @@ fn every_warehouse() -> Vec<Warehouse> {
 
 /// `kind` of a connection to `warehouse`, as `SessionConnection::kind` spells it.
 fn warehouse_kind(warehouse: Warehouse) -> &'static str {
+    connection_kind(warehouse, false)
+}
+
+/// `kind` of a connection to `warehouse`, MotherDuck's when `motherduck`, as `SessionConnection::kind` spells it.
+fn connection_kind(warehouse: Warehouse, motherduck: bool) -> &'static str {
     SessionConnection {
         warehouse,
-        motherduck: false,
+        motherduck,
         database: None,
         caller: Arc::new(RecordingCaller::default()),
         options: serde_json::Map::new(),
@@ -1116,20 +1121,19 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
 
 /// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether nothing refuses its destination reading files in place; `Err` with SQLLoad's refusal when it cannot load.
 pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<bool, String> {
-    let (warehouse, motherduck) = match kind {
-        "duckdb" => (Warehouse::DuckDb, false),
-        "motherduck" => (Warehouse::DuckDb, true),
-        "snowflake" => (Warehouse::Snowflake, false),
-        "databricks" => (Warehouse::Databricks, false),
-        "bigquery" => (Warehouse::BigQuery, false),
-        "clickhouse" => (Warehouse::ClickHouse, false),
-        "postgres" => (Warehouse::Postgres, false),
-        other => return Err(format!("SESSION_CALLS names an unknown kind {other}")),
-    };
-    let options = match warehouse {
-        Warehouse::Databricks => options(serde_json::json!({ "volume": "main.raw.stage" })),
-        _ => Options::new(),
-    };
+    let (warehouse, motherduck) = every_warehouse()
+        .into_iter()
+        .flat_map(|warehouse| [(warehouse, false), (warehouse, true)])
+        .find(|(warehouse, motherduck)| connection_kind(*warehouse, *motherduck) == kind)
+        .ok_or_else(|| format!("SESSION_CALLS names an unknown kind {kind}"))?;
+    let options = [(
+        Warehouse::Databricks,
+        serde_json::json!({ "volume": "main.raw.stage" }),
+    )]
+    .into_iter()
+    .find(|(needs, _)| *needs == warehouse)
+    .map(|(_, value)| options(value))
+    .unwrap_or_default();
     let connection = SessionConnection {
         warehouse,
         motherduck,
