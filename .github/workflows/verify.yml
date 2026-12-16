@@ -343,6 +343,13 @@ jobs:
           shared-key: e2e
       - run: make clean-partial-duckdb-sources
       - uses: ./.github/actions/docker-hub-mirror
+      - name: TEMP diagnose mirror pull
+        run: |
+          ls -la ~/.docker 2>&1 || true
+          jq '{auths: ((.auths // {}) | keys), credsStore, credHelpers}' ~/.docker/config.json 2>&1 || true
+          sudo jq . /etc/docker/daemon.json
+          docker pull postgres:17 || true
+          sudo journalctl -u docker --no-pager --since '-3min' | grep -iE 'mirror|endpoint|pull|auth|error' | tail -40
       - run: docker pull postgres:17
       - uses: astral-sh/setup-uv@v6
         with:
