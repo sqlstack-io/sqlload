@@ -1088,8 +1088,7 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
             description: format!("{}: its required calls load", calls.warehouse),
             kind: calls.warehouse,
             supports: required.clone(),
-            expected_refusal: None,
-            expected_in_place: false,
+            expected_session: Ok(calls.optional.is_empty()),
         });
         for missing in calls.required {
             cases.push(SessionCallsTestCase {
@@ -1100,8 +1099,7 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
                     .copied()
                     .filter(|call| call != missing)
                     .collect(),
-                expected_refusal: Some("caller".to_owned()),
-                expected_in_place: false,
+                expected_session: Err("caller"),
             });
         }
         for (optional, route) in calls.optional {
@@ -1109,15 +1107,14 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
                 description: format!("{}: {optional:?} enables {route}", calls.warehouse),
                 kind: calls.warehouse,
                 supports: required.iter().copied().chain([*optional]).collect(),
-                expected_refusal: None,
-                expected_in_place: true,
+                expected_session: Ok(true),
             });
         }
     }
     cases
 }
 
-/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether its destination reads files in place; `Err` with SQLLoad's refusal when it cannot load.
+/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether nothing refuses its destination reading files in place; `Err` with SQLLoad's refusal when it cannot load.
 pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<bool, String> {
     let (warehouse, motherduck) = match kind {
         "duckdb" => (Warehouse::DuckDb, false),
@@ -1154,11 +1151,7 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
             crate::adapters::dispatch::main::route::in_place_refused::in_place_refused(
                 &destination,
             )
-            .is_none()
-                && matches!(
-                    destination,
-                    Destination::DuckDb(_) | Destination::ClickHouse(_)
-                ),
+            .is_none(),
         )
     })
 }

@@ -174,8 +174,13 @@ pub(crate) struct SessionCallsTestCase {
     pub(crate) description: String,
     pub(crate) kind: &'static str,
     pub(crate) supports: Vec<crate::adapters::session::models::Primitive>,
-    /// `None` when the session loads; otherwise text its refusal contains.
-    pub(crate) expected_refusal: Option<String>,
-    /// Whether its destination reads a files source's files in place.
-    pub(crate) expected_in_place: bool,
+    /// Whether its destination reads a files source's files in place when the session loads; otherwise text its refusal contains.
+    pub(crate) expected_session: Result<bool, &'static str>,
+}
+
+/// One call a caller's session may implement, and the name a caller declares it by.
+pub(crate) struct CallNameTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) call: crate::adapters::session::models::Primitive,
+    pub(crate) expected_name: &'static str,
 }
