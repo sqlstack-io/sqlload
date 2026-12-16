@@ -151,8 +151,6 @@ pub(crate) fn stored_read(
     let converted = stored.map(|column| column.get_basic_info().converted_type());
     let read = match (data_type, logical, physical) {
         (DataType::Dictionary(_, value), _, _) => return stored_read(value, stored),
-        // Only the older converted type, as DuckDB writes dates and older Spark and Hive files write
-        // timestamps and decimals: the same values, which Snowflake reads as it reads the logical type.
         (_, None, _)
             if matches!(
                 (data_type, converted),
