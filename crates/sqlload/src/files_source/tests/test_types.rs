@@ -158,6 +158,19 @@ pub(crate) struct StoredColumnTestCase {
     pub(crate) expected: Result<crate::files_source::models::StoredRead, &'static str>,
 }
 
+/// A file's one column with only an older converted type, and how SQLLoad reads it.
+pub(crate) struct ConvertedColumnTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) physical: parquet::basic::Type,
+    pub(crate) converted: parquet::basic::ConvertedType,
+    /// Precision and scale, for a decimal.
+    pub(crate) decimal: (i32, i32),
+    /// The Arrow type SQLLoad reads the column as, or `None` to read it as the file's own.
+    pub(crate) read_as: Option<arrow_schema::DataType>,
+    /// How a stage read returns the column, or the end of why it is refused.
+    pub(crate) expected_read: Result<crate::files_source::models::StoredRead, &'static str>,
+}
+
 pub(crate) struct StoredRefusalTestCase {
     pub(crate) description: &'static str,
     pub(crate) data_type: arrow_schema::DataType,

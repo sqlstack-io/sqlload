@@ -137,7 +137,7 @@ pub(crate) fn arrow_read(data_type: &DataType) -> StoredRead {
     }
 }
 
-/// How a stage read returns column `stored`, which an embedded Arrow schema reads as `data_type`, or why a direct `COPY` cannot load it exactly (decision 96; live, 2026-11-05). With `USE_LOGICAL_TYPE`, every timestamp, time and date the file annotates reads exactly, nanoseconds and INT96 included (INT96 only where SQLLoad reads it at nanoseconds too: no embedded type, or one of nanoseconds); a bare INT64 under an Arrow timestamp or `Date64` is converted from its Arrow unit; any other column without the logical type its Arrow type needs is refused.
+/// How a stage read returns column `stored`, which an embedded Arrow schema reads as `data_type`, or why a direct `COPY` cannot load it exactly (decision 96; live, 2026-11-05). With `USE_LOGICAL_TYPE`, every timestamp, time and date the file annotates reads exactly, nanoseconds and INT96 included (INT96 only where SQLLoad reads it at nanoseconds too: no embedded type, or one of nanoseconds); a bare INT64 under an Arrow timestamp or `Date64` is converted from its Arrow unit; a date, decimal, timestamp or time with only the older converted type reads as its logical type does (live, 2026-12-16); any other column without the logical type its Arrow type needs is refused.
 pub(crate) fn stored_read(
     data_type: &DataType,
     stored: Option<&ParquetType>,
@@ -148,8 +148,32 @@ pub(crate) fn stored_read(
             column.is_primitive() && column.get_basic_info().converted_type() == ConvertedType::NONE
         })
         .map(ParquetType::get_physical_type);
+    let converted = stored.map(|column| column.get_basic_info().converted_type());
     let read = match (data_type, logical, physical) {
         (DataType::Dictionary(_, value), _, _) => return stored_read(value, stored),
+        (_, None, _)
+            if matches!(
+                (data_type, converted),
+                (
+                    DataType::Date32 | DataType::Date64,
+                    Some(ConvertedType::DATE)
+                ) | (
+                    DataType::Decimal32(..)
+                        | DataType::Decimal64(..)
+                        | DataType::Decimal128(..)
+                        | DataType::Decimal256(..),
+                    Some(ConvertedType::DECIMAL)
+                ) | (
+                    DataType::Timestamp(..),
+                    Some(ConvertedType::TIMESTAMP_MILLIS | ConvertedType::TIMESTAMP_MICROS)
+                ) | (
+                    DataType::Time32(_) | DataType::Time64(_),
+                    Some(ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS)
+                )
+            ) =>
+        {
+            Some(StoredRead::Plain)
+        }
         (DataType::Timestamp(..), Some(LogicalType::Timestamp(timestamp)), _)
         | (DataType::Time32(_) | DataType::Time64(_), Some(LogicalType::Time(timestamp)), _) => {
             match timestamp.unit {

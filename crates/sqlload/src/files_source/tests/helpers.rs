@@ -693,6 +693,31 @@ pub(crate) fn overridden_footer(
         .map_err(|error| error.to_string())
 }
 
+/// The footer of a file whose one column, `at`, is `physical` (16 bytes when fixed-length) annotated only with the older `converted` type, as a writer such as DuckDB's leaves it; parsing a message would add the logical type too.
+pub(crate) fn converted_footer(
+    physical: parquet::basic::Type,
+    converted: parquet::basic::ConvertedType,
+    (precision, scale): (i32, i32),
+) -> Result<ArrowReaderMetadata, String> {
+    let column = parquet::schema::types::Type::primitive_type_builder("at", physical)
+        .with_converted_type(converted)
+        .with_length(16)
+        .with_precision(precision)
+        .with_scale(scale)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let schema = parquet::schema::types::Type::group_type_builder("m")
+        .with_fields(vec![Arc::new(column)])
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut buffer: Vec<u8> = Vec::new();
+    SerializedFileWriter::new(&mut buffer, Arc::new(schema), Arc::default())
+        .and_then(|writer| writer.close())
+        .map_err(|error| error.to_string())?;
+    ArrowReaderMetadata::load(&Bytes::from(buffer), ArrowReaderOptions::new())
+        .map_err(|error| error.to_string())
+}
+
 /// The only column of `message`, or `None` with no `message`.
 pub(crate) fn only_column(message: Option<&str>) -> Result<Option<TypePtr>, String> {
     let parsed = message.map(parse_message_type).transpose();
