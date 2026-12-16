@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.99.0](https://github.com/sqlstack-io/sqlload/compare/v0.98.0...v0.99.0) (2026-12-16)
+
+
+### Features
+
+* **session:** publish the calls a caller's session needs on each warehouse ([#429](https://github.com/sqlstack-io/sqlload/issues/429)) ([5b101a0](https://github.com/sqlstack-io/sqlload/commit/5b101a05cdf288cd0a6d3f3e5bfbe9814d24ef8a))
+
+
+### Bug Fixes
+
+* **files:** load Parquet columns that carry only the older converted type in place ([#427](https://github.com/sqlstack-io/sqlload/issues/427)) ([44e66f7](https://github.com/sqlstack-io/sqlload/commit/44e66f79a05cbf137224882b5d20e751944aa2e2))
+
 ## [0.98.0](https://github.com/sqlstack-io/sqlload/compare/v0.97.0...v0.98.0) (2026-12-12)
 
 
