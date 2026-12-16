@@ -24,6 +24,14 @@
           "additionalProperties": false,
           "description": "An external stage on an S3 prefix: Snowflake reads a files source's files under it directly, and SQLLoad writes other sources' Parquet there.",
           "properties": {
+            "connection": {
+              "default": null,
+              "description": "An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad checks, writes and cleans up the stage with (`region` and `endpoint` above win). Without it, keys come from the environment, the shared credentials file or the AWS credential chain.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "endpoint": {
               "default": null,
               "description": "A custom S3 endpoint for SQLLoad's own writes (tests); Snowflake always reads the bucket itself.",

@@ -4,6 +4,8 @@ mod copy_staged;
 mod direct_copies;
 #[path = "tests/test_direct_problem.rs"]
 mod direct_problem;
+#[path = "tests/test_forced_stage.rs"]
+mod forced_stage;
 #[path = "tests/test_hash_parity.rs"]
 mod hash_parity;
 #[path = "tests/helpers.rs"]

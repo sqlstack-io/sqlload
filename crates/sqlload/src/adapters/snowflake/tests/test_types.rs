@@ -153,3 +153,12 @@ pub(crate) struct UnloadedRequestsTestCase {
     /// How many requests, and whether the first commits only when every unloaded row loads; or the error up to its first comma.
     pub(crate) expected_requests: Result<(usize, bool), &'static str>,
 }
+
+/// A Snowflake `load_method` and the stage URL in the bucket of the connection it names, if any.
+pub(crate) struct ForcedStageTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) method: crate::project::models::LoadMethod,
+    pub(crate) connected: Option<crate::store_paths::models::Location>,
+    /// The store the stage is checked, written and cleaned up in.
+    pub(crate) expected_store: crate::store_paths::models::StoreKind,
+}

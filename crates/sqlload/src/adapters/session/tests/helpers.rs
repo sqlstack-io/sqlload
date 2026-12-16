@@ -468,7 +468,7 @@ pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<S
             let session = connect_session(&connection, None)
                 .await
                 .map_err(|error| error.to_string())?;
-            let destination = caller_destination(session, "raw")
+            let destination = caller_destination(&no_project()?, session, "raw")
                 .await
                 .map_err(|error| error.to_string())?;
             let mut writer = open_table_writer(&destination, forced_route(&destination))
@@ -530,6 +530,12 @@ fn on_load_stack<T: Send>(body: impl FnOnce() -> Result<T, String> + Send) -> Re
 /// `texts` as owned strings, as expected values compare with results.
 pub(crate) fn owned(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|text| (*text).to_owned()).collect()
+}
+
+/// A project with no connections, for a session whose options name none.
+fn no_project() -> Result<ProjectConfig, String> {
+    crate::project::main::parse_project::parse_project("", &|_| None)
+        .map_err(|error| error.to_string())
 }
 
 /// Why `project`'s TOML, with a recording caller's connection attached as `caller`, does not parse; `None` when it does.
@@ -731,7 +737,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                     schema: String::new(),
                     table: String::new(),
                 };
-                let own = match forced_stage(&method, home)? {
+                let own = match forced_stage(&method, home, None)? {
                     ForcedStage::User => StageRoute::User,
                     ForcedStage::Table => StageRoute::TargetTable,
                     ForcedStage::Streaming => StageRoute::Streaming,
@@ -953,7 +959,7 @@ async fn session_capability(
     let destination = connect_session(&connection, None)
         .await
         .map_err(|error| error.to_string())?;
-    let destination = caller_destination(destination, "")
+    let destination = caller_destination(&no_project()?, destination, "")
         .await
         .map_err(|error| error.to_string())?;
     let stage = forced_route(&destination);
@@ -1084,6 +1090,41 @@ pub(crate) fn session_option_applies_to(
     )
 }
 
+/// The region and key ID a caller's Snowflake session's external stage uses when its `load_method` names connection `lake`, declared in `connections` of the caller's project; `Err` with SQLLoad's refusal.
+pub(crate) fn caller_stage(
+    connections: &str,
+    url: &str,
+) -> Result<(Option<String>, Option<String>), String> {
+    let project = parse_project(connections, &|_| None).map_err(|error| error.to_string())?;
+    let options = serde_json::json!({ "load_method": {
+        "type": "external_stage", "url": url, "name": "D.RAW.LAKE", "connection": "lake"
+    } });
+    let session = crate::adapters::session::models::SessionDestination {
+        connection: SessionConnection {
+            warehouse: Warehouse::Snowflake,
+            motherduck: false,
+            database: Some("D".to_owned()),
+            caller: Arc::new(RecordingCaller::default()),
+            options: options.as_object().cloned().unwrap_or_default(),
+        },
+        database: Some("D".to_owned()),
+        session: Arc::default(),
+        ddl: Arc::default(),
+    };
+    let destination = crate::adapters::snowflake::main::session::_connect_caller::connect_caller(
+        &project, session, "RAW",
+    )
+    .map_err(|error| error.to_string())?;
+    let ForcedStage::External(stage) = destination.stage else {
+        return Err("not an external stage".to_owned());
+    };
+    let crate::store_paths::models::StoreKind::S3 { region, keys, .. } = stage.location.store
+    else {
+        return Err("not an s3 stage".to_owned());
+    };
+    Ok((region, keys.map(|keys| keys.key_id)))
+}
+
 /// Each warehouse's session, given only its required calls, then without each required call, then with each optional call too: what `SESSION_CALLS` says it does.
 pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
     let mut cases: Vec<SessionCallsTestCase> = Vec::new();
@@ -1148,7 +1189,7 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
         let session = connect_session(&connection, None)
             .await
             .map_err(|error| error.to_string())?;
-        let destination = caller_destination(session, "")
+        let destination = caller_destination(&no_project()?, session, "")
             .await
             .map_err(|error| error.to_string())?;
         Ok(

@@ -13,6 +13,7 @@ use crate::adapters::snowflake::main::session::_connect_snowflake::connect_snowf
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::SnowflakeAccount;
 use crate::loader::errors::LoaderError;
+use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{ConnectionConfig, ProjectConfig, TargetConfig};
 use crate::store_paths::main::connection_store::connection_store;
 
@@ -34,7 +35,7 @@ pub(in crate::adapters) fn own_destination(
             )));
         }
         Some(connection @ ConnectionConfig::Snowflake { .. }) => {
-            Destination::Snowflake(Box::new(snowflake(connection, target, name)?))
+            Destination::Snowflake(Box::new(snowflake(project, connection, (name, target))?))
         }
         Some(connection @ ConnectionConfig::Databricks { .. }) => Destination::Databricks(
             Box::new(connect_databricks(connection, target.database.as_deref())?),
@@ -89,9 +90,9 @@ fn files(
 
 /// The Snowflake destination of target `name`, from its `snowflake` connection.
 fn snowflake(
+    project: &ProjectConfig,
     connection: &ConnectionConfig,
-    target: &crate::project::models::TargetConfig,
-    name: &str,
+    (name, target): (&str, &TargetConfig),
 ) -> Result<crate::adapters::snowflake::models::SnowflakeDestination, LoaderError> {
     let ConnectionConfig::Snowflake {
         account,
@@ -108,6 +109,11 @@ fn snowflake(
             "target {name:?}: its connection is not a Snowflake one"
         )));
     };
+    let load_method = load_method.as_deref().ok_or_else(|| {
+        LoaderError::Invalid(format!(
+            "target {name:?}: its connection has no load_method"
+        ))
+    })?;
     Ok(connect_snowflake(SnowflakeAccount {
         account: account.clone(),
         user: user.clone(),
@@ -117,16 +123,18 @@ fn snowflake(
         database: target.database.clone().unwrap_or_else(|| database.clone()),
         base_url: base_url.clone(),
         stage: forced_stage(
-            load_method.as_deref().ok_or_else(|| {
-                LoaderError::Invalid(format!(
-                    "target {name:?}: its connection has no load_method"
-                ))
-            })?,
+            load_method,
             TableName {
                 database: Some(target.database.clone().unwrap_or_else(|| database.clone())),
                 schema: target.loader_schema.clone().unwrap_or_default(),
                 table: String::new(),
             },
+            snowflake_stage_location(
+                project,
+                &format!("[connections.{}] load_method", target.connection),
+                load_method,
+            )
+            .map_err(LoaderError::Invalid)?,
         )
         .map_err(LoaderError::Invalid)?,
     })?)

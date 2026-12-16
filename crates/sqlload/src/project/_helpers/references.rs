@@ -19,6 +19,7 @@ use crate::project::constants::{
     STAGE_NAME_PARTS, TABLE_PLACEHOLDER,
 };
 use crate::project::main::motherduck_stage::motherduck_stage;
+use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{
     CdcMode, ConnectionConfig, ConstantColumns, Deletes, ProjectConfig, RenameSetting,
     SourceConfig, SourceKind, TableSettings, WriteStrategy,
@@ -49,6 +50,18 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
         problems.extend(motherduck_stage(project, name).err());
+        if let ConnectionConfig::Snowflake {
+            load_method: Some(load_method),
+            ..
+        } = connection
+        {
+            let place = format!("[connections.{name}] load_method");
+            if let Err(problem) = snowflake_stage_location(project, &place, load_method)
+                && !problems.contains(&problem)
+            {
+                problems.push(problem);
+            }
+        }
         problems.extend(odbc_connection_problems(name, connection));
         if let ConnectionConfig::S3 {
             profile: Some(profile),

@@ -1,13 +1,13 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::session::tests::helpers::{
-    autocommit_refusal, caller_parse_problem, database_route_project, delete_insert_mode,
-    files_route_project, masked_files_route_project, planned_lines, reference_checks, replace_mode,
-    run_sql, written_batch,
+    autocommit_refusal, caller_parse_problem, caller_stage, database_route_project,
+    delete_insert_mode, files_route_project, masked_files_route_project, planned_lines,
+    reference_checks, replace_mode, run_sql, written_batch,
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
-    ReferenceCheckTestCase, SessionInPlaceTestCase, SessionRouteTestCase,
+    ReferenceCheckTestCase, SessionInPlaceTestCase, SessionRouteTestCase, SessionStageTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -343,6 +343,46 @@ fn given_files_through_a_callers_duckdb_session_when_planning_then_duckdb_reads_
             lines.iter().any(|line| line.contains(in_place)),
             test_case.expected_in_place,
             "{}: {lines:#?}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_callers_session_whose_load_method_names_a_connection_when_connecting_then_its_stage_takes_that_connections_keys()
+ {
+    let test_cases = [
+        SessionStageTestCase {
+            description: "a keyed s3 connection: the stage is checked, written and cleaned up with its keys and region",
+            connections: "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+            url: "s3://lake/stage/",
+            expected_stage: Ok((Some("eu-west-2"), Some("AKIALAKE"))),
+        },
+        SessionStageTestCase {
+            description: "a url relative to the connection's bucket is refused: the stage needs the full s3:// URL",
+            connections: "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+            url: "stage/",
+            expected_stage: Err("url \"stage/\" must be an s3:// URL"),
+        },
+        SessionStageTestCase {
+            description: "a gcs connection is refused, naming the fix",
+            connections: "[connections.lake]\nkind = \"gcs\"\nbucket = \"lake\"\n",
+            url: "s3://lake/stage/",
+            expected_stage: Err("connection \"lake\" must name an s3 connection"),
+        },
+    ];
+    for test_case in test_cases {
+        let found = caller_stage(test_case.connections, test_case.url);
+        assert_eq!(
+            found
+                .as_ref()
+                .map(|(region, key)| (region.as_deref(), key.as_deref()))
+                .map_err(|reason| test_case
+                    .expected_stage
+                    .err()
+                    .is_some_and(|text| reason.contains(text))),
+            test_case.expected_stage.map_err(|_| true),
+            "{}: {found:?}",
             test_case.description
         );
     }

@@ -3,9 +3,10 @@ use crate::project::main::parse_project::parse_project;
 use crate::project::tests::helpers::{
     CONNECTIONS, FILES_PROJECT, PROJECT, SNOWFLAKE_SOURCE, environment,
 };
-use crate::project::tests::helpers::{LAKE, md_stage};
-use crate::project::tests::test_types::MotherDuckStageTestCase;
+use crate::project::tests::helpers::{LAKE, md_stage, sf_stage, sf_stage_location};
+use crate::project::tests::test_types::{MotherDuckStageTestCase, SnowflakeStageTestCase};
 use crate::project::tests::test_types::{ParseProjectErrorTestCase, ParseProjectTestCase};
+use crate::stage_api::models::AwsCredentials;
 use crate::store_paths::models::{HmacKey, Location, StoreKind};
 use sqlload_auth::auth::models::Secret;
 
@@ -1028,6 +1029,99 @@ fn given_a_motherduck_external_stage_when_parsing_then_it_stages_in_a_bucket_mot
         assert_eq!(
             found.as_ref().ok(),
             test_case.expected_stage.as_ref(),
+            "{}: {found:?}",
+            test_case.description
+        );
+        assert!(
+            found
+                .err()
+                .unwrap_or_default()
+                .contains(test_case.expected_error),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_snowflake_external_stage_naming_an_s3_connection_when_parsing_then_the_stage_takes_that_connections_keys()
+ {
+    const KEYED: &str = "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"lake-secret\"\n";
+    let stage = |more: &str| {
+        format!(
+            "{{ type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\"{more} }}"
+        )
+    };
+    let at = |region: Option<&str>, profile: Option<&str>, keys: Option<&str>| Location {
+        store: StoreKind::S3 {
+            bucket: "lake".to_owned(),
+            region: region.map(str::to_owned),
+            endpoint: None,
+            profile: profile.map(str::to_owned),
+            keys: keys.map(|key_id| {
+                Box::new(AwsCredentials {
+                    key_id: key_id.to_owned(),
+                    secret: Secret("lake-secret".to_owned()),
+                    session_token: None,
+                })
+            }),
+        },
+        prefix: "stage/".to_owned(),
+    };
+    let test_cases = [
+        SnowflakeStageTestCase {
+            description: "without a connection, the stage's keys come from the AWS chain, as before",
+            text: sf_stage(&stage(""), KEYED),
+            expected_location: Some(None),
+            expected_error: "",
+        },
+        SnowflakeStageTestCase {
+            description: "the named connection's own keys and region",
+            text: sf_stage(&stage(", connection = \"lake\""), KEYED),
+            expected_location: Some(Some(at(Some("eu-west-2"), None, Some("AKIALAKE")))),
+            expected_error: "",
+        },
+        SnowflakeStageTestCase {
+            description: "the named connection's profile",
+            text: sf_stage(
+                &stage(", connection = \"lake\""),
+                "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nprofile = \"loader\"\n",
+            ),
+            expected_location: Some(Some(at(None, Some("loader"), None))),
+            expected_error: "",
+        },
+        SnowflakeStageTestCase {
+            description: "a connection that does not exist",
+            text: sf_stage(&stage(", connection = \"nope\""), KEYED),
+            expected_location: None,
+            expected_error: "[connections.wh] load_method connection \"nope\" must name an s3 connection to the bucket of \"s3://lake/stage/\"",
+        },
+        SnowflakeStageTestCase {
+            description: "a connection that is not s3",
+            text: sf_stage(
+                &stage(", connection = \"gcs\""),
+                "[connections.gcs]\nkind = \"gcs\"\nbucket = \"lake\"\n",
+            ),
+            expected_location: None,
+            expected_error: "[connections.wh] load_method connection \"gcs\" must name an s3 connection to the bucket of \"s3://lake/stage/\"",
+        },
+        SnowflakeStageTestCase {
+            description: "a connection to another bucket",
+            text: sf_stage(
+                &stage(", connection = \"lake\""),
+                "[connections.lake]\nkind = \"s3\"\nbucket = \"other\"\n",
+            ),
+            expected_location: None,
+            expected_error: "[connections.wh] load_method url \"s3://lake/stage/\":",
+        },
+    ];
+    for test_case in test_cases {
+        let found = parse_project(&test_case.text, &|_| None)
+            .map_err(|error| error.to_string())
+            .and_then(|project| sf_stage_location(&project));
+        assert_eq!(
+            found.as_ref().ok(),
+            test_case.expected_location.as_ref(),
             "{}: {found:?}",
             test_case.description
         );

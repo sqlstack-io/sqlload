@@ -111,6 +111,9 @@ pub enum LoadMethod {
         /// A custom S3 endpoint for SQLLoad's own writes (tests); Snowflake always reads the bucket itself.
         #[serde(default)]
         endpoint: Option<String>,
+        /// An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad checks, writes and cleans up the stage with (`region` and `endpoint` above win). Without it, keys come from the environment, the shared credentials file or the AWS credential chain.
+        #[serde(default)]
+        connection: Option<String>,
         /// Keep staged files after their batch commits, and leave this stage out of the cleanup of old ones.
         #[serde(default)]
         keep_staged_files: bool,
