@@ -7,12 +7,12 @@ use crate::adapters::snowflake::models::{
     SnowflakeAccount, SnowflakeApi, SnowflakeDestination, SnowflakeLink,
 };
 use crate::sql_api::models::SqlClient;
-use crate::stage_api::models::DriverSession;
 use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::auth::models::SnowflakeConfig;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
+use sqlload_auth::snowflake_session::models::DriverSession;
 
 /// Clients for `account`; nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_snowflake(

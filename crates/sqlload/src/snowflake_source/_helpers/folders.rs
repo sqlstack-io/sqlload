@@ -1,3 +1,4 @@
+use crate::stage_api::main::stage_downloads::stage_downloads;
 use bytes::Bytes;
 use futures_util::{StreamExt, TryStreamExt};
 use tokio::sync::RwLock;
@@ -243,7 +244,7 @@ async fn current_file(
     if renew || stale {
         let mut current = downloads.write().await;
         if renew || !fresh(&current) {
-            *current = reader.driver.stage_downloads(stage_path).await?;
+            *current = stage_downloads(&reader.driver, stage_path).await?;
         }
     }
     let current = downloads.read().await;
@@ -266,7 +267,7 @@ pub(crate) async fn unloaded_files(
 ) -> Result<Unloaded, SnowflakeSourceError> {
     match folder {
         UnloadFolder::Internal { stage_path } => {
-            let downloads = reader.driver.stage_downloads(stage_path).await?;
+            let downloads = stage_downloads(&reader.driver, stage_path).await?;
             if downloads.files.is_empty() {
                 return Err(SnowflakeSourceError::Invalid(format!(
                     "GET found no files in {stage_path}, though COPY INTO unloaded rows there"
