@@ -3,9 +3,12 @@ use arrow_schema::{DataType, Field, TimeUnit};
 use crate::files_source::models::StoredRead;
 
 use crate::files_source::_helpers::plan::columns::{direct_refusal, parquet_columns, stored_read};
-use crate::files_source::tests::helpers::{footer_type, only_column, overridden_footer, timestamp};
+use crate::files_source::tests::helpers::{
+    converted_footer, footer_type, only_column, overridden_footer, timestamp,
+};
 use crate::files_source::tests::test_types::{
-    DirectRefusalTestCase, FooterZoneTestCase, StoredColumnTestCase, StoredRefusalTestCase,
+    ConvertedColumnTestCase, DirectRefusalTestCase, FooterZoneTestCase, StoredColumnTestCase,
+    StoredRefusalTestCase,
 };
 
 #[test]
@@ -310,11 +313,11 @@ fn given_an_embedded_schema_over_another_parquet_type_when_reading_the_footer_th
             expected: Ok(StoredRead::Nanos),
         },
         StoredColumnTestCase {
-            description: "a timestamp with only the older converted type",
+            description: "a timestamp with only the older converted type goes direct",
             message: "message m { optional int64 at (TIMESTAMP_MICROS); }",
             embedded: None,
             expected_read: timestamp(TimeUnit::Microsecond, Some("UTC")),
-            expected: Err("stored as TIMESTAMP_MICROS"),
+            expected: Ok(StoredRead::Plain),
         },
         StoredColumnTestCase {
             description: "a normal microsecond column goes direct",
@@ -432,6 +435,99 @@ fn given_a_files_own_column_when_checking_it_then_each_type_needs_its_logical_ty
                 .map_err(String::as_str),
             test_case.expected_read,
             "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_column_with_only_the_older_converted_type_when_checking_it_then_it_goes_direct_as_its_logical_type_would()
+-> Result<(), String> {
+    use parquet::basic::{ConvertedType, Type as Physical};
+    let test_cases = [
+        ConvertedColumnTestCase {
+            description: "a date as DuckDB writes it",
+            physical: Physical::INT32,
+            converted: ConvertedType::DATE,
+            decimal: (-1, -1),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a decimal on INT32",
+            physical: Physical::INT32,
+            converted: ConvertedType::DECIMAL,
+            decimal: (9, 2),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a decimal on INT64",
+            physical: Physical::INT64,
+            converted: ConvertedType::DECIMAL,
+            decimal: (18, 4),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a millisecond timestamp",
+            physical: Physical::INT64,
+            converted: ConvertedType::TIMESTAMP_MILLIS,
+            decimal: (-1, -1),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a millisecond time",
+            physical: Physical::INT32,
+            converted: ConvertedType::TIME_MILLIS,
+            decimal: (-1, -1),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a microsecond time",
+            physical: Physical::INT64,
+            converted: ConvertedType::TIME_MICROS,
+            decimal: (-1, -1),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
+            description: "a date an embedded schema reads as a timestamp is still refused",
+            physical: Physical::INT32,
+            converted: ConvertedType::DATE,
+            decimal: (-1, -1),
+            read_as: Some(timestamp(TimeUnit::Millisecond, None)),
+            expected_read: Err("stored as DATE"),
+        },
+        ConvertedColumnTestCase {
+            description: "an integer type is no date",
+            physical: Physical::INT32,
+            converted: ConvertedType::INT_32,
+            decimal: (-1, -1),
+            read_as: Some(DataType::Date32),
+            expected_read: Err("Date32 stored as INT_32"),
+        },
+    ];
+    for test_case in test_cases {
+        let footer = converted_footer(test_case.physical, test_case.converted, test_case.decimal)?;
+        let root = footer
+            .metadata()
+            .file_metadata()
+            .schema_descr()
+            .root_schema();
+        let read_as = test_case
+            .read_as
+            .unwrap_or_else(|| footer.schema().field(0).data_type().clone());
+        let found = stored_read(&read_as, root.get_fields().first().map(AsRef::as_ref));
+        assert_eq!(
+            found
+                .as_ref()
+                .map_err(|reason| reason.ends_with(test_case.expected_read.err().unwrap_or(reason))),
+            test_case.expected_read.as_ref().map_err(|_| true),
+            "{}: {found:?}",
             test_case.description
         );
     }
