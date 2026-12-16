@@ -28,6 +28,8 @@ pub(crate) struct RecordingCaller {
     pub(crate) autocommit: Option<&'static str>,
     /// The rows it answers a query of the catalog's constraints with.
     pub(crate) references: Vec<Vec<Option<String>>>,
+    /// The calls its sessions implement; every call when `None`.
+    pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
 }
 
 /// One session of a [`RecordingCaller`].
@@ -165,4 +167,15 @@ pub(crate) struct SessionOptionKeyTestCase {
     pub(crate) key: &'static str,
     /// The loads the key applies to; `None` when the session takes no such key.
     pub(crate) expected_applies_to: Option<&'static [&'static str]>,
+}
+
+/// A caller's session on one warehouse that implements only `supports`, and whether it can load and read files in place.
+pub(crate) struct SessionCallsTestCase {
+    pub(crate) description: String,
+    pub(crate) kind: &'static str,
+    pub(crate) supports: Vec<crate::adapters::session::models::Primitive>,
+    /// `None` when the session loads; otherwise text its refusal contains.
+    pub(crate) expected_refusal: Option<String>,
+    /// Whether its destination reads a files source's files in place.
+    pub(crate) expected_in_place: bool,
 }

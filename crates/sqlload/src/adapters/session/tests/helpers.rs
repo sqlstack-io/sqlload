@@ -17,7 +17,8 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::adapters::session::constants::{
-    DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SNOWFLAKE_STAGE_ROUTE, UNSUPPORTED_ROUTES,
+    DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SESSION_CALLS, SNOWFLAKE_STAGE_ROUTE,
+    UNSUPPORTED_ROUTES,
 };
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
@@ -25,7 +26,9 @@ use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
     Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession,
 };
-use crate::adapters::session::tests::test_types::{Capability, SessionParityTestCase};
+use crate::adapters::session::tests::test_types::{
+    Capability, SessionCallsTestCase, SessionParityTestCase,
+};
 use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::main::stage::_writer_accepts::writer_accepts as snowflake_accepts;
@@ -143,8 +146,10 @@ impl CallerConnection for RecordingCaller {
         "a recording".to_owned()
     }
 
-    fn supports(&self, _primitive: Primitive) -> bool {
-        true
+    fn supports(&self, primitive: Primitive) -> bool {
+        self.supports
+            .as_ref()
+            .is_none_or(|supports| supports.contains(&primitive))
     }
 }
 
@@ -545,6 +550,7 @@ pub(crate) fn autocommit_refusal(
         calls: Arc::default(),
         autocommit,
         references: Vec::new(),
+        supports: None,
     });
     let connection = SessionConnection {
         options: serde_json::Map::new(),
@@ -580,6 +586,7 @@ pub(crate) fn reference_checks(
             flag(deferred),
             flag(own),
         ]],
+        supports: None,
     });
     let connection = SessionConnection {
         options: serde_json::Map::new(),
@@ -1070,4 +1077,88 @@ pub(crate) fn session_option_applies_to(
             .filter_map(|load| load.as_str().map(str::to_owned))
             .collect(),
     )
+}
+
+/// Each warehouse's session, given only its required calls, then without each required call, then with each optional call too: what `SESSION_CALLS` says it does.
+pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
+    let mut cases: Vec<SessionCallsTestCase> = Vec::new();
+    for calls in SESSION_CALLS {
+        let required: Vec<Primitive> = calls.required.to_vec();
+        cases.push(SessionCallsTestCase {
+            description: format!("{}: its required calls load", calls.warehouse),
+            kind: calls.warehouse,
+            supports: required.clone(),
+            expected_refusal: None,
+            expected_in_place: false,
+        });
+        for missing in calls.required {
+            cases.push(SessionCallsTestCase {
+                description: format!("{}: without {missing:?} it cannot load", calls.warehouse),
+                kind: calls.warehouse,
+                supports: required
+                    .iter()
+                    .copied()
+                    .filter(|call| call != missing)
+                    .collect(),
+                expected_refusal: Some("caller".to_owned()),
+                expected_in_place: false,
+            });
+        }
+        for (optional, route) in calls.optional {
+            cases.push(SessionCallsTestCase {
+                description: format!("{}: {optional:?} enables {route}", calls.warehouse),
+                kind: calls.warehouse,
+                supports: required.iter().copied().chain([*optional]).collect(),
+                expected_refusal: None,
+                expected_in_place: true,
+            });
+        }
+    }
+    cases
+}
+
+/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether its destination reads files in place; `Err` with SQLLoad's refusal when it cannot load.
+pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<bool, String> {
+    let (warehouse, motherduck) = match kind {
+        "duckdb" => (Warehouse::DuckDb, false),
+        "motherduck" => (Warehouse::DuckDb, true),
+        "snowflake" => (Warehouse::Snowflake, false),
+        "databricks" => (Warehouse::Databricks, false),
+        "bigquery" => (Warehouse::BigQuery, false),
+        "clickhouse" => (Warehouse::ClickHouse, false),
+        "postgres" => (Warehouse::Postgres, false),
+        other => return Err(format!("SESSION_CALLS names an unknown kind {other}")),
+    };
+    let options = match warehouse {
+        Warehouse::Databricks => options(serde_json::json!({ "volume": "main.raw.stage" })),
+        _ => Options::new(),
+    };
+    let connection = SessionConnection {
+        warehouse,
+        motherduck,
+        database: Some("analytics".to_owned()),
+        caller: Arc::new(RecordingCaller {
+            supports: Some(supports.to_vec()),
+            ..RecordingCaller::default()
+        }),
+        options,
+    };
+    runtime()?.block_on(async {
+        let session = connect_session(&connection, None)
+            .await
+            .map_err(|error| error.to_string())?;
+        let destination = caller_destination(session, "")
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(
+            crate::adapters::dispatch::main::route::in_place_refused::in_place_refused(
+                &destination,
+            )
+            .is_none()
+                && matches!(
+                    destination,
+                    Destination::DuckDb(_) | Destination::ClickHouse(_)
+                ),
+        )
+    })
 }

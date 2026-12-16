@@ -66,8 +66,9 @@ pub struct UnsupportedRoute {
     pub reason: &'static str,
 }
 
-/// A call beyond running statements and queries that a caller's sessions may implement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A call beyond running statements and queries that a caller's sessions may implement, named as its method is (`query_named` for [`Primitive::NamedRows`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Primitive {
     /// [`CallerSession::copy_in`](crate::adapters::session::types::CallerSession::copy_in).
     CopyIn,
@@ -78,9 +79,21 @@ pub enum Primitive {
     /// [`CallerSession::load_parquet`](crate::adapters::session::types::CallerSession::load_parquet).
     LoadParquet,
     /// [`CallerSession::query_named`](crate::adapters::session::types::CallerSession::query_named).
+    #[serde(rename = "query_named")]
     NamedRows,
     /// [`CallerSession::execute`](crate::adapters::session::types::CallerSession::execute) runs Databricks' `PUT '<file>' INTO '/Volumes/...' OVERWRITE` of a file on this machine and `REMOVE '/Volumes/...'`, as a Databricks connector does once it allows local staging (`staging_allowed_local_path` in the Python connector) for SQLLoad's temporary folder.
     VolumeFiles,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
+    #[serde(rename = "bigquery_api")]
     BigQueryApi,
+}
+
+/// The calls a caller's session on one warehouse needs: without one in `required` the session cannot load at all; without one in `optional`, the route it names is refused and SQLLoad reads the files itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionCalls {
+    /// The connection kind, as [`SessionConnection::kind`] spells it.
+    pub warehouse: &'static str,
+    pub required: &'static [Primitive],
+    /// Each call with the route it enables.
+    pub optional: &'static [(Primitive, &'static str)],
 }
