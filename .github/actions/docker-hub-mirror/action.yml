@@ -16,6 +16,7 @@ runs:
           | sudo tee "${config}" > /dev/null
         sudo systemctl restart docker
         timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
-        docker info --format '{{json .RegistryConfig.Mirrors}}' | grep -F "${DOCKER_HUB_MIRROR}"
+        docker info --format 'Docker {{.ServerVersion}}, storage {{.Driver}}, mirrors {{json .RegistryConfig.Mirrors}}' \
+          | tee /dev/stderr | grep -F "${DOCKER_HUB_MIRROR}"
       env:
         DOCKER_HUB_MIRROR: https://mirror.gcr.io
