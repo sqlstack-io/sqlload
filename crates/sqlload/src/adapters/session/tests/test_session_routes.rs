@@ -355,16 +355,24 @@ fn given_a_callers_session_whose_load_method_names_a_connection_when_connecting_
         SessionStageTestCase {
             description: "a keyed s3 connection: the stage is checked, written and cleaned up with its keys and region",
             connections: "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+            url: "s3://lake/stage/",
             expected_stage: Ok((Some("eu-west-2"), Some("AKIALAKE"))),
+        },
+        SessionStageTestCase {
+            description: "a url relative to the connection's bucket is refused: the stage needs the full s3:// URL",
+            connections: "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+            url: "stage/",
+            expected_stage: Err("url \"stage/\" must be an s3:// URL"),
         },
         SessionStageTestCase {
             description: "a gcs connection is refused, naming the fix",
             connections: "[connections.lake]\nkind = \"gcs\"\nbucket = \"lake\"\n",
+            url: "s3://lake/stage/",
             expected_stage: Err("connection \"lake\" must name an s3 connection"),
         },
     ];
     for test_case in test_cases {
-        let found = caller_stage(test_case.connections);
+        let found = caller_stage(test_case.connections, test_case.url);
         assert_eq!(
             found
                 .as_ref()

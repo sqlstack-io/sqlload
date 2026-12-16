@@ -171,6 +171,8 @@ pub(crate) struct SessionOptionKeyTestCase {
 pub(crate) struct SessionStageTestCase {
     pub(crate) description: &'static str,
     pub(crate) connections: &'static str,
+    /// The session's `load_method` url.
+    pub(crate) url: &'static str,
     /// The stage store's region and key ID, or text of the refusal.
     pub(crate) expected_stage: Result<(Option<&'static str>, Option<&'static str>), &'static str>,
 }

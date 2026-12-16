@@ -1079,10 +1079,13 @@ pub(crate) fn session_option_applies_to(
 }
 
 /// The region and key ID a caller's Snowflake session's external stage uses when its `load_method` names connection `lake`, declared in `connections` of the caller's project; `Err` with SQLLoad's refusal.
-pub(crate) fn caller_stage(connections: &str) -> Result<(Option<String>, Option<String>), String> {
+pub(crate) fn caller_stage(
+    connections: &str,
+    url: &str,
+) -> Result<(Option<String>, Option<String>), String> {
     let project = parse_project(connections, &|_| None).map_err(|error| error.to_string())?;
     let options = serde_json::json!({ "load_method": {
-        "type": "external_stage", "url": "s3://lake/stage/", "name": "D.RAW.LAKE", "connection": "lake"
+        "type": "external_stage", "url": url, "name": "D.RAW.LAKE", "connection": "lake"
     } });
     let session = crate::adapters::session::models::SessionDestination {
         connection: SessionConnection {

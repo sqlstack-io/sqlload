@@ -56,7 +56,11 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
         } = connection
         {
             let place = format!("[connections.{name}] load_method");
-            problems.extend(snowflake_stage_location(project, &place, load_method).err());
+            if let Err(problem) = snowflake_stage_location(project, &place, load_method)
+                && !problems.contains(&problem)
+            {
+                problems.push(problem);
+            }
         }
         problems.extend(odbc_connection_problems(name, connection));
         if let ConnectionConfig::S3 {

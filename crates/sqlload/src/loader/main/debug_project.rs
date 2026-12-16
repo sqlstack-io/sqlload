@@ -20,30 +20,31 @@ pub async fn debug_project(project: &ProjectConfig, connect: bool) -> (Vec<Strin
         project.targets.len(),
         project.sources.len()
     )];
-    let used: Vec<&String> = project
+    let mut used: Vec<&String> = project
         .targets
         .values()
         .map(|target| &target.connection)
         .chain(project.sources.values().map(|source| &source.connection))
-        .chain(
-            project
-                .connections
-                .values()
-                .filter_map(|connection| match connection {
-                    ConnectionConfig::Snowflake {
-                        load_method: Some(load_method),
-                        ..
-                    } => match load_method.as_ref() {
-                        LoadMethod::ExternalStage {
-                            connection: Some(name),
-                            ..
-                        } => Some(name),
-                        _ => None,
-                    },
-                    _ => None,
-                }),
-        )
         .collect();
+    let staged: Vec<&String> = project
+        .connections
+        .iter()
+        .filter(|(name, _)| used.contains(name))
+        .filter_map(|(_, connection)| match connection {
+            ConnectionConfig::Snowflake {
+                load_method: Some(load_method),
+                ..
+            } => match load_method.as_ref() {
+                LoadMethod::ExternalStage {
+                    connection: Some(name),
+                    ..
+                } => Some(name),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    used.extend(staged);
     lines.extend(
         project
             .connections
