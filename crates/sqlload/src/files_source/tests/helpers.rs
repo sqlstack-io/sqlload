@@ -693,7 +693,7 @@ pub(crate) fn overridden_footer(
         .map_err(|error| error.to_string())
 }
 
-/// The footer of a file whose one column, `at`, is `physical` annotated only with the older `converted` type, as a writer such as DuckDB's leaves it; parsing a message would add the logical type too.
+/// The footer of a file whose one column, `at`, is `physical` (16 bytes when fixed-length) annotated only with the older `converted` type, as a writer such as DuckDB's leaves it; parsing a message would add the logical type too.
 pub(crate) fn converted_footer(
     physical: parquet::basic::Type,
     converted: parquet::basic::ConvertedType,
@@ -701,6 +701,7 @@ pub(crate) fn converted_footer(
 ) -> Result<ArrowReaderMetadata, String> {
     let column = parquet::schema::types::Type::primitive_type_builder("at", physical)
         .with_converted_type(converted)
+        .with_length(16)
         .with_precision(precision)
         .with_scale(scale)
         .build()

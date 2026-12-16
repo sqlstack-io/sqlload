@@ -471,6 +471,14 @@ fn given_a_column_with_only_the_older_converted_type_when_checking_it_then_it_go
             expected_read: Ok(StoredRead::Plain),
         },
         ConvertedColumnTestCase {
+            description: "a decimal on FIXED_LEN_BYTE_ARRAY, as older Spark and Hive write it",
+            physical: Physical::FIXED_LEN_BYTE_ARRAY,
+            converted: ConvertedType::DECIMAL,
+            decimal: (20, 4),
+            read_as: None,
+            expected_read: Ok(StoredRead::Plain),
+        },
+        ConvertedColumnTestCase {
             description: "a millisecond timestamp",
             physical: Physical::INT64,
             converted: ConvertedType::TIMESTAMP_MILLIS,
