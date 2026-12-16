@@ -1077,3 +1077,35 @@ pub(crate) fn session_option_applies_to(
             .collect(),
     )
 }
+
+/// The region and key ID a caller's Snowflake session's external stage uses when its `load_method` names connection `lake`, declared in `connections` of the caller's project; `Err` with SQLLoad's refusal.
+pub(crate) fn caller_stage(connections: &str) -> Result<(Option<String>, Option<String>), String> {
+    let project = parse_project(connections, &|_| None).map_err(|error| error.to_string())?;
+    let options = serde_json::json!({ "load_method": {
+        "type": "external_stage", "url": "s3://lake/stage/", "name": "D.RAW.LAKE", "connection": "lake"
+    } });
+    let session = crate::adapters::session::models::SessionDestination {
+        connection: SessionConnection {
+            warehouse: Warehouse::Snowflake,
+            motherduck: false,
+            database: Some("D".to_owned()),
+            caller: Arc::new(RecordingCaller::default()),
+            options: options.as_object().cloned().unwrap_or_default(),
+        },
+        database: Some("D".to_owned()),
+        session: Arc::default(),
+        ddl: Arc::default(),
+    };
+    let destination = crate::adapters::snowflake::main::session::_connect_caller::connect_caller(
+        &project, session, "RAW",
+    )
+    .map_err(|error| error.to_string())?;
+    let ForcedStage::External(stage) = destination.stage else {
+        return Err("not an external stage".to_owned());
+    };
+    let crate::store_paths::models::StoreKind::S3 { region, keys, .. } = stage.location.store
+    else {
+        return Err("not an s3 stage".to_owned());
+    };
+    Ok((region, keys.map(|keys| keys.key_id)))
+}

@@ -148,3 +148,21 @@ pub(crate) fn md_stage(load_method: &str, more: &str) -> String {
         "[connections.md]\nkind = \"motherduck\"\ndatabase = \"shop\"\nload_method = {load_method}\n{more}[targets.dev]\nconnection = \"md\"\nloader_schema = \"raw\"\n"
     )
 }
+
+/// The stage URL in the bucket of the connection Snowflake connection `wh`'s `load_method` names, if any.
+pub(crate) fn sf_stage_location(
+    project: &crate::project::models::ProjectConfig,
+) -> Result<Option<crate::store_paths::models::Location>, String> {
+    let Some(crate::project::models::ConnectionConfig::Snowflake {
+        load_method: Some(load_method),
+        ..
+    }) = project.connections.get("wh")
+    else {
+        return Err("no Snowflake load_method".to_owned());
+    };
+    crate::project::main::snowflake_stage_location::snowflake_stage_location(
+        project,
+        "",
+        load_method,
+    )
+}

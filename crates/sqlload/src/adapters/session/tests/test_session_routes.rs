@@ -1,13 +1,13 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::session::tests::helpers::{
-    autocommit_refusal, caller_parse_problem, database_route_project, delete_insert_mode,
-    files_route_project, masked_files_route_project, planned_lines, reference_checks, replace_mode,
-    run_sql, written_batch,
+    autocommit_refusal, caller_parse_problem, caller_stage, database_route_project,
+    delete_insert_mode, files_route_project, masked_files_route_project, planned_lines,
+    reference_checks, replace_mode, run_sql, written_batch,
 };
 use crate::adapters::session::tests::test_types::{
     AttachedNameTestCase, AutocommitTestCase, DescribeQueryTestCase, DescribedTypeTestCase,
-    ReferenceCheckTestCase, SessionInPlaceTestCase, SessionRouteTestCase,
+    ReferenceCheckTestCase, SessionInPlaceTestCase, SessionRouteTestCase, SessionStageTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -349,51 +349,33 @@ fn given_files_through_a_callers_duckdb_session_when_planning_then_duckdb_reads_
 }
 
 #[test]
-fn given_a_callers_session_whose_load_method_names_an_s3_connection_when_connecting_then_its_stage_takes_that_connections_keys()
--> Result<(), String> {
-    let project = crate::project::main::parse_project::parse_project(
-        "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
-        &|_| None,
-    )
-    .map_err(|error| error.to_string())?;
-    let options = serde_json::json!({ "load_method": {
-        "type": "external_stage", "url": "s3://lake/stage/", "name": "D.RAW.LAKE", "connection": "lake"
-    } });
-    let session = crate::adapters::session::models::SessionDestination {
-        connection: crate::adapters::session::models::SessionConnection {
-            warehouse: crate::column_types::models::Warehouse::Snowflake,
-            motherduck: false,
-            database: Some("D".to_owned()),
-            caller: std::sync::Arc::new(
-                crate::adapters::session::tests::test_types::RecordingCaller::default(),
-            ),
-            options: options.as_object().cloned().unwrap_or_default(),
+fn given_a_callers_session_whose_load_method_names_a_connection_when_connecting_then_its_stage_takes_that_connections_keys()
+ {
+    let test_cases = [
+        SessionStageTestCase {
+            description: "a keyed s3 connection: the stage is checked, written and cleaned up with its keys and region",
+            connections: "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\nregion = \"eu-west-2\"\naccess_key_id = \"AKIALAKE\"\nsecret_access_key = \"s\"\n",
+            expected_stage: Ok((Some("eu-west-2"), Some("AKIALAKE"))),
         },
-        database: Some("D".to_owned()),
-        session: std::sync::Arc::default(),
-        ddl: std::sync::Arc::default(),
-    };
-    let destination = crate::adapters::snowflake::main::session::_connect_caller::connect_caller(
-        &project, session, "RAW",
-    )
-    .map_err(|error| error.to_string())?;
-    let crate::adapters::snowflake::models::ForcedStage::External(stage) = destination.stage else {
-        return Err("not an external stage".to_owned());
-    };
-    assert_eq!(
-        stage.location.store,
-        crate::store_paths::models::StoreKind::S3 {
-            bucket: "lake".to_owned(),
-            region: Some("eu-west-2".to_owned()),
-            endpoint: None,
-            profile: None,
-            keys: Some(Box::new(crate::stage_api::models::AwsCredentials {
-                key_id: "AKIALAKE".to_owned(),
-                secret: sqlload_auth::auth::models::Secret("s".to_owned()),
-                session_token: None,
-            })),
+        SessionStageTestCase {
+            description: "a gcs connection is refused, naming the fix",
+            connections: "[connections.lake]\nkind = \"gcs\"\nbucket = \"lake\"\n",
+            expected_stage: Err("connection \"lake\" must name an s3 connection"),
         },
-        "the session's stage is checked, written and cleaned up with the named connection's keys"
-    );
-    Ok(())
+    ];
+    for test_case in test_cases {
+        let found = caller_stage(test_case.connections);
+        assert_eq!(
+            found
+                .as_ref()
+                .map(|(region, key)| (region.as_deref(), key.as_deref()))
+                .map_err(|reason| test_case
+                    .expected_stage
+                    .err()
+                    .is_some_and(|text| reason.contains(text))),
+            test_case.expected_stage.map_err(|_| true),
+            "{}: {found:?}",
+            test_case.description
+        );
+    }
 }

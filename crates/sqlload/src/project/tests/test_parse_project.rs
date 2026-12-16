@@ -1,11 +1,9 @@
 use crate::project::main::motherduck_stage::motherduck_stage;
 use crate::project::main::parse_project::parse_project;
-use crate::project::main::snowflake_stage_location::snowflake_stage_location;
-use crate::project::models::ConnectionConfig;
 use crate::project::tests::helpers::{
     CONNECTIONS, FILES_PROJECT, PROJECT, SNOWFLAKE_SOURCE, environment,
 };
-use crate::project::tests::helpers::{LAKE, md_stage, sf_stage};
+use crate::project::tests::helpers::{LAKE, md_stage, sf_stage, sf_stage_location};
 use crate::project::tests::test_types::{MotherDuckStageTestCase, SnowflakeStageTestCase};
 use crate::project::tests::test_types::{ParseProjectErrorTestCase, ParseProjectTestCase};
 use crate::stage_api::models::AwsCredentials;
@@ -1120,13 +1118,7 @@ fn given_a_snowflake_external_stage_naming_an_s3_connection_when_parsing_then_th
     for test_case in test_cases {
         let found = parse_project(&test_case.text, &|_| None)
             .map_err(|error| error.to_string())
-            .and_then(|project| match project.connections.get("wh") {
-                Some(ConnectionConfig::Snowflake {
-                    load_method: Some(load_method),
-                    ..
-                }) => snowflake_stage_location(&project, "", load_method),
-                _ => Err("no Snowflake load_method".to_owned()),
-            });
+            .and_then(|project| sf_stage_location(&project));
         assert_eq!(
             found.as_ref().ok(),
             test_case.expected_location.as_ref(),

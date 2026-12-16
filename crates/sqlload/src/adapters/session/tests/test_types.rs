@@ -166,3 +166,11 @@ pub(crate) struct SessionOptionKeyTestCase {
     /// The loads the key applies to; `None` when the session takes no such key.
     pub(crate) expected_applies_to: Option<&'static [&'static str]>,
 }
+
+/// A caller's Snowflake session whose `load_method` names connection `lake`, declared in `connections` of the caller's project.
+pub(crate) struct SessionStageTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connections: &'static str,
+    /// The stage store's region and key ID, or text of the refusal.
+    pub(crate) expected_stage: Result<(Option<&'static str>, Option<&'static str>), &'static str>,
+}
