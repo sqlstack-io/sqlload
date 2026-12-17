@@ -15,7 +15,8 @@ Unity Catalog volume. There is no `INSERT` fallback.
 
 ## Connection
 
-SQLLoad signs in with a service principal's OAuth machine-to-machine credentials:
+SQLLoad signs in with a service principal's OAuth machine-to-machine credentials, or with a token
+such as a personal access token:
 
 ```toml
 [connections.lakehouse]
@@ -35,7 +36,8 @@ loader_schema = "raw"
 | Key | Meaning |
 |-----|---------|
 | `server_hostname` | The workspace's host name, such as `dbc-1234.cloud.databricks.com`, from the SQL warehouse's connection details. |
-| `client_id`, `client_secret` | The service principal's OAuth credentials. |
+| `client_id`, `client_secret` | The service principal's OAuth credentials. SQLLoad fetches tokens with them and renews each before it expires. |
+| `token` | A token used as is, such as a personal access token (`${ENV:DATABRICKS_TOKEN}`), instead of `client_id` and `client_secret`. When Databricks refuses it, the load fails; it isn't renewed. |
 | `http_path` | The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`, from its connection details. A cluster's path is refused. |
 | `catalog` | The Unity Catalog catalog tables load into. |
 | `volume` | An existing volume load files are staged in, as `catalog.schema.volume`. Anything else fails `plan`. Only a connection a target loads into needs one; a [source](/docs/sources/databricks/) doesn't. |
