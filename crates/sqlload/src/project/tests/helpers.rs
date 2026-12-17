@@ -473,3 +473,17 @@ pub(crate) fn clickhouse_dsn_outcome(connection: &str) -> String {
         })
         .unwrap_or_else(|problem| problem)
 }
+
+/// How Databricks connection `db` of `connection` signs in, in debug form, or the problem parsing reports.
+pub(crate) fn databricks_sign_in_outcome(connection: &str) -> String {
+    crate::project::main::parse_project::parse_project(connection, &|_| None)
+        .map_err(|error| error.to_string())
+        .and_then(|project| {
+            project
+                .connections
+                .get("db")
+                .map(crate::project::main::databricks_sign_in::databricks_sign_in)
+                .unwrap_or_else(|| Err("no connection db".to_owned()))
+        })
+        .map_or_else(|problem| problem, |sign_in| format!("{sign_in:?}"))
+}

@@ -182,3 +182,11 @@ pub(crate) struct TlsDefaultsTestCase {
     /// The TLS settings as `mode root cert key`, `~` for the case's home folder and `-` for unset, or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+pub(crate) struct DatabricksSignInTestCase {
+    pub(crate) description: &'static str,
+    /// A project's `[connections.db]`.
+    pub(crate) connection: &'static str,
+    /// Text the sign-in's debug form contains (secrets show redacted), or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

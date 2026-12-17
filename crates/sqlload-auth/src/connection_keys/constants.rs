@@ -637,6 +637,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "databricks",
+        key: "token",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "databricks",
         key: "schema",
         owner: SqlBuild,
     },
@@ -679,11 +684,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
         kind: "databricks",
         key: "client_secret",
         owner: NotYetInSqlBuild,
-    },
-    ConnectionKey {
-        kind: "databricks",
-        key: "token",
-        owner: NotYetInSqlLoad,
     },
     ConnectionKey {
         kind: "bigquery",

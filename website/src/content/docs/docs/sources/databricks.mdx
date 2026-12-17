@@ -14,6 +14,9 @@ Unity Catalog. SQLLoad runs one `SELECT` per read and downloads its result as Ar
 the short-lived links the
 [Statement Execution API](https://docs.databricks.com/api/workspace/statementexecution) gives.
 Nothing is written to a volume or a bucket, and the source only needs read access.
+The connection signs in with a service principal's `client_id` and `client_secret`, as below, or
+with a `token` such as a personal access token, as the [target page](/docs/targets/databricks/)
+describes.
 
 ```toml
 [connections.dbx]

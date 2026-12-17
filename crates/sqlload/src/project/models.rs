@@ -234,12 +234,18 @@ pub enum ConnectionConfig {
         #[serde(default)]
         network_timeout: Option<u64>,
     },
-    /// A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.
+    /// A Databricks SQL warehouse with Unity Catalog, reached with a service principal's OAuth machine-to-machine credentials or a token.
     Databricks {
         /// The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.
         server_hostname: String,
-        client_id: String,
-        client_secret: sqlload_auth::auth::models::Secret,
+        /// The service principal's OAuth client ID, with `client_secret`; instead of `token`.
+        #[serde(default)]
+        client_id: Option<String>,
+        #[serde(default)]
+        client_secret: Option<sqlload_auth::auth::models::Secret>,
+        /// A token used as is, such as a personal access token, instead of `client_id` and `client_secret`.
+        #[serde(default)]
+        token: Option<sqlload_auth::auth::models::Secret>,
         /// The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.
         http_path: String,
         /// The Unity Catalog catalog tables load into.
