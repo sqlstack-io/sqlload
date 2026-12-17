@@ -2,9 +2,6 @@ use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::auth::models::Secret;
 use std::collections::BTreeMap;
 
-/// Snowflake's driver session moved to sqlload-auth; kept here so existing imports still work.
-pub use sqlload_auth::snowflake_session::models::{DriverSession, SequenceIds};
-
 /// Temporary or static AWS credentials.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AwsCredentials {
