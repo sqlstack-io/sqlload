@@ -2,10 +2,10 @@
 
 use crate::auth::models::Secret;
 use crate::clock::main::now_ms::now_ms;
-use crate::databricks_token::constants::{TOKEN_PATH, TOKEN_REFRESH_MARGIN_MS};
+use crate::databricks_token::_helpers::token_request::request_token;
+use crate::databricks_token::constants::TOKEN_REFRESH_MARGIN_MS;
 use crate::databricks_token::models::DatabricksOauth;
 use crate::http::errors::ApiError;
-use crate::http::main::check_response::check_response;
 
 /// A token for `oauth` on the workspace at `host`: the one `kept`, or a new one when it is missing, near its expiry, or the one the server `refused`; a request refused with a token another request has already replaced gets the replacement.
 pub async fn databricks_access_token(
@@ -21,23 +21,7 @@ pub async fn databricks_access_token(
     {
         return Ok(token.clone());
     }
-    let sent = http
-        .post(format!("{host}{TOKEN_PATH}"))
-        .basic_auth(&oauth.client_id, Some(oauth.client_secret.expose()))
-        .form(&[("grant_type", "client_credentials"), ("scope", "all-apis")])
-        .send()
-        .await?;
-    let response = check_response(sent).await.map_err(|error| {
-        ApiError::Auth(format!(
-            "Databricks refused the OAuth client credentials: {error}"
-        ))
-    })?;
-    let body: serde_json::Value = response.json().await?;
-    let token = body["access_token"]
-        .as_str()
-        .ok_or_else(|| ApiError::Protocol("the token response has no access_token".to_owned()))?;
-    let lifetime_ms = body["expires_in"].as_i64().unwrap_or(3600) * 1000;
-    let token = Secret(token.to_owned());
-    *kept = Some((token.clone(), now_ms() + lifetime_ms));
+    let (token, expires_ms) = request_token(http, host, oauth).await?;
+    *kept = Some((token.clone(), expires_ms));
     Ok(token)
 }

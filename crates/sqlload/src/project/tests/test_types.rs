@@ -82,20 +82,22 @@ pub(crate) struct PostgresAddressTestCase {
 pub(crate) struct DatabricksWarehouseIdTestCase {
     pub(crate) description: &'static str,
     pub(crate) http_path: &'static str,
-    pub(crate) expected: Result<&'static str, &'static str>,
+    /// The warehouse ID, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
 }
 
 pub(crate) struct BigQueryKeyTestCase {
     pub(crate) description: &'static str,
     pub(crate) service_account_key: Option<&'static str>,
     pub(crate) credentials_file: Option<&'static str>,
-    pub(crate) expected: Result<Option<&'static str>, &'static str>,
+    /// The key's text, `<none>` when there is no key, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
 }
 
 pub(crate) struct SnowflakeAuthTestCase {
     pub(crate) description: &'static str,
     /// The connection's sign-in keys, after `kind`, `account` and `user`.
     pub(crate) keys: &'static str,
-    /// The sign-in it reads as, summarised, or text the refusal contains.
-    pub(crate) expected: Result<&'static str, &'static str>,
+    /// The sign-in it reads as, in its debug form with secrets redacted, or text the refusal contains.
+    pub(crate) expected_outcome: &'static str,
 }

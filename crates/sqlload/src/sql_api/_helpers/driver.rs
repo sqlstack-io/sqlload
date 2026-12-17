@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::sql_api::_helpers::results::parse_row;
-use crate::sql_api::constants::DRIVER_RESULT_FORMAT;
+use crate::sql_api::constants::{DRIVER_RESULT_FORMAT, DRIVER_TRUE};
 use crate::sql_api::models::{SqlClient, SqlRows};
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::snowflake_session::models::DriverSession;
@@ -43,7 +43,7 @@ async fn rows(driver: &DriverSession, data: &Value) -> Result<SqlRows, ApiError>
         .as_array()
         .map(|columns| columns.iter().collect())
         .unwrap_or_default();
-    let columns = types
+    let columns: Vec<String> = types
         .iter()
         .map(|column| column["name"].as_str().unwrap_or_default().to_owned())
         .collect();
@@ -55,7 +55,7 @@ async fn rows(driver: &DriverSession, data: &Value) -> Result<SqlRows, ApiError>
                 .is_some_and(|kind| kind.eq_ignore_ascii_case("boolean"))
         })
         .collect();
-    let rows = driver
+    let rows: Vec<Vec<Option<String>>> = driver
         .result_rows(data)
         .await?
         .iter()
@@ -63,7 +63,8 @@ async fn rows(driver: &DriverSession, data: &Value) -> Result<SqlRows, ApiError>
             let mut cells = parse_row(row);
             for (cell, boolean) in cells.iter_mut().zip(&boolean) {
                 if let (true, Some(text)) = (boolean, cell.as_mut()) {
-                    *text = (text.as_str() == "1" || text.eq_ignore_ascii_case("true")).to_string();
+                    *text = (text.as_str() == DRIVER_TRUE || text.eq_ignore_ascii_case("true"))
+                        .to_string();
                 }
             }
             cells

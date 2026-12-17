@@ -12,7 +12,7 @@ use sqlload_auth::auth::models::SnowflakeConfig;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
-use sqlload_auth::snowflake_session::models::DriverSession;
+use sqlload_auth::snowflake_session::main::driver_session::driver_session;
 
 /// Clients for `account`; nothing is sent until the first statement.
 pub(in crate::adapters) fn connect_snowflake(
@@ -35,7 +35,7 @@ pub(in crate::adapters) fn connect_snowflake(
             sql: SqlClient::new(http.clone(), auth.clone(), &destination)
                 .in_utc()
                 .with_timeout(LOADER_STATEMENT_TIMEOUT_SECS),
-            driver: Arc::new(DriverSession::new(http.clone(), auth.clone(), &destination)),
+            driver: Arc::new(driver_session(http.clone(), auth.clone(), &destination)),
             http,
             auth,
             config: destination,

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -8,16 +8,22 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine;
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::json;
 
 use crate::auth::_helpers::google_oauth::{cache_key, google_access_token};
+use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::{challenge, fresh_access_token, now_secs};
 use crate::auth::_helpers::sign_in::SignInIo;
 use crate::auth::_helpers::token_cache::{read_cached, read_entry, write_cached, write_entry};
-use crate::auth::models::{GoogleUser, OauthClient, OauthState, OauthTokens, Secret};
+use crate::auth::models::{
+    AuthConfig, Authenticator, GoogleUser, OauthClient, OauthState, OauthTokens, Secret,
+    SnowflakeConfig,
+};
 use crate::auth::tests::test_types::{
-    FakeClientCredentials, FakeGoogle, FakeOauth, LifecycleOutcome, TokenLifecycleTestCase,
-    UserTokenOutcome, UserTokenTestCase,
+    ClientCredentialsTestCase, FakeClientCredentials, FakeGoogle, FakeOauth, KeyPairTestCase,
+    KeySourcesTestCase, LifecycleOutcome, TokenLifecycleTestCase, UserTokenOutcome,
+    UserTokenTestCase,
 };
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
@@ -469,15 +475,158 @@ async fn client_credentials_token(
         "Basic {}",
         base64::engine::general_purpose::STANDARD.encode("client:secret")
     );
-    if authorization != expected {
-        return (
-            StatusCode::UNAUTHORIZED,
-            json!({"error": "invalid_client", "error_description": "bad secret"}).to_string(),
-        )
-            .into_response();
-    }
     let token = format!("cc-{}", fake.requests.len());
-    json!({"access_token": token, "token_type": "Bearer", "expires_in": fake.expires_in})
-        .to_string()
-        .into_response()
+    (authorization == expected)
+        .then(|| json!({"access_token": token, "token_type": "Bearer", "expires_in": fake.expires_in}))
+        .map_or_else(
+            || {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    json!({"error": "invalid_client", "error_description": "bad secret"}).to_string(),
+                )
+                    .into_response()
+            },
+            |body| body.to_string().into_response(),
+        )
+}
+
+/// A Snowflake connection to the fake at `base` signing in with `auth`, in role `role`.
+pub(crate) fn snowflake_config(
+    base: &str,
+    auth: AuthConfig,
+    role: Option<&str>,
+) -> SnowflakeConfig {
+    SnowflakeConfig {
+        account: "acct".to_owned(),
+        user: "loader".to_owned(),
+        auth,
+        role: role.map(str::to_owned),
+        warehouse: None,
+        database: "RAW".to_owned(),
+        schema: "PUBLIC".to_owned(),
+        base_url: Some(base.to_owned()),
+    }
+}
+
+/// The bearer tokens two requests for one get with `test_case`'s client credentials from a fresh fake, each as `token type`, or `error: ...` for the first refused, joined with `, `; and the path and form of each request the fake saw.
+pub(crate) fn client_credentials_outcome(
+    test_case: &ClientCredentialsTestCase,
+) -> Result<(String, Vec<(String, String)>), String> {
+    let fake = Arc::new(Mutex::new(FakeClientCredentials {
+        expires_in: test_case.expires_in,
+        ..FakeClientCredentials::default()
+    }));
+    let tokens = block_on(async {
+        let base = start_fake_client_credentials(fake.clone()).await?;
+        let auth = AuthConfig::OauthClientCredentials {
+            client_id: "client".to_owned(),
+            client_secret: Secret(test_case.client_secret.to_owned()),
+            token_request_url: test_case.token_path.map(|path| format!("{base}{path}")),
+            scope: test_case.scope.map(str::to_owned),
+        };
+        let authenticator =
+            Authenticator::from_config(&snowflake_config(&base, auth, test_case.role))
+                .map_err(|error| error.to_string())?;
+        let mut tokens = Vec::new();
+        for _ in 0..2 {
+            let Ok(bearer) = authenticator.bearer().await.map_err(|error| {
+                tokens.push(format!("error: {error}"));
+            }) else {
+                break;
+            };
+            tokens.push(format!("{} {}", bearer.token, bearer.token_type));
+        }
+        Ok(tokens.join(", "))
+    })?;
+    let seen = fake
+        .lock()
+        .map_err(|error| error.to_string())?
+        .requests
+        .iter()
+        .map(|(path, _, form)| (path.clone(), form.clone()))
+        .collect();
+    Ok((tokens, seen))
+}
+
+/// The bearer token an authenticator for `token` gives, as `token type`, its login fields, and how it describes itself, joined with ` / `.
+pub(crate) fn oauth_token_outcome(token: &str) -> Result<String, String> {
+    let auth = AuthConfig::Oauth {
+        token: Secret(token.to_owned()),
+    };
+    let authenticator =
+        Authenticator::from_config(&snowflake_config("http://127.0.0.1:1", auth, None))
+            .map_err(|error| error.to_string())?;
+    block_on(async {
+        let bearer = authenticator
+            .bearer()
+            .await
+            .map_err(|error| error.to_string())?;
+        let login = authenticator
+            .login_fields()
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "{} {} / {} / {}",
+            bearer.token,
+            bearer.token_type,
+            serde_json::Value::Object(login),
+            authenticator.describe()
+        ))
+    })
+}
+
+/// The fixture file `name`'s path.
+pub(crate) fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/auth/tests/fixtures")
+        .join(name)
+}
+
+/// The fixture file `name`'s text.
+pub(crate) fn fixture_text(name: &str) -> String {
+    std::fs::read_to_string(fixture(name)).unwrap_or_else(|error| format!("{name}: {error}"))
+}
+
+/// Whether `test_case`'s key loads as the fixture key pair and signs a JWT the fixture public key verifies, or why it does not load.
+pub(crate) fn key_pair_outcome(test_case: &KeyPairTestCase) -> String {
+    let path = test_case.file.map(fixture);
+    let text = test_case.inline.map(fixture_text);
+    let source = path
+        .as_deref()
+        .map(KeySource::File)
+        .or(text.as_deref().map(KeySource::Inline));
+    source.map_or_else(
+        || "no key".to_owned(),
+        |source| {
+            read_key_pair(&source, test_case.passphrase)
+                .map_or_else(|error| error, |key| fixture_signature(&key))
+        },
+    )
+}
+
+/// Whether `key` is the fixture key pair and signs a JWT its public key verifies.
+fn fixture_signature(key: &KeyPair) -> String {
+    let public = DecodingKey::from_rsa_pem(fixture_text("public.pem").as_bytes());
+    let mut validation = Validation::new(Algorithm::RS256);
+    validation.validate_exp = false;
+    validation.required_spec_claims.clear();
+    let verifies = sign_jwt(key, "ACCT.LOADER", 1_700_000_000, 60)
+        .ok()
+        .zip(public.ok())
+        .is_some_and(|(jwt, public)| {
+            jsonwebtoken::decode::<serde_json::Value>(&jwt, &public, &validation).is_ok()
+        });
+    let same = key.fingerprint == fixture_text("fingerprint.txt").trim();
+    format!("fingerprint matches: {same}, JWT verifies: {verifies}")
+}
+
+/// Why building a key-pair authenticator from `test_case`'s key sources fails, or `built`.
+pub(crate) fn key_sources_outcome(test_case: &KeySourcesTestCase) -> String {
+    let auth = AuthConfig::KeyPair {
+        private_key_file: test_case.file.map(fixture),
+        private_key: test_case.inline.map(|name| Secret(fixture_text(name))),
+        passphrase: None,
+    };
+    Authenticator::from_config(&snowflake_config("http://127.0.0.1:1", auth, None))
+        .map_or_else(|error| error.to_string(), |_| "built".to_owned())
 }

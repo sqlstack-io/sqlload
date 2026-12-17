@@ -1,3 +1,5 @@
+#[path = "tests/helpers.rs"]
+mod helpers;
 #[path = "tests/test_password_login.rs"]
 mod password_login;
 #[path = "tests/test_sequence_ids.rs"]
