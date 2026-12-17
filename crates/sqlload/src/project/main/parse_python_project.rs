@@ -54,7 +54,7 @@ pub fn parse_python_project(
     }
 }
 
-/// `value` with its `${ENV:NAME}` references resolved through `lookup`, its constant dates typed, and its Postgres connections completed from libpq's service and password files, a `database` read as `dbname`. libpq's variables (`HOME`, `PGSERVICEFILE`, `PGSYSCONFDIR`, `PGPASSFILE`) come from `lookup`, else the process environment, as libpq reads them, so a caller that resolves `${ENV:}` itself and passes an empty `lookup` still gets libpq's files.
+/// `value` with its `${ENV:NAME}` references resolved through `lookup`, its constant dates typed, and its Postgres connections completed from libpq's service and password files. libpq's variables (`HOME`, `PGSERVICEFILE`, `PGSYSCONFDIR`, `PGPASSFILE`) come from `lookup`, else the process environment, as libpq reads them, so a caller that resolves `${ENV:}` itself and passes an empty `lookup` still gets libpq's files.
 fn resolved(
     value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,

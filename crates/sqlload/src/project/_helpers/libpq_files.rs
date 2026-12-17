@@ -7,13 +7,12 @@ use sqlload_auth::connection_keys::models::KeyOwner;
 
 use crate::postgres_source::models::PostgresAddress;
 use crate::project::constants::{
-    CONNECTION_KEY_ALIASES, PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS,
-    PG_DEFAULT_HOST, PG_PASSFILE_NAME, PG_SERVICE_FILE_NAME, PG_SERVICE_VARIABLE,
-    PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_ENVIRONMENT_KEYS, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
-    WINDOWS_PG_FOLDER,
+    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_DEFAULT_HOST, PG_PASSFILE_NAME,
+    PG_SERVICE_FILE_NAME, PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME,
+    POSTGRES_ENVIRONMENT_KEYS, POSTGRES_INTEGER_KEYS, POSTGRES_KIND, WINDOWS_PG_FOLDER,
 };
 
-/// `value` with each Postgres connection completed as libpq completes it, a key it sets under another name (`database`) first read as the key, then each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, and the password file libpq would read for it when it has no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
+/// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, and the password file libpq would read for it when it has no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
 pub(crate) fn with_libpq_files(
     mut value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -35,8 +34,7 @@ pub(crate) fn with_libpq_files(
         {
             named.insert("service".to_owned(), toml::Value::String(service));
         }
-        let completed = with_aliases(named)
-            .and_then(|table| with_service(table, lookup))
+        let completed = with_service(named, lookup)
             .and_then(|table| with_environment(table, lookup))
             .and_then(|table| with_passfile(table, lookup));
         match completed {
@@ -48,29 +46,6 @@ pub(crate) fn with_libpq_files(
         true => Ok(value),
         false => Err(problems),
     }
-}
-
-/// `connection` with each key it sets under another name moved to the key, or why not: it sets both, to different values.
-fn with_aliases(mut connection: toml::Table) -> Result<toml::Table, String> {
-    let aliases = CONNECTION_KEY_ALIASES
-        .iter()
-        .filter(|(kind, _, _)| *kind == POSTGRES_KIND);
-    for (_, alias, key) in aliases {
-        let Some(set) = connection.remove(*alias) else {
-            continue;
-        };
-        match connection.get(*key) {
-            Some(named) if *named != set => {
-                return Err(format!(
-                    "{alias} and {key} differ; {alias} is another name for {key}, so set only {key}"
-                ));
-            }
-            _ => {
-                connection.insert((*key).to_owned(), set);
-            }
-        }
-    }
-    Ok(connection)
 }
 
 /// The service file a person keeps, as libpq finds it: `PGSERVICEFILE`, else `.pg_service.conf` in the home folder (`%APPDATA%\postgresql` on Windows).
