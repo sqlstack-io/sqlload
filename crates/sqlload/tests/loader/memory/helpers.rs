@@ -5,7 +5,7 @@ use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 use tokio_postgres::Client;
 
 use crate::helpers::{duckdb_execute, duckdb_text};
-use crate::test_types::{WideLoadTestCase, WideStep};
+use crate::test_types::{WideLoadTestCase, WideMergeTestCase, WideStep};
 
 /// The budget the loads run under: with what SQLLoad holds at plan, 30% of it is under the 512MB DuckDB's least `memory_limit` of 256MB takes, so DuckDB gets 256MB.
 pub(crate) const BUDGET: &str = "1200MB";
@@ -269,4 +269,56 @@ pub(crate) fn missing_phrases(
         .map(|phrase| phrase.replace("{table}", table))
         .filter(|phrase| !output.contains(phrase))
         .collect()
+}
+
+/// Load `test_case.rows` rows of a 1 MiB string into a DuckDB file by `merge` on `id` without a memory budget, then merge a file changing the first `test_case.changed` of them (to another 1 MiB string when `wide`, else to one character) under a 1.1 GiB budget: that load's table status and error.
+pub(crate) fn run_wide_merge(test_case: &WideMergeTestCase) -> Result<(String, String), String> {
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = root.path().join("sqlload.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[sources.wide]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"wide/\"\nformat = \"csv\"\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n",
+            root.path().join("out.duckdb").display(),
+            root.path().display()
+        ),
+    )
+    .map_err(|error| error.to_string())?;
+    let folder = root.path().join("wide");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let wide = "a".repeat(1 << 20);
+    let rows: String = (0..test_case.rows)
+        .map(|row| format!("{row},{wide}\n"))
+        .collect();
+    std::fs::write(folder.join("a.csv"), format!("id,v\n{rows}"))
+        .map_err(|error| error.to_string())?;
+    let load = |budget: &str| -> Result<serde_json::Value, String> {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
+            .arg("--config")
+            .arg(&config)
+            .args(["load", "--json", "--memory-limit", budget])
+            .output()
+            .map_err(|error| error.to_string())?;
+        serde_json::from_slice(&output.stdout).map_err(|error| {
+            format!(
+                "{error}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })
+    };
+    load("off")?;
+    std::fs::remove_file(folder.join("a.csv")).map_err(|error| error.to_string())?;
+    let value = ["b".to_owned(), "b".repeat(1 << 20)][usize::from(test_case.wide)].clone();
+    let changed: String = (0..test_case.changed)
+        .map(|row| format!("{row},{value}\n"))
+        .collect();
+    std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
+        .map_err(|error| error.to_string())?;
+    let report = load("1.1GiB")?;
+    let table = &report["tables"][0];
+    Ok((
+        table["status"].as_str().unwrap_or_default().to_owned(),
+        table["error"].as_str().unwrap_or_default().to_owned(),
+    ))
 }

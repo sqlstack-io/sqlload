@@ -492,6 +492,15 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         replaced_rows(self, request)
     }
 
+    /// Under a merge or a change apply that updates matched rows in place, a query of, as `matched,rows,bytes`: the table's rows in a vector holding a row that a row of `staging` matches by key (the rows whose strings the update reads back), and the table's rows and the bytes of its stored strings; `None` where the warehouse doesn't read them back, or for another mode.
+    fn render_read_back_rows(
+        &self,
+        _request: &WriteStatementsRequest<'_>,
+        _staging: &TableName,
+    ) -> Option<String> {
+        None
+    }
+
     /// Under a merge, a query of the `row_id` of each row of the table that a row of `staging` shares its key with but whose `row_id` differs (an id not derived from the key, as dlt's `delete-insert` merge gives), so the rows hanging off it can be replaced too; `None` without a merge.
     fn render_rekeyed_row_ids(
         &self,
@@ -791,6 +800,15 @@ pub trait TableWriter {
 
     /// After a commit: write what the destination holds in memory since its last checkpoint to its file, when that passed its share's checkpoint bytes, or always when `force` (the load of a table with large values is done).
     fn checkpoint(&mut self, _force: bool) -> impl Future<Output = Result<(), LoaderError>> + Send {
+        async { Ok(()) }
+    }
+
+    /// Before a commit whose merge updates rows in place: stop table `table` when the destination can't read back the strings of the rows `query` ([`SqlAdapter::render_read_back_rows`]) counts within its memory share.
+    fn refuse_read_back(
+        &mut self,
+        _query: Option<String>,
+        _table: &str,
+    ) -> impl Future<Output = Result<(), LoaderError>> + Send {
         async { Ok(()) }
     }
 }

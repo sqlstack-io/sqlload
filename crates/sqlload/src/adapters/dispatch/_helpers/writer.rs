@@ -146,6 +146,17 @@ impl TableWriter for Writer {
         }
     }
 
+    async fn refuse_read_back(
+        &mut self,
+        query: Option<String>,
+        table: &str,
+    ) -> Result<(), LoaderError> {
+        match self {
+            Writer::DuckDb(writer) => writer.refuse_read_back(query, table).await,
+            _ => Ok(()),
+        }
+    }
+
     async fn checkpoint(&mut self, force: bool) -> Result<(), LoaderError> {
         match self {
             Writer::DuckDb(writer) => writer.checkpoint(force).await,

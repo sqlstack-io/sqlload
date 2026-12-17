@@ -8,13 +8,14 @@ use crate::helpers::{
     int96_in_a_later_batch, local_store, run_async, run_file_set, run_files_scenario,
     run_large_partition, run_replaced_keys, seaweedfs_store,
 };
+use crate::memory_helpers::{missing_phrases, run_wide_merge};
 use crate::merge_helpers::{load_step, run_merge_case};
 use crate::test_types::{
     AfterLoadStep, AfterLoadTestCase, ArchivedReloadTestCase, FileSetTestCase,
 };
 use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep, ReplacedKeysTestCase};
 use crate::test_types::{FilesRun, FilesScenarioTestCase, LargePartitionTestCase, ParquetFile};
-use crate::test_types::{PeakMemoryTestCase, SourceRowUpgradeTestCase};
+use crate::test_types::{PeakMemoryTestCase, SourceRowUpgradeTestCase, WideMergeTestCase};
 
 /// Every row as `id:v`, then how many merged files the run log records.
 pub(crate) const MERGE_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v, ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
@@ -1879,6 +1880,46 @@ fn given_an_append_parquet_table_with_move_to_when_reloading_then_each_archived_
             plan.matches(test_case.expected_plan).count(),
             1,
             "{}, said once:\n{plan}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_table_of_1_mib_strings_when_a_merge_updates_rows_under_a_budget_then_it_loads_only_when_duckdb_can_read_their_vectors_back()
+-> Result<(), String> {
+    let test_cases = [
+        WideMergeTestCase {
+            description: "changing every row of 300 reads back 300 MiB of strings, 512 MiB as DuckDB holds them, past its 488 MiB: refused before the commit, naming the memory_limit it needs",
+            rows: 300,
+            changed: 300,
+            wide: false,
+            expected_status: "failed",
+            expected_error: &[
+                "wide: the merge updates rows in place, and DuckDB reads back the 300 MiB of strings in the 300 rows sharing their vectors",
+                "about 512 MiB as it holds them, outside its 244 MiB memory_limit",
+                "raise memory_limit to at least",
+            ],
+        },
+        WideMergeTestCase {
+            description: "changing one row of 200 reads back 200 MiB, 256 MiB as DuckDB holds them, which fits: it loads under the budget",
+            rows: 200,
+            changed: 1,
+            wide: true,
+            expected_status: "loaded",
+            expected_error: &[],
+        },
+    ];
+    for test_case in &test_cases {
+        let (status, error) = run_wide_merge(test_case)?;
+        assert_eq!(
+            (
+                status.as_str(),
+                missing_phrases(test_case.expected_error, ("wide", &error))
+            ),
+            (test_case.expected_status, Vec::<String>::new()),
+            "{}: {error}",
             test_case.description
         );
     }

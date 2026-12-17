@@ -1215,24 +1215,23 @@ impl Publisher {
             .map_or(&spec.destination, |rebuild| &rebuild.build)
             .clone();
         let target = &target;
-        let statements = sql_adapter(warehouse).render_commit(
-            &WriteStatementsRequest {
-                table: target,
-                columns: &self.table.schema.write_columns,
-                mode: &mode,
-                hashed: &[],
-                layout: &spec.layout,
-                built: self.builds.then_some(self.indexes.as_slice()),
-                spared_load: (self.pieces.committed > 0).then_some((
-                    metadata_name(spec.compat, MetadataRole::LoadId),
-                    self.load_id.as_str(),
-                    (spec.on_overlapping_files == OnOverlappingFiles::LastWins)
-                        .then_some(SOURCE_FILE_COLUMN),
-                )),
-            },
-            &staging,
-            (run_insert, self.at_end),
-        );
+        let request = WriteStatementsRequest {
+            table: target,
+            columns: &self.table.schema.write_columns,
+            mode: &mode,
+            hashed: &[],
+            layout: &spec.layout,
+            built: self.builds.then_some(self.indexes.as_slice()),
+            spared_load: (self.pieces.committed > 0).then_some((
+                metadata_name(spec.compat, MetadataRole::LoadId),
+                self.load_id.as_str(),
+                (spec.on_overlapping_files == OnOverlappingFiles::LastWins)
+                    .then_some(SOURCE_FILE_COLUMN),
+            )),
+        };
+        let statements =
+            sql_adapter(warehouse).render_commit(&request, &staging, (run_insert, self.at_end));
+        let read_back = sql_adapter(warehouse).render_read_back_rows(&request, &staging);
         let checked = CheckedCommit {
             destination: &self.destination,
             warehouse,
@@ -1276,6 +1275,9 @@ impl Publisher {
             _ => None,
         };
         self.create_table().await?;
+        (self.writer)
+            .refuse_read_back(read_back, &self.table.spec.destination.table)
+            .await?;
         if let Some(children) = &mut self.children {
             match last {
                 true => {
