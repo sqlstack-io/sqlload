@@ -4,8 +4,8 @@ use crate::auth::models::{Authenticator, SnowflakeConfig};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::snowflake_session::constants::{
-    MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS, SESSION_EXPIRED, SSE_C_AES,
-    SSE_C_ALGORITHM, SSE_C_KEY,
+    DML_STATEMENT_TYPES, MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS,
+    SESSION_EXPIRED, SSE_C_AES, SSE_C_ALGORITHM, SSE_C_KEY,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -182,9 +182,12 @@ impl DriverSession {
                 })?;
             rows.extend(chunk_rows);
         }
+        let dml = data["statementTypeId"]
+            .as_u64()
+            .is_some_and(|kind| DML_STATEMENT_TYPES.contains(&kind));
         if let Some(total) = data["total"]
             .as_u64()
-            .filter(|total| *total != rows.len() as u64)
+            .filter(|total| !dml && *total != rows.len() as u64)
         {
             return Err(ApiError::Protocol(format!(
                 "the result has {} rows of the {total} Snowflake reported",
@@ -202,7 +205,7 @@ impl DriverSession {
         };
         let renewed = match guard.as_mut() {
             None => false,
-            Some(tokens) if due(tokens) => self.renew_tokens(tokens).await.unwrap_or(false),
+            Some(tokens) if due(tokens) => self.renew_tokens(tokens).await?,
             Some(_) => true,
         };
         if !renewed {
