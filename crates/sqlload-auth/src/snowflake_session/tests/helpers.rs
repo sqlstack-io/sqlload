@@ -42,6 +42,7 @@ pub(crate) fn password_config(
         database: "RAW".to_owned(),
         schema: "PUBLIC".to_owned(),
         base_url: base,
+        session: Default::default(),
     }
 }
 

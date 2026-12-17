@@ -4,9 +4,10 @@ use crate::auth::models::{Authenticator, SnowflakeConfig};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::snowflake_session::constants::{
-    DML_STATEMENT_TYPES, MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS,
-    SESSION_EXPIRED, SSE_C_AES, SSE_C_ALGORITHM, SSE_C_KEY,
+    DML_STATEMENT_TYPES, LOGIN_TIMEOUT, MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE,
+    QUERY_IN_PROGRESS, REQUEST_TIMEOUT, SESSION_EXPIRED, SSE_C_AES, SSE_C_ALGORITHM, SSE_C_KEY,
 };
+use crate::snowflake_session::main::session_parameters::session_parameters;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -171,7 +172,12 @@ impl DriverSession {
         headers.retain(|(name, _)| !name.is_empty());
         for chunk in chunks {
             let url = chunk["url"].as_str().unwrap_or_default();
-            let mut request = self.http.get(url);
+            let mut request = self.http.get(url).timeout(
+                self.destination
+                    .session
+                    .network_timeout
+                    .unwrap_or(REQUEST_TIMEOUT),
+            );
             for (name, value) in &headers {
                 request = request.header(name, value);
             }
@@ -231,6 +237,8 @@ impl DriverSession {
         if let Some(fields) = data.as_object_mut() {
             fields.extend(self.auth.login_fields().await?);
         }
+        let own = data["SESSION_PARAMETERS"].take();
+        data["SESSION_PARAMETERS"] = session_parameters(&self.destination.session, own);
         let mut body = json!({ "data": data });
         let mut response = self.login_request(&body).await?;
         let next = response["data"]["nextAction"].as_str().unwrap_or_default();
@@ -244,8 +252,10 @@ impl DriverSession {
             response = self.login_request(&body).await?;
             if response["data"]["nextAction"].as_str() == Some(MFA_APPROVED) {
                 let in_flight = response["data"]["inFlightCtx"].take();
+                let mut approved = base;
+                approved["SESSION_PARAMETERS"] = body["data"]["SESSION_PARAMETERS"].take();
                 response = self
-                    .login_request(&json!({ "data": base, "inFlightCtx": in_flight }))
+                    .login_request(&json!({ "data": approved, "inFlightCtx": in_flight }))
                     .await?;
             }
         } else if next == PASSWORD_CHANGE {
@@ -289,6 +299,12 @@ impl DriverSession {
         Ok(self
             .http
             .post(format!("{}/session/v1/login-request", self.base_url))
+            .timeout(
+                self.destination
+                    .session
+                    .login_timeout
+                    .unwrap_or(LOGIN_TIMEOUT),
+            )
             .query(&query)
             .header("Accept", "application/json")
             .json(body)
@@ -338,6 +354,12 @@ impl DriverSession {
         Ok(self
             .http
             .post(format!("{}{path}", self.base_url))
+            .timeout(
+                self.destination
+                    .session
+                    .network_timeout
+                    .unwrap_or(REQUEST_TIMEOUT),
+            )
             .query(&[("requestId", uuid::Uuid::new_v4().to_string())])
             .header("Accept", "application/json")
             .header("Authorization", format!("Snowflake Token=\"{token}\""))
@@ -353,6 +375,12 @@ impl DriverSession {
         Ok(self
             .http
             .get(format!("{}{path}", self.base_url))
+            .timeout(
+                self.destination
+                    .session
+                    .network_timeout
+                    .unwrap_or(REQUEST_TIMEOUT),
+            )
             .header("Accept", "application/json")
             .header("Authorization", format!("Snowflake Token=\"{token}\""))
             .send()

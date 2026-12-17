@@ -293,3 +293,31 @@ pub const PASSFILE_LOCAL_HOST: &str = "localhost";
 
 /// The fields of a password file line matched before its password: host, port, database and user.
 pub const PASSFILE_MATCHED_FIELDS: usize = 4;
+
+/// Snowflake session parameters SQLLoad sets itself, or that change how its statements behave: the form results come back in, which SQLLoad reads; how loaded text becomes values, and how names resolve; and whether its statements commit.
+pub const SQLLOAD_SNOWFLAKE_PARAMETERS: &[&str] = &[
+    "TIMEZONE",
+    "MULTI_STATEMENT_COUNT",
+    "STATEMENT_TIMEOUT_IN_SECONDS",
+    "PYTHON_CONNECTOR_QUERY_RESULT_FORMAT",
+    "AUTOCOMMIT",
+    "DATE_INPUT_FORMAT",
+    "TIME_INPUT_FORMAT",
+    "TIMESTAMP_INPUT_FORMAT",
+    "BINARY_INPUT_FORMAT",
+    "TIMESTAMP_TYPE_MAPPING",
+    "QUOTED_IDENTIFIERS_IGNORE_CASE",
+    "GEOGRAPHY_OUTPUT_FORMAT",
+    "GEOMETRY_OUTPUT_FORMAT",
+    "ROWS_PER_RESULTSET",
+    "DATE_OUTPUT_FORMAT",
+    "TIME_OUTPUT_FORMAT",
+    "TIMESTAMP_OUTPUT_FORMAT",
+    "TIMESTAMP_LTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_NTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_TZ_OUTPUT_FORMAT",
+    "BINARY_OUTPUT_FORMAT",
+];
+/// The session parameters Snowflake's SQL API takes that leave results in SQLLoad's form; it refuses others with error 391917.
+pub const SQL_API_SESSION_PARAMETERS: &[&str] =
+    &["QUERY_TAG", "USE_CACHED_RESULT", "CLIENT_RESULT_CHUNK_SIZE"];
