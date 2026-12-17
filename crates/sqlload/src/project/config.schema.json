@@ -625,6 +625,14 @@
                 "null"
               ]
             },
+            "passfile": {
+              "default": null,
+              "description": "libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "password": {
               "anyOf": [
                 {
@@ -641,6 +649,14 @@
               "maximum": 65535,
               "minimum": 0,
               "type": "integer"
+            },
+            "service": {
+              "default": null,
+              "description": "A section of libpq's service file whose keys fill in the ones this connection doesn't set.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "ssh": {
               "anyOf": [
@@ -1856,7 +1872,7 @@
       "oauth_issuer": "not_in_sqlload_yet",
       "oauth_scope": "not_in_sqlload_yet",
       "options": "connection",
-      "passfile": "not_in_sqlload_yet",
+      "passfile": "connection",
       "password": "connection",
       "port": "connection",
       "prepare_threshold": "sqlbuild",
@@ -1869,7 +1885,7 @@
       "requiressl": "not_in_sqlload_yet",
       "scram_client_key": "not_in_sqlload_yet",
       "scram_server_key": "not_in_sqlload_yet",
-      "service": "not_in_sqlload_yet",
+      "service": "connection",
       "source": "sqlbuild",
       "ssh": "not_in_sqlbuild_yet",
       "ssl_max_protocol_version": "not_in_sqlload_yet",

@@ -121,3 +121,15 @@ pub(crate) struct PostgresSessionTestCase {
     /// Keepalive idle and interval seconds and count, as the socket gets them.
     pub(crate) expected_keepalive_tuning: (Option<u64>, Option<u64>, Option<u32>),
 }
+
+/// A Postgres connection read with libpq's service and password files beside it.
+pub(crate) struct LibpqFilesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) service_file: &'static str,
+    pub(crate) passfile: &'static str,
+    /// The password file's permissions (Unix).
+    pub(crate) passfile_mode: u32,
+    /// The address as `host port user database password`, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

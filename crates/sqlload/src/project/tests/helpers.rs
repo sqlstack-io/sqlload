@@ -224,3 +224,47 @@ pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
         .collect();
     (untagged, unlisted)
 }
+
+/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem.
+pub(crate) fn libpq_files_outcome(
+    test_case: &crate::project::tests::test_types::LibpqFilesTestCase,
+) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let service_file = folder.path().join("services.conf");
+    std::fs::write(&service_file, test_case.service_file).expect("service file");
+    let passfile = folder.path().join(".pgpass");
+    std::fs::write(&passfile, test_case.passfile).expect("password file");
+    std::fs::set_permissions(
+        &passfile,
+        std::fs::Permissions::from_mode(test_case.passfile_mode),
+    )
+    .expect("password file permissions");
+    let home = folder.path().display().to_string();
+    let services = service_file.display().to_string();
+    let variables = [("HOME", home.clone()), ("PGSERVICEFILE", services)];
+    let lookup = |name: &str| {
+        variables
+            .iter()
+            .find(|(variable, _)| *variable == name)
+            .map(|(_, value)| value.clone())
+    };
+    let text = test_case.connection.replace("{folder}", &home);
+    crate::project::main::parse_project::parse_project(&text, &lookup)
+        .map_err(|error| error.to_string())
+        .and_then(|project| {
+            crate::project::main::postgres_address::postgres_address(&project, "app").map(
+                |address| {
+                    format!(
+                        "{} {} {} {} {}",
+                        address.host,
+                        address.port,
+                        address.user,
+                        address.database,
+                        address.password.unwrap_or("-")
+                    )
+                },
+            )
+        })
+        .unwrap_or_else(|problem| problem)
+}
