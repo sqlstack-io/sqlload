@@ -447,6 +447,7 @@
             },
             "user": {
               "default": "default",
+              "description": "`username` also names it, as ClickHouse's clients take either.",
               "type": "string"
             }
           },

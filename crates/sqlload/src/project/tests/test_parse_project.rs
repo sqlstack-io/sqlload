@@ -249,6 +249,17 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             .unwrap_or_else(|error| error.to_string());
         assert!(error.contains(expected_message), "{description}: {error}");
     }
+    let clickhouse = parse_project(
+        "[connections.ch]\nkind = \"clickhouse\"\nhost = \"h\"\nusername = \"loader\"\n",
+        &|_| None,
+    )
+    .map(|project| format!("{:?}", project.connections["ch"]));
+    assert!(
+        clickhouse
+            .as_ref()
+            .is_ok_and(|connection| connection.contains("user: \"loader\"")),
+        "a ClickHouse connection's username is its user: {clickhouse:?}"
+    );
     let target_database = snowflake("{ type = \"internal_user_stage\" }")
         .replace("database = \"D\"\n", "")
         .replace(

@@ -231,7 +231,8 @@ pub enum ConnectionConfig {
         /// 8123, or 8443 with `secure = true`, when omitted.
         #[serde(default)]
         port: Option<u16>,
-        #[serde(default = "defaults::clickhouse_user")]
+        /// `username` also names it, as ClickHouse's clients take either.
+        #[serde(default = "defaults::clickhouse_user", alias = "username")]
         user: String,
         #[serde(default)]
         password: Option<sqlload_auth::auth::models::Secret>,
