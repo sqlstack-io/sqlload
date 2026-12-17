@@ -254,14 +254,16 @@ pub(crate) fn libpq_files_outcome(
         .map_err(|error| error.to_string())
         .and_then(|project| {
             crate::project::main::postgres_address::postgres_address(&project, "app").map(
-                |address| {
+                |mut address| {
+                    address.database = test_case.target_database.unwrap_or(address.database);
                     format!(
                         "{} {} {} {} {}",
                         address.host,
                         address.port,
                         address.user,
                         address.database,
-                        address.password.unwrap_or("-")
+                        crate::project::main::postgres_password::postgres_password(&address)
+                            .unwrap_or_else(|| "-".to_owned())
                     )
                 },
             )

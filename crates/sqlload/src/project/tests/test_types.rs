@@ -130,6 +130,8 @@ pub(crate) struct LibpqFilesTestCase {
     pub(crate) passfile: &'static str,
     /// The password file's permissions (Unix).
     pub(crate) passfile_mode: u32,
+    /// The database a target connects to instead of the connection's, when it names one.
+    pub(crate) target_database: Option<&'static str>,
     /// The address as `host port user database password`, or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }

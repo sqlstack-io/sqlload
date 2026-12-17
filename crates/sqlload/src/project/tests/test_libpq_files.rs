@@ -14,6 +14,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: SERVICES,
             passfile: "",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "db.internal 6543 loader reports p",
         },
         LibpqFilesTestCase {
@@ -22,6 +23,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: SERVICES,
             passfile: PASSWORDS,
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "db.internal 6543 loader reports s3cr:et",
         },
         LibpqFilesTestCase {
@@ -30,6 +32,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: "",
             passfile: "db.internal:5432:reports:\\*:star\n*:*:*:*:fallback\n",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "db.internal 5432 loader reports fallback",
         },
         LibpqFilesTestCase {
@@ -38,7 +41,17 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: "",
             passfile: "db.internal:5432:reports:loader:first:rest\n*:*:*:*:fallback\n",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "db.internal 5432 loader reports first",
+        },
+        LibpqFilesTestCase {
+            description: "a target on another database gets that database's password, as libpq matches the database it connects to",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\ndbname = \"reports\"\n",
+            service_file: "",
+            passfile: "db.internal:5432:reports:loader:for-reports\ndb.internal:5432:archive:loader:for-archive\n",
+            passfile_mode: 0o600,
+            target_database: Some("archive"),
+            expected_outcome: "db.internal 5432 loader archive for-archive",
         },
         LibpqFilesTestCase {
             description: "a password the connection sets wins over the password file",
@@ -46,6 +59,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: "",
             passfile: PASSWORDS,
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "db.internal 5432 loader reports own",
         },
         LibpqFilesTestCase {
@@ -54,6 +68,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: "",
             passfile: PASSWORDS,
             passfile_mode: 0o644,
+            target_database: None,
             expected_outcome: "db.internal 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -62,7 +77,17 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: "",
             passfile: "",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "[connections.app]: passfile ",
+        },
+        LibpqFilesTestCase {
+            description: "a password file the connection names that exists but can't be read, such as a folder, is refused too",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"loader\"\npassfile = \"{folder}\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            target_database: None,
+            expected_outcome: "can't be read",
         },
         LibpqFilesTestCase {
             description: "a service no file defines is refused, naming the files read",
@@ -70,6 +95,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: SERVICES,
             passfile: "",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "[connections.app]: service \"nowhere\" is defined in none of the service files libpq reads",
         },
         LibpqFilesTestCase {
@@ -78,6 +104,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: SERVICES,
             passfile: "",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "sets krbsrvname, a postgres connection key SQLLoad can't use yet",
         },
         LibpqFilesTestCase {
@@ -86,6 +113,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             service_file: SERVICES,
             passfile: "",
             passfile_mode: 0o600,
+            target_database: None,
             expected_outcome: "sets port: \"high\" is not a whole number",
         },
     ];

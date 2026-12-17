@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use sqlload_auth::connection_keys::main::connection_keys::connection_keys;
 use sqlload_auth::connection_keys::models::KeyOwner;
 
+use crate::postgres_source::models::PostgresAddress;
 use crate::project::constants::{
-    DEFAULT_POSTGRES_PORT, PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS,
-    PG_PASSFILE_NAME, PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS,
-    POSTGRES_KIND, WINDOWS_PG_FOLDER,
+    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_PASSFILE_NAME,
+    PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
+    WINDOWS_PG_FOLDER,
 };
 
-/// `value` with each Postgres connection's `service` filled in from libpq's service files, for the keys the connection doesn't set itself, and its password from libpq's password file when it sets none; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
+/// `value` with each Postgres connection's `service` filled in from libpq's service files, for the keys the connection doesn't set itself, and the password file libpq would read for it when it sets no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
 pub(crate) fn with_libpq_files(
     mut value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -28,7 +29,7 @@ pub(crate) fn with_libpq_files(
             continue;
         }
         let completed = with_service(std::mem::take(table), lookup)
-            .and_then(|table| with_passfile_password(table, lookup));
+            .and_then(|table| with_passfile(table, lookup));
         match completed {
             Ok(completed) => *table = completed,
             Err(problem) => problems.push(format!("[connections.{name}]: {problem}")),
@@ -154,8 +155,8 @@ fn typed_value(key: &str, text: String) -> Result<toml::Value, String> {
     }
 }
 
-/// `connection` with a password from libpq's password file when it sets none: its `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\postgresql\pgpass.conf` on Windows). A `passfile` it names that can't be read is a problem; a missing `PGPASSFILE` or default file is not, as in libpq.
-fn with_passfile_password(
+/// `connection` with the password file libpq would read for it in `passfile`, when it sets no password: its own `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\\postgresql\\pgpass.conf` on Windows). The file is matched only when a session connects, against the database it connects to, which a target may change. A `passfile` it names that can't be read is a problem; a missing `PGPASSFILE` or default file is not, as in libpq.
+fn with_passfile(
     mut connection: toml::Table,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<toml::Table, String> {
@@ -173,8 +174,13 @@ fn with_passfile_password(
     let Some(file) = found else {
         return Ok(connection);
     };
-    let text = match (std::fs::read_to_string(&file), &named) {
-        (Ok(text), _) => text,
+    match (std::fs::read_to_string(&file), &named) {
+        (Ok(_), _) => {
+            connection.insert(
+                "passfile".to_owned(),
+                toml::Value::String(file.display().to_string()),
+            );
+        }
         (Err(error), Some(_)) => {
             return Err(format!(
                 "passfile {} can't be read: {error}",
@@ -183,50 +189,39 @@ fn with_passfile_password(
         }
         (Err(error), None) => {
             tracing::debug!(%error, file = %file.display(), "no password file to read");
-            return Ok(connection);
         }
-    };
-    if !private_file(&file) {
-        tracing::warn!(file = %file.display(), "the password file is readable by other users, so it is ignored, as libpq ignores it; make it readable only by you (chmod 0600)");
-        return Ok(connection);
-    }
-    let wanted = passfile_fields(&connection);
-    let password = text
-        .lines()
-        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .filter_map(passfile_line)
-        .find(|(fields, _)| matches_fields(fields, &wanted))
-        .map(|(_, password)| password);
-    if let Some(password) = password {
-        connection.insert("password".to_owned(), toml::Value::String(password));
     }
     Ok(connection)
 }
 
-/// The host, port, database and user a password file line must match, with libpq's defaults: `localhost` for a Unix socket host, port 5432, and the user's name as the database.
-fn passfile_fields(connection: &toml::Table) -> Vec<String> {
-    let text = |key: &str| {
-        connection
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
+/// The password `file` gives a session at `address`, as libpq reads it: the first line matching its host, port, database and user, with `localhost` for a Unix socket host; `None` when no line matches, the file can't be read, or others can read it, which libpq refuses.
+pub(crate) fn passfile_password(file: &Path, address: &PostgresAddress<'_>) -> Option<String> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::debug!(%error, file = %file.display(), "no password file to read");
+            return None;
+        }
     };
-    let host = match text("host") {
-        host if host.is_empty() || host.starts_with('/') => PASSFILE_LOCAL_HOST.to_owned(),
+    if !private_file(file) {
+        tracing::warn!(file = %file.display(), "the password file is readable by other users, so it is ignored, as libpq ignores it; make it readable only by you (chmod 0600)");
+        return None;
+    }
+    let host = match address.host {
+        host if host.is_empty() || host.starts_with('/') => PASSFILE_LOCAL_HOST,
         host => host,
     };
-    let port = connection
-        .get("port")
-        .and_then(toml::Value::as_integer)
-        .unwrap_or(i64::from(DEFAULT_POSTGRES_PORT))
-        .to_string();
-    let user = text("user");
-    let database = match text("dbname") {
-        database if database.is_empty() => user.clone(),
-        database => database,
-    };
-    vec![host, port, database, user]
+    let wanted = [
+        host.to_owned(),
+        address.port.to_string(),
+        address.database.to_owned(),
+        address.user.to_owned(),
+    ];
+    text.lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .filter_map(passfile_line)
+        .find(|(fields, _)| matches_fields(fields, &wanted))
+        .map(|(_, password)| password)
 }
 
 /// Whether each field of a password file line matches the wanted value: `None`, an unescaped `*`, matches any.

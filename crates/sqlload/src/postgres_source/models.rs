@@ -233,7 +233,10 @@ pub struct PostgresAddress<'a> {
     pub host: &'a str,
     pub port: u16,
     pub user: &'a str,
+    /// The password the connection sets; without one, the password `passfile` gives for `database`.
     pub password: Option<&'a str>,
+    /// libpq's password file, matched against the database a session connects to when the connection sets no password.
+    pub passfile: Option<&'a std::path::Path>,
     pub database: &'a str,
     pub tls: PostgresTls<'a>,
     /// The bastion `host` is reached through; `host` and `port` are then as the bastion sees them.
