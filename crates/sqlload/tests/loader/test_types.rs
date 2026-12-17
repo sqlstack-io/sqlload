@@ -1834,8 +1834,10 @@ pub(crate) struct TableDoneTestCase {
     pub(crate) source: &'static str,
     /// TOML added to `[sources.shop]`, its tables' settings included.
     pub(crate) settings: &'static str,
-    /// What the callback hears, sorted: `table: rows N`, or the start of `table: failed: why`.
-    pub(crate) expected_heard: &'static [&'static str],
+    /// Load with `--fail-fast`.
+    pub(crate) fail_fast: bool,
+    /// What the two callbacks hear, in order, loading one table at a time: text each `commit N` or `done table: rows N` / `done table: failed: why` event contains.
+    pub(crate) expected_log: &'static [&'static str],
 }
 
 /// A files merge table from 1,001 one-row files, which merge in two commits (at most 1,000 files each), loaded, then loaded again with `--reload`.

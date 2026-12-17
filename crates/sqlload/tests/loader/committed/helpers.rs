@@ -92,16 +92,23 @@ pub(crate) async fn load_counting(
 
 /// `outcome` as `table: rows N`, or `table: failed: why`.
 fn said(outcome: &TableOutcome) -> String {
-    match &outcome.loaded {
-        Ok(loaded) => format!("{}: rows {}", outcome.table, loaded.rows),
-        Err(reason) => format!("{}: failed: {reason}", outcome.table),
-    }
+    outcome.loaded.as_ref().map_or_else(
+        |reason| format!("{}: failed: {reason}", outcome.table),
+        |loaded| format!("{}: rows {}", outcome.table, loaded.rows),
+    )
 }
 
-/// Load `text`'s project: each table outcome its table-done callback heard, and the outcomes the load returned, each sorted.
-pub(crate) async fn load_hearing_tables(text: &str) -> Result<(Vec<String>, Vec<String>), String> {
+/// Load `text`'s project one table at a time, with `--fail-fast` when `fail_fast`: every commit total and table outcome its two callbacks heard, in order (`commit N`, `done table: ...`); the table outcomes heard, sorted; and the outcomes the load returned, sorted.
+pub(crate) async fn load_hearing_tables(
+    text: &str,
+    fail_fast: bool,
+) -> Result<(Vec<String>, Vec<String>, Vec<String>), String> {
     let project = described_project(text).await?;
-    let options = PlanOptions::default();
+    let options = PlanOptions {
+        concurrency: Some(1),
+        fail_fast,
+        ..PlanOptions::default()
+    };
     let destinations = connect_targets(&project)
         .await
         .map_err(|error| error.to_string())?;
@@ -111,13 +118,19 @@ pub(crate) async fn load_hearing_tables(text: &str) -> Result<(Vec<String>, Vec<
     apply_project(&plan, &destinations)
         .await
         .map_err(|error| error.to_string())?;
-    let heard: Arc<Mutex<Vec<String>>> = Arc::default();
-    let hearing = heard.clone();
-    let table_done: TableDone = Arc::new(move |outcome| {
-        hearing
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let (committing, finishing) = (log.clone(), log.clone());
+    let committed: CommittedRows = Arc::new(move |total| {
+        committing
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(said(outcome));
+            .push(format!("commit {total}"));
+    });
+    let table_done: TableDone = Arc::new(move |outcome| {
+        finishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(format!("done {}", said(outcome)));
     });
     let run = LoadRun {
         project: &project,
@@ -125,13 +138,18 @@ pub(crate) async fn load_hearing_tables(text: &str) -> Result<(Vec<String>, Vec<
         host: None,
         options: &options,
     };
-    let mut returned: Vec<String> = load_tables(&run, &plan, None, (None, Some(table_done)))
-        .await
-        .iter()
-        .map(said)
+    let mut returned: Vec<String> =
+        load_tables(&run, &plan, None, (Some(committed), Some(table_done)))
+            .await
+            .iter()
+            .map(|outcome| format!("done {}", said(outcome)))
+            .collect();
+    let log = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let mut heard: Vec<String> = (log.iter())
+        .filter(|event| event.starts_with("done "))
+        .cloned()
         .collect();
-    let mut heard = heard.lock().unwrap_or_else(PoisonError::into_inner).clone();
     heard.sort();
     returned.sort();
-    Ok((heard, returned))
+    Ok((log, heard, returned))
 }
