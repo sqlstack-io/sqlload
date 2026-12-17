@@ -261,3 +261,32 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1000;
 
 /// The most `batch_size` windows a table may read at once (`batch_concurrency`), each over its own source connection.
 pub const MAX_BATCH_CONCURRENCY: usize = 16;
+
+/// The connection kind of a Postgres connection.
+pub const POSTGRES_KIND: &str = "postgres";
+/// libpq's numeric connection keys, which a service file gives as text.
+pub const POSTGRES_INTEGER_KEYS: &[&str] = &[
+    "port",
+    "connect_timeout",
+    "keepalives",
+    "keepalives_idle",
+    "keepalives_interval",
+    "keepalives_count",
+    "tcp_user_timeout",
+];
+/// A person's libpq service file, in their home folder.
+pub const PG_SERVICE_FILE_NAME: &str = ".pg_service.conf";
+/// The system's libpq service file, in `PGSYSCONFDIR`.
+pub const PG_SYSTEM_SERVICE_FILE_NAME: &str = "pg_service.conf";
+/// A person's libpq password file: `.pgpass` in the home folder, `pgpass.conf` on Windows.
+pub const PG_PASSFILE_NAME: &str = if cfg!(windows) {
+    "pgpass.conf"
+} else {
+    ".pgpass"
+};
+/// The folder under `%APPDATA%` libpq keeps a person's files in on Windows.
+pub const WINDOWS_PG_FOLDER: &str = "postgresql";
+/// A password file field that matches any value.
+pub const PASSFILE_ANY: &str = "*";
+/// The host a password file names for a Unix socket connection.
+pub const PASSFILE_LOCAL_HOST: &str = "localhost";

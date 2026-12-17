@@ -292,6 +292,12 @@ pub enum ConnectionConfig {
         /// A bastion to reach `host` through, over SSH.
         #[serde(default)]
         ssh: Option<crate::ssh_tunnel::models::SshTunnel>,
+        /// A section of libpq's service file whose keys fill in the ones this connection doesn't set.
+        #[serde(default)]
+        service: Option<String>,
+        /// libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.
+        #[serde(default)]
+        passfile: Option<PathBuf>,
         /// Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.
         #[serde(default)]
         connect_timeout: Option<u64>,

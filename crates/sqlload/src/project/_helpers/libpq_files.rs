@@ -1,0 +1,268 @@
+//! libpq's connection service file and password file, read for Postgres connections as libpq reads them.
+
+use std::path::{Path, PathBuf};
+
+use sqlload_auth::connection_keys::main::connection_keys::connection_keys;
+use sqlload_auth::connection_keys::models::KeyOwner;
+
+use crate::project::constants::{
+    DEFAULT_POSTGRES_PORT, PASSFILE_ANY, PASSFILE_LOCAL_HOST, PG_PASSFILE_NAME,
+    PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
+    WINDOWS_PG_FOLDER,
+};
+
+/// `value` with each Postgres connection's `service` filled in from libpq's service files, for the keys the connection doesn't set itself, and its password from libpq's password file when it sets none; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
+pub(crate) fn with_libpq_files(
+    mut value: toml::Value,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Value, Vec<String>> {
+    let Some(toml::Value::Table(connections)) = value.get_mut("connections") else {
+        return Ok(value);
+    };
+    let mut problems: Vec<String> = Vec::new();
+    for (name, connection) in connections.iter_mut() {
+        let toml::Value::Table(table) = connection else {
+            continue;
+        };
+        if table.get("kind").and_then(toml::Value::as_str) != Some(POSTGRES_KIND) {
+            continue;
+        }
+        let completed = with_service(std::mem::take(table), lookup)
+            .and_then(|table| with_passfile_password(table, lookup));
+        match completed {
+            Ok(completed) => *table = completed,
+            Err(problem) => problems.push(format!("[connections.{name}]: {problem}")),
+        }
+    }
+    match problems.is_empty() {
+        true => Ok(value),
+        false => Err(problems),
+    }
+}
+
+/// The service file a person keeps, as libpq finds it: `PGSERVICEFILE`, else `.pg_service.conf` in the home folder (`%APPDATA%\postgresql` on Windows).
+fn user_service_file(lookup: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    lookup("PGSERVICEFILE")
+        .map(PathBuf::from)
+        .or_else(|| user_folder(lookup).map(|folder| folder.join(PG_SERVICE_FILE_NAME)))
+}
+
+/// The folder libpq keeps a person's files in: the home folder, or `%APPDATA%\postgresql` on Windows.
+fn user_folder(lookup: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    match cfg!(windows) {
+        true => lookup("APPDATA").map(|folder| Path::new(&folder).join(WINDOWS_PG_FOLDER)),
+        false => lookup("HOME").map(PathBuf::from),
+    }
+}
+
+/// `connection` with the keys of its `service` it doesn't set, from the person's service file, else the system's in `PGSYSCONFDIR`.
+fn with_service(
+    mut connection: toml::Table,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Table, String> {
+    let Some(service) = connection.get("service").and_then(toml::Value::as_str) else {
+        return Ok(connection);
+    };
+    let service = service.to_owned();
+    let files: Vec<PathBuf> = user_service_file(lookup)
+        .into_iter()
+        .chain(
+            lookup("PGSYSCONFDIR")
+                .map(|folder| Path::new(&folder).join(PG_SYSTEM_SERVICE_FILE_NAME)),
+        )
+        .collect();
+    let mut found: Option<(&PathBuf, Vec<(String, String)>)> = None;
+    for file in &files {
+        if let Some(section) = service_section(file, &service) {
+            found = Some((file, section));
+            break;
+        }
+    }
+    let Some((file, section)) = found else {
+        let searched: Vec<String> = files
+            .iter()
+            .map(|file| file.display().to_string())
+            .collect();
+        return Err(format!(
+            "service {service:?} is defined in none of the service files libpq reads ({})",
+            searched.join(", ")
+        ));
+    };
+    let keys = connection_keys(POSTGRES_KIND);
+    for (key, text) in section {
+        let owner = keys
+            .iter()
+            .find(|known| known.key == key)
+            .map(|known| known.owner);
+        match owner {
+            Some(KeyOwner::Connection | KeyOwner::NotYetInSqlBuild) => {}
+            Some(KeyOwner::NotYetInSqlLoad | KeyOwner::SqlBuild) => {
+                return Err(format!(
+                    "service {service:?} in {} sets {key}, a postgres connection key SQLLoad can't use yet",
+                    file.display()
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "service {service:?} in {} sets {key}, which is not a libpq connection key",
+                    file.display()
+                ));
+            }
+        }
+        if !connection.contains_key(&key) {
+            let typed = typed_value(&key, text).map_err(|reason| {
+                format!(
+                    "service {service:?} in {} sets {key}: {reason}",
+                    file.display()
+                )
+            })?;
+            connection.insert(key, typed);
+        }
+    }
+    Ok(connection)
+}
+
+/// The `key = value` lines of `service`'s section in the service file `file`, or `None` when the file is missing or has no such section.
+fn service_section(file: &Path, service: &str) -> Option<Vec<(String, String)>> {
+    let text = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::debug!(%error, file = %file.display(), "no service file to read");
+            return None;
+        }
+    };
+    let header = format!("[{service}]");
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| *line == header)?;
+    let section: Vec<(String, String)> = lines
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, text)| (key.trim().to_owned(), text.trim().to_owned()))
+        .collect();
+    Some(section)
+}
+
+/// A service file's `text` for `key` as the connection table holds it: a number for libpq's numeric keys, else text.
+fn typed_value(key: &str, text: String) -> Result<toml::Value, String> {
+    if !POSTGRES_INTEGER_KEYS.contains(&key) {
+        return Ok(toml::Value::String(text));
+    }
+    match text.parse::<i64>() {
+        Ok(number) => Ok(toml::Value::Integer(number)),
+        Err(error) => Err(format!("{text:?} is not a whole number ({error})")),
+    }
+}
+
+/// `connection` with a password from libpq's password file when it sets none: its `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\postgresql\pgpass.conf` on Windows). A `passfile` it names that can't be read is a problem; a missing `PGPASSFILE` or default file is not, as in libpq.
+fn with_passfile_password(
+    mut connection: toml::Table,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Table, String> {
+    if connection.contains_key("password") {
+        return Ok(connection);
+    }
+    let named = connection
+        .get("passfile")
+        .and_then(toml::Value::as_str)
+        .map(PathBuf::from);
+    let found = named
+        .clone()
+        .or_else(|| lookup("PGPASSFILE").map(PathBuf::from))
+        .or_else(|| user_folder(lookup).map(|folder| folder.join(PG_PASSFILE_NAME)));
+    let Some(file) = found else {
+        return Ok(connection);
+    };
+    let text = match (std::fs::read_to_string(&file), &named) {
+        (Ok(text), _) => text,
+        (Err(error), Some(_)) => {
+            return Err(format!(
+                "passfile {} can't be read: {error}",
+                file.display()
+            ));
+        }
+        (Err(error), None) => {
+            tracing::debug!(%error, file = %file.display(), "no password file to read");
+            return Ok(connection);
+        }
+    };
+    if !private_file(&file) {
+        tracing::warn!(file = %file.display(), "the password file is readable by other users, so it is ignored, as libpq ignores it; make it readable only by you (chmod 0600)");
+        return Ok(connection);
+    }
+    let wanted = passfile_fields(&connection);
+    let password = text
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(passfile_line)
+        .find(|fields| fields.len() == wanted.len() + 1 && matches_fields(fields, &wanted))
+        .and_then(|mut fields| fields.pop());
+    if let Some(password) = password {
+        connection.insert("password".to_owned(), toml::Value::String(password));
+    }
+    Ok(connection)
+}
+
+/// The host, port, database and user a password file line must match, with libpq's defaults: `localhost` for a Unix socket host, port 5432, and the user's name as the database.
+fn passfile_fields(connection: &toml::Table) -> Vec<String> {
+    let text = |key: &str| {
+        connection
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let host = match text("host") {
+        host if host.is_empty() || host.starts_with('/') => PASSFILE_LOCAL_HOST.to_owned(),
+        host => host,
+    };
+    let port = connection
+        .get("port")
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(i64::from(DEFAULT_POSTGRES_PORT))
+        .to_string();
+    let user = text("user");
+    let database = match text("dbname") {
+        database if database.is_empty() => user.clone(),
+        database => database,
+    };
+    vec![host, port, database, user]
+}
+
+/// Whether each field of a password file line is `*` or the wanted value.
+fn matches_fields(fields: &[String], wanted: &[String]) -> bool {
+    fields
+        .iter()
+        .zip(wanted)
+        .all(|(field, value)| field == PASSFILE_ANY || field == value)
+}
+
+/// A password file line's `:`-separated fields, with `\:` and `\\` unescaped.
+fn passfile_line(line: &str) -> Vec<String> {
+    let mut fields: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut characters = line.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => field.extend(characters.next()),
+            ':' => fields.push(std::mem::take(&mut field)),
+            other => field.push(other),
+        }
+    }
+    fields.push(field);
+    fields
+}
+
+/// Whether only its owner can read `file`, which libpq requires of a password file on Unix.
+fn private_file(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(file).is_ok_and(|metadata| metadata.permissions().mode() & 0o077 == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        true
+    }
+}

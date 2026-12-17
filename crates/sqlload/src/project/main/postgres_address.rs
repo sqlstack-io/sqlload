@@ -28,6 +28,7 @@ pub fn postgres_address<'a>(
         keepalives_interval,
         keepalives_count,
         tcp_user_timeout,
+        ..
     }) = project.connections.get(name)
     else {
         return Err(format!("connection {name:?} is not a Postgres connection"));

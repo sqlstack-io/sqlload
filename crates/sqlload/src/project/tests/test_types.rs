@@ -119,3 +119,15 @@ pub(crate) struct PostgresSessionTestCase {
     pub(crate) expected_options: &'static str,
     pub(crate) expected_tunes_tcp: bool,
 }
+
+/// A Postgres connection read with libpq's service and password files beside it.
+pub(crate) struct LibpqFilesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) service_file: &'static str,
+    pub(crate) passfile: &'static str,
+    /// The password file's permissions (Unix).
+    pub(crate) passfile_mode: u32,
+    /// The address as `host port user database password`, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}
