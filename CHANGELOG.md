@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.101.0](https://github.com/sqlstack-io/sqlload/compare/v0.100.0...v0.101.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* Postgres `database` is now `dbname`; Snowflake's `auth` table is replaced by `private_key_file`, or `authenticator` with `token` or `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`; Databricks `host` is now `server_hostname` and `warehouse_id` is replaced by `http_path`.
+* the moved types are no longer public from sqlload's old paths; import PostgresTls, SslMode and Encryption from sqlload_auth::postgres_tls::models, and DriverSession and SequenceIds from sqlload_auth::snowflake_session::models. The pull request lists every removed item with its replacement.
+
+### Features
+
+* accept the warehouse connection keys SQLBuild and the warehouses' clients use ([#435](https://github.com/sqlstack-io/sqlload/issues/435)) ([175173d](https://github.com/sqlstack-io/sqlload/commit/175173d6cd76f6f3739563285c3e5874e03ae5b6))
+* **loader:** tell a load's caller each table's outcome as that table finishes ([#443](https://github.com/sqlstack-io/sqlload/issues/443)) ([f7885ef](https://github.com/sqlstack-io/sqlload/commit/f7885efa107794e58315c2bd7a59ecfc50535ef7))
+* **postgres:** take libpq's session keys, service file and password file ([#439](https://github.com/sqlstack-io/sqlload/issues/439)) ([1499091](https://github.com/sqlstack-io/sqlload/commit/14990917ecaceec296709dcaaeeaa2fba2a5d805))
+* **snowflake:** sign in with a password and Duo MFA to read Snowflake sources ([#437](https://github.com/sqlstack-io/sqlload/issues/437)) ([3bc3561](https://github.com/sqlstack-io/sqlload/commit/3bc3561e5531a2480723ff89297f5a5afb47ff31))
+* **snowflake:** sign in with an inline or encrypted private key, an OAuth token or OAuth client credentials ([#436](https://github.com/sqlstack-io/sqlload/issues/436)) ([3e99432](https://github.com/sqlstack-io/sqlload/commit/3e99432824e043859a1773a1b396f2ef892cd62f))
+* **snowflake:** take the connector's session_parameters, login_timeout and network_timeout ([#440](https://github.com/sqlstack-io/sqlload/issues/440)) ([a4511f7](https://github.com/sqlstack-io/sqlload/commit/a4511f7feb5d4d6a6850849977181aa3e502389f))
+* tag every warehouse connection key with the tool that reads it ([#438](https://github.com/sqlstack-io/sqlload/issues/438)) ([240a551](https://github.com/sqlstack-io/sqlload/commit/240a551ae7840c689eaa2348a8ccac68480810b1))
+
+
+### Bug Fixes
+
+* **postgres:** find libpq's service and password files when the caller resolves variables itself ([#442](https://github.com/sqlstack-io/sqlload/issues/442)) ([dc622a6](https://github.com/sqlstack-io/sqlload/commit/dc622a6e1af3bd11f2f0d81dde3d3498e4eec5a3))
+* **postgres:** skip a missing or non-file passfile, as libpq does ([#441](https://github.com/sqlstack-io/sqlload/issues/441)) ([4fb9903](https://github.com/sqlstack-io/sqlload/commit/4fb9903ae78eb4b520b803a8bdcd9a0858546b45))
+
+
+### Refactoring
+
+* move Snowflake's driver session, the Databricks token and Postgres TLS into sqlload-auth ([#433](https://github.com/sqlstack-io/sqlload/issues/433)) ([e1b0449](https://github.com/sqlstack-io/sqlload/commit/e1b04497d626da68ef9e145da42ea7b1d2dfb5a1))
+
 ## [0.100.0](https://github.com/sqlstack-io/sqlload/compare/v0.99.0...v0.100.0) (2026-12-16)
 
 
