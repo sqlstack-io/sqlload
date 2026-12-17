@@ -141,3 +141,11 @@ pub(crate) struct SnowflakeSettingsTestCase {
     /// The parameters as `NAME=value` joined with `,` and the two timeouts in seconds (`-` for unset), or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+pub(crate) struct DatabricksSignInTestCase {
+    pub(crate) description: &'static str,
+    /// A project's `[connections.db]`.
+    pub(crate) connection: &'static str,
+    /// Text the sign-in's debug form contains (secrets show redacted), or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

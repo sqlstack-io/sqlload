@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::adapters::databricks::_helpers::stage::folders::volume_path;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
 use crate::databricks_api::models::DatabricksClient;
+use crate::project::main::databricks_sign_in::databricks_sign_in;
 use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::http::errors::ApiError;
@@ -18,11 +19,10 @@ pub(in crate::adapters) fn connect_databricks(
 ) -> Result<DatabricksDestination, ApiError> {
     let ConnectionConfig::Databricks {
         server_hostname,
-        client_id,
-        client_secret,
         http_path,
         catalog: own_catalog,
         volume,
+        ..
     } = connection
     else {
         return Err(ApiError::Protocol(format!(
@@ -39,11 +39,11 @@ pub(in crate::adapters) fn connect_databricks(
     let warehouse_id = databricks_warehouse_id(http_path).map_err(ApiError::Protocol)?;
     let http = build_http_client(&ConnectionCounter::default())?;
     Ok(DatabricksDestination {
-        link: DatabricksLink::Api(Box::new(DatabricksClient::new(
+        link: DatabricksLink::Api(Box::new(DatabricksClient::with_sign_in(
             http,
             server_hostname,
             warehouse_id,
-            (client_id, client_secret.clone()),
+            databricks_sign_in(connection).map_err(ApiError::Auth)?,
         ))),
         catalog: catalog.unwrap_or(own_catalog).to_owned(),
         volume: volume_path(volume),

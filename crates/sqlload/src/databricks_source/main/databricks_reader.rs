@@ -3,6 +3,7 @@
 use crate::databricks_api::models::DatabricksClient;
 use crate::databricks_source::errors::DatabricksSourceError;
 use crate::databricks_source::models::DatabricksReader;
+use crate::project::main::databricks_sign_in::databricks_sign_in;
 use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
 use sqlload_auth::http::main::http_client::build_http_client;
@@ -13,14 +14,14 @@ pub fn databricks_reader(
     project: &ProjectConfig,
     source: &SourceConfig,
 ) -> Result<DatabricksReader, DatabricksSourceError> {
-    let Some(ConnectionConfig::Databricks {
-        server_hostname,
-        client_id,
-        client_secret,
-        http_path,
-        catalog,
-        ..
-    }) = project.connections.get(&source.connection)
+    let Some(
+        connection @ ConnectionConfig::Databricks {
+            server_hostname,
+            http_path,
+            catalog,
+            ..
+        },
+    ) = project.connections.get(&source.connection)
     else {
         return Err(DatabricksSourceError::Invalid(format!(
             "connection {:?} is not a databricks connection",
@@ -31,11 +32,16 @@ pub fn databricks_reader(
         databricks_warehouse_id(http_path).map_err(DatabricksSourceError::Invalid)?;
     let http = build_http_client(&ConnectionCounter::default())?;
     Ok(DatabricksReader {
-        client: DatabricksClient::new(
+        client: DatabricksClient::with_sign_in(
             http,
             server_hostname,
             warehouse_id,
-            (client_id, client_secret.clone()),
+            databricks_sign_in(connection).map_err(|problem| {
+                DatabricksSourceError::Invalid(format!(
+                    "connection {:?} {problem}",
+                    source.connection
+                ))
+            })?,
         ),
         catalog: catalog.clone(),
     })
