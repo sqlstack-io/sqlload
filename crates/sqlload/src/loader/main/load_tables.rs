@@ -13,19 +13,24 @@ use crate::loader::_helpers::table_queue::{
 };
 use crate::loader::models::{LoadRun, ProjectPlan, TableOutcome};
 use crate::memory_budget::main::run_stopped::run_stopped;
+use crate::table_done::main::with_table_done::with_table_done;
+use crate::table_done::types::TableDone;
 
-/// Load each unblocked table, Python tables through `host`, each on a thread of its own, up to `concurrency` at once, or fewer when the memory budget's table shares don't fit that many (one table's batches commit one at a time), none starting while the watchdog holds the load at 80% of its budget, so tables use several cores (decoding, masking and metadata included) and a slow one never holds up the others; tables of a Python source sharing a client run one at a time unless it sets `parallel_tables`. A table that fails is reported and the others still load, unless `--fail-fast` starts no table after it (those not started, `postgres_cdc` sources' included, are reported skipped); outcomes are in plan order. When the memory watchdog stops the run, the tables running fail and none other starts. Load folders and staging tables crashed runs left are removed first. `postgres_cdc` sources load after the other tables, each as one unit. Given `follow` (`load --follow`), the plan's one `postgres_cdc` source is followed instead until it is cancelled (see [`follow_tables`]). Given `committed`, it is called after each commit with the rows this load has committed so far, from whichever table's thread committed; the totals it hears never go down, and a table whose rows land only when it swaps in (`replace`, `recreate`, a `--reload` rebuild, a files folder swap) adds them once, at its swap, and an unnested source's child tables add none.
+/// Load each unblocked table, Python tables through `host`, each on a thread of its own, up to `concurrency` at once, or fewer when the memory budget's table shares don't fit that many (one table's batches commit one at a time), none starting while the watchdog holds the load at 80% of its budget, so tables use several cores (decoding, masking and metadata included) and a slow one never holds up the others; tables of a Python source sharing a client run one at a time unless it sets `parallel_tables`. A table that fails is reported and the others still load, unless `--fail-fast` starts no table after it (those not started, `postgres_cdc` sources' included, are reported skipped); outcomes are in plan order. When the memory watchdog stops the run, the tables running fail and none other starts. Load folders and staging tables crashed runs left are removed first. `postgres_cdc` sources load after the other tables, each as one unit. Given `follow` (`load --follow`), the plan's one `postgres_cdc` source is followed instead until it is cancelled (see [`follow_tables`]). Given `committed`, it is called after each commit with the rows this load has committed so far, from whichever table's thread committed; the totals it hears never go down, and a table whose rows land only when it swaps in (`replace`, `recreate`, a `--reload` rebuild, a files folder swap) adds them once, at its swap, and an unnested source's child tables add none. Given `table_done`, it is called once for each table as that table finishes, with its outcome (loaded, failed, or not started), from the load's coordinating task, so a caller can start what depends on one table without waiting for the rest.
 pub async fn load_tables(
     run: &LoadRun<'_>,
     plan: &ProjectPlan,
     follow: Option<&CancellationToken>,
-    committed: Option<CommittedRows>,
+    (committed, table_done): (Option<CommittedRows>, Option<TableDone>),
 ) -> Vec<TableOutcome> {
     let total: Option<Arc<CommittedTotal>> =
         committed.map(|heard| Arc::new((std::sync::Mutex::new(0), heard)));
-    with_committed(
-        total.clone(),
-        Box::pin(load_counted(run, plan, follow, total)),
+    with_table_done(
+        table_done,
+        with_committed(
+            total.clone(),
+            Box::pin(load_counted(run, plan, follow, total)),
+        ),
     )
     .await
 }
