@@ -167,8 +167,24 @@ pub struct WriteStatementsRequest<'a> {
     pub built: Option<&'a [String]>,
     /// The load id column and this load's id, whose rows a `delete_insert`'s deletes keep: the load committed some in pieces before. With a file column (a files source under `on_overlapping_files = "last_wins"`), a `replace_key` delete keeps only those of the same file as the staged rows of their value, so a later file replaces an earlier one's rows its earlier pieces committed.
     pub spared_load: Option<(&'a str, &'a str, Option<&'a str>)>,
+    /// The columns, by their names in the table, the staged rows' files carried, which a merge's matched rows take: a files source's file that lacks a column the table has from other files keeps the table's value of it. `None`: every column.
+    pub carried: Option<&'a [String]>,
     /// The table's layout as its config says: a BigQuery write prunes by its partitioning and swaps a build table in with its `require_partition_filter`.
     pub layout: &'a crate::loader::models::TableLayout,
+}
+
+impl WriteStatementsRequest<'_> {
+    /// The columns a merge's matched rows take from the staged rows: every column but the key's, of those the staged rows' files [carried](Self::carried).
+    pub fn updated_columns<'b>(&'b self, unique_key: &'b [String]) -> Vec<&'b DesiredColumn> {
+        self.columns
+            .iter()
+            .filter(|column| !unique_key.contains(&column.name))
+            .filter(|column| {
+                self.carried
+                    .is_none_or(|carried| carried.contains(&column.name))
+            })
+            .collect()
+    }
 }
 
 /// What a table rebuilt beside itself must keep, where the warehouse cannot copy it (DuckDB).

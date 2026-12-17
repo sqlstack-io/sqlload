@@ -33,6 +33,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
         columns: &columns,
         mode,
         hashed: &[],
+        carried: None,
         layout: &layout,
         built: None,
         spared_load: None,
@@ -56,6 +57,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
         dedupe: None,
     };
     let key_only = [desired("id", ColumnType::Int)];
+    let carried = ["id".to_owned(), "doc".to_owned()];
     let test_cases = [
         RenderedTestCase {
             description: "the staging table is temporary, named in pg_temp, and holds JSON and bounded text as text; an upper-case plain name folds to lower case",
@@ -82,6 +84,19 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
             ],
         },
         RenderedTestCase {
+            description: "merge of rows whose files lacked note updates only the columns they carried, leaving note as the table holds it",
+            rendered: adapter.render_write(
+                &WriteStatementsRequest {
+                    carried: Some(&carried),
+                    ..request(&merge)
+                },
+                &staging,
+            ),
+            expected_statements: &[
+                "INSERT INTO \"app\".\"orders\" (\"id\", \"doc\", \"note\") SELECT \"id\", CAST(\"doc\" AS jsonb), \"note\" FROM \"pg_temp\".\"orders__sqlload_staging_20261108000000_ab12\" ON CONFLICT (\"id\") DO UPDATE SET \"doc\" = EXCLUDED.\"doc\"",
+            ],
+        },
+        RenderedTestCase {
             description: "merge with dedupe upserts one staged row per key, the newest by newest_by first, NULLs last, then the later row, none older than the table's, so ON CONFLICT never meets a key twice",
             rendered: adapter.render_write(&request(&deduped), &staging),
             expected_statements: &[
@@ -96,6 +111,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
                     columns: &key_only,
                     mode: &merge,
                     hashed: &[],
+                    carried: None,
                     layout: &TableLayout::default(),
                     built: None,
                     spared_load: None,

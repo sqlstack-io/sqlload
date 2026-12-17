@@ -226,9 +226,10 @@ impl SqlAdapter for PostgresSql {
             .iter()
             .map(|key| self.render_identifier(key))
             .collect();
-        let updates: Vec<String> = names
+        let updates: Vec<String> = request
+            .updated_columns(unique_key)
             .iter()
-            .filter(|name| !keys.contains(name))
+            .map(|column| self.render_identifier(&column.name))
             .map(|name| format!("{name} = EXCLUDED.{name}"))
             .collect();
         let action = match updates.is_empty() {

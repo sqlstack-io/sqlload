@@ -183,12 +183,16 @@ fn push_text(open: &mut [Element], text: &str) {
     }
 }
 
-/// The record element `done` as cells: attributes, then child elements by first appearance, then its own text under `#text`.
+/// The record element `done` as cells: attributes, then child elements by first appearance, then its own text under `#text`; an empty or `xsi:nil` element only by name, among its `nulls`.
 fn record(done: Element, line: u64, options: &XmlOptions) -> Result<CellRecord, String> {
     let mut cells: Vec<(String, Cell)> = Vec::new();
+    let mut nulls: Vec<String> = Vec::new();
     for (name, field) in fields(&done, options).map_err(|error| format!("line {line}: {error}"))? {
         let cell = match field {
-            Field::Null => continue,
+            Field::Null => {
+                nulls.push(name);
+                continue;
+            }
             Field::Text(text) => Cell {
                 kind: csv_value_type(&text),
                 text,
@@ -200,7 +204,7 @@ fn record(done: Element, line: u64, options: &XmlOptions) -> Result<CellRecord, 
         };
         cells.push((name, cell));
     }
-    Ok(CellRecord { line, cells })
+    Ok(CellRecord { line, cells, nulls })
 }
 
 /// An element's fields: each attribute as text; each child element by name, as its value, or a JSON array of values where it repeats or `options.lists` names it; and its own text, trimmed, where it has attributes or children.

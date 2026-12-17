@@ -13,6 +13,8 @@ use crate::row_batches::models::Flatten;
 pub(crate) struct JsonRecord {
     pub(crate) line: u64,
     pub(crate) fields: Vec<(String, Value, Option<String>)>,
+    /// The flattened names of NULLs inside flattened objects, which leave no field: the record still has those keys.
+    pub(crate) nulls: Vec<String>,
 }
 
 struct OrderedObject(Vec<(String, Value, Option<String>)>);
@@ -68,13 +70,15 @@ pub(crate) fn flattened_record(
     flatten: &Flatten,
 ) -> Result<(JsonRecord, BTreeSet<String>, BTreeSet<String>), String> {
     let mut fields: Vec<JsonField> = Vec::with_capacity(record.fields.len());
+    let mut nulls: Vec<String> = record.nulls;
     let mut flattened: BTreeSet<String> = BTreeSet::new();
     let mut objects: BTreeSet<String> = BTreeSet::new();
     for field in record.fields {
         flatten_field(
             field,
             (&[], flatten),
-            (&mut fields, &mut flattened, &mut objects),
+            (&mut fields, &mut nulls),
+            (&mut flattened, &mut objects),
         )?;
     }
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -91,21 +95,19 @@ pub(crate) fn flattened_record(
         JsonRecord {
             line: record.line,
             fields,
+            nulls,
         },
         flattened,
         objects,
     ))
 }
 
-/// Push `field`, at `path` below the record when objects hold it, onto `fields`, or its keys in its place when it holds an object `flatten` flattens (a NULL inside a flattened object leaves nothing); the object's name and names made below it join `flattened`, and the object's name `objects`.
+/// Push `field`, at `path` below the record when objects hold it, onto `fields`, or its keys in its place when it holds an object `flatten` flattens (a NULL inside a flattened object leaves no field, only its name in `nulls`); the object's name and names made below it join `flattened`, and the object's name `objects`.
 fn flatten_field(
     (key, value, nested): JsonField,
     (path, flatten): (&[&str], &Flatten),
-    (fields, flattened, objects): (
-        &mut Vec<JsonField>,
-        &mut BTreeSet<String>,
-        &mut BTreeSet<String>,
-    ),
+    (fields, nulls): (&mut Vec<JsonField>, &mut Vec<String>),
+    (flattened, objects): (&mut BTreeSet<String>, &mut BTreeSet<String>),
 ) -> Result<(), String> {
     let here: Vec<&str> = path.iter().copied().chain([key.as_str()]).collect();
     let name = here.join(FLATTEN_SEPARATOR);
@@ -117,12 +119,18 @@ fn flatten_field(
         flattened.insert(name.clone());
         objects.insert(name);
         for inner in object.0 {
-            flatten_field(inner, (&here, flatten), (fields, flattened, objects))?;
+            flatten_field(
+                inner,
+                (&here, flatten),
+                (fields, nulls),
+                (flattened, objects),
+            )?;
         }
         return Ok(());
     }
     if !path.is_empty() {
         if value.is_null() {
+            nulls.push(name);
             return Ok(());
         }
         flattened.insert(name.clone());
@@ -343,6 +351,7 @@ fn parse_record(bytes: &[u8], line: u64) -> Result<JsonRecord, String> {
         .map(|object| JsonRecord {
             line,
             fields: object.0,
+            nulls: Vec::new(),
         })
         .map_err(|error| {
             let at = line + (error.line() as u64).saturating_sub(1);

@@ -555,6 +555,8 @@ pub(crate) struct Cell {
 pub(crate) struct CellRecord {
     pub(crate) line: u64,
     pub(crate) cells: Vec<(String, Cell)>,
+    /// The names of the record's NULL fields (an XML element that is empty or `xsi:nil`), left out of `cells`: the record still has them.
+    pub(crate) nulls: Vec<String>,
 }
 
 /// One file of a read, and what its batches are shaped into.

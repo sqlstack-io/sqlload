@@ -2,7 +2,9 @@ use crate::adapters::contract::models::{
     MergeDedupe, TableName, TombstoneWrite, WriteMode, WriteStatementsRequest,
 };
 use crate::adapters::contract::tests::helpers::{accounts, columns};
-use crate::adapters::contract::tests::test_types::{TombstonesTestCase, WriteStatementsTestCase};
+use crate::adapters::contract::tests::test_types::{
+    CarriedMergeTestCase, TombstonesTestCase, WriteStatementsTestCase,
+};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_types::models::Warehouse;
 use crate::loader::models::TableLayout;
@@ -480,12 +482,65 @@ fn given_a_write_mode_when_building_statements_then_each_write_is_atomic() {
             columns: &columns,
             mode: &test_case.mode,
             hashed: &[],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,
         };
         assert_eq!(
             sql_adapter(test_case.warehouse).render_write(&request, &staging),
+            test_case.expected_statements,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_rows_whose_files_lacked_columns_when_merging_then_matched_rows_keep_those_columns() {
+    let table = accounts();
+    let columns = columns();
+    let mode = WriteMode::Merge {
+        unique_key: vec!["id".to_owned()],
+        not_null_keys: vec!["id".to_owned()],
+        dedupe: None,
+    };
+    let (staging, _) =
+        sql_adapter(Warehouse::DuckDb).render_create_staging_table(&table, &columns, "load-1");
+    let test_cases = [
+        CarriedMergeTestCase {
+            description: "a column the files lacked is left out of the update, and still inserted",
+            carried: &["id", "updated_at", "_sqlload_load_id", "_sqlload_loaded_at"],
+            expected_statements: &[
+                "MERGE INTO \"raw\".\"app__accounts\" AS __target USING (SELECT \"id\" AS \"id\", CAST(\"profile\" AS JSON) AS \"profile\", \"updated_at\" AS \"updated_at\", \"_sqlload_load_id\" AS \"_sqlload_load_id\", \"_sqlload_loaded_at\" AS \"_sqlload_loaded_at\" FROM \"raw\".\"app__accounts__sqlload_staging_load1\") AS __source ON __target.\"id\" = __source.\"id\" WHEN MATCHED THEN UPDATE SET \"updated_at\" = __source.\"updated_at\", \"_sqlload_load_id\" = __source.\"_sqlload_load_id\", \"_sqlload_loaded_at\" = __source.\"_sqlload_loaded_at\" WHEN NOT MATCHED THEN INSERT (\"id\", \"profile\", \"updated_at\", \"_sqlload_load_id\", \"_sqlload_loaded_at\") VALUES (__source.\"id\", __source.\"profile\", __source.\"updated_at\", __source.\"_sqlload_load_id\", __source.\"_sqlload_loaded_at\")",
+            ],
+        },
+        CarriedMergeTestCase {
+            description: "files that carried only the key update nothing, inserting what is new",
+            carried: &["id"],
+            expected_statements: &[
+                "MERGE INTO \"raw\".\"app__accounts\" AS __target USING (SELECT \"id\" AS \"id\", CAST(\"profile\" AS JSON) AS \"profile\", \"updated_at\" AS \"updated_at\", \"_sqlload_load_id\" AS \"_sqlload_load_id\", \"_sqlload_loaded_at\" AS \"_sqlload_loaded_at\" FROM \"raw\".\"app__accounts__sqlload_staging_load1\") AS __source ON __target.\"id\" = __source.\"id\" WHEN NOT MATCHED THEN INSERT (\"id\", \"profile\", \"updated_at\", \"_sqlload_load_id\", \"_sqlload_loaded_at\") VALUES (__source.\"id\", __source.\"profile\", __source.\"updated_at\", __source.\"_sqlload_load_id\", __source.\"_sqlload_loaded_at\")",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let carried: Vec<String> = test_case
+            .carried
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        let request = WriteStatementsRequest {
+            table: &table,
+            columns: &columns,
+            mode: &mode,
+            hashed: &[],
+            carried: Some(&carried),
+            layout: &TableLayout::default(),
+            built: None,
+            spared_load: None,
+        };
+        assert_eq!(
+            sql_adapter(Warehouse::DuckDb).render_write(&request, &staging),
             test_case.expected_statements,
             "{}",
             test_case.description

@@ -328,6 +328,7 @@ pub(crate) fn snowflake_hash_sql() -> String {
             columns: &columns,
             mode: &WriteMode::Append,
             hashed: &["name".to_owned()],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

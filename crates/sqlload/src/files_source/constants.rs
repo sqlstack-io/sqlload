@@ -176,3 +176,12 @@ pub const EXCEL_DAY: f64 = 1.0;
 
 /// How a column flattening made is held, which a destination reading the files itself would not find.
 pub const FLATTENED_KEY: &str = "a key of an object flatten flattens";
+
+/// The schema metadata key of a read batch naming its file, as its rows' `_sqlload_source_file` does.
+pub const BATCH_FILE_METADATA_KEY: &str = "sqlload.file";
+
+/// The schema metadata key of a read batch listing, joined by [`UNCARRIED_SEPARATOR`], the columns its file did not carry: NULL in every row because the file lacks them, not because it says so. Absent when it carried them all.
+pub const UNCARRIED_METADATA_KEY: &str = "sqlload.uncarried";
+
+/// Separates the names under [`UNCARRIED_METADATA_KEY`].
+pub const UNCARRIED_SEPARATOR: &str = "\u{0}";

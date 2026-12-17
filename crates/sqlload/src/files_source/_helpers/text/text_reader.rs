@@ -104,7 +104,9 @@ impl TextReader {
                 let records = reader.next_records(*batch_rows);
                 match records.is_empty() {
                     true => Ok(None),
-                    false => cells_batch(&records, columns, &self.checks).map(Some),
+                    false => {
+                        cells_batch(&records, (columns, reader.carried()), &self.checks).map(Some)
+                    }
                 }
             }
             Records::JsonWhole {

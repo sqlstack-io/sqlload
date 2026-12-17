@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, StringArray};
@@ -14,6 +14,7 @@ use crate::files_source::_helpers::text::json_records::{
     JsonRecord, JsonSplitter, flattened_record,
 };
 use crate::files_source::constants::MAX_RECORD_BYTES;
+use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::models::Flatten;
 
 /// Reads a JSON file's objects in order, a chunk of bytes at a time.
@@ -92,7 +93,7 @@ impl JsonReader {
     }
 }
 
-/// `records` as a batch of text columns, one per `columns` entry (a missing key is NULL; a repeated key keeps its last value), and the line each row starts on; a key the source lacks, or a value that does not fit its inferred type, is an error, except, when `flattened`, a NULL for an object the source has flattened columns of (an object NULL in this row, which loads as a missing key does).
+/// `records` as a batch of text columns, one per `columns` entry some record has (a key no record has, even as NULL, is left out, so the batch shows the file lacks it; a missing key is NULL; a repeated key keeps its last value), and the line each row starts on; a key the source lacks, or a value that does not fit its inferred type, is an error, except, when `flattened`, a NULL for an object the source has flattened columns of (an object NULL in this row, which loads as a missing key does).
 pub(crate) fn records_batch(
     records: &[JsonRecord],
     columns: &[(String, ColumnType)],
@@ -104,9 +105,15 @@ pub(crate) fn records_batch(
         .map(|(position, (name, _))| (name.as_str(), position))
         .collect();
     let mut values: Vec<Vec<Option<String>>> = vec![vec![None; records.len()]; columns.len()];
+    let mut present = vec![false; columns.len()];
+    let mut nulls: HashSet<&str> = HashSet::new();
     for (row, record) in records.iter().enumerate() {
+        nulls.extend(record.nulls.iter().map(String::as_str));
         for field in &record.fields {
             let (key, value, nested) = field;
+            if value.is_null() {
+                nulls.insert(key);
+            }
             let Some(position) = index.get(key.as_str()) else {
                 if !(flattened && value.is_null() && checks.is_flattened_object(key)) {
                     checks.check_name("key", key, record.line)?;
@@ -114,20 +121,15 @@ pub(crate) fn records_batch(
                 continue;
             };
             check_value(checks, field, record.line)?;
+            present[*position] = true;
             values[*position][row] = match nested {
                 Some(text) => Some(text.clone()),
                 None => value_text(value, &columns[*position].1),
             };
         }
     }
-    let fields: Vec<Field> = columns
-        .iter()
-        .map(|(name, _)| Field::new(name, DataType::Utf8, true))
-        .collect();
-    let arrays: Vec<ArrayRef> = values
-        .into_iter()
-        .map(|column| Arc::new(StringArray::from(column)) as ArrayRef)
-        .collect();
+    let present = with_nulls(present, columns, &nulls);
+    let (fields, arrays) = text_columns(columns, values, &present);
     let options = RecordBatchOptions::new().with_row_count(Some(records.len()));
     let batch = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), arrays, &options)
         .map_err(|error| error.to_string())?;
@@ -158,4 +160,45 @@ fn value_text(value: &Value, column_type: &ColumnType) -> Option<String> {
         }
         (value, _) => Some(value.to_string()),
     }
+}
+
+/// The fields and arrays of `values`, a text column per entry of `columns`, of those `present` marks: a column no record of the batch has is left out, so shaping fills it as one the file lacks.
+pub(crate) fn text_columns(
+    columns: &[(String, ColumnType)],
+    values: Vec<Vec<Option<String>>>,
+    present: &[bool],
+) -> (Vec<Field>, Vec<ArrayRef>) {
+    columns
+        .iter()
+        .zip(values)
+        .zip(present)
+        .filter(|(_, present)| **present)
+        .map(|(((name, _), column), _)| {
+            (
+                Field::new(name, DataType::Utf8, true),
+                Arc::new(StringArray::from(column)) as ArrayRef,
+            )
+        })
+        .unzip()
+}
+
+/// `present` with each of `columns` a record's NULL among `nulls` loads into marked too (see [`holds_null`]): the record has those keys, empty.
+pub(crate) fn with_nulls(
+    present: Vec<bool>,
+    columns: &[(String, ColumnType)],
+    nulls: &HashSet<&str>,
+) -> Vec<bool> {
+    columns
+        .iter()
+        .zip(present)
+        .map(|((column, _), present)| present || holds_null(column, nulls))
+        .collect()
+}
+
+/// Whether `column` holds one of a record's NULLs `nulls`: it is one, or is flattened from one that is a NULL object (a name it starts with, up to a flattening separator); one lookup per level of nesting.
+fn holds_null(column: &str, nulls: &HashSet<&str>) -> bool {
+    nulls.contains(column)
+        || column
+            .match_indices(FLATTEN_SEPARATOR)
+            .any(|(at, _)| nulls.contains(&column[..at]))
 }

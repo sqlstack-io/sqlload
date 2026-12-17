@@ -1685,6 +1685,7 @@ impl ChildTables {
             columns: &parent.schema.write_columns,
             mode,
             hashed: &[],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

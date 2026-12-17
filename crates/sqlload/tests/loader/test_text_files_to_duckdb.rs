@@ -5,10 +5,103 @@ use crate::helpers::{
     after_sample, codes_after_sample, duckdb_text, gzip, local_store, plain, run_async,
     run_sqlload, run_text_files_scenario, seaweedfs_store, two_scores_parquet, words, zstd,
 };
+use crate::merge_helpers::{load_step, run_merge_case, widening_steps};
+use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep};
 use crate::test_types::{
     FilesSettingsChangeTestCase, PipedOutputTestCase, TargetSettingsFilesTestCase, TextFile,
     TextFilesRun, TextFilesScenarioTestCase,
 };
+
+const NDJSON_MERGE: &str =
+    "format = \"ndjson\"\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n";
+
+const FLATTENED_MERGE: &str = "format = \"ndjson\"\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n[sources.scores.tables.scores]\nflatten = \"all\"\n";
+
+const XML_MERGE: &str = "format = \"xml\"\nxml = { record_path = \"orders/order\" }\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n";
+
+/// Every row as `id:v:discount` (`order__discount` when `order` flattens), a NULL as `NULL`.
+const DISCOUNT_CHECK: &str = "SELECT string_agg(CAST(id AS VARCHAR) || ':' || v || ':' || COALESCE(CAST(discount AS VARCHAR), 'NULL'), ',' ORDER BY id) FROM raw.scores";
+
+const ORDER_DISCOUNT_CHECK: &str = "SELECT string_agg(CAST(id AS VARCHAR) || ':' || v || ':' || COALESCE(CAST(order__discount AS VARCHAR), 'NULL'), ',' ORDER BY id) FROM raw.scores";
+
+/// January's NDJSON orders: 1001 with an `order` object holding a discount.
+const JANUARY_NDJSON: MergeFile = MergeFile {
+    key: "jan.ndjson",
+    contents: "{\"id\":1001,\"v\":\"new\",\"order\":{\"discount\":5}}\n",
+    modified_secs: 1_000,
+};
+
+/// January's XML orders: 1001 with a discount.
+const JANUARY_XML: MergeFile = MergeFile {
+    key: "jan.xml",
+    contents: "<orders><order><id>1001</id><v>new</v><discount>5</discount></order></orders>",
+    modified_secs: 1_000,
+};
+
+const NESTED_NULL: &[MergeStep] = &[
+    load_step(&[JANUARY_NDJSON], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.ndjson",
+            contents: "{\"id\":1001,\"v\":\"shipped\",\"order\":{\"discount\":null}}\n",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+const NULL_OBJECT: &[MergeStep] = &[
+    load_step(&[JANUARY_NDJSON], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.ndjson",
+            contents: "{\"id\":1001,\"v\":\"shipped\",\"order\":null}\n",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+const NO_ORDER: &[MergeStep] = &[
+    load_step(&[JANUARY_NDJSON], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.ndjson",
+            contents: "{\"id\":1001,\"v\":\"shipped\"}\n",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+const EMPTY_ELEMENT: &[MergeStep] = &[
+    load_step(&[JANUARY_XML], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.xml",
+            contents: "<orders><order><id>1001</id><v>shipped</v><discount/></order></orders>",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+const NO_ELEMENT: &[MergeStep] = &[
+    load_step(&[JANUARY_XML], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.xml",
+            contents: "<orders><order><id>1001</id><v>shipped</v></order></orders>",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
 
 const EVENTS_NOV_3: TextFile = TextFile {
     key: "day=2026-11-03/part-0.ndjson.gz",
@@ -813,4 +906,69 @@ fn given_json_type_variant_on_a_duckdb_target_when_loading_json_files_then_objec
         );
     }
     Ok(())
+}
+
+#[test]
+fn given_json_or_xml_files_when_merging_into_duckdb_then_a_field_a_file_has_even_empty_updates_and_one_it_lacks_keeps_its_value()
+-> Result<(), String> {
+    run_async(|| async move {
+        let test_cases = [
+            FilesMergeTestCase {
+                description: "a NULL inside a flattened object is a key the file has, so it sets the column NULL",
+                settings: FLATTENED_MERGE,
+                steps: NESTED_NULL,
+                check_query: ORDER_DISCOUNT_CHECK,
+                expected_result: "1001:shipped:NULL",
+            },
+            FilesMergeTestCase {
+                description: "a flattened object that is NULL holds its keys, empty, so it sets their columns NULL",
+                settings: FLATTENED_MERGE,
+                steps: NULL_OBJECT,
+                check_query: ORDER_DISCOUNT_CHECK,
+                expected_result: "1001:shipped:NULL",
+            },
+            FilesMergeTestCase {
+                description: "a file without the object keeps the table's value",
+                settings: FLATTENED_MERGE,
+                steps: NO_ORDER,
+                check_query: ORDER_DISCOUNT_CHECK,
+                expected_result: "1001:shipped:5",
+            },
+            FilesMergeTestCase {
+                description: "an empty XML element is a field the file has, so it sets the column NULL",
+                settings: XML_MERGE,
+                steps: EMPTY_ELEMENT,
+                check_query: DISCOUNT_CHECK,
+                expected_result: "1001:shipped:NULL",
+            },
+            FilesMergeTestCase {
+                description: "an XML file without the element keeps the table's value",
+                settings: XML_MERGE,
+                steps: NO_ELEMENT,
+                check_query: DISCOUNT_CHECK,
+                expected_result: "1001:shipped:5",
+            },
+            FilesMergeTestCase {
+                description: "a file lacking k commits before a file whose later batch has k, so its rows keep k",
+                settings: NDJSON_MERGE,
+                steps: widening_steps(),
+                check_query: "SELECT v || ':' || CAST(k AS VARCHAR) FROM raw.scores WHERE id = 1",
+                expected_result: "x:5",
+            },
+        ];
+        for test_case in &test_cases {
+            let result = run_merge_case(
+                ("kind = \"duckdb\"\ndatabase = \":memory:\"", "raw"),
+                test_case,
+            )
+            .await?;
+            assert_eq!(
+                result.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
 }

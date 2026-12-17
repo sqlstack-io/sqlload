@@ -226,6 +226,7 @@ impl SnowflakeWriter {
                             hashed,
                             built: None,
                             spared_load: None,
+                            carried: None,
                             layout: &crate::loader::models::TableLayout::default(),
                         },
                         from,
