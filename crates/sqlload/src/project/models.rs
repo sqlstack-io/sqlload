@@ -292,6 +292,36 @@ pub enum ConnectionConfig {
         /// A bastion to reach `host` through, over SSH.
         #[serde(default)]
         ssh: Option<crate::ssh_tunnel::models::SshTunnel>,
+        /// A section of libpq's service file whose keys fill in the ones this connection doesn't set.
+        #[serde(default)]
+        service: Option<String>,
+        /// libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.
+        #[serde(default)]
+        passfile: Option<PathBuf>,
+        /// Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.
+        #[serde(default)]
+        connect_timeout: Option<i64>,
+        /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.
+        #[serde(default)]
+        application_name: Option<String>,
+        /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
+        #[serde(default)]
+        options: Option<String>,
+        /// 1 (the default) sends TCP keepalives; 0 doesn't.
+        #[serde(default)]
+        keepalives: Option<u8>,
+        /// Idle seconds before a keepalive is sent; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_idle: Option<u64>,
+        /// Seconds between unanswered keepalives; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_interval: Option<u64>,
+        /// Unanswered keepalives after which the connection counts as dropped; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_count: Option<u32>,
+        /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).
+        #[serde(default)]
+        tcp_user_timeout: Option<u64>,
     },
     /// An S3 bucket; credentials come from `AWS_*` environment variables, the shared credentials file (under `profile`, else `AWS_PROFILE`), web identity, or the instance/container role.
     S3 {

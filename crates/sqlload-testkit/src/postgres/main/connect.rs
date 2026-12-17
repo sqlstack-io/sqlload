@@ -1,7 +1,7 @@
 //! Connect to the test server, waiting for it to accept connections.
 
 use sqlload::postgres_source::main::connect_postgres::connect_postgres;
-use sqlload::postgres_source::models::PostgresAddress;
+use sqlload::postgres_source::models::{PostgresAddress, PostgresSession};
 use sqlload_auth::postgres_tls::models::PostgresTls;
 use tokio_postgres::Client;
 
@@ -17,9 +17,11 @@ pub async fn connect(postgres: &Postgres) -> Result<Client, String> {
             port: postgres.port,
             user: USER,
             password: Some(PASSWORD),
+            passfile: None,
             database: DATABASE,
             tls: PostgresTls::default(),
             ssh: None,
+            session: PostgresSession::default(),
         };
         match connect_postgres(address).await {
             Ok((client, _)) => return Ok(client),

@@ -109,3 +109,30 @@ pub(crate) struct ConnectionKeyDriftTestCase {
     /// Keys the registry tags as keys SQLLoad uses that the connection type's schema doesn't name, such as a serde alias.
     pub(crate) expected_unlisted: &'static [&'static str],
 }
+
+/// A Postgres connection's libpq session settings and what SQLLoad's sessions use.
+pub(crate) struct PostgresSessionTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) expected_application_name: &'static str,
+    pub(crate) expected_connect_timeout_secs: Option<u64>,
+    pub(crate) expected_options: &'static str,
+    pub(crate) expected_tunes_tcp: bool,
+    /// Keepalive idle and interval seconds and count, as the socket gets them.
+    pub(crate) expected_keepalive_tuning: (Option<u64>, Option<u64>, Option<u32>),
+}
+
+/// A Postgres connection read with libpq's service and password files beside it.
+#[cfg(unix)]
+pub(crate) struct LibpqFilesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) service_file: &'static str,
+    pub(crate) passfile: &'static str,
+    /// The password file's permissions (Unix).
+    pub(crate) passfile_mode: u32,
+    /// The database a target connects to instead of the connection's, when it names one.
+    pub(crate) target_database: Option<&'static str>,
+    /// The address as `host port user database password`, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

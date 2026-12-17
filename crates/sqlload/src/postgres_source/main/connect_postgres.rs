@@ -4,6 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tokio_postgres::config::SslMode as ClientSslMode;
 use tokio_postgres::tls::MakeTlsConnect;
@@ -11,9 +12,11 @@ use tokio_postgres::{Client, Config};
 
 use crate::postgres_source::_helpers::rustls_connect::RustlsConnect;
 use crate::postgres_source::_helpers::server_reason::server_reason;
+use crate::postgres_source::_helpers::tcp::within_connect_timeout;
 use crate::postgres_source::constants::SESSION_OPTIONS;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
+use crate::project::main::postgres_password::postgres_password;
 use crate::ssh_tunnel::main::open_channel::open_channel;
 use crate::ssh_tunnel::models::TunnelStream;
 use sqlload_auth::postgres_tls::main::certificate_check::certificate_check;
@@ -58,7 +61,10 @@ async fn attempt(
     mode: ClientSslMode,
     mut tls: RustlsConnect,
 ) -> Result<Client, PostgresError> {
-    let settings = client_settings(address, mode);
+    let mut settings = client_settings(address, mode);
+    if let Some(password) = postgres_password(address) {
+        settings.password(password);
+    }
     let failed = |source| PostgresError::Connect {
         address: address.shown(),
         source,
@@ -70,7 +76,9 @@ async fn attempt(
             (client, Box::pin(connection))
         }
         Some(tunnel) => {
-            let stream = open_channel(tunnel, address.host, address.port).await?;
+            let stream =
+                within_connect_timeout(address, open_channel(tunnel, address.host, address.port))
+                    .await??;
             let handshake =
                 MakeTlsConnect::<TunnelStream>::make_tls_connect(&mut tls, address.host).map_err(
                     |error| PostgresError::Tls {
@@ -98,17 +106,32 @@ async fn attempt(
 
 /// The client's settings for `address`, with TLS mode `mode`.
 fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config {
+    let session = &address.session;
     let mut config = Config::new();
     config
         .host(address.host)
         .port(address.port)
         .user(address.user)
         .dbname(address.database)
-        .application_name("sqlload")
-        .options(SESSION_OPTIONS)
-        .ssl_mode(mode);
-    if let Some(password) = address.password {
-        config.password(password);
+        .application_name(session.application_name())
+        .options(session.options_before(SESSION_OPTIONS))
+        .ssl_mode(mode)
+        .keepalives(session.keepalives != Some(0));
+    if let Some(limit) = session.connect_timeout() {
+        config.connect_timeout(limit);
+    }
+    let (idle, interval, count) = session.keepalive_tuning();
+    if let Some(seconds) = idle {
+        config.keepalives_idle(Duration::from_secs(seconds));
+    }
+    if let Some(seconds) = interval {
+        config.keepalives_interval(Duration::from_secs(seconds));
+    }
+    if let Some(count) = count {
+        config.keepalives_retries(count);
+    }
+    if let Some(millis) = session.tcp_user_timeout {
+        config.tcp_user_timeout(Duration::from_millis(millis));
     }
     config
 }

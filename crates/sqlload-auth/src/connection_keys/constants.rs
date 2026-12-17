@@ -872,6 +872,56 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "postgres",
+        key: "connect_timeout",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "application_name",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "options",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "keepalives",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "keepalives_idle",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "keepalives_interval",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "keepalives_count",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "tcp_user_timeout",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "service",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "passfile",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
         key: "temporary_test_functions",
         owner: SqlBuild,
     },
@@ -917,11 +967,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "postgres",
-        key: "passfile",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
         key: "require_auth",
         owner: NotYetInSqlLoad,
     },
@@ -932,52 +977,12 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "postgres",
-        key: "connect_timeout",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
         key: "client_encoding",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
         kind: "postgres",
-        key: "options",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "application_name",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
         key: "fallback_application_name",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "keepalives",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "keepalives_idle",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "keepalives_interval",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "keepalives_count",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "tcp_user_timeout",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
@@ -1083,11 +1088,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "postgres",
         key: "scram_server_key",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "service",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
