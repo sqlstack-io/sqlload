@@ -1,6 +1,7 @@
 use crate::project::main::config_at::config_at;
 use crate::project::main::config_lines::config_lines;
 use crate::project::main::parse_project::parse_project;
+use crate::project::tests::helpers::environment;
 use crate::project::tests::test_types::{ConfigAtTestCase, ConnectionVariablesTestCase};
 
 const PROJECT: &str = r#"[connections.pg]
@@ -87,8 +88,7 @@ fn given_a_connection_reading_variables_when_parsing_then_each_is_named_once_and
         expected_variables: &["PG_PASSWORD", "PG_USER"],
     }];
     let connections = PROJECT.split("[sources.").next().unwrap_or_default();
-    let project =
-        parse_project(connections, &|_| Some("x".to_owned())).map_err(|error| error.to_string())?;
+    let project = parse_project(connections, &environment).map_err(|error| error.to_string())?;
     for test_case in test_cases {
         assert_eq!(
             project

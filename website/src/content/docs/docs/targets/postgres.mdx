@@ -29,7 +29,8 @@ loader_schema = "reporting"
 
 | Key | Meaning |
 |-----|---------|
-| `host`, `user` | Required. |
+| `host` | The server's name or address, or a Unix socket folder (starting with `/`). Default: `PGHOST`, else the local server's socket folder (`/var/run/postgresql` on Linux, `/tmp` on macOS, `localhost` on Windows), except through an `ssh` bastion, which needs `host` named. |
+| `user` | Default: `PGUSER`, else the account SQLLoad runs as. |
 | `dbname` | The database; the user's name by default, as in libpq. |
 | `port` | Default: 5432. |
 | `password` | Use `${ENV:NAME}`. |
@@ -38,8 +39,13 @@ loader_schema = "reporting"
 | `application_name` | The name the server shows for SQLLoad's sessions. Default: `sqlload`. |
 | `options` | Command-line options for the server, such as `-c statement_timeout=0`. SQLLoad's own settings come after them and win. |
 | `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count`, `tcp_user_timeout` | TCP keepalives, as libpq takes them: `keepalives = 0` turns them off, and 0 for the others leaves the system's default. `tcp_user_timeout` is in milliseconds and applies on Linux. |
-| `service` | A section of libpq's service file (`PGSERVICEFILE`, else `~/.pg_service.conf`, else `pg_service.conf` in `PGSYSCONFDIR`) that fills in the keys the connection leaves out. |
+| `service` | Default: `PGSERVICE`. A section of libpq's service file (`PGSERVICEFILE`, else `~/.pg_service.conf`, else `pg_service.conf` in `PGSYSCONFDIR`) that fills in the keys the connection leaves out. |
 | `passfile` | libpq's password file, read for a password when the connection sets none. Each session takes the first line matching its host, port, user and the database it connects to, so a target with its own `database` gets that database's line. Default: `PGPASSFILE`, else `~/.pgpass`. As in libpq, a file others can read is ignored, a missing file is skipped, and a folder is skipped with a warning; an unreadable `PGPASSFILE` or `~/.pgpass` is skipped. A `passfile` you name is stricter than libpq: one that exists but can't be read is refused, naming it. An empty `passfile` is unset. |
+
+Like libpq, SQLLoad fills in each key the connection leaves out from its `service`, then from
+libpq's environment variable for it (`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`,
+`PGOPTIONS`, `PGAPPNAME`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY` and
+`PGCONNECT_TIMEOUT`), then from the password file. An empty variable counts as unset.
 
 The target's `database` overrides the connection's `dbname`. `sqlload debug` shows the target's user,
 database, server version and what protects the connection.

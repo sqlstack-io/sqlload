@@ -7,12 +7,12 @@ use sqlload_auth::connection_keys::models::KeyOwner;
 
 use crate::postgres_source::models::PostgresAddress;
 use crate::project::constants::{
-    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_PASSFILE_NAME,
-    PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
-    WINDOWS_PG_FOLDER,
+    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_DEFAULT_HOST, PG_PASSFILE_NAME,
+    PG_SERVICE_FILE_NAME, PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME,
+    POSTGRES_ENVIRONMENT_KEYS, POSTGRES_INTEGER_KEYS, POSTGRES_KIND, WINDOWS_PG_FOLDER,
 };
 
-/// `value` with each Postgres connection's `service` filled in from libpq's service files, for the keys the connection doesn't set itself, and the password file libpq would read for it when it sets no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
+/// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, and the password file libpq would read for it when it has no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
 pub(crate) fn with_libpq_files(
     mut value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -28,7 +28,14 @@ pub(crate) fn with_libpq_files(
         if table.get("kind").and_then(toml::Value::as_str) != Some(POSTGRES_KIND) {
             continue;
         }
-        let completed = with_service(std::mem::take(table), lookup)
+        let mut named = std::mem::take(table);
+        if let Some(service) = lookup(PG_SERVICE_VARIABLE)
+            .filter(|text| !text.is_empty() && !named.contains_key("service"))
+        {
+            named.insert("service".to_owned(), toml::Value::String(service));
+        }
+        let completed = with_service(named, lookup)
+            .and_then(|table| with_environment(table, lookup))
             .and_then(|table| with_passfile(table, lookup));
         match completed {
             Ok(completed) => *table = completed,
@@ -97,13 +104,13 @@ fn with_service(
             .map(|known| known.owner);
         match owner {
             Some(KeyOwner::Connection | KeyOwner::NotYetInSqlBuild) => {}
-            Some(KeyOwner::NotYetInSqlLoad | KeyOwner::SqlBuild) => {
+            Some(KeyOwner::NotYetInSqlLoad) => {
                 return Err(format!(
                     "service {service:?} in {} sets {key}, a postgres connection key SQLLoad can't use yet",
                     file.display()
                 ));
             }
-            None => {
+            Some(KeyOwner::SqlBuild) | None => {
                 return Err(format!(
                     "service {service:?} in {} sets {key}, which is not a libpq connection key",
                     file.display()
@@ -142,6 +149,45 @@ fn service_section(file: &Path, service: &str) -> Option<Vec<(String, String)>> 
         .map(|(key, text)| (key.trim().to_owned(), text.trim().to_owned()))
         .collect();
     Some(section)
+}
+
+/// `connection` with the keys it doesn't set from libpq's `PG*` environment variables, then libpq's default `host` and `user`.
+fn with_environment(
+    mut connection: toml::Table,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Table, String> {
+    for (variable, key) in POSTGRES_ENVIRONMENT_KEYS {
+        if connection.contains_key(*key) {
+            continue;
+        }
+        if let Some(text) = lookup(variable).filter(|text| !text.is_empty()) {
+            let typed = typed_value(key, text)
+                .map_err(|reason| format!("{variable} sets {key}: {reason}"))?;
+            connection.insert((*key).to_owned(), typed);
+        }
+    }
+    let default_host = Some(PG_DEFAULT_HOST.to_owned()).filter(|_| !connection.contains_key("ssh"));
+    let defaults = [("host", default_host), ("user", signed_in_user(lookup))];
+    for (key, default) in defaults {
+        if let Some(default) = default.filter(|_| !connection.contains_key(key)) {
+            connection.insert(key.to_owned(), toml::Value::String(default));
+        }
+    }
+    Ok(connection)
+}
+
+/// The user this process runs as, libpq's user when none is named: its effective user's account name, as libpq reads it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn signed_in_user(_lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    nix::unistd::User::from_uid(nix::unistd::geteuid())
+        .unwrap_or_default()
+        .map(|account| account.name)
+}
+
+/// The user this process runs as, libpq's user when none is named: `USERNAME`, the signed-in account.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn signed_in_user(lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    lookup(crate::project::constants::WINDOWS_USER_VARIABLE)
 }
 
 /// A service file's `text` for `key` as the connection table holds it: a number for libpq's numeric keys, else text.

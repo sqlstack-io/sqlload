@@ -1,6 +1,7 @@
 use crate::postgres_source::constants::SESSION_OPTIONS;
 use crate::project::main::parse_project::parse_project;
 use crate::project::main::postgres_address::postgres_address;
+use crate::project::tests::helpers::no_libpq_environment;
 use crate::project::tests::test_types::{PostgresAddressTestCase, PostgresSessionTestCase};
 
 #[test]
@@ -19,7 +20,7 @@ fn given_a_postgres_connection_when_reading_its_address_then_the_database_is_dbn
         },
     ];
     for test_case in test_cases {
-        let project = parse_project(test_case.connection, &|_| None)
+        let project = parse_project(test_case.connection, &no_libpq_environment)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let address = postgres_address(&project, "app")
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
@@ -127,7 +128,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
         },
     ];
     for test_case in &test_cases {
-        let project = parse_project(test_case.connection, &|_| None)
+        let project = parse_project(test_case.connection, &no_libpq_environment)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let address = postgres_address(&project, "app")
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));

@@ -26,7 +26,7 @@ pub(crate) const FILES_SOURCE: &str = "kind = \"files\"\nconnection = \"files\"\
 /// Parse's error for a project of `target` and source `s` (`source` then `settings`), or nothing when it parses.
 pub(crate) fn toml_problems(target: &str, source: &str, settings: &str) -> String {
     let text = format!("{CONNECTIONS}{target}[sources.s]\n{source}{settings}");
-    parse_project(&text, &|_| None)
+    parse_project(&text, &crate::project::tests::helpers::no_libpq_environment)
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default()
@@ -41,10 +41,12 @@ pub(crate) fn python_problems(settings: &str) -> Result<String, String> {
     let python: Vec<PythonSource> =
         serde_json::from_value(serde_json::json!([source])).map_err(|error| error.to_string())?;
     let text = format!("{CONNECTIONS}{DUCKDB}");
-    Ok(
-        parse_python_project(&text, &|_| None, (&python, BTreeMap::new()))
-            .err()
-            .map(|error| error.to_string())
-            .unwrap_or_default(),
+    Ok(parse_python_project(
+        &text,
+        &crate::project::tests::helpers::no_libpq_environment,
+        (&python, BTreeMap::new()),
     )
+    .err()
+    .map(|error| error.to_string())
+    .unwrap_or_default())
 }

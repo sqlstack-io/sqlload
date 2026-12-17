@@ -95,6 +95,17 @@ pub const SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR: &str = "oauth_client_crede
 /// The Snowflake connector's `authenticator` for OAuth in the browser.
 pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
 
+/// Every Snowflake `authenticator` SQLLoad signs in with, listed under the exported schema's `x-connection-values`; it refuses any other by name. Values are compared lowercased, as the connector ignores case, and a `private_key_file` or `private_key` signs in with the key pair whatever `authenticator` says.
+pub const SNOWFLAKE_AUTHENTICATORS: &[&str] = &[
+    SNOWFLAKE_PASSWORD_AUTHENTICATOR,
+    SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,
+    SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
+    SNOWFLAKE_PAT_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
+    SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_AUTHENTICATOR,
+];
+
 /// The `http_path` prefixes of a Databricks SQL warehouse, before its ID.
 pub const DATABRICKS_WAREHOUSE_PATHS: &[&str] = &["sql/1.0/warehouses/", "sql/1.0/endpoints/"];
 
@@ -264,6 +275,34 @@ pub const MAX_BATCH_CONCURRENCY: usize = 16;
 
 /// The connection kind of a Postgres connection.
 pub const POSTGRES_KIND: &str = "postgres";
+/// The environment variables libpq fills a connection's unset keys from, after its service: `(variable, key)`.
+pub const POSTGRES_ENVIRONMENT_KEYS: &[(&str, &str)] = &[
+    ("PGHOST", "host"),
+    ("PGPORT", "port"),
+    ("PGDATABASE", "dbname"),
+    ("PGUSER", "user"),
+    ("PGPASSWORD", "password"),
+    ("PGOPTIONS", "options"),
+    ("PGAPPNAME", "application_name"),
+    ("PGSSLMODE", "sslmode"),
+    ("PGSSLROOTCERT", "sslrootcert"),
+    ("PGSSLCERT", "sslcert"),
+    ("PGSSLKEY", "sslkey"),
+    ("PGCONNECT_TIMEOUT", "connect_timeout"),
+];
+/// The environment variable naming a service when the connection names none.
+pub const PG_SERVICE_VARIABLE: &str = "PGSERVICE";
+/// The host when neither the connection, its service nor `PGHOST` names one: the Unix socket folder SQLBuild's Postgres driver defaults to (the distribution packages' folder on Linux, libpq's own `/tmp` elsewhere), or `localhost` on Windows, which has no socket.
+pub const PG_DEFAULT_HOST: &str = if cfg!(windows) {
+    "localhost"
+} else if cfg!(target_os = "linux") {
+    "/var/run/postgresql"
+} else {
+    "/tmp"
+};
+/// The environment variable holding the signed-in account's name on Windows, libpq's user when none is named.
+pub const WINDOWS_USER_VARIABLE: &str = "USERNAME";
+
 /// libpq's numeric connection keys, which a service file gives as text.
 pub const POSTGRES_INTEGER_KEYS: &[&str] = &[
     "port",

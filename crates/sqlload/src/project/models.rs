@@ -277,9 +277,13 @@ pub enum ConnectionConfig {
         secure: bool,
     },
     Postgres {
+        /// The server's name or address, or a Unix socket folder (starting with `/`); when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh`.
+        #[schemars(with = "Option<String>")]
         host: String,
         #[serde(default = "defaults::postgres_port")]
         port: u16,
+        /// The user to sign in as; when unset, the connection's service gives it, else `PGUSER`, else the account SQLLoad runs as.
+        #[schemars(with = "Option<String>")]
         user: String,
         #[serde(default)]
         password: Option<sqlload_auth::auth::models::Secret>,
