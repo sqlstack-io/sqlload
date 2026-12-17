@@ -249,13 +249,62 @@
                 "null"
               ]
             },
-            "private_key_file": {
+            "oauth_scope": {
               "default": null,
-              "description": "The key pair's unencrypted private key (PEM).",
+              "description": "The scope `oauth_client_credentials` asks for; `session:role:ROLE` when unset and the connection names a role.",
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "oauth_token_request_url": {
+              "default": null,
+              "description": "The token endpoint of `oauth_client_credentials`, such as an identity provider's; Snowflake's own when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "private_key": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The key pair's private key itself, as base64-encoded DER, in place of `private_key_file`."
+            },
+            "private_key_file": {
+              "default": null,
+              "description": "The key pair's private key, a PEM file; `~/` is the home folder.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "private_key_file_pwd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The passphrase of an encrypted `private_key_file` (PKCS#8)."
+            },
+            "private_key_passphrase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The passphrase of an encrypted `private_key` (PKCS#8)."
             },
             "role": {
               "default": null,

@@ -37,11 +37,19 @@ A connection signs in with the Snowflake connector's keys, as SQLBuild's Snowfla
 
 | Keys | Use it for | Notes |
 |------|------------|-------|
-| `private_key_file = "..."` | Unattended runs: schedulers, CI, servers. | A key pair; `authenticator = "snowflake_jwt"` is optional. The only method Snowpipe `insertFiles` accepts. |
+| `private_key_file = "..."`, optional `private_key_file_pwd` | Unattended runs: schedulers, CI, servers. | A key pair; `authenticator = "snowflake_jwt"` is optional. The only method Snowpipe `insertFiles` accepts. |
+| `private_key = "${ENV:SNOWFLAKE_KEY}"`, optional `private_key_passphrase` | Unattended runs that get the key from a secret store. | The same key pair, as base64-encoded DER. |
 | `authenticator = "programmatic_access_token"`, `token = "${ENV:SNOWFLAKE_TOKEN}"` | Unattended runs. | A programmatic access token. |
+| `authenticator = "oauth"`, `token = "${ENV:SNOWFLAKE_OAUTH_TOKEN}"` | A token your identity provider issued. | Used as is and never renewed, so a long run can outlive it. |
+| `authenticator = "oauth_client_credentials"`, `oauth_client_id`, `oauth_client_secret` | Unattended runs signed in as an OAuth client. | Tokens come from `oauth_token_request_url` (default Snowflake's own `/oauth/token-request`) and are renewed before they expire. `oauth_scope` defaults to the connection's `role`. |
 | `authenticator = "oauth_authorization_code"` | A person at a terminal. | Signs in in the browser. |
 
-A connection with no `authenticator` and no `private_key_file` would sign in with a password, which
+A private key file or encrypted key must be PKCS#8 (`-----BEGIN ENCRYPTED PRIVATE KEY-----`) or an
+unencrypted PKCS#1 key. A key in OpenSSL's older encrypted format is refused, naming the
+`openssl pkcs8 -topk8` command that converts it. As in the Snowflake connector, any private key means
+a key pair whatever `authenticator` says, and `private_key_file` wins over `private_key`.
+
+A connection with no `authenticator` and no private key would sign in with a password, which
 SQLLoad can't do yet, so it fails before anything runs. So does any other `authenticator`.
 
 `oauth_authorization_code` uses Snowflake's built-in `SNOWFLAKE$LOCAL_APPLICATION` integration, so

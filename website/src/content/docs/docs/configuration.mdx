@@ -93,8 +93,11 @@ The `ssh` table:
 |-----|---------|---------|
 | `account` | required | Such as `myorg-myaccount`. |
 | `user` | required | |
-| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with `private_key_file` | `programmatic_access_token` with `token`, or `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`. |
-| `private_key_file` | none | A key pair's unencrypted private key (PEM). |
+| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with a private key | `programmatic_access_token` or `oauth` with `token`; `oauth_client_credentials` with `oauth_client_id`, `oauth_client_secret` and optional `oauth_token_request_url` and `oauth_scope`; or `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`. |
+| `private_key_file` | none | A key pair's private key file (PEM, PKCS#8 or PKCS#1). |
+| `private_key_file_pwd` | none | The passphrase of an encrypted `private_key_file`. |
+| `private_key` | none | A key pair's private key as base64-encoded DER, when there is no file. |
+| `private_key_passphrase` | none | The passphrase of an encrypted `private_key`. |
 | `role` | none | |
 | `warehouse` | none | |
 | `database` | required, here or in the target | A target's `database` overrides it. A Snowflake source reads through this one. |
