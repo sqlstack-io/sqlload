@@ -176,7 +176,7 @@ pub(crate) struct FakeClientCredentials {
 pub(crate) struct TokenUrlTestCase {
     pub(crate) description: &'static str,
     pub(crate) url: &'static str,
-    /// The address taken, or text the refusal contains.
+    /// The address taken, or how the refusal starts after `refused: `.
     pub(crate) expected_outcome: &'static str,
 }
 

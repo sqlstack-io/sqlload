@@ -119,7 +119,7 @@ fn given_a_token_endpoint_when_checking_it_then_a_client_secret_goes_only_over_h
         TokenUrlTestCase {
             description: "an identity provider over plain http is refused",
             url: "http://idp.example.com/oauth2/token",
-            expected_outcome: "must be https, as the client secret is sent to it",
+            expected_outcome: "refused: the OAuth token endpoint http://idp.example.com/oauth2/token must be https",
         },
         TokenUrlTestCase {
             description: "a local endpoint over http, such as a test's",
@@ -139,20 +139,20 @@ fn given_a_token_endpoint_when_checking_it_then_a_client_secret_goes_only_over_h
         TokenUrlTestCase {
             description: "a host merely named like localhost is refused",
             url: "http://localhost.example.com/token",
-            expected_outcome: "must be https",
+            expected_outcome: "refused: the OAuth token endpoint http://localhost.example.com/token must be https",
         },
         TokenUrlTestCase {
             description: "text that is no address is refused",
             url: "idp/token",
-            expected_outcome: "is not a web address",
+            expected_outcome: "refused: the OAuth token endpoint \"idp/token\" is not a web address",
         },
     ];
     for test_case in &test_cases {
         let outcome = checked_token_url(test_case.url.to_owned())
-            .map_err(|error| error.to_string())
+            .map_err(|error| format!("refused: {error}"))
             .unwrap_or_else(|error| error);
         assert!(
-            outcome.contains(test_case.expected_outcome),
+            outcome.starts_with(test_case.expected_outcome),
             "{}: {outcome}",
             test_case.description
         );
