@@ -384,6 +384,7 @@ fn given_the_replication_relay_when_opening_it_then_it_checks_like_a_direct_conn
                 port: ports[test_case.server as usize],
                 user: USER,
                 password: Some(PASSWORD),
+                passfile: None,
                 database: DATABASE,
                 tls: PostgresTls {
                     mode: test_case.mode,
@@ -444,6 +445,7 @@ fn given_a_relay_when_its_session_is_taken_then_its_socket_folder_is_gone() -> R
                 port,
                 user: USER,
                 password: Some(PASSWORD),
+                passfile: None,
                 database: DATABASE,
                 tls: PostgresTls {
                     mode: test_case.mode,

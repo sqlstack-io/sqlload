@@ -16,6 +16,7 @@ use crate::postgres_source::_helpers::tcp::within_connect_timeout;
 use crate::postgres_source::constants::SESSION_OPTIONS;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
+use crate::project::main::postgres_password::postgres_password;
 use crate::ssh_tunnel::main::open_channel::open_channel;
 use crate::ssh_tunnel::models::TunnelStream;
 use sqlload_auth::postgres_tls::main::certificate_check::certificate_check;
@@ -60,7 +61,10 @@ async fn attempt(
     mode: ClientSslMode,
     mut tls: RustlsConnect,
 ) -> Result<Client, PostgresError> {
-    let settings = client_settings(address, mode);
+    let mut settings = client_settings(address, mode);
+    if let Some(password) = postgres_password(address) {
+        settings.password(password);
+    }
     let failed = |source| PostgresError::Connect {
         address: address.shown(),
         source,
@@ -113,9 +117,6 @@ fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config
         .options(session.options_before(SESSION_OPTIONS))
         .ssl_mode(mode)
         .keepalives(session.keepalives != Some(0));
-    if let Some(password) = address.password {
-        config.password(password);
-    }
     if let Some(limit) = session.connect_timeout() {
         config.connect_timeout(limit);
     }

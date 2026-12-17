@@ -17,6 +17,7 @@ pub async fn connect(postgres: &Postgres) -> Result<Client, String> {
             port: postgres.port,
             user: USER,
             password: Some(PASSWORD),
+            passfile: None,
             database: DATABASE,
             tls: PostgresTls::default(),
             ssh: None,
