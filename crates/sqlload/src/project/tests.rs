@@ -13,6 +13,7 @@ mod helpers;
 #[path = "tests/test_is_project.rs"]
 mod is_project;
 #[cfg(unix)]
+#[cfg(unix)]
 #[path = "tests/test_libpq_files.rs"]
 mod libpq_files;
 #[path = "tests/test_parse_project.rs"]
