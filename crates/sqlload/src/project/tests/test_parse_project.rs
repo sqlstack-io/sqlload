@@ -602,6 +602,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.sf]: auth was replaced by the Snowflake connector's keys",
         },
         ParseProjectErrorTestCase {
+            description: "a Snowflake source reads through its connection's database, so the connection must name one",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\n[sources.erp]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"*\"]\n",
+            expected_message: "reads through connection \"sf\", which names no database; set database on it",
+        },
+        ParseProjectErrorTestCase {
             description: "a BigQuery connection takes its key as text or as a file, not both",
             text: "[connections.bq]\nkind = \"bigquery\"\nlocation = \"EU\"\nservice_account_key = \"{}\"\ncredentials_path = \"key.json\"\n",
             expected_message: "[connections.bq] sets both service_account_key and credentials_path",

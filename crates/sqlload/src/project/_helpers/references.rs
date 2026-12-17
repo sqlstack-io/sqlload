@@ -255,6 +255,14 @@ fn source_problems(project: &ProjectConfig, name: &str, source: &SourceConfig) -
                 connection.kind()
             ));
         }
+        Some(ConnectionConfig::Snowflake { database: None, .. })
+            if source.kind == SourceKind::Snowflake =>
+        {
+            problems.push(format!(
+                "{place} reads through connection {:?}, which names no database; set database on it",
+                source.connection
+            ));
+        }
         Some(ConnectionConfig::Sftp { .. }) if source.after_load != AfterLoad::Keep => {
             problems.push(format!(
                 "{place} after_load is not for an sftp connection: SQLLoad only reads from SFTP servers, so it cannot delete or move their files"
