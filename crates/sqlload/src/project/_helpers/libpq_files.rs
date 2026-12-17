@@ -155,41 +155,68 @@ fn typed_value(key: &str, text: String) -> Result<toml::Value, String> {
     }
 }
 
-/// `connection` with the password file libpq would read for it in `passfile`, when it sets no password: its own `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\\postgresql\\pgpass.conf` on Windows). The file is matched only when a session connects, against the database it connects to, which a target may change. A `passfile` it names that can't be read is a problem; a missing `PGPASSFILE` or default file is not, as in libpq.
+/// `connection` with the password file libpq would read for it in `passfile`, when it sets no password: its own `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\\postgresql\\pgpass.conf` on Windows). The file is matched only when a session connects, against the database it connects to, which a target may change. An empty path is unset. As in libpq, a missing file is skipped, and so is a folder or other non-file, with a warning; so is an unreadable `PGPASSFILE` or default file, so a machine-level file never fails a run. A `passfile` the connection names is stricter than libpq, which skips it too: one that exists but can't be opened is a problem, so a wrong permission doesn't silently drop the password it points at.
 fn with_passfile(
     mut connection: toml::Table,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<toml::Table, String> {
-    if connection.contains_key("password") {
+    if connection.contains_key("password")
+        || connection
+            .get("passfile")
+            .is_some_and(|value| !value.is_str())
+    {
         return Ok(connection);
     }
     let named = connection
         .get("passfile")
         .and_then(toml::Value::as_str)
+        .filter(|path| !path.is_empty())
         .map(PathBuf::from);
     let found = named
         .clone()
-        .or_else(|| lookup("PGPASSFILE").map(PathBuf::from))
+        .or_else(|| {
+            lookup("PGPASSFILE")
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+        })
         .or_else(|| user_folder(lookup).map(|folder| folder.join(PG_PASSFILE_NAME)));
     let Some(file) = found else {
         return Ok(connection);
     };
-    match (std::fs::read_to_string(&file), &named) {
-        (Ok(_), _) => {
+    let usable = match std::fs::metadata(&file) {
+        Err(error) => {
+            tracing::debug!(%error, file = %file.display(), "no password file to read");
+            false
+        }
+        Ok(found) if !found.is_file() => {
+            tracing::warn!(file = %file.display(), "the password file is not a plain file, so it is ignored");
+            false
+        }
+        Ok(_) => match (std::fs::File::open(&file), &named) {
+            (Ok(_), _) => true,
+            (Err(error), Some(_)) => {
+                return Err(format!(
+                    "passfile {} can't be read: {error}",
+                    file.display()
+                ));
+            }
+            (Err(error), None) => {
+                tracing::debug!(%error, file = %file.display(), "the password file can't be read");
+                false
+            }
+        },
+    };
+    match usable {
+        true => {
             connection.insert(
                 "passfile".to_owned(),
                 toml::Value::String(file.display().to_string()),
             );
         }
-        (Err(error), Some(_)) => {
-            return Err(format!(
-                "passfile {} can't be read: {error}",
-                file.display()
-            ));
+        false if named.is_some() => {
+            connection.remove("passfile");
         }
-        (Err(error), None) => {
-            tracing::debug!(%error, file = %file.display(), "no password file to read");
-        }
+        false => {}
     }
     Ok(connection)
 }

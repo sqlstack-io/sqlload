@@ -131,6 +131,8 @@ pub(crate) struct LibpqFilesTestCase {
     pub(crate) passfile: &'static str,
     /// The password file's permissions (Unix).
     pub(crate) passfile_mode: u32,
+    /// `PGPASSFILE`, with `{folder}` for the case's folder; unset when `None`.
+    pub(crate) pgpassfile: Option<&'static str>,
     /// The database a target connects to instead of the connection's, when it names one.
     pub(crate) target_database: Option<&'static str>,
     /// The address as `host port user database password`, or text the problem contains.

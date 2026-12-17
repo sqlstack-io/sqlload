@@ -39,7 +39,7 @@ loader_schema = "reporting"
 | `options` | Command-line options for the server, such as `-c statement_timeout=0`. SQLLoad's own settings come after them and win. |
 | `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count`, `tcp_user_timeout` | TCP keepalives, as libpq takes them: `keepalives = 0` turns them off, and 0 for the others leaves the system's default. `tcp_user_timeout` is in milliseconds and applies on Linux. |
 | `service` | A section of libpq's service file (`PGSERVICEFILE`, else `~/.pg_service.conf`, else `pg_service.conf` in `PGSYSCONFDIR`) that fills in the keys the connection leaves out. |
-| `passfile` | libpq's password file, read for a password when the connection sets none. Each session takes the first line matching its host, port, user and the database it connects to, so a target with its own `database` gets that database's line. Default: `PGPASSFILE`, else `~/.pgpass`. A file others can read is ignored, as in libpq; a `passfile` you name must exist. |
+| `passfile` | libpq's password file, read for a password when the connection sets none. Each session takes the first line matching its host, port, user and the database it connects to, so a target with its own `database` gets that database's line. Default: `PGPASSFILE`, else `~/.pgpass`. As in libpq, a file others can read is ignored, a missing file is skipped, and a folder is skipped with a warning; an unreadable `PGPASSFILE` or `~/.pgpass` is skipped. A `passfile` you name is stricter than libpq: one that exists but can't be read is refused, naming it. An empty `passfile` is unset. |
 
 The target's `database` overrides the connection's `dbname`. `sqlload debug` shows the target's user,
 database, server version and what protects the connection.
