@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.104.1](https://github.com/sqlstack-io/sqlload/compare/v0.104.0...v0.104.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **duckdb:** refuse a merge whose in-place updates DuckDB can't read back within the budget ([#454](https://github.com/sqlstack-io/sqlload/issues/454)) ([21beea4](https://github.com/sqlstack-io/sqlload/commit/21beea45a2ef17b110111dc2ec5115324a472020))
+* **files:** keep a column's value when the merging file doesn't have it ([#456](https://github.com/sqlstack-io/sqlload/issues/456)) ([9457cbc](https://github.com/sqlstack-io/sqlload/commit/9457cbcc8dd2a4f6fb5d7d71d194e2a13f54fd91))
+* report the load's own peak memory on Linux, not its parent's ([#457](https://github.com/sqlstack-io/sqlload/issues/457)) ([058b246](https://github.com/sqlstack-io/sqlload/commit/058b2468a039861d0bf9f4b39cab090e184457de))
+
 ## [0.104.0](https://github.com/sqlstack-io/sqlload/compare/v0.103.0...v0.104.0) (2026-12-17)
 
 
