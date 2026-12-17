@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.102.0](https://github.com/sqlstack-io/sqlload/compare/v0.101.0...v0.102.0) (2026-12-17)
+
+
+### Features
+
+* **postgres:** fill unset connection keys from libpq's environment and defaults ([#445](https://github.com/sqlstack-io/sqlload/issues/445)) ([659c246](https://github.com/sqlstack-io/sqlload/commit/659c2461e211688dae3ac998b75831f4bd100cac))
+* **snowflake:** export the sign-ins and session parameters SQLLoad takes, and correct the key list ([#444](https://github.com/sqlstack-io/sqlload/issues/444)) ([c0b9644](https://github.com/sqlstack-io/sqlload/commit/c0b96449be3e50fa080719bac26e385d9fc53cc3))
+
 ## [0.101.0](https://github.com/sqlstack-io/sqlload/compare/v0.100.0...v0.101.0) (2026-12-17)
 
 
