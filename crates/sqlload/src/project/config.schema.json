@@ -186,7 +186,7 @@
             },
             "authenticator": {
               "default": null,
-              "description": "How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.",
+              "description": "How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `externalbrowser`, an Okta's `https://` address, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.",
               "type": [
                 "string",
                 "null"
@@ -203,6 +203,14 @@
             "client_request_mfa_token": {
               "default": null,
               "description": "With `authenticator = \"username_password_mfa\"`, cache the MFA token Snowflake returns so later runs skip the push; on unless set to false, as in SQLBuild.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "client_store_temporary_credential": {
+              "default": null,
+              "description": "With `authenticator = \"externalbrowser\"`, cache the ID token Snowflake returns so later runs skip the browser; on unless set to false, as in SQLBuild.",
               "type": [
                 "boolean",
                 "null"
@@ -318,7 +326,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The user's password, with `authenticator` unset, `snowflake` or `username_password_mfa`. It signs in to read a Snowflake source, not to load a target."
+              "description": "The user's password, with `authenticator` unset, `snowflake`, `username_password_mfa` or an Okta address. It signs in to read a Snowflake source, not to load a target."
             },
             "private_key": {
               "anyOf": [
@@ -1995,7 +2003,7 @@
       "client_request_mfa_token": "connection",
       "client_session_keep_alive": "not_in_sqlload_yet",
       "client_session_keep_alive_heartbeat_frequency": "not_in_sqlload_yet",
-      "client_store_temporary_credential": "not_in_sqlload_yet",
+      "client_store_temporary_credential": "connection",
       "connection_diag_allowlist_path": "not_in_sqlload_yet",
       "connection_diag_log_path": "not_in_sqlload_yet",
       "connection_diag_whitelist_path": "not_in_sqlload_yet",

@@ -1,7 +1,8 @@
 //! How a Snowflake connection signs in, read from the keys the Snowflake connector takes.
 
 use crate::project::constants::{
-    SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR, SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
+    OKTA_AUTHENTICATOR_PREFIX, SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR,
+    SNOWFLAKE_EXTERNAL_BROWSER_AUTHENTICATOR, SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
     SNOWFLAKE_OAUTH_AUTHENTICATOR, SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
     SNOWFLAKE_PASSWORD_AUTHENTICATOR, SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,
     SNOWFLAKE_PAT_AUTHENTICATOR,
@@ -17,6 +18,7 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
         passcode,
         passcode_in_password,
         client_request_mfa_token,
+        client_store_temporary_credential,
         token,
         private_key_file,
         private_key_file_pwd,
@@ -50,7 +52,7 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
         });
     }
     let ways = format!(
-        "sign in with password, private_key_file or private_key, or authenticator = \"{SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR}\", \"{SNOWFLAKE_PAT_AUTHENTICATOR}\", \"{SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR}\", \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" or \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
+        "sign in with password, private_key_file or private_key, or authenticator = \"{SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR}\", \"{SNOWFLAKE_EXTERNAL_BROWSER_AUTHENTICATOR}\", an Okta https:// address, \"{SNOWFLAKE_PAT_AUTHENTICATOR}\", \"{SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR}\", \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" or \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
     );
     let with_password = |cache_mfa_token: bool, name: &str| {
         password
@@ -94,6 +96,16 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
             client_secret: oauth_client_secret.clone(),
             redirect_uri: oauth_redirect_uri.clone(),
         }),
+        Some(SNOWFLAKE_EXTERNAL_BROWSER_AUTHENTICATOR) => Ok(AuthConfig::ExternalBrowser {
+            cache_id_token: client_store_temporary_credential.unwrap_or(true),
+        }),
+        Some(okta) if okta.starts_with(OKTA_AUTHENTICATOR_PREFIX) => password
+            .clone()
+            .map(|password| AuthConfig::Okta {
+                url: authenticator.clone().unwrap_or_default(),
+                password,
+            })
+            .ok_or_else(|| format!("an Okta authenticator needs password; {ways}")),
         None => with_password(false, "a connection naming no authenticator"),
         Some(SNOWFLAKE_PASSWORD_AUTHENTICATOR) => with_password(
             false,
