@@ -95,7 +95,7 @@ pub const SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR: &str = "oauth_client_crede
 /// The Snowflake connector's `authenticator` for OAuth in the browser.
 pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
 
-/// Every Snowflake `authenticator` SQLLoad signs in with, listed under the exported schema's `x-connection-values`; it refuses any other by name.
+/// Every Snowflake `authenticator` SQLLoad signs in with, listed under the exported schema's `x-connection-values`; it refuses any other by name. Values are compared lowercased, as the connector ignores case, and a `private_key_file` or `private_key` signs in with the key pair whatever `authenticator` says.
 pub const SNOWFLAKE_AUTHENTICATORS: &[&str] = &[
     SNOWFLAKE_PASSWORD_AUTHENTICATOR,
     SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,

@@ -114,6 +114,11 @@ fn given_the_authenticators_the_schema_exports_when_signing_in_with_each_then_sq
             expected_refused: false,
         },
         ExportedAuthenticatorTestCase {
+            description: "an exported authenticator written in upper case is the same one, as the connector ignores case",
+            authenticators: vec!["PROGRAMMATIC_ACCESS_TOKEN".to_owned()],
+            expected_refused: false,
+        },
+        ExportedAuthenticatorTestCase {
             description: "browser single sign-on is not exported, and is refused",
             authenticators: vec!["externalbrowser".to_owned()],
             expected_refused: true,

@@ -1827,6 +1827,19 @@ pub(crate) struct CommittedRowsTestCase {
     pub(crate) expected_totals: [&'static [u64]; 2],
 }
 
+/// A load of several tables, some failing, heard through its table-done callback.
+pub(crate) struct TableDoneTestCase {
+    pub(crate) description: &'static str,
+    /// SQL creating the DuckDB source's `sales` tables.
+    pub(crate) source: &'static str,
+    /// TOML added to `[sources.shop]`, its tables' settings included.
+    pub(crate) settings: &'static str,
+    /// Load with `--fail-fast`.
+    pub(crate) fail_fast: bool,
+    /// What the two callbacks hear, in order, loading one table at a time: text each `commit N` or `done table: rows N` / `done table: failed: why` event contains.
+    pub(crate) expected_log: &'static [&'static str],
+}
+
 /// A files merge table from 1,001 one-row files, which merge in two commits (at most 1,000 files each), loaded, then loaded again with `--reload`.
 pub(crate) struct CommittedReloadTestCase {
     pub(crate) description: &'static str,
