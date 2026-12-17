@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use crate::stage_api::models::SequenceIds;
-use crate::stage_api::tests::test_types::SequenceIdsTestCase;
+use crate::snowflake_session::models::SequenceIds;
+use crate::snowflake_session::tests::test_types::SequenceIdsTestCase;
 
 #[test]
 fn given_tables_sharing_a_session_when_they_send_requests_then_every_request_has_its_own_number() {

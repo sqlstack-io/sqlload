@@ -14,7 +14,7 @@ use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream}
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream as RustlsStream;
 
-use crate::postgres_source::_helpers::tls::server_end_point;
+use sqlload_auth::postgres_tls::main::server_end_point::server_end_point;
 
 /// Makes the handshake for each host: `encrypted` tells whether the last one completed, `refused` whether it failed.
 #[derive(Clone)]

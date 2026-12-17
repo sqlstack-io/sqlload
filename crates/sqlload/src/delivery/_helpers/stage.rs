@@ -29,6 +29,7 @@ use crate::stage_api::main::insert_report::insert_report;
 use crate::stage_api::main::load_history_scan::load_history_scan;
 use crate::stage_api::main::put_object::put_object;
 use crate::stage_api::main::put_stage_file::put_stage_file;
+use crate::stage_api::main::stage_info::stage_info;
 use crate::stage_api::models::{ObjectPresence, ObjectUpload, PipeTarget, PutOutcome, StageInfo};
 use crate::time_text::main::iso_utc::iso_utc;
 use crate::time_text::main::utc_date::utc_date;
@@ -453,10 +454,7 @@ impl StageDelivery {
         });
         if !fresh {
             let stage = self.qualified(&self.stream.stage);
-            let info = self
-                .clients
-                .driver
-                .stage_info(&stage)
+            let info = stage_info(&self.clients.driver, &stage)
                 .await
                 .map_err(|error| {
                     DeliveryError::Retry(format!("stage credentials failed: {error}"))

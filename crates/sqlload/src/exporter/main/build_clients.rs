@@ -8,13 +8,13 @@ use crate::databricks_api::models::DatabricksClient;
 use crate::delivery::models::{DatabricksClients, SnowflakeClients, Warehouse, ZerobusSettings};
 use crate::exporter::models::Clients;
 use crate::sql_api::models::SqlClient;
-use crate::stage_api::models::DriverSession;
 use crate::streaming_api::models::StreamingClient;
 use sqlload_auth::auth::main::account_url::account_url;
 use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::{ConnectionCounter, InFlight};
+use sqlload_auth::snowflake_session::main::driver_session::driver_session;
 
 /// Build every client on one counted HTTP pool.
 pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {
@@ -30,7 +30,7 @@ pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {
                     auth.clone(),
                     destination,
                 )),
-                driver: Arc::new(DriverSession::new(http.clone(), auth.clone(), destination)),
+                driver: Arc::new(driver_session(http.clone(), auth.clone(), destination)),
                 account_url: account_url(destination),
                 auth,
             })

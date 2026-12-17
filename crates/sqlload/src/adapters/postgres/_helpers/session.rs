@@ -6,8 +6,8 @@ use crate::adapters::postgres::models::PostgresOwn;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
-use crate::postgres_source::models::Encryption;
 use crate::project::main::postgres_address::postgres_address;
+use sqlload_auth::postgres_tls::models::Encryption;
 
 /// A new session on the target, with the address and TLS settings a Postgres source on the connection uses (the target's database instead of the connection's when it names one), and what protects it.
 async fn connect_session(destination: &PostgresOwn) -> Result<(Client, Encryption), LoaderError> {

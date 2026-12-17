@@ -6136,6 +6136,7 @@ dependencies = [
  "tower-service",
  "tracing",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6210,6 +6211,7 @@ dependencies = [
  "rsa 0.9.10",
  "serde_json",
  "sqlload",
+ "sqlload-auth",
  "tempfile",
  "testcontainers",
  "tokio",

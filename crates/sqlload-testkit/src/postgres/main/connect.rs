@@ -1,7 +1,8 @@
 //! Connect to the test server, waiting for it to accept connections.
 
 use sqlload::postgres_source::main::connect_postgres::connect_postgres;
-use sqlload::postgres_source::models::{PostgresAddress, PostgresTls};
+use sqlload::postgres_source::models::PostgresAddress;
+use sqlload_auth::postgres_tls::models::PostgresTls;
 use tokio_postgres::Client;
 
 use crate::postgres::constants::{CONNECT_ATTEMPTS, CONNECT_RETRY_DELAY, DATABASE, PASSWORD, USER};

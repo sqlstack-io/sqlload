@@ -11,11 +11,12 @@ use crate::naming::models::Stream;
 use crate::planning::models::LoadPath;
 use crate::sql_api::main::execute_sql::execute_sql;
 use crate::sql_api::models::{SqlClient, SqlRows};
-use crate::stage_api::models::{DriverSession, ObjectTarget, StageInfo};
+use crate::stage_api::models::{ObjectTarget, StageInfo};
 use crate::streaming_api::models::StreamingClient;
 use sqlload_auth::auth::models::{Authenticator, Secret};
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::models::InFlight;
+use sqlload_auth::snowflake_session::models::DriverSession;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 

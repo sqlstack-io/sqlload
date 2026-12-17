@@ -36,7 +36,7 @@ pub struct PostgresOwn {
         tokio::sync::Mutex<
             Option<(
                 tokio_postgres::Client,
-                crate::postgres_source::models::Encryption,
+                sqlload_auth::postgres_tls::models::Encryption,
             )>,
         >,
     >,

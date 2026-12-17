@@ -229,7 +229,7 @@ pub enum ConnectionConfig {
         database: String,
         /// Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default.
         #[serde(default)]
-        sslmode: crate::postgres_source::models::SslMode,
+        sslmode: sqlload_auth::postgres_tls::models::SslMode,
         /// CA certificates (PEM) to trust instead of the built-in public roots.
         #[serde(default)]
         sslrootcert: Option<PathBuf>,
