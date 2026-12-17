@@ -154,7 +154,7 @@ pub(crate) fn password_login_outcome(
         for _ in 0..test_case.runs {
             let auth = Authenticator::from_config(&config)
                 .expect("authenticator")
-                .with_mfa_cache_file(file.clone());
+                .with_token_cache_file(file.clone());
             let http = build_http_client(&ConnectionCounter::default()).expect("client");
             let session = DriverSession::new(http, Arc::new(auth), &config);
             outcome = session

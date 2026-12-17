@@ -4,8 +4,8 @@ use crate::auth::models::{Authenticator, SnowflakeConfig};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::snowflake_session::constants::{
-    DML_STATEMENT_TYPES, MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS,
-    SESSION_EXPIRED, SSE_C_AES, SSE_C_ALGORITHM, SSE_C_KEY,
+    DML_STATEMENT_TYPES, ID_TOKEN_INVALID, MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE,
+    QUERY_IN_PROGRESS, SESSION_EXPIRED, SSE_C_AES, SSE_C_ALGORITHM, SSE_C_KEY,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -219,7 +219,33 @@ impl DriverSession {
             .unwrap_or_default())
     }
 
+    /// Log in; once more when Snowflake refused a cached ID token, which the failed attempt forgot, so the second signs in in the browser.
     async fn login(&self) -> Result<Tokens, ApiError> {
+        let mut retried = false;
+        loop {
+            let refused = match self.login_attempt().await? {
+                Ok(tokens) => return Ok(tokens),
+                Err(refused) => refused,
+            };
+            let code = match &refused["code"] {
+                Value::String(code) => code.clone(),
+                code => code.to_string(),
+            };
+            self.auth.forget_login(&code);
+            if code == ID_TOKEN_INVALID && !retried {
+                retried = true;
+                continue;
+            }
+            return Err(ApiError::Auth(format!(
+                "login failed: {} {}",
+                refused["code"],
+                refused["message"].as_str().unwrap_or_default()
+            )));
+        }
+    }
+
+    /// One login: its tokens, or the response in which Snowflake refused it.
+    async fn login_attempt(&self) -> Result<Result<Tokens, Value>, ApiError> {
         let base = json!({
             "CLIENT_APP_ID": "sqlload",
             "CLIENT_APP_VERSION": env!("CARGO_PKG_VERSION"),
@@ -227,9 +253,10 @@ impl DriverSession {
             "LOGIN_NAME": self.destination.user,
             "CLIENT_ENVIRONMENT": { "APPLICATION": "sqlload", "OS": std::env::consts::OS },
         });
+        let base_fields = base.as_object().cloned().unwrap_or_default();
         let mut data = base.clone();
         if let Some(fields) = data.as_object_mut() {
-            fields.extend(self.auth.login_fields().await?);
+            fields.extend(self.auth.login_fields(&base_fields).await?);
         }
         let mut body = json!({ "data": data });
         let mut response = self.login_request(&body).await?;
@@ -255,21 +282,16 @@ impl DriverSession {
             )));
         }
         if !response["success"].as_bool().unwrap_or(false) {
-            self.auth.forget_login();
-            return Err(ApiError::Auth(format!(
-                "login failed: {} {}",
-                response["code"],
-                response["message"].as_str().unwrap_or_default()
-            )));
+            return Ok(Err(response));
         }
         let data = &response["data"];
         self.auth.remember_login(data);
-        Ok(Tokens {
+        Ok(Ok(Tokens {
             session: data["token"].as_str().unwrap_or_default().to_owned(),
             master: data["masterToken"].as_str().unwrap_or_default().to_owned(),
             validity: Duration::from_secs(data["validityInSeconds"].as_u64().unwrap_or_default()),
             issued: Instant::now(),
-        })
+        }))
     }
 
     /// Send `body` to the login endpoint, in this session's database, schema, warehouse and role.

@@ -13,3 +13,5 @@ pub(crate) const SSE_C_KEY: &str = "x-amz-server-side-encryption-customer-key";
 pub(crate) const SSE_C_AES: &str = "AES256";
 /// The `statementTypeId`s of DML, such as `COPY INTO`, whose `total` counts the rows it changed rather than the rows it returns.
 pub(crate) const DML_STATEMENT_TYPES: std::ops::Range<u64> = 0x3000..0x4000;
+/// A login's code when Snowflake refuses a cached ID token, which then has to be signed in for again.
+pub(crate) const ID_TOKEN_INVALID: &str = "390195";

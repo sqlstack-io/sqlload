@@ -58,7 +58,18 @@ pub const DEFAULT_GOOGLE_TOKEN_SECS: u64 = 3600;
 pub const GOOGLE_ERROR_CHARS: usize = 300;
 /// What the token cache keys an MFA token by, after the account URL and user.
 pub const MFA_TOKEN_CACHE_KEY: &str = "MFA";
-/// How long Snowflake honours an MFA token.
-pub const MFA_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
+/// How long Snowflake honours a cached MFA or ID token.
+pub const CACHED_LOGIN_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
 /// Why a password sign-in can't call Snowflake's REST APIs.
-pub const PASSWORD_HAS_NO_BEARER: &str = "a password sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+pub const PASSWORD_HAS_NO_BEARER: &str = "a password, browser single sign-on or Okta sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+/// The driver-protocol `AUTHENTICATOR` of browser single sign-on.
+pub const EXTERNAL_BROWSER: &str = "EXTERNALBROWSER";
+/// The driver-protocol `AUTHENTICATOR` of a login with a cached ID token.
+pub const ID_TOKEN: &str = "ID_TOKEN";
+/// What the token cache keys an ID token by, after the account URL and user.
+pub const ID_TOKEN_CACHE_KEY: &str = "ID_TOKEN";
+/// The login response fields a password's MFA token and a browser sign-in's ID token come back in.
+pub const MFA_TOKEN_FIELD: &str = "mfaToken";
+pub const ID_TOKEN_FIELD: &str = "idToken";
+/// The `RelayState` the connector asks Okta for with a one-time token.
+pub const OKTA_RELAY_STATE: &str = "/some/deep/link";
