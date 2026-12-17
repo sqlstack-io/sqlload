@@ -17,6 +17,31 @@ pub const SESSION_SETTINGS: &[(&str, &str)] = &[
     ("wait_end_of_query", "1"),
 ];
 
+/// Query parameters ClickHouse's HTTP interface reads as controls of the request rather than settings, so a connection's `settings` may not set them: the statement, the session, the credentials (sent as headers), the database (its own key), compression and the wait for a query's end. Names starting with [`QUERY_PARAMETER_PREFIX`] are statement parameters, and are refused too.
+pub const HTTP_CONTROL_PARAMETERS: &[&str] = &[
+    "query",
+    "database",
+    "default_format",
+    "user",
+    "password",
+    "quota_key",
+    "role",
+    "query_id",
+    "session_id",
+    "session_timeout",
+    "session_check",
+    "close_session",
+    "compress",
+    "decompress",
+    "buffer_size",
+    "stacktrace",
+    "client_protocol_version",
+    "http_wait_end_of_query",
+];
+
+/// The prefix of a statement parameter's name in a request, `param_<name>`.
+pub const QUERY_PARAMETER_PREFIX: &str = "param_";
+
 /// Settings an insert of rows also runs with, so it writes them before it returns: never through the server-side async buffer, which ClickHouse 26.2 and later turn on by default and a profile may set to return before the rows are written. Only inserts send it, so a profile that fixes `async_insert` fails only them, with ClickHouse's own message.
 pub const INSERT_SETTINGS: &[(&str, &str)] = &[("async_insert", "0")];
 
