@@ -155,7 +155,7 @@ fn typed_value(key: &str, text: String) -> Result<toml::Value, String> {
     }
 }
 
-/// `connection` with the password file libpq would read for it in `passfile`, when it sets no password: its own `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\\postgresql\\pgpass.conf` on Windows). The file is matched only when a session connects, against the database it connects to, which a target may change. An empty path is unset. As in libpq, a missing file is skipped, and so is a folder or other non-file, with a warning; unlike libpq, which skips it too, a `passfile` the connection names that exists but can't be opened is a problem, so a typo'd permission doesn't silently drop the password.
+/// `connection` with the password file libpq would read for it in `passfile`, when it sets no password: its own `passfile`, else `PGPASSFILE`, else `.pgpass` in the home folder (`%APPDATA%\\postgresql\\pgpass.conf` on Windows). The file is matched only when a session connects, against the database it connects to, which a target may change. An empty path is unset. As in libpq, a missing file is skipped, and so is a folder or other non-file, with a warning; so is an unreadable `PGPASSFILE` or default file, so a machine-level file never fails a run. A `passfile` the connection names is stricter than libpq, which skips it too: one that exists but can't be opened is a problem, so a wrong permission doesn't silently drop the password it points at.
 fn with_passfile(
     mut connection: toml::Table,
     lookup: &dyn Fn(&str) -> Option<String>,

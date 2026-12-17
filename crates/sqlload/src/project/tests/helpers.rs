@@ -243,7 +243,12 @@ pub(crate) fn libpq_files_outcome(
     .expect("password file permissions");
     let home = folder.path().display().to_string();
     let services = service_file.display().to_string();
-    let variables = [("HOME", home.clone()), ("PGSERVICEFILE", services)];
+    let mut variables = vec![("HOME", home.clone()), ("PGSERVICEFILE", services)];
+    variables.extend(
+        test_case
+            .pgpassfile
+            .map(|path| ("PGPASSFILE", path.replace("{folder}", &home))),
+    );
     let lookup = |name: &str| {
         variables
             .iter()
