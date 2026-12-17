@@ -1,6 +1,5 @@
 use crate::column_types::models::ColumnType;
-/// TLS settings moved to sqlload-auth; kept here so existing imports still work.
-pub use sqlload_auth::postgres_tls::models::{Encryption, PostgresTls, SslMode};
+use sqlload_auth::postgres_tls::models::PostgresTls;
 
 /// One column of a source table, as the catalog describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]

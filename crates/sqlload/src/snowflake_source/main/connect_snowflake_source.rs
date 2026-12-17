@@ -10,7 +10,7 @@ use sqlload_auth::auth::models::SnowflakeConfig;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
-use sqlload_auth::snowflake_session::models::DriverSession;
+use sqlload_auth::snowflake_session::main::driver_session::driver_session;
 
 /// Clients for the account, database, role and warehouse in `config`, unloading to `stage` (the user stage when `None`); nothing is sent until the first statement. Sessions run in UTC and statements may run as long as Snowflake allows.
 pub fn connect_snowflake_source(
@@ -23,7 +23,7 @@ pub fn connect_snowflake_source(
         sql: SqlClient::new(http.clone(), auth.clone(), &config)
             .in_utc()
             .with_timeout(0),
-        driver: DriverSession::new(http.clone(), auth, &config),
+        driver: driver_session(http.clone(), auth, &config),
         http,
         stage,
     })
