@@ -225,7 +225,7 @@ pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
     (untagged, unlisted)
 }
 
-/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions.
+/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions; run as a user other than root, who can open a file of mode 000.
 #[cfg(unix)]
 pub(crate) fn libpq_files_outcome(
     test_case: &crate::project::tests::test_types::LibpqFilesTestCase,
