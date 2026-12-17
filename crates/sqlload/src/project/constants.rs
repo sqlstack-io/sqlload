@@ -68,10 +68,12 @@ pub const NOT_YET_IN_SQLBUILD_OWNER: &str = "not_in_sqlbuild_yet";
 
 /// Connection keys that were renamed, by connection kind: `(kind, old key, new key)`. A connection setting an old key is refused, naming the new one.
 pub const RENAMED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[
-    ("postgres", "database", "dbname"),
     ("databricks", "host", "server_hostname"),
     ("databricks", "warehouse_id", "http_path"),
 ];
+
+/// Other names a connection key takes, by connection kind: `(kind, other name, key)`. A connection may set either; one that sets both must give them the same value.
+pub const CONNECTION_KEY_ALIASES: &[(&str, &str, &str)] = &[("postgres", "database", "dbname")];
 
 /// Connection keys replaced by several others, by connection kind: `(kind, old key, what replaces it)`.
 pub const REPLACED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[(

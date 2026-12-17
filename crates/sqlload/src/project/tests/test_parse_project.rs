@@ -576,9 +576,9 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "unknown variant `digest`",
         },
         ParseProjectErrorTestCase {
-            description: "a Postgres connection's database key was renamed dbname, and the old key says so",
-            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
-            expected_message: "[connections.app]: database was renamed dbname; write dbname = ...",
+            description: "a Postgres connection setting database and dbname to different databases is refused, naming both",
+            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\ndbname = \"orders\"\n",
+            expected_message: "[connections.app]: database and dbname differ; database is another name for dbname, so set only dbname",
         },
         ParseProjectErrorTestCase {
             description: "a Databricks connection's warehouse_id was renamed http_path, and the old key says so",
