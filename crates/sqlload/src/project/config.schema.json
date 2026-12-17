@@ -1827,11 +1827,6 @@
   },
   "title": "SQLLoad connections and targets",
   "type": "object",
-  "x-connection-aliases": {
-    "postgres": {
-      "database": "dbname"
-    }
-  },
   "x-connection-keys": {
     "bigquery": {
       "base_url": "not_in_sqlbuild_yet",
