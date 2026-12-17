@@ -544,6 +544,24 @@
         {
           "additionalProperties": false,
           "properties": {
+            "application_name": {
+              "default": null,
+              "description": "The name the server shows for SQLLoad's sessions; `sqlload` when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "connect_timeout": {
+              "default": null,
+              "description": "Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "dbname": {
               "default": null,
               "description": "The database to connect to; libpq's default, the user's name, when unset.",
@@ -555,9 +573,58 @@
             "host": {
               "type": "string"
             },
+            "keepalives": {
+              "default": null,
+              "description": "1 (the default) sends TCP keepalives; 0 doesn't.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_count": {
+              "default": null,
+              "description": "Unanswered keepalives after which the connection counts as dropped.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_idle": {
+              "default": null,
+              "description": "Idle seconds before a keepalive is sent.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_interval": {
+              "default": null,
+              "description": "Seconds between unanswered keepalives.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "kind": {
               "const": "postgres",
               "type": "string"
+            },
+            "options": {
+              "default": null,
+              "description": "Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "password": {
               "anyOf": [
@@ -612,6 +679,16 @@
               "description": "CA certificates (PEM) to trust instead of the built-in public roots.",
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "tcp_user_timeout": {
+              "default": null,
+              "description": "Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
                 "null"
               ]
             },
@@ -1754,10 +1831,10 @@
       "volume": "connection"
     },
     "postgres": {
-      "application_name": "not_in_sqlload_yet",
+      "application_name": "connection",
       "channel_binding": "not_in_sqlload_yet",
       "client_encoding": "not_in_sqlload_yet",
-      "connect_timeout": "not_in_sqlload_yet",
+      "connect_timeout": "connection",
       "conninfo": "not_in_sqlload_yet",
       "dbname": "connection",
       "fallback_application_name": "not_in_sqlload_yet",
@@ -1766,10 +1843,10 @@
       "gsslib": "not_in_sqlload_yet",
       "host": "connection",
       "hostaddr": "not_in_sqlload_yet",
-      "keepalives": "not_in_sqlload_yet",
-      "keepalives_count": "not_in_sqlload_yet",
-      "keepalives_idle": "not_in_sqlload_yet",
-      "keepalives_interval": "not_in_sqlload_yet",
+      "keepalives": "connection",
+      "keepalives_count": "connection",
+      "keepalives_idle": "connection",
+      "keepalives_interval": "connection",
       "krbsrvname": "not_in_sqlload_yet",
       "load_balance_hosts": "not_in_sqlload_yet",
       "max_protocol_version": "not_in_sqlload_yet",
@@ -1779,7 +1856,7 @@
       "oauth_client_secret": "not_in_sqlload_yet",
       "oauth_issuer": "not_in_sqlload_yet",
       "oauth_scope": "not_in_sqlload_yet",
-      "options": "not_in_sqlload_yet",
+      "options": "connection",
       "passfile": "not_in_sqlload_yet",
       "password": "connection",
       "port": "connection",
@@ -1812,7 +1889,7 @@
       "sslsni": "not_in_sqlload_yet",
       "target": "sqlbuild",
       "target_session_attrs": "not_in_sqlload_yet",
-      "tcp_user_timeout": "not_in_sqlload_yet",
+      "tcp_user_timeout": "connection",
       "temporary_test_functions": "sqlbuild",
       "user": "connection"
     },

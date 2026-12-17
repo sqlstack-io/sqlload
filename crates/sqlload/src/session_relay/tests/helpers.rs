@@ -4,7 +4,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::TcpStream;
 
 use crate::session_relay::_helpers::loopback::loopback_relay;
-use crate::session_relay::constants::{PROTOCOL_VERSION, RELAY_STARTUP_TIMEOUT};
+use crate::session_relay::constants::{APPLICATION_NAME, PROTOCOL_VERSION, RELAY_STARTUP_TIMEOUT};
 use crate::session_relay::tests::test_types::RelayOutcome;
 
 /// A relay secret as the relay makes them: `sqlload-` and 64 hex digits.
@@ -132,7 +132,7 @@ async fn io<T>(step: impl std::future::Future<Output = std::io::Result<T>>) -> R
 /// A loopback relay in front of an in-memory server: open a connection for each of `probes`, then send each its bytes at once (so refusals finish together), then open the replication client with the relay's application name, which must be relayed well before a silent connection's startup deadline; then pipe a byte each way, and connect once more.
 pub(crate) async fn relay_scenario(probes: &[Vec<u8>]) -> Result<RelayOutcome, String> {
     let (server, mut upstream) = tokio::io::duplex(64 * 1024);
-    let endpoint = loopback_relay(server).await?;
+    let endpoint = loopback_relay(server, APPLICATION_NAME).await?;
     let address = (endpoint.host.clone(), endpoint.port);
     let mut opened = Vec::new();
     for _ in probes {

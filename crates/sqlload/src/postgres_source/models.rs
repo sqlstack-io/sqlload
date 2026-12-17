@@ -153,6 +153,70 @@ pub struct ReadColumn {
     pub output: ColumnType,
 }
 
+/// A Postgres connection's session settings, under libpq's names and in its units.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PostgresSession {
+    /// Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.
+    pub connect_timeout: Option<u64>,
+    /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.
+    pub application_name: Option<String>,
+    /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
+    pub options: Option<String>,
+    /// 1 (the default) sends TCP keepalives; 0 doesn't.
+    pub keepalives: Option<u8>,
+    /// Idle seconds before a keepalive is sent.
+    pub keepalives_idle: Option<u64>,
+    /// Seconds between unanswered keepalives.
+    pub keepalives_interval: Option<u64>,
+    /// Unanswered keepalives after which the connection counts as dropped.
+    pub keepalives_count: Option<u32>,
+    /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).
+    pub tcp_user_timeout: Option<u64>,
+}
+
+impl PostgresSession {
+    /// The name the server shows: the connection's `application_name`, else `sqlload`.
+    pub fn application_name(&self) -> &str {
+        self.application_name
+            .as_deref()
+            .unwrap_or(crate::session_relay::constants::APPLICATION_NAME)
+    }
+
+    /// How long to wait for the connection to open, as libpq reads `connect_timeout`: none for 0 or unset, and at least 2 seconds.
+    pub fn connect_timeout(&self) -> Option<std::time::Duration> {
+        self.connect_timeout
+            .filter(|seconds| *seconds > 0)
+            .map(|seconds| {
+                std::time::Duration::from_secs(
+                    seconds.max(crate::postgres_source::constants::MIN_CONNECT_TIMEOUT_SECS),
+                )
+            })
+    }
+
+    /// The server options a session starts with: the connection's own `options`, then SQLLoad's `own`, which win.
+    pub fn options_before(&self, own: &str) -> String {
+        match self
+            .options
+            .as_deref()
+            .map(str::trim)
+            .filter(|options| !options.is_empty())
+        {
+            Some(options) => format!("{options} {own}"),
+            None => own.to_owned(),
+        }
+    }
+
+    /// Whether any setting tunes the TCP connection itself, which only a socket SQLLoad opens can carry.
+    pub fn tunes_tcp(&self) -> bool {
+        self.connect_timeout.is_some()
+            || self.keepalives.is_some()
+            || self.keepalives_idle.is_some()
+            || self.keepalives_interval.is_some()
+            || self.keepalives_count.is_some()
+            || self.tcp_user_timeout.is_some()
+    }
+}
+
 /// Where and as whom to connect.
 #[derive(Debug, Clone)]
 pub struct PostgresAddress<'a> {
@@ -164,6 +228,7 @@ pub struct PostgresAddress<'a> {
     pub tls: PostgresTls<'a>,
     /// The bastion `host` is reached through; `host` and `port` are then as the bastion sees them.
     pub ssh: Option<&'a crate::ssh_tunnel::models::SshTunnel>,
+    pub session: PostgresSession,
 }
 
 impl PostgresAddress<'_> {
