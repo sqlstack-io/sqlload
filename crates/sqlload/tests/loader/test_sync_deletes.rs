@@ -16,7 +16,7 @@ fn given_a_merge_with_deletes_when_scanning_its_source_keys_then_only_rows_loade
         let source = start_postgres().await?;
         let client = connect(&source).await?;
         let postgres = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             source.port
         );
         let test_cases = [
@@ -104,7 +104,7 @@ fn given_a_merge_with_deletes_from_when_loading_then_its_tombstones_mark_rows_in
         let source = start_postgres().await?;
         let client = connect(&source).await?;
         let postgres = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             source.port
         );
         let test_cases = [

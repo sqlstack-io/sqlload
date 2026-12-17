@@ -60,7 +60,7 @@ fn given_a_merge_key_with_null_parts_when_loading_three_times_into_each_target_t
             NullKeyTargetTestCase {
                 description: "Postgres 15, the first version whose unique index can treat NULLs as equal, through INSERT ... ON CONFLICT on the index SQLLoad creates NULLS NOT DISTINCT",
                 connection: format!(
-                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
                     postgres.port
                 ),
                 schema: "nullkeys",
@@ -82,7 +82,7 @@ fn given_a_merge_key_with_null_parts_when_loading_three_times_into_each_target_t
             NullKeyTargetTestCase {
                 description: "Postgres, into a table made by hand whose unique index on the key treats NULLs as distinct: ON CONFLICT would insert a NULL key again on every load, so plan refuses it, naming the index to create",
                 connection: format!(
-                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
                     postgres.port
                 ),
                 schema: "nullkeys",
@@ -147,7 +147,7 @@ fn given_a_source_repeating_a_merge_key_when_loading_into_each_target_then_one_r
             DedupeTargetTestCase {
                 description: "Postgres, through INSERT ... ON CONFLICT",
                 connection: format!(
-                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
                     postgres.port
                 ),
                 schema: "dedupe",
@@ -270,7 +270,7 @@ fn given_a_database_source_with_a_replace_key_and_no_cursor_when_loading_into_ea
             ReplaceKeyTargetTestCase {
                 description: "Postgres, through DELETE ... USING the staged keys, then INSERT, in one transaction",
                 connection: format!(
-                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+                    "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
                     source.port
                 ),
                 schema: "replacekeys",

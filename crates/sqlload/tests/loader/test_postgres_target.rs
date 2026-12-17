@@ -311,7 +311,7 @@ fn given_csv_files_when_merging_into_postgres_then_the_newest_modified_file_wins
         let postgres = start_postgres().await?;
         let client = connect(&postgres).await?;
         let target = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             postgres.port
         );
         let test_cases = [

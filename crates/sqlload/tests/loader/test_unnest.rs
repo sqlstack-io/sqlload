@@ -842,7 +842,7 @@ fn given_roots_whose_ids_their_keys_did_not_give_when_merging_into_postgres_then
         let postgres = start_postgres().await?;
         let client = connect(&postgres).await?;
         let connection = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             postgres.port
         );
         for test_case in &test_cases {
@@ -929,7 +929,7 @@ fn given_unnest_when_loading_into_postgres_then_lists_become_child_tables_linked
         let postgres = start_postgres().await?;
         let client = connect(&postgres).await?;
         let connection = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             postgres.port
         );
         for test_case in &test_cases {
@@ -1352,7 +1352,7 @@ fn given_tables_named_like_child_tables_when_unnest_all_replaces_then_only_its_o
         let postgres = start_postgres().await?;
         let client = connect(&postgres).await?;
         let postgres_connection = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             postgres.port
         );
         let clickhouse = start_clickhouse().await?;

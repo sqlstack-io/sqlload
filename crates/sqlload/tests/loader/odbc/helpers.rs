@@ -452,7 +452,7 @@ pub(crate) fn odbc_connection(port: u16) -> String {
 /// The `[connections.erp]` settings reaching the test database directly.
 pub(crate) fn postgres_connection(port: u16) -> String {
     format!(
-        "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {port}\nuser = \"sqlload\"\npassword = \"sqlload\"\ndatabase = \"app\""
+        "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {port}\nuser = \"sqlload\"\npassword = \"sqlload\"\ndbname = \"app\""
     )
 }
 
