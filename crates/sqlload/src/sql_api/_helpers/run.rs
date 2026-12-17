@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use crate::sql_api::_helpers::driver::run_in_driver;
 use crate::sql_api::_helpers::requests::{collect_partitions, request};
 use crate::sql_api::constants::{ASYNC_ACCEPTED, POLL_INTERVAL};
 use crate::sql_api::models::{SqlClient, SqlRows};
@@ -8,6 +9,13 @@ use sqlload_auth::http::main::check_response::check_response;
 
 /// Run `body` and wait for its result.
 pub(crate) async fn run_body(client: &SqlClient, body: Value) -> Result<SqlRows, ApiError> {
+    if !client.auth.has_bearer() {
+        let statement = body["statement"].as_str().unwrap_or_default().to_owned();
+        return Ok(run_in_driver(client, &[statement])
+            .await?
+            .pop()
+            .unwrap_or_default());
+    }
     let value = run_to_end(client, body).await?;
     let handle = value["statementHandle"].as_str().unwrap_or_default();
     collect_partitions(client, &value, handle).await

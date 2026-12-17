@@ -1,12 +1,13 @@
 //! A Google user's access tokens for an installed app's OAuth client: one consent in the browser, the refresh token it gives kept, and access tokens renewed with it.
 
 use crate::auth::_helpers::oauth::{Pkce, now_secs, renew_after};
-use crate::auth::_helpers::sign_in::{Consent, SignInIo, browser_code, say};
+use crate::auth::_helpers::sign_in::{Consent, SignInIo, browser_code};
 use crate::auth::_helpers::token_cache::{read_entry, write_entry};
 use crate::auth::constants::{
     DEFAULT_GOOGLE_TOKEN_SECS, GOOGLE_ERROR_CHARS, GOOGLE_PROVIDER, INVALID_GRANT,
 };
 use crate::auth::errors::TokenError;
+use crate::auth::main::say::say;
 use crate::auth::models::{GoogleUser, OauthTokens, Secret};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::constants::TOO_MANY_REQUESTS;

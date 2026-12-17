@@ -30,7 +30,7 @@ use crate::sheets_source::main::a1_range::a1_range;
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 use crate::table_options::main::option_problems::option_problems;
-use sqlload_auth::auth::models::Secret;
+use sqlload_auth::auth::models::{AuthConfig, Secret};
 
 /// Problems with names one section uses to refer to another, and with how each table's options combine.
 pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
@@ -52,11 +52,13 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
         if let ConnectionConfig::Snowflake { .. } = connection {
-            problems.extend(
-                snowflake_auth(connection)
-                    .err()
-                    .map(|problem| format!("[connections.{name}] {problem}")),
-            );
+            match snowflake_auth(connection) {
+                Err(problem) => problems.push(format!("[connections.{name}] {problem}")),
+                Ok(AuthConfig::Password { .. }) if targeted => problems.push(format!(
+                    "[connections.{name}] signs in with a password, which reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which take no password session; sign the target's connection in with a key pair, a programmatic access token or OAuth"
+                )),
+                Ok(_) => {}
+            }
         }
         if let ConnectionConfig::BigQuery {
             service_account_key: Some(_),

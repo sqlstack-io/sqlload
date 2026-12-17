@@ -4,6 +4,7 @@ use crate::sql_api::constants::STATEMENT_TIMEOUT_SECS;
 use sqlload_auth::auth::main::account_url::account_url;
 use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::auth::models::SnowflakeConfig;
+use sqlload_auth::snowflake_session::models::DriverSession;
 
 /// A statement result: column names and every row as text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub struct SqlClient {
     pub(crate) utc_sessions: bool,
     /// Seconds a statement may run; 0 is Snowflake's maximum.
     pub(crate) timeout_secs: u64,
+    /// The session statements run in instead when the sign-in has no bearer token, such as a password.
+    pub(crate) driver: Option<Arc<DriverSession>>,
 }
 
 impl SqlClient {
@@ -53,6 +56,15 @@ impl SqlClient {
             destination: destination.clone(),
             utc_sessions: false,
             timeout_secs: STATEMENT_TIMEOUT_SECS,
+            driver: None,
+        }
+    }
+
+    /// The same client running statements in `driver` when its sign-in has no bearer token.
+    pub fn with_driver(self, driver: Arc<DriverSession>) -> Self {
+        Self {
+            driver: Some(driver),
+            ..self
         }
     }
 
