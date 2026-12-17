@@ -76,6 +76,12 @@ connection's sign-in on this machine but doesn't revoke the tokens. `sqlload deb
 terminal, or with `plan --json` or `contract ... --json`, a run that needs to sign in fails at once;
 sign in once from a terminal, or use a key pair or a programmatic access token.
 
+A token or OAuth sign-in (`programmatic_access_token`, `oauth`, `oauth_client_credentials` or
+`oauth_authorization_code`) may leave out `user`, as the Snowflake connector allows. Without one,
+`oauth_authorization_code` caches nothing, so two people on one machine never share a sign-in, and
+signs in once per run: a later sign-in in the same run as anyone else fails. Every other sign-in
+needs `user`.
+
 A security integration of your own can stand in for the built-in one. Its redirect URI must be the
 one it registered, on `http://127.0.0.1`, and needs `OAUTH_ALLOW_NON_TLS_REDIRECT_URI = TRUE`:
 

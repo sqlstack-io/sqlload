@@ -611,6 +611,26 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
+        kind: "snowflake",
+        key: "connection_name",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "connections_file_path",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "insecure_mode",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "sequence_counter",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
         kind: "databricks",
         key: "server_hostname",
         owner: Connection,

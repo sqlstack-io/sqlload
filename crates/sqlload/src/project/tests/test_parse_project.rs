@@ -592,6 +592,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.app]: krbsrvname is a postgres connection key SQLLoad can't use yet",
         },
         ParseProjectErrorTestCase {
+            description: "a Snowflake connector keyword outside its parameter list, such as connection_name, is refused by name",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nconnection_name = \"prod\"\n",
+            expected_message: "[connections.sf]: connection_name is a snowflake connection key SQLLoad can't use yet",
+        },
+        ParseProjectErrorTestCase {
             description: "a password reads sources but can't load a target, and says what can",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
             expected_message: "[connections.sf] signs in with a password, which reads Snowflake sources but can't load a target",

@@ -189,13 +189,8 @@ fn tokens_from(client: &OauthClient, body: &serde_json::Value) -> Result<OauthTo
     let access_token = body["access_token"]
         .as_str()
         .ok_or("the Snowflake token endpoint sent no access_token")?;
-    if let Some(username) = body["username"].as_str()
-        && !username.eq_ignore_ascii_case(&client.user)
-    {
-        return Err(format!(
-            "signed in to Snowflake as {username}, but this connection's user is {}; sign in as {} instead",
-            client.user, client.user
-        ));
+    if let Some(username) = body["username"].as_str() {
+        signed_in_as(client, username)?;
     }
     let now = now_secs();
     Ok(OauthTokens {
@@ -208,6 +203,30 @@ fn tokens_from(client: &OauthClient, body: &serde_json::Value) -> Result<OauthTo
             .as_u64()
             .map(|seconds| now.saturating_add(seconds)),
     })
+}
+
+/// Check that Snowflake signed in `username`: the connection's user, or with none, whoever this run first signed in as, which the first sign-in records.
+fn signed_in_as(client: &OauthClient, username: &str) -> Result<(), String> {
+    if !client.user.is_empty() {
+        return match username.eq_ignore_ascii_case(&client.user) {
+            true => Ok(()),
+            false => Err(format!(
+                "signed in to Snowflake as {username}, but this connection's user is {}; sign in as {} instead",
+                client.user, client.user
+            )),
+        };
+    }
+    let mut pinned = client
+        .signed_in_as
+        .lock()
+        .map_err(|_| "the Snowflake sign-in record was poisoned".to_owned())?;
+    let first: &str = pinned.get_or_insert_with(|| username.to_owned());
+    match username.eq_ignore_ascii_case(first) {
+        true => Ok(()),
+        false => Err(format!(
+            "signed in to Snowflake as {username}, but this run signed in as {first} before; sign in as {first} again, or name the connection's user"
+        )),
+    }
 }
 
 /// The access token to send now. In order: the one held, while its renewal time has not come; newer tokens another connection or process cached; one renewed with the refresh token (keeping the refresh token when Snowflake sends no new one); one from a new browser sign-in. Every new token is cached. A refused refresh first looks for a refresh token another holder rotated it to meanwhile, and only then signs in; a failed sign-in fails every later request of the run that the cache cannot serve, so nobody is asked twice.

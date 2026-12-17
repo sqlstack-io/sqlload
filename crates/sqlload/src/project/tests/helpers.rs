@@ -173,7 +173,12 @@ pub(crate) fn sf_stage_location(
 
 /// The sign-in a Snowflake connection with sign-in `keys` reads as, in its debug form (secrets redacted), or why it is refused.
 pub(crate) fn snowflake_auth_outcome(keys: &str) -> String {
-    let text = format!("kind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n{keys}\n");
+    snowflake_auth_outcome_without_user(&format!("user = \"u\"\n{keys}"))
+}
+
+/// As [`snowflake_auth_outcome`], for a connection whose `keys` set its user or not.
+pub(crate) fn snowflake_auth_outcome_without_user(keys: &str) -> String {
+    let text = format!("kind = \"snowflake\"\naccount = \"a\"\n{keys}\n");
     toml::from_str::<ConnectionConfig>(&text)
         .map_err(|error| error.to_string())
         .and_then(|connection| snowflake_auth(&connection))

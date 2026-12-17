@@ -15,6 +15,10 @@ pub(crate) struct TokenLifecycleTestCase {
     pub(crate) browser: bool,
     /// The user the browser signs in as.
     pub(crate) username: &'static str,
+    /// The connection's `user`; empty when it names none.
+    pub(crate) user: &'static str,
+    /// Who an earlier sign-in this run signed in as, for a connection naming no user.
+    pub(crate) signed_in_before: Option<&'static str>,
     /// The error Snowflake redirects with instead of a code.
     pub(crate) refusal: Option<&'static str>,
     /// The token, or text the error contains.

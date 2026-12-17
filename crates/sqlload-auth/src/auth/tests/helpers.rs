@@ -55,6 +55,7 @@ pub(crate) fn test_client(base: &str, file: &Path, user: &str) -> Result<OauthCl
         cache_file: file.to_owned(),
         http: build_http_client(&ConnectionCounter::default())
             .map_err(|error| error.to_string())?,
+        signed_in_as: Default::default(),
     })
 }
 
@@ -86,7 +87,11 @@ pub(crate) async fn lifecycle(
         ..FakeOauth::default()
     }));
     let base = start_fake_oauth(fake.clone()).await?;
-    let client = test_client(&base, &folder.path().join("tokens.json"), "loader")?;
+    let client = test_client(&base, &folder.path().join("tokens.json"), test_case.user)?;
+    *client
+        .signed_in_as
+        .lock()
+        .map_err(|error| error.to_string())? = test_case.signed_in_before.map(str::to_owned);
     let now = now_secs();
     test_case
         .cached
