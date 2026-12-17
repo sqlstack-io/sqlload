@@ -31,6 +31,7 @@ pub(crate) async fn sso_fields(
             json!(okta_saml(login, url, password, base).await?),
         )])),
         SsoKind::Browser => {
+            login.cache_declined.store(false, Ordering::Relaxed);
             let mut fields = Map::new();
             if let Some((file, key)) = &login.id_token_cache {
                 fields.extend([field(
