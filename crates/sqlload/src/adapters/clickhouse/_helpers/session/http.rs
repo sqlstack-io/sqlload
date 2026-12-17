@@ -2,7 +2,7 @@
 
 use crate::adapters::clickhouse::constants::{
     ERROR_PREVIEW, EXCEPTION_CODE_HEADER, FORM_BOUNDARY, INSERT_COMPRESSION_LEVEL, INSERT_SETTINGS,
-    REQUEST_TIMEOUT, SESSION_SETTINGS, SUMMARY_HEADER,
+    SESSION_SETTINGS, SUMMARY_HEADER,
 };
 use crate::adapters::clickhouse::models::ClickHouseHttp;
 use sqlload_auth::http::errors::ApiError;
@@ -80,7 +80,15 @@ async fn request(
             return Err(ApiError::Transport("stopped by a test".to_owned()));
         }
     }
-    let mut parameters: Vec<(&str, &str)> = SESSION_SETTINGS.to_vec();
+    let mut parameters: Vec<(&str, &str)> = destination
+        .settings
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    if let Some(database) = &destination.database {
+        parameters.push(("database", database));
+    }
+    parameters.extend_from_slice(SESSION_SETTINGS);
     if let Some(query) = query {
         parameters.extend_from_slice(INSERT_SETTINGS);
         parameters.push(("query", query));
@@ -98,7 +106,7 @@ async fn request(
         .post(&destination.url)
         .query(&parameters)
         .header("X-ClickHouse-User", &destination.user)
-        .timeout(REQUEST_TIMEOUT)
+        .timeout(destination.request_timeout)
         .body(body);
     if let Some(password) = &destination.password {
         request = request.header("X-ClickHouse-Key", password.expose());

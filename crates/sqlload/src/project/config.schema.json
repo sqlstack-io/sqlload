@@ -522,6 +522,24 @@
           "additionalProperties": false,
           "description": "A ClickHouse server, reached over its HTTP interface.",
           "properties": {
+            "connect_timeout": {
+              "default": null,
+              "description": "Seconds opening a connection may take; 15 when unset.",
+              "format": "uint64",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "database": {
+              "default": null,
+              "description": "The database unqualified names resolve in, sent with every request; the user's default database when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "host": {
               "type": "string"
             },
@@ -555,10 +573,31 @@
               "description": "HTTPS instead of HTTP.",
               "type": "boolean"
             },
+            "send_receive_timeout": {
+              "default": null,
+              "description": "Seconds a request may take to send its statement and read its answer; when unset, 6 hours, as a statement can copy whole partitions.",
+              "format": "uint64",
+              "minimum": 1,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "settings": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.",
+              "type": "object"
+            },
             "user": {
               "default": "default",
               "description": "`username` also names it, as ClickHouse's clients take either.",
               "type": "string"
+            },
+            "verify": {
+              "default": true,
+              "description": "Whether HTTPS checks the server's certificate and name; `false` accepts any certificate, such as a self-signed one.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -1843,23 +1882,18 @@
       "target": "sqlbuild"
     },
     "clickhouse": {
-      "connect_timeout": "not_in_sqlload_yet",
-      "database": "not_in_sqlload_yet",
+      "connect_timeout": "connection",
+      "database": "connection",
       "dsn": "not_in_sqlload_yet",
       "host": "connection",
       "password": "connection",
       "port": "connection",
-      "profile": "sqlbuild",
-      "profiles_dir": "sqlbuild",
-      "project_dir": "sqlbuild",
       "secure": "connection",
-      "send_receive_timeout": "not_in_sqlload_yet",
-      "settings": "not_in_sqlload_yet",
-      "source": "sqlbuild",
-      "target": "sqlbuild",
+      "send_receive_timeout": "connection",
+      "settings": "connection",
       "user": "connection",
       "username": "connection",
-      "verify": "not_in_sqlload_yet"
+      "verify": "connection"
     },
     "databricks": {
       "catalog": "connection",

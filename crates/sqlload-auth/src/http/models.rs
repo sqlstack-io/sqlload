@@ -4,6 +4,24 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+/// How a connection's HTTP client opens connections and waits for answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpSettings {
+    /// How long opening a connection may take.
+    pub connect_timeout: Duration,
+    /// Whether a TLS server's certificate and name are checked; `false` accepts any certificate.
+    pub verify_tls: bool,
+}
+
+impl Default for HttpSettings {
+    fn default() -> Self {
+        Self {
+            connect_timeout: crate::http::constants::DEFAULT_CONNECT_TIMEOUT,
+            verify_tls: true,
+        }
+    }
+}
+
 /// How many new connections the shared HTTP client has dialled.
 #[derive(Debug, Clone, Default)]
 pub struct ConnectionCounter(Arc<AtomicU64>);

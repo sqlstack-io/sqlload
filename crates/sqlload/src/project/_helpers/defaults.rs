@@ -7,3 +7,7 @@ pub(crate) fn postgres_port() -> u16 {
 pub(crate) fn clickhouse_user() -> String {
     DEFAULT_CLICKHOUSE_USER.to_owned()
 }
+
+pub(crate) fn yes() -> bool {
+    true
+}
