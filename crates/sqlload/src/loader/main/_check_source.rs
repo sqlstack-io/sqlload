@@ -43,7 +43,10 @@ pub(in crate::loader) async fn check_source(
                 reader.project,
                 datasets.len(),
                 reader.client.project,
-                reader.client.location()
+                reader
+                    .client
+                    .location()
+                    .unwrap_or(crate::bigquery_api::constants::BIGQUERY_PICKED_LOCATION)
             ))
         }
         SourceKind::Databricks => check_databricks(project, source).await,

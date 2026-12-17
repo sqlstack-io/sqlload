@@ -58,7 +58,7 @@ async fn described(
     (dataset, table): (String, String),
 ) -> Result<Option<SourceTable>, BigQuerySourceError> {
     let found = table_metadata(&reader.client, (&reader.project, &dataset, &table)).await?;
-    Ok(found.map(|found| listed_table((dataset, table), &found, &reader.client.location)))
+    Ok(found.map(|found| listed_table((dataset, table), &found, reader.client.location())))
 }
 
 /// One glob set for `dataset.table` patterns, matched exactly.
@@ -75,11 +75,11 @@ fn matcher(patterns: &[String]) -> Result<GlobSet, BigQuerySourceError> {
         .map_err(|error| BigQuerySourceError::Invalid(error.to_string()))
 }
 
-/// `dataset.table` from `found`: its columns, declared primary key, row and byte counts, description, and its location when query jobs run in another (`job_location`). Anything the Storage Read API cannot read directly (a view) has `estimated_bytes` -1, so it is read through a query.
+/// `dataset.table` from `found`: its columns, declared primary key, row and byte counts, description, and its location when query jobs run in another (`job_location`; none when BigQuery picks each job's location from its tables). Anything the Storage Read API cannot read directly (a view) has `estimated_bytes` -1, so it is read through a query.
 pub(crate) fn listed_table(
     (dataset, table): (String, String),
     found: &Value,
-    job_location: &str,
+    job_location: Option<&str>,
 ) -> SourceTable {
     let mut columns: Vec<SourceColumn> = Vec::new();
     for field in found["schema"]["fields"].as_array().into_iter().flatten() {
@@ -110,7 +110,7 @@ pub(crate) fn listed_table(
         listed_keys: Vec::new(),
         other_location: found["location"]
             .as_str()
-            .filter(|location| !location.eq_ignore_ascii_case(job_location))
+            .filter(|location| job_location.is_some_and(|job| !location.eq_ignore_ascii_case(job)))
             .map(str::to_owned),
     }
 }

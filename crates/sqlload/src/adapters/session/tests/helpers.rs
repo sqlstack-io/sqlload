@@ -818,7 +818,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
             let bigquery = BigQueryDestination {
                 link: BigQueryLink::Api(Box::new(BigQueryClient::new(
                     reqwest::Client::new(),
-                    ("demo", "EU"),
+                    ("demo", Some("EU")),
                     credentials,
                     (None, None),
                 ))),

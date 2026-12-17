@@ -5,10 +5,10 @@ use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::main::environment_credentials::environment_credentials;
 use sqlload_auth::http::errors::ApiError;
 
-/// A client running jobs at `location` in `project`, else the project [`default_project`](sqlload_auth::google_identity::models::GoogleCredentials::default_project) picks with `GOOGLE_CLOUD_PROJECT`; signed in with the connection's `key` when it sets one, else Google's application default credentials, acting as `impersonate` when it names a service account. `urls` replace the REST and Storage Write API roots, for tests. Nothing is sent yet.
+/// A client running jobs at `location` (BigQuery's pick when `None`) in `project`, else the project [`default_project`](sqlload_auth::google_identity::models::GoogleCredentials::default_project) picks with `GOOGLE_CLOUD_PROJECT`; signed in with the connection's `key` when it sets one, else Google's application default credentials, acting as `impersonate` when it names a service account. `urls` replace the REST and Storage Write API roots, for tests. Nothing is sent yet.
 pub fn signed_in_client(
     http: reqwest::Client,
-    (project, location): (Option<&str>, &str),
+    (project, location): (Option<&str>, Option<&str>),
     (key, impersonate): (Option<&Secret>, Option<&str>),
     urls: (Option<&str>, Option<&str>),
 ) -> Result<BigQueryClient, ApiError> {

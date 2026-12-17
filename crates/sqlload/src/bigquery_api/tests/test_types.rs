@@ -14,3 +14,11 @@ pub(crate) struct GoogleErrorTestCase {
     pub(crate) expected_reason: &'static str,
     pub(crate) expected_message: &'static str,
 }
+
+pub(crate) struct JobLocationTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's location; `None` when it names none.
+    pub(crate) client_location: Option<&'static str>,
+    pub(crate) response: serde_json::Value,
+    pub(crate) expected_location: Option<&'static str>,
+}

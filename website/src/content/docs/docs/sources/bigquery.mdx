@@ -46,7 +46,7 @@ write_strategy = "append"
 
 A source uses a [`bigquery` connection](/docs/targets/bigquery/#connection), the same kind a
 BigQuery target uses. Read sessions and query jobs are billed to the connection's `project`, and
-query jobs run in its `location`. To read tables that live in another project, set the source's
+query jobs run in its `location`, or where the tables are when it names none. To read tables that live in another project, set the source's
 `project`.
 
 ## Choosing tables
@@ -84,7 +84,7 @@ SQLLoad reads the rows itself, and `plan -v` says why, for a table that:
 
 - has a `STRUCT`, `RANGE`, `GEOGRAPHY` or repeated column, which SQLLoad converts to JSON or text;
 - pins a column to another type than its own;
-- is in another location than the connection's, which a query job can't reach;
+- is in another location than the connection's `location`, which a query job can't reach;
 - has a `mask`, `parse`, `transform` or checks;
 - loads into a target on another `bigquery` connection, even with the same key.
 
