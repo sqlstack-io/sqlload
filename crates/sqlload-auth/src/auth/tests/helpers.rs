@@ -548,7 +548,7 @@ pub(crate) fn client_credentials_outcome(
     Ok((tokens, seen))
 }
 
-/// The bearer token and the login token an authenticator for `token` gives, as `token type`, and how it describes itself, joined with ` / `.
+/// The bearer token an authenticator for `token` gives, as `token type`, its login fields, and how it describes itself, joined with ` / `.
 pub(crate) fn oauth_token_outcome(token: &str) -> Result<String, String> {
     let auth = AuthConfig::Oauth {
         token: Secret(token.to_owned()),
@@ -562,15 +562,14 @@ pub(crate) fn oauth_token_outcome(token: &str) -> Result<String, String> {
             .await
             .map_err(|error| error.to_string())?;
         let login = authenticator
-            .login_token()
+            .login_fields()
             .await
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "{} {} / {} {} / {}",
+            "{} {} / {} / {}",
             bearer.token,
             bearer.token_type,
-            login.token,
-            login.authenticator,
+            serde_json::Value::Object(login),
             authenticator.describe()
         ))
     })

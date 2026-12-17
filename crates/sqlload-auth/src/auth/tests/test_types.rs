@@ -160,7 +160,7 @@ pub(crate) struct KeySourcesTestCase {
 pub(crate) struct OauthTokenTestCase {
     pub(crate) description: &'static str,
     pub(crate) token: &'static str,
-    /// The bearer token and login token as `token type`, and the description, joined with ` / `.
+    /// The bearer token as `token type`, the login fields as JSON, and the description, joined with ` / `.
     pub(crate) expected_outcome: &'static str,
 }
 

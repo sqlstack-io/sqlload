@@ -8,6 +8,8 @@ mod count_query;
 mod helpers;
 #[path = "tests/test_rows_unloaded.rs"]
 mod rows_unloaded;
+#[path = "tests/test_shared_session.rs"]
+mod shared_session;
 #[path = "tests/test_types.rs"]
 mod test_types;
 #[path = "tests/test_type_map.rs"]

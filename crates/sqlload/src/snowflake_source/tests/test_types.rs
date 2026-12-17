@@ -82,3 +82,12 @@ pub(crate) struct CountQueryTestCase {
     pub(crate) filter: &'static str,
     pub(crate) expected_query: &'static str,
 }
+
+/// Two Snowflake connections a run reads through: each a user and whether it signs in with a password (else a token).
+pub(crate) struct SharedSessionTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) first: (&'static str, bool),
+    pub(crate) second: (&'static str, bool),
+    /// Whether their readers share one driver session.
+    pub(crate) expected_shared: bool,
+}

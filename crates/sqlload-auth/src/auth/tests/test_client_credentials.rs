@@ -94,7 +94,7 @@ fn given_an_oauth_token_obtained_elsewhere_when_signing_in_then_snowflake_gets_i
     let test_cases = [OauthTokenTestCase {
         description: "the token goes as is, as an OAuth bearer and login token",
         token: "idp-token",
-        expected_outcome: "idp-token OAUTH / idp-token OAUTH / an OAuth access token",
+        expected_outcome: "idp-token OAUTH / {\"AUTHENTICATOR\":\"OAUTH\",\"TOKEN\":\"idp-token\"} / an OAuth access token",
     }];
     for test_case in &test_cases {
         let outcome = oauth_token_outcome(test_case.token)?;

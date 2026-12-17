@@ -7,7 +7,10 @@ use arrow_schema::{DataType, Field, Schema};
 use crate::column_types::models::ColumnType;
 use crate::postgres_source::models::{PgType, ReadColumn, SourceColumn, SourceTable, WireType};
 use crate::snowflake_source::_helpers::convert::{convert_batch, output_schema};
+use crate::snowflake_source::main::connect_snowflake_source::connect_snowflake_source;
+use crate::snowflake_source::tests::test_types::SharedSessionTestCase;
 use crate::sql_api::models::SqlRows;
+use sqlload_auth::auth::models::{AuthConfig, Secret, SnowflakeConfig};
 
 fn column(
     name: &str,
@@ -96,4 +99,40 @@ pub(crate) fn sql_rows(columns: &[&str], rows: &[Vec<Option<&str>>]) -> SqlRows 
             .map(|row| row.iter().map(|value| value.map(str::to_owned)).collect())
             .collect(),
     }
+}
+
+/// A Snowflake connection for `user`, signing in with a password when `password`, else a programmatic access token.
+fn source_config(user: &str, password: bool) -> SnowflakeConfig {
+    let auths = [
+        AuthConfig::Pat {
+            token: Secret("t".to_owned()),
+        },
+        AuthConfig::Password {
+            password: Secret("pw".to_owned()),
+            passcode: None,
+            passcode_in_password: false,
+            cache_mfa_token: false,
+        },
+    ];
+    SnowflakeConfig {
+        account: "acct".to_owned(),
+        user: user.to_owned(),
+        auth: auths.into_iter().nth(usize::from(password)).expect("auth"),
+        role: None,
+        warehouse: None,
+        database: "RAW".to_owned(),
+        schema: "PUBLIC".to_owned(),
+        base_url: Some("http://127.0.0.1:1".to_owned()),
+    }
+}
+
+/// Whether readers opened for `test_case`'s two connections share one driver session.
+pub(crate) fn shares_session(test_case: &SharedSessionTestCase) -> bool {
+    let (first_user, first_password) = test_case.first;
+    let (second_user, second_password) = test_case.second;
+    let first =
+        connect_snowflake_source(source_config(first_user, first_password), None).expect("first");
+    let second = connect_snowflake_source(source_config(second_user, second_password), None)
+        .expect("second");
+    Arc::ptr_eq(&first.driver, &second.driver)
 }

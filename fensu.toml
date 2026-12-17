@@ -225,6 +225,11 @@ reason = "Test-only stop (container-tests feature) used by sqlload's integration
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSS130"
+path = "crates/sqlload/src/snowflake_source/_helpers/shared_session.rs"
+reason = "A password sign-in with MFA must sign in once per connection for the whole process, so its driver session is kept in one process-wide map that every table's reader takes it from; no call chain could carry it instead, because readers are opened independently per table."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSS130"
 path = "crates/sqlload/src/memory_budget/_helpers/watch.rs"
 reason = "The memory watchdog's run stop ends the process: its thread sets the flag once, and the command and the Python entry point read it after the run returns to exit at once, which no call chain from the watchdog thread reaches."
 
@@ -385,6 +390,16 @@ reason = "Part of sqlload's public library interface: callers such as SQLBuild r
 rule = "FPRSL105"
 path = "crates/sqlload/src/adapters/session/main/session_calls.rs"
 reason = "Part of sqlload's public library interface: callers such as SQLBuild check the calls their sessions implement against it; its importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRST104"
+path = "crates/sqlload-auth/src/snowflake_session/tests/helpers.rs"
+reason = "Its fakes answer Snowflake's login, token, query and result endpoints as Snowflake does, which is one decision on each request's path and fields; the tests themselves stay case tables."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRST104"
+path = "crates/sqlload/src/sql_api/tests/helpers.rs"
+reason = "Its fake answers Snowflake's driver login, query and chunk endpoints as Snowflake does, which is one decision on each request's path and body; the test itself stays a case table."
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRST104"
