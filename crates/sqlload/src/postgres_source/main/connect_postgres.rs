@@ -12,7 +12,9 @@ use tokio_postgres::{Client, Config};
 
 use crate::postgres_source::_helpers::rustls_connect::RustlsConnect;
 use crate::postgres_source::_helpers::server_reason::server_reason;
-use crate::postgres_source::_helpers::tcp::{by_tunnel_deadline, open_tunnel};
+use crate::postgres_source::_helpers::tcp::{
+    by_tunnel_deadline, open_tunnel, within_connect_timeout,
+};
 use crate::postgres_source::constants::SESSION_OPTIONS;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
@@ -71,7 +73,9 @@ async fn attempt(
     type Connection = Pin<Box<dyn Future<Output = Result<(), tokio_postgres::Error>> + Send>>;
     let (client, connection): (Client, Connection) = match address.ssh {
         None => {
-            let (client, connection) = settings.connect(tls).await.map_err(failed)?;
+            let (client, connection) = within_connect_timeout(address, settings.connect(tls))
+                .await?
+                .map_err(failed)?;
             (client, Box::pin(connection))
         }
         Some(tunnel) => {

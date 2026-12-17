@@ -41,10 +41,13 @@ pub(crate) async fn open_tunnel(
     let explicit = address.session.connect_timeout.is_some();
     let session_deadline = limit
         .filter(|_| explicit)
-        .map(|limit| tokio::time::Instant::now() + limit);
+        .and_then(|limit| tokio::time::Instant::now().checked_add(limit));
     open_session(tunnel, session_deadline).await?;
-    let deadline =
-        session_deadline.or_else(|| limit.map(|limit| tokio::time::Instant::now() + limit));
+    let deadline = session_deadline.or_else(|| {
+        limit
+            .filter(|_| !explicit)
+            .and_then(|limit| tokio::time::Instant::now().checked_add(limit))
+    });
     let stream = by_tunnel_deadline(
         address,
         deadline,

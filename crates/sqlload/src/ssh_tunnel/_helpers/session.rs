@@ -158,7 +158,7 @@ fn stage_limit(deadline: Option<tokio::time::Instant>) -> (std::time::Duration, 
         deadline.map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()));
     match left.filter(|left| *left < CONNECT_TIMEOUT) {
         Some(left) => (left, "the connection's connect_timeout".to_owned()),
-        None => (CONNECT_TIMEOUT, format!("{}s", CONNECT_TIMEOUT.as_secs())),
+        None => (CONNECT_TIMEOUT, format!("{} s", CONNECT_TIMEOUT.as_secs())),
     }
 }
 
