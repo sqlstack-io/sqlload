@@ -264,6 +264,34 @@ pub const MAX_BATCH_CONCURRENCY: usize = 16;
 
 /// The connection kind of a Postgres connection.
 pub const POSTGRES_KIND: &str = "postgres";
+/// The environment variables libpq fills a connection's unset keys from, after its service: `(variable, key)`.
+pub const POSTGRES_ENVIRONMENT_KEYS: &[(&str, &str)] = &[
+    ("PGHOST", "host"),
+    ("PGPORT", "port"),
+    ("PGDATABASE", "dbname"),
+    ("PGUSER", "user"),
+    ("PGPASSWORD", "password"),
+    ("PGOPTIONS", "options"),
+    ("PGAPPNAME", "application_name"),
+    ("PGSSLMODE", "sslmode"),
+    ("PGSSLROOTCERT", "sslrootcert"),
+    ("PGSSLCERT", "sslcert"),
+    ("PGSSLKEY", "sslkey"),
+    ("PGCONNECT_TIMEOUT", "connect_timeout"),
+];
+/// The environment variable naming a service when the connection names none.
+pub const PG_SERVICE_VARIABLE: &str = "PGSERVICE";
+/// The host when neither the connection, its service nor `PGHOST` names one: the Unix socket folder SQLBuild's Postgres driver defaults to (the distribution packages' folder on Linux, libpq's own `/tmp` elsewhere), or `localhost` on Windows, which has no socket.
+pub const PG_DEFAULT_HOST: &str = if cfg!(windows) {
+    "localhost"
+} else if cfg!(target_os = "linux") {
+    "/var/run/postgresql"
+} else {
+    "/tmp"
+};
+/// The environment variable holding the signed-in account's name on Windows, libpq's user when none is named.
+pub const WINDOWS_USER_VARIABLE: &str = "USERNAME";
+
 /// libpq's numeric connection keys, which a service file gives as text.
 pub const POSTGRES_INTEGER_KEYS: &[&str] = &[
     "port",

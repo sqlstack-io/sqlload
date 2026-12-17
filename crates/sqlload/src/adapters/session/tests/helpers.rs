@@ -283,7 +283,12 @@ fn session_project(
             caller,
         },
     )]);
-    parse_python_project(project, &|_| None, (&[], sessions)).map_err(|error| error.to_string())
+    parse_python_project(
+        project,
+        &crate::project::tests::helpers::no_libpq_environment,
+        (&[], sessions),
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// Plan, apply and load `project`: each table's outcome, or the plan's problems.
@@ -833,7 +838,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         Warehouse::Postgres => {
             let project = parse_project(
                 "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndbname = \"shop\"\n",
-                &|_| None,
+                &crate::project::tests::helpers::no_libpq_environment,
             )
             .map_err(|error| error.to_string())?;
             let postgres = PostgresDestination {
@@ -1095,7 +1100,11 @@ pub(crate) fn caller_stage(
     connections: &str,
     url: &str,
 ) -> Result<(Option<String>, Option<String>), String> {
-    let project = parse_project(connections, &|_| None).map_err(|error| error.to_string())?;
+    let project = parse_project(
+        connections,
+        &crate::project::tests::helpers::no_libpq_environment,
+    )
+    .map_err(|error| error.to_string())?;
     let options = serde_json::json!({ "load_method": {
         "type": "external_stage", "url": url, "name": "D.RAW.LAKE", "connection": "lake"
     } });

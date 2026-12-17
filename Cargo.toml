@@ -54,7 +54,7 @@ hmac = "0.12"
 humantime = "2"
 console = { version = "0.16", default-features = false }
 indicatif = { version = "0.18", default-features = false, features = ["unicode-width"] }
-nix = { version = "0.31", default-features = false, features = ["resource"] }
+nix = { version = "0.31", default-features = false, features = ["resource", "user"] }
 object_store = { version = "0.14", default-features = false, features = ["aws-base", "gcp-base", "reqwest", "ring", "fs"] }
 libc = "0.2"
 jsonwebtoken = { version = "11", default-features = false, features = ["use_pem", "rust_crypto"] }

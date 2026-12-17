@@ -596,7 +596,11 @@
               ]
             },
             "host": {
-              "type": "string"
+              "description": "The server's name or address, or a Unix socket folder (starting with `/`); when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "keepalives": {
               "default": null,
@@ -734,13 +738,15 @@
               ]
             },
             "user": {
-              "type": "string"
+              "description": "The user to sign in as; when unset, the connection's service gives it, else `PGUSER`, else the account SQLLoad runs as.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
-            "kind",
-            "host",
-            "user"
+            "kind"
           ],
           "type": "object"
         },

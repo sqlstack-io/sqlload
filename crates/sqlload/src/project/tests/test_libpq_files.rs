@@ -1,7 +1,8 @@
+use crate::project::constants::PG_DEFAULT_HOST;
 use crate::project::tests::helpers::libpq_files_outcome;
 use crate::project::tests::test_types::LibpqFilesTestCase;
 
-const SERVICES: &str = "# shared services\n[reporting]\nhost=db.internal\nport=6543\ndbname=reports\nuser=svc\n\n[kerberos]\nhost=db.internal\nkrbsrvname=pg\n\n[badport]\nhost=db.internal\nport=high\n";
+const SERVICES: &str = "# shared services\n[reporting]\nhost=db.internal\nport=6543\ndbname=reports\nuser=svc\n\n[kerberos]\nhost=db.internal\nkrbsrvname=pg\n\n[badport]\nhost=db.internal\nport=high\n\n[profiled]\nhost=db.internal\nprofile=dev\n";
 const PASSWORDS: &str = "# host:port:database:user:password\nother:5432:*:loader:wrong\ndb.internal:*:reports:loader:s3cr\\:et\n*:*:*:*:fallback\n";
 
 #[test]
@@ -16,6 +17,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 6543 loader reports p",
         },
         LibpqFilesTestCase {
@@ -26,6 +28,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 6543 loader reports s3cr:et",
         },
         LibpqFilesTestCase {
@@ -36,6 +39,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 5432 loader reports fallback",
         },
         LibpqFilesTestCase {
@@ -46,6 +50,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 5432 loader reports first",
         },
         LibpqFilesTestCase {
@@ -56,6 +61,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: Some("archive"),
+            environment: &[],
             expected_outcome: "db.internal 5432 loader archive for-archive",
         },
         LibpqFilesTestCase {
@@ -66,6 +72,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 5432 loader reports own",
         },
         LibpqFilesTestCase {
@@ -76,6 +83,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o644,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db.internal 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -86,6 +94,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -96,6 +105,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports fallback",
         },
         LibpqFilesTestCase {
@@ -106,6 +116,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "expected path string",
         },
         LibpqFilesTestCase {
@@ -116,6 +127,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -126,6 +138,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o000,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "[connections.app]: passfile ",
         },
         LibpqFilesTestCase {
@@ -136,6 +149,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o000,
             pgpassfile: Some("{folder}/.pgpass"),
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -146,6 +160,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: Some("{folder}/missing"),
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -156,6 +171,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o000,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "db 5432 loader reports -",
         },
         LibpqFilesTestCase {
@@ -166,6 +182,7 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "[connections.app]: service \"nowhere\" is defined in none of the service files libpq reads",
         },
         LibpqFilesTestCase {
@@ -176,7 +193,19 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "sets krbsrvname, a postgres connection key SQLLoad can't use yet",
+        },
+        LibpqFilesTestCase {
+            description: "a SQLBuild setting in a service is refused as libpq refuses it, not as a key SQLLoad lacks",
+            connection: "[connections.app]\nkind = \"postgres\"\nservice = \"profiled\"\nuser = \"loader\"\n",
+            service_file: SERVICES,
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[],
+            expected_outcome: "sets profile, which is not a libpq connection key",
         },
         LibpqFilesTestCase {
             description: "a service's port must be a number",
@@ -186,13 +215,141 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             passfile_mode: 0o600,
             pgpassfile: None,
             target_database: None,
+            environment: &[],
             expected_outcome: "sets port: \"high\" is not a whole number",
         },
+        LibpqFilesTestCase {
+            description: "libpq's PG variables fill in a connection that names only its kind",
+            connection: "[connections.app]\nkind = \"postgres\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[
+                ("PGHOST", "env.internal"),
+                ("PGPORT", "6000"),
+                ("PGUSER", "envuser"),
+                ("PGDATABASE", "envdb"),
+                ("PGPASSWORD", "envpw"),
+            ],
+            expected_outcome: "env.internal 6000 envuser envdb envpw",
+        },
+        LibpqFilesTestCase {
+            description: "the connection's own keys win over libpq's PG variables",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[
+                ("PGHOST", "env.internal"),
+                ("PGUSER", "envuser"),
+                ("PGPORT", "6000"),
+            ],
+            expected_outcome: "db.internal 6000 loader loader -",
+        },
+        LibpqFilesTestCase {
+            description: "a service's keys win over libpq's PG variables",
+            connection: "[connections.app]\nkind = \"postgres\"\nservice = \"reporting\"\n",
+            service_file: SERVICES,
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[
+                ("PGHOST", "env.internal"),
+                ("PGPORT", "6000"),
+                ("PGUSER", "envuser"),
+            ],
+            expected_outcome: "db.internal 6543 svc reports -",
+        },
+        LibpqFilesTestCase {
+            description: "PGSERVICE names the service when the connection names none",
+            connection: "[connections.app]\nkind = \"postgres\"\n",
+            service_file: SERVICES,
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[("PGSERVICE", "reporting")],
+            expected_outcome: "db.internal 6543 svc reports -",
+        },
+        LibpqFilesTestCase {
+            description: "the connection's own service wins over PGSERVICE",
+            connection: "[connections.app]\nkind = \"postgres\"\nservice = \"reporting\"\n",
+            service_file: SERVICES,
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[("PGSERVICE", "badport")],
+            expected_outcome: "db.internal 6543 svc reports -",
+        },
+        LibpqFilesTestCase {
+            description: "PGPASSWORD wins over the password file, as in libpq",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\ndbname = \"reports\"\n",
+            service_file: "",
+            passfile: PASSWORDS,
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[("PGPASSWORD", "envpw")],
+            expected_outcome: "db.internal 5432 loader reports envpw",
+        },
+        LibpqFilesTestCase {
+            description: "with no host or user named anywhere, the local socket folder and the account the process runs as are used, not USER, and an empty PGHOST counts as unset",
+            connection: "[connections.app]\nkind = \"postgres\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[("PGHOST", ""), ("USER", "not-the-account")],
+            expected_outcome: "{default_host} 5432 {default_user} {default_user} -",
+        },
+        LibpqFilesTestCase {
+            description: "a connection through an ssh bastion gets no local default host",
+            connection: "[connections.app]\nkind = \"postgres\"\nuser = \"loader\"\n[connections.app.ssh]\nhost = \"bastion\"\nuser = \"jump\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[],
+            expected_outcome: "missing field `host`",
+        },
+        LibpqFilesTestCase {
+            description: "PGPORT must be a number",
+            connection: "[connections.app]\nkind = \"postgres\"\n",
+            service_file: "",
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[
+                ("PGHOST", "env.internal"),
+                ("PGUSER", "envuser"),
+                ("PGPORT", "high"),
+            ],
+            expected_outcome: "PGPORT sets port: \"high\" is not a whole number",
+        },
     ];
+    let account = std::process::Command::new("id")
+        .arg("-un")
+        .output()
+        .expect("id -un");
+    let account = String::from_utf8_lossy(&account.stdout).trim().to_owned();
     for test_case in &test_cases {
         let outcome = libpq_files_outcome(test_case);
         assert!(
-            outcome.contains(test_case.expected_outcome),
+            outcome.contains(
+                &test_case
+                    .expected_outcome
+                    .replace("{default_host}", PG_DEFAULT_HOST)
+                    .replace("{default_user}", &account)
+            ),
             "{}: {outcome}",
             test_case.description
         );

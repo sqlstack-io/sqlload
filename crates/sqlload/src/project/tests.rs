@@ -7,7 +7,7 @@ mod config_schema;
 #[path = "tests/test_databricks_warehouse_id.rs"]
 mod databricks_warehouse_id;
 #[path = "tests/helpers.rs"]
-mod helpers;
+pub(crate) mod helpers;
 #[path = "tests/test_is_project.rs"]
 mod is_project;
 #[cfg(unix)]
