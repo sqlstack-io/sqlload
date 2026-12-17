@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 #[derive(Debug)]
 struct Tokens {
@@ -31,6 +31,8 @@ pub struct DriverSession {
     tokens: Mutex<Option<Tokens>>,
     /// Numbers the session's requests: Snowflake expects each to have its own.
     sequence: SequenceIds,
+    /// Held shared by each statement and exclusively by a script, so a script's statements run with nothing else between them (`LAST_QUERY_ID()` sees its own).
+    scripts: RwLock<()>,
 }
 
 /// Request numbers unique within a session, from 1, however many tasks share it.
@@ -56,7 +58,13 @@ impl DriverSession {
             destination: destination.clone(),
             tokens: Mutex::new(None),
             sequence: SequenceIds::default(),
+            scripts: RwLock::new(()),
         }
+    }
+
+    /// The authenticator this session logs in with.
+    pub fn auth(&self) -> Arc<Authenticator> {
+        self.auth.clone()
     }
 
     /// Run `statement` in this session, whose temporary tables later statements see.
@@ -71,9 +79,28 @@ impl DriverSession {
 
     /// Run `statement` as `query` does, with statement `parameters` (an object, or null for none).
     pub async fn query_with(&self, statement: &str, parameters: Value) -> Result<Value, ApiError> {
+        let _shared = self.scripts.read().await;
+        self.run_statement(statement, &parameters).await
+    }
+
+    /// Run `statements` in order, one request each, with no other statement of this session between them: each one's `data`. Stops at the first failure.
+    pub async fn query_script(
+        &self,
+        statements: &[String],
+        parameters: Value,
+    ) -> Result<Vec<Value>, ApiError> {
+        let _exclusive = self.scripts.write().await;
+        let mut results = Vec::with_capacity(statements.len());
+        for statement in statements {
+            results.push(self.run_statement(statement, &parameters).await?);
+        }
+        Ok(results)
+    }
+
+    async fn run_statement(&self, statement: &str, parameters: &Value) -> Result<Value, ApiError> {
         let mut renewed = false;
         loop {
-            let token = self.session_token().await?;
+            let mut token = self.session_token().await?;
             let mut body = json!({
                 "sqlText": statement,
                 "asyncExec": false,
@@ -98,6 +125,11 @@ impl DriverSession {
                     .to_owned();
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 response = self.result_json(&url, &token).await?;
+                if response["code"].as_str() == Some(SESSION_EXPIRED) {
+                    self.renew(&token).await?;
+                    token = self.session_token().await?;
+                    response = self.result_json(&url, &token).await?;
+                }
             }
             if !response["success"].as_bool().unwrap_or(false) {
                 return Err(ApiError::Status {
@@ -110,24 +142,16 @@ impl DriverSession {
         }
     }
 
-    /// The result of query `id`, run earlier in this session, as `query` returns its `data`: how a multi-statement query's statements are read.
-    pub async fn query_result(&self, id: &str) -> Result<Value, ApiError> {
-        let token = self.session_token().await?;
-        let mut response = self
-            .result_json(&format!("/queries/{id}/result"), &token)
-            .await?;
-        if !response["success"].as_bool().unwrap_or(false) {
-            return Err(ApiError::Status {
-                status: 200,
-                code: response["code"].as_str().unwrap_or_default().to_owned(),
-                message: response["message"].as_str().unwrap_or_default().to_owned(),
-            });
-        }
-        Ok(response["data"].take())
-    }
-
     /// Every row of a JSON result's `data`: the rows sent inline, then each remote chunk's, fetched with the headers the result names (`chunkHeaders`, else its `qrmk` as the chunks' encryption key).
     pub async fn result_rows(&self, data: &Value) -> Result<Vec<Value>, ApiError> {
+        if let Some(format) = data["queryResultFormat"]
+            .as_str()
+            .filter(|format| !format.eq_ignore_ascii_case("json"))
+        {
+            return Err(ApiError::Protocol(format!(
+                "the result came back as {format}, not the JSON asked for"
+            )));
+        }
         let mut rows = data["rowset"].as_array().cloned().unwrap_or_default();
         let chunks = data["chunks"].as_array().cloned().unwrap_or_default();
         let mut headers: Vec<(String, String)> =
@@ -158,15 +182,30 @@ impl DriverSession {
                 })?;
             rows.extend(chunk_rows);
         }
+        if let Some(total) = data["total"]
+            .as_u64()
+            .filter(|total| *total != rows.len() as u64)
+        {
+            return Err(ApiError::Protocol(format!(
+                "the result has {} rows of the {total} Snowflake reported",
+                rows.len()
+            )));
+        }
         Ok(rows)
     }
 
+    /// The session token: logged in the first time, and renewed with the master token once it is nearly due, logging in again only when that fails (which asks a password sign-in's MFA again).
     async fn session_token(&self) -> Result<String, ApiError> {
         let mut guard = self.tokens.lock().await;
-        let usable = guard.as_ref().is_some_and(|tokens| {
-            tokens.validity.is_zero() || tokens.issued.elapsed() < tokens.validity.mul_f64(0.9)
-        });
-        if !usable {
+        let due = |tokens: &Tokens| {
+            !tokens.validity.is_zero() && tokens.issued.elapsed() >= tokens.validity.mul_f64(0.9)
+        };
+        let renewed = match guard.as_mut() {
+            None => false,
+            Some(tokens) if due(tokens) => self.renew_tokens(tokens).await.unwrap_or(false),
+            Some(_) => true,
+        };
+        if !renewed {
             *guard = Some(self.login().await?);
         }
         Ok(guard
@@ -211,6 +250,7 @@ impl DriverSession {
             )));
         }
         if !response["success"].as_bool().unwrap_or(false) {
+            self.auth.forget_login();
             return Err(ApiError::Auth(format!(
                 "login failed: {} {}",
                 response["code"],
@@ -259,13 +299,20 @@ impl DriverSession {
         let Some(tokens) = guard.as_mut().filter(|tokens| tokens.session == rejected) else {
             return Ok(());
         };
+        if !self.renew_tokens(tokens).await? {
+            *guard = Some(self.login().await?);
+        }
+        Ok(())
+    }
+
+    /// Renew `tokens` with the master token: false when Snowflake refuses.
+    async fn renew_tokens(&self, tokens: &mut Tokens) -> Result<bool, ApiError> {
         let body = json!({ "oldSessionToken": tokens.session, "requestType": "RENEW" });
         let response = self
             .post_json("/session/token-request", &tokens.master, &body)
             .await?;
         if !response["success"].as_bool().unwrap_or(false) {
-            *guard = Some(self.login().await?);
-            return Ok(());
+            return Ok(false);
         }
         let data = &response["data"];
         tokens.session = data["sessionToken"].as_str().unwrap_or_default().to_owned();
@@ -276,7 +323,7 @@ impl DriverSession {
             tokens.validity = Duration::from_secs(seconds);
         }
         tokens.issued = Instant::now();
-        Ok(())
+        Ok(true)
     }
 
     async fn post_json(&self, path: &str, token: &str, body: &Value) -> Result<Value, ApiError> {
