@@ -44,6 +44,8 @@ A connection signs in with the Snowflake connector's keys, as SQLBuild's Snowfla
 | `authenticator = "oauth_client_credentials"`, `oauth_client_id`, `oauth_client_secret` | Unattended runs signed in as an OAuth client. | Tokens come from `oauth_token_request_url` (default Snowflake's own `/oauth/token-request`) and are renewed before they expire. `oauth_scope` defaults to the connection's `role`. |
 | `authenticator = "oauth_authorization_code"` | A person at a terminal. | Signs in in the browser. |
 | `password = "${ENV:SNOWFLAKE_PASSWORD}"`, optional `authenticator = "username_password_mfa"` | Reading a [Snowflake source](/docs/sources/snowflake/) as a user who has only a password. | Not for targets: see below. |
+| `authenticator = "externalbrowser"` | Reading a Snowflake source as a person who signs in through your identity provider. | Not for targets. Opens the identity provider's sign-in in the browser. |
+| `authenticator = "https://<your-org>.okta.com"`, `password` | Reading a Snowflake source as an Okta user, without a browser. | Not for targets. The password goes only to that Okta address. |
 
 A private key file or encrypted key must be PKCS#8 (`-----BEGIN ENCRYPTED PRIVATE KEY-----`) or an
 unencrypted PKCS#1 key. A key in OpenSSL's older encrypted format is refused, naming the
@@ -51,10 +53,22 @@ unencrypted PKCS#1 key. A key in OpenSSL's older encrypted format is refused, na
 a key pair whatever `authenticator` says, and `private_key_file` wins over `private_key`.
 
 A connection with no `authenticator` and no private key signs in with `password`, as the
-connector does. A password session can only run statements, so it reads Snowflake sources but
-can't load a target: loads use Snowflake's SQL API and Snowpipe, which don't take it. A target on a
-password connection fails before anything runs, and so does an `authenticator` SQLLoad doesn't
-support, such as `externalbrowser`.
+connector does. A password, browser single sign-on or Okta session can only run statements, so it
+reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which
+don't take it. A target on such a connection fails before anything runs, and so does an
+`authenticator` SQLLoad doesn't support, such as `workload_identity`.
+
+`externalbrowser` prints and opens the sign-in address Snowflake names. Where no browser can open,
+as over SSH, open the address elsewhere and paste back the address the browser ended on (a page on
+`localhost` that fails to load). SQLLoad caches the ID token Snowflake returns in the token cache
+file below for up to four hours, so later runs skip the browser; a token Snowflake refuses is
+forgotten and the browser asked again. Set `client_store_temporary_credential = false` to turn that
+cache off; it is on by default, as in SQLBuild. Without a cached token and without a terminal, a run
+fails at once.
+
+An Okta `authenticator` signs in with the user's Okta password, as the connector does: SQLLoad sends
+it only if the addresses Snowflake names are on that Okta host, and uses the SAML response only if
+it is addressed to this Snowflake account.
 
 When the user has Duo MFA, give `passcode`, or end `password` with the passcode and set
 `passcode_in_password = true`. With neither, SQLLoad asks Snowflake to send a Duo push and waits

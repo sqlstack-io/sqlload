@@ -107,6 +107,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "snowflake",
+        key: "client_store_temporary_credential",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "snowflake",
         key: "load_method",
         owner: Connection,
     },
@@ -378,11 +383,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "disable_request_pooling",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "snowflake",
-        key: "client_store_temporary_credential",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {

@@ -563,7 +563,7 @@ pub(crate) fn oauth_token_outcome(token: &str) -> Result<String, String> {
             .await
             .map_err(|error| error.to_string())?;
         let login = authenticator
-            .login_fields()
+            .login_fields(&serde_json::Map::new())
             .await
             .map_err(|error| error.to_string())?;
         Ok(format!(

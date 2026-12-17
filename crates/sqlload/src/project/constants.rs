@@ -84,6 +84,10 @@ pub const REPLACED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[(
 pub const SNOWFLAKE_PASSWORD_AUTHENTICATOR: &str = "snowflake";
 /// The Snowflake connector's `authenticator` for a password with Duo MFA, whose token it can cache.
 pub const SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR: &str = "username_password_mfa";
+/// The Snowflake connector's `authenticator` for browser single sign-on.
+pub const SNOWFLAKE_EXTERNAL_BROWSER_AUTHENTICATOR: &str = "externalbrowser";
+/// How the Snowflake connector's `authenticator` for native Okta starts: the Okta's own address.
+pub const OKTA_AUTHENTICATOR_PREFIX: &str = "https://";
 /// The Snowflake connector's `authenticator` for a key pair.
 pub const SNOWFLAKE_KEY_PAIR_AUTHENTICATOR: &str = "snowflake_jwt";
 /// The Snowflake connector's `authenticator` for a programmatic access token.

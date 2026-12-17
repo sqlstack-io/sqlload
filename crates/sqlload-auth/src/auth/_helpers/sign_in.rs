@@ -29,6 +29,12 @@ pub(crate) struct SignInIo {
     pub(crate) read_line: Box<dyn Fn() -> std::io::Result<String> + Send + Sync>,
 }
 
+impl std::fmt::Debug for SignInIo {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SignInIo")
+    }
+}
+
 /// Whether this run may ask a person to sign in; a command whose output a program reads (`--json`) turns it off.
 pub(crate) static SIGN_IN_ALLOWED: AtomicBool = AtomicBool::new(true);
 

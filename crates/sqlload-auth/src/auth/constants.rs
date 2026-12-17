@@ -48,6 +48,18 @@ pub const REDIRECT_REQUEST_LIMIT: usize = 16 * 1024;
 pub const SIGNED_IN_PAGE: &str = "<!doctype html><title>SQLLoad</title><p>Signed in to {provider}. You can close this tab and return to the terminal.</p>";
 /// The name in the pages above.
 pub const PROVIDER_PLACEHOLDER: &str = "{provider}";
+/// The header naming the length of a request's body.
+pub const CONTENT_LENGTH_HEADER: &str = "content-length";
+/// The header naming the site a browser request came from.
+pub const ORIGIN_HEADER: &str = "origin";
+/// The `Origin` a browser sends from a page with no site of its own, such as a file.
+pub const OPAQUE_ORIGIN: &str = "null";
+/// The query parameter and JSON field the sign-in redirect carries Snowflake's token in.
+pub const TOKEN_PARAMETER: &str = "token";
+/// The address a bare request target is read against to find its token.
+pub const TOKEN_URL_BASE: &str = "http://127.0.0.1/";
+/// The longest HTML character reference decoded, from its `&` to before its `;`.
+pub const HTML_REFERENCE_MAX_CHARS: usize = 10;
 /// The provider of Snowflake sign-ins, as messages name it.
 pub const SNOWFLAKE_PROVIDER: &str = "Snowflake";
 /// Google's OAuth authorization endpoint, where a person consents in the browser.
@@ -62,7 +74,18 @@ pub const DEFAULT_GOOGLE_TOKEN_SECS: u64 = 3600;
 pub const GOOGLE_ERROR_CHARS: usize = 300;
 /// What the token cache keys an MFA token by, after the account URL and user.
 pub const MFA_TOKEN_CACHE_KEY: &str = "MFA";
-/// How long Snowflake honours an MFA token.
-pub const MFA_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
+/// How long Snowflake honours a cached MFA or ID token.
+pub const CACHED_LOGIN_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
 /// Why a password sign-in can't call Snowflake's REST APIs.
-pub const PASSWORD_HAS_NO_BEARER: &str = "a password sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+pub const PASSWORD_HAS_NO_BEARER: &str = "a password, browser single sign-on or Okta sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+/// The driver-protocol `AUTHENTICATOR` of browser single sign-on.
+pub const EXTERNAL_BROWSER: &str = "EXTERNALBROWSER";
+/// The driver-protocol `AUTHENTICATOR` of a login with a cached ID token.
+pub const ID_TOKEN: &str = "ID_TOKEN";
+/// What the token cache keys an ID token by, after the account URL and user.
+pub const ID_TOKEN_CACHE_KEY: &str = "ID_TOKEN";
+/// The login response fields a password's MFA token and a browser sign-in's ID token come back in.
+pub const MFA_TOKEN_FIELD: &str = "mfaToken";
+pub const ID_TOKEN_FIELD: &str = "idToken";
+/// The `RelayState` the connector asks Okta for with a one-time token.
+pub const OKTA_RELAY_STATE: &str = "/some/deep/link";

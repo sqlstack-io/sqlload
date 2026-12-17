@@ -18,3 +18,5 @@ pub(crate) const DML_STATEMENT_TYPES: std::ops::Range<u64> = 0x3000..0x4000;
 pub(crate) const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 /// How long another request may take unless the connection sets `network_timeout`: the HTTP client's own limit.
 pub(crate) const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+/// A login's code when Snowflake refuses a cached ID token, which then has to be signed in for again.
+pub(crate) const ID_TOKEN_INVALID: &str = "390195";

@@ -597,6 +597,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.sf] signs in with a password, which reads Snowflake sources but can't load a target",
         },
         ParseProjectErrorTestCase {
+            description: "browser single sign-on reads sources but can't load a target either",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"externalbrowser\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
+            expected_message: "[connections.sf] signs in with browser single sign-on, which reads Snowflake sources but can't load a target",
+        },
+        ParseProjectErrorTestCase {
             description: "a Snowflake connection naming no way to sign in is refused, with the ways it can",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n",
             expected_message: "[connections.sf] a connection naming no authenticator needs password; sign in with password, private_key_file",
@@ -607,9 +612,9 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.sf] authenticator = \"programmatic_access_token\" needs token",
         },
         ParseProjectErrorTestCase {
-            description: "browser single sign-on isn't one SQLLoad signs in with yet",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"externalbrowser\"\n",
-            expected_message: "[connections.sf] authenticator \"externalbrowser\" is not one SQLLoad signs in with yet",
+            description: "workload identity isn't one SQLLoad signs in with yet",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"workload_identity\"\n",
+            expected_message: "[connections.sf] authenticator \"workload_identity\" is not one SQLLoad signs in with yet",
         },
         ParseProjectErrorTestCase {
             description: "auth was replaced by the connector's keys, and the old key says which",
