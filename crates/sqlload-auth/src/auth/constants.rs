@@ -60,3 +60,9 @@ pub const INVALID_GRANT: &str = "invalid_grant";
 pub const DEFAULT_GOOGLE_TOKEN_SECS: u64 = 3600;
 /// The most of a Google token endpoint's error text an error shows.
 pub const GOOGLE_ERROR_CHARS: usize = 300;
+/// What the token cache keys an MFA token by, after the account URL and user.
+pub const MFA_TOKEN_CACHE_KEY: &str = "MFA";
+/// How long Snowflake honours an MFA token.
+pub const MFA_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
+/// Why a password sign-in can't call Snowflake's REST APIs.
+pub const PASSWORD_HAS_NO_BEARER: &str = "a password sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
