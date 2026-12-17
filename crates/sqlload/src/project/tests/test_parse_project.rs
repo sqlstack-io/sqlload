@@ -3,7 +3,9 @@ use crate::project::main::parse_project::parse_project;
 use crate::project::tests::helpers::{
     CONNECTIONS, FILES_PROJECT, PROJECT, SNOWFLAKE_SOURCE, environment,
 };
-use crate::project::tests::helpers::{LAKE, md_stage, sf_stage, sf_stage_location};
+use crate::project::tests::helpers::{
+    LAKE, md_stage, process_service_file, sf_stage, sf_stage_location,
+};
 use crate::project::tests::test_types::{MotherDuckStageTestCase, SnowflakeStageTestCase};
 use crate::project::tests::test_types::{ParseProjectErrorTestCase, ParseProjectTestCase};
 use crate::stage_api::models::AwsCredentials;
@@ -197,6 +199,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = {stage}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
         )
     };
+    let service_file = process_service_file();
     let stage_cases = [
         (
             "an s3 stage needs an integration or a name",
@@ -241,6 +244,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             "a Snowflake target needs a database, from the target or its connection",
             snowflake("{ type = \"internal_user_stage\" }").replace("database = \"D\"\n", ""),
             "[targets.dev] loads into Snowflake: name the database, in the target or its connection",
+        ),
+        (
+            "with no variables to look up, as a caller that resolves ${ENV:} itself passes, libpq's service file still comes from the process environment",
+            "[connections.pg]\nkind = \"postgres\"\nservice = \"sqlload_test_no_such_service\"\nhost = \"db\"\nuser = \"loader\"\n".to_owned(),
+            service_file.as_str(),
         ),
     ];
     for (description, text, expected_message) in stage_cases {
