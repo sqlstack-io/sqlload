@@ -239,10 +239,10 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         }
     }
 
-    /// Under `newest_by`, the rows of `ranked` (a subquery aliased `__sqlload_ranked`, its rows ranked by `__sqlload_rank`) ranked first of their key whose key's row in `table` (aliased `__sqlload_newer`, matched on `keys`, each rendered with whether it may be NULL) isn't `newer`; or (`older`) only those whose row is. A subquery aliased `__sqlload_kept` selecting `names`.
+    /// Under `newest_by`, the rows of `ranked` (a subquery aliased `__sqlload_ranked`, its rows ranked by `__sqlload_rank`) ranked first of their key whose key's row in `table` (aliased `__sqlload_newer`, matched on `keys`, each rendered with whether it may be NULL) isn't `newer`, nor its row in `replaced` (the table a merge rebuilding it beside itself replaces); or (`older`) only those whose row is. A subquery aliased `__sqlload_kept` selecting `names`.
     fn render_newest_kept(
         &self,
-        table: &TableName,
+        (table, replaced): (&TableName, Option<&TableName>),
         (ranked, names): (&str, &[String]),
         (keys, newer): (&[(String, bool)], &str),
         older: bool,
@@ -257,11 +257,17 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
                 same_value(pair, *nullable)
             })
             .collect();
-        let exists = format!(
-            "EXISTS (SELECT 1 FROM {} AS __sqlload_newer WHERE {} AND {newer})",
-            self.render_qualified_name(table),
-            join.join(" AND ")
-        );
+        let exists = |table: &TableName| {
+            format!(
+                "EXISTS (SELECT 1 FROM {} AS __sqlload_newer WHERE {} AND {newer})",
+                self.render_qualified_name(table),
+                join.join(" AND ")
+            )
+        };
+        let exists = match replaced {
+            Some(replaced) => format!("({} OR {})", exists(table), exists(replaced)),
+            None => exists(table),
+        };
         let keep = match older {
             true => exists,
             false => format!("NOT {exists}"),
@@ -492,12 +498,55 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         replaced_rows(self, request)
     }
 
-    /// Under a merge or a change apply that updates matched rows in place, a query of, as `matched,rows,bytes`: the table's rows in a vector holding a row that a row of `staging` matches by key (the rows whose strings the update reads back), and the table's rows and the bytes of its stored strings; `None` where the warehouse doesn't read them back, or for another mode.
+    /// Under a merge or a change apply that updates matched rows in place, a query of, as `matched,rows,bytes,referenced`: the table's rows in a vector holding a row that a row of `staging` matches by key (the rows whose strings the update reads back), the table's rows and the bytes of its stored strings, and the foreign keys referencing the table, which keep it from being rebuilt beside itself; `None` where the warehouse doesn't read them back, or for another mode.
     fn render_read_back_rows(
         &self,
         _request: &WriteStatementsRequest<'_>,
         _staging: &TableName,
     ) -> Option<String> {
+        None
+    }
+
+    /// Under a merge rebuilding the table (`request.table`) beside itself into `build`, a query of, as `merged,rows,bytes` then `vector:rows:kept` for each vector holding rows the merge leaves: the row id past `build`'s merged rows, before any is copied, the table's rows and the bytes of its stored strings, and of each such vector, its rows and those of them whose key `build` lacks, which are copied into it before the swap; `None` where the table isn't rebuilt so.
+    fn render_kept_vectors(
+        &self,
+        _request: &WriteStatementsRequest<'_>,
+        _build: &TableName,
+    ) -> Option<String> {
+        None
+    }
+
+    /// A query of the row ids, joined by commas, of the table's rows from row id `vectors.0` up to `vectors.1` whose key the merged rows of `build` (`build.0`'s rows before row id `build.1`) lack (see [`Self::render_kept_vectors`]), reading only the keys; `None` where the table isn't rebuilt so.
+    fn render_kept_rowids(
+        &self,
+        _request: &WriteStatementsRequest<'_>,
+        _build: (&TableName, u64),
+        _vectors: (u64, u64),
+    ) -> Option<String> {
+        None
+    }
+
+    /// The statement copying the table's rows from row id `rows.0` up to `rows.1` whose key `build`'s rows before row id `build.1` lack into it, only those of `rowids` when given (see [`Self::render_kept_rowids`]); `None` where the table isn't rebuilt so.
+    fn render_copied_rows(
+        &self,
+        _request: &WriteStatementsRequest<'_>,
+        _build: (&TableName, u64),
+        _rows: ((u64, u64), Option<&str>),
+    ) -> Option<String> {
+        None
+    }
+
+    /// A query of, as `kept,copied`, the table's rows whose key the merged rows of `build` lack and the rows copied into `build` after them, which the swap needs equal; `None` where the table isn't rebuilt so.
+    fn render_copy_check(
+        &self,
+        _request: &WriteStatementsRequest<'_>,
+        _build: (&TableName, u64),
+    ) -> Option<String> {
+        None
+    }
+
+    /// Under a merge, a query counting, as text, the keys the table holds more than once (NULLs as one value, as the merge matches them), which the merge updates every row of, but a rebuild beside the table would write once; `None` where the table isn't rebuilt so.
+    fn render_repeated_keys(&self, _request: &WriteStatementsRequest<'_>) -> Option<String> {
         None
     }
 
@@ -803,12 +852,13 @@ pub trait TableWriter {
         async { Ok(()) }
     }
 
-    /// Before a commit whose merge updates rows in place: stop table `table` when the destination can't read back the strings of the rows `query` ([`SqlAdapter::render_read_back_rows`]) counts within its memory share.
-    fn refuse_read_back(
+    /// Before a commit whose merge updates rows: how table `table` updates them, from the rows `query` ([`SqlAdapter::render_read_back_rows`]) counts: in place, unless the destination can't read back their strings within its memory share; then rebuilt beside itself where `rebuilds` allows it, else the table stops.
+    fn merge_route(
         &mut self,
         _query: Option<String>,
-        _table: &str,
-    ) -> impl Future<Output = Result<(), LoaderError>> + Send {
-        async { Ok(()) }
+        _table: (&str, bool),
+    ) -> impl Future<Output = Result<crate::memory_budget::models::MergeRoute, LoaderError>> + Send
+    {
+        async { Ok(crate::memory_budget::models::MergeRoute::InPlace) }
     }
 }

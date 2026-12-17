@@ -39,7 +39,7 @@ use crate::loader::_helpers::publish::created_at_commit;
 use crate::loader::_helpers::publish::replaces_roots;
 use crate::loader::_helpers::publish::staged_columns;
 use crate::loader::_helpers::resolve::{KnownNames, host_rename, resolve_known};
-use crate::loader::_helpers::run_log::{log_empty_run, record_numbered, run_entry};
+use crate::loader::_helpers::run_log::{live_changes, log_empty_run, record_numbered, run_entry};
 use crate::loader::_helpers::specs::null_cursor_problem;
 use crate::loader::_helpers::specs::python_missing;
 use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_parses};
@@ -1293,12 +1293,13 @@ pub(crate) async fn bring_in_line(
             execute_ddl(destination, vec![schema]).await?;
         }
     } else if let Some(statements) = schema_statements(replanned) {
-        execute_ddl(destination, statements).await?;
+        execute_ddl(destination, live_changes(publisher.as_deref(), statements)).await?;
         changes.extend(change_lines(replanned));
     }
     if let Some(publisher) = publisher {
         publisher.settle_rows().await?;
         publisher.reopen_rows();
+        publisher.widen_rebuild(replanned).await?;
         if let Some(staging) = &publisher.staging {
             let altered = sql_adapter(replanned.spec.warehouse).render_staging_changes(
                 staging,
@@ -1686,6 +1687,7 @@ impl ChildTables {
             mode,
             hashed: &[],
             carried: None,
+            replaces: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

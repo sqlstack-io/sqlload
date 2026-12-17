@@ -5,12 +5,13 @@ use crate::adapters::contract::types::SqlAdapter;
 #[cfg(feature = "duckdb")]
 use crate::adapters::duckdb::_helpers::blocking::with_connection;
 use crate::adapters::duckdb::_helpers::caller::{caller_rows, with_literals};
-use crate::adapters::duckdb::constants::{DEFINITION_QUERY, INDEXES_QUERY};
+use crate::adapters::duckdb::_helpers::sql_adapter::comment_statement;
+use crate::adapters::duckdb::constants::{COMMENTS_QUERY, DEFINITION_QUERY, INDEXES_QUERY};
 use crate::adapters::duckdb::errors::DuckDbError;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbDestination, DuckDbSql};
 use crate::adapters::motherduck_bridge::main::run_statement::run_statement;
 
-/// `table`'s columns and constraints as DuckDB would create them, and its indexes' statements on `table` by its full name (DuckDB stores them on `schema.table`, which MotherDuck's other attached databases can make ambiguous); `None` when there is no such table.
+/// `table`'s columns and constraints as DuckDB would create them, the statements setting its and its columns' comments, and its indexes' statements on `table` by its full name (DuckDB stores them on `schema.table`, which MotherDuck's other attached databases can make ambiguous); `None` when there is no such table.
 pub(in crate::adapters) async fn table_shape(
     destination: &DuckDbDestination,
     table: &TableName,
@@ -21,12 +22,13 @@ pub(in crate::adapters) async fn table_shape(
             .filter_map(|row| row.into_iter().next().flatten())
             .collect()
     };
-    let (definitions, indexes) = match &destination.connection {
+    let (definitions, indexes, comments) = match &destination.connection {
         DuckDbConnection::Caller(session) => {
             let values = [schema.clone(), name.clone()];
             (
                 first(caller_rows(session, with_literals(DEFINITION_QUERY, &values)).await?),
                 first(caller_rows(session, with_literals(INDEXES_QUERY, &values)).await?),
+                first(caller_rows(session, with_literals(COMMENTS_QUERY, &values)).await?),
             )
         }
         DuckDbConnection::Bridge(bridge) => {
@@ -36,6 +38,7 @@ pub(in crate::adapters) async fn table_shape(
             (
                 first(found(DEFINITION_QUERY).await?),
                 first(found(INDEXES_QUERY).await?),
+                first(found(COMMENTS_QUERY).await?),
             )
         }
         #[cfg(feature = "duckdb")]
@@ -47,7 +50,11 @@ pub(in crate::adapters) async fn table_shape(
                         statement.query_map([&schema, &name], |row| row.get::<_, String>(0))?;
                     Ok(rows.collect::<Result<_, _>>()?)
                 };
-                Ok((found(DEFINITION_QUERY)?, found(INDEXES_QUERY)?))
+                Ok((
+                    found(DEFINITION_QUERY)?,
+                    found(INDEXES_QUERY)?,
+                    found(COMMENTS_QUERY)?,
+                ))
             })
             .await?
         }
@@ -61,6 +68,10 @@ pub(in crate::adapters) async fn table_shape(
         indexes: indexes
             .iter()
             .map(|sql| on_table(sql, &qualified))
+            .collect(),
+        comments: comments
+            .iter()
+            .map(|row| comment_statement(row, &qualified))
             .collect(),
     }))
 }

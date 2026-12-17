@@ -57,5 +57,6 @@ pub(crate) fn open_motherduck(
         unflushed: Arc::default(),
         secrets: Arc::default(),
         stage: None,
+        written: None,
     })
 }

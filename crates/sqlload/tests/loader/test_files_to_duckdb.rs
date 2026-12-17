@@ -8,10 +8,12 @@ use crate::helpers::{
     int96_in_a_later_batch, local_store, run_async, run_file_set, run_files_scenario,
     run_large_partition, run_replaced_keys, seaweedfs_store,
 };
-use crate::memory_helpers::{missing_phrases, run_peak_memory, run_wide_merge};
+use crate::memory_helpers::{run_peak_memory, wide_merge_outcome};
 use crate::merge_helpers::{CARRIED_CHECK, CARRIED_EMPTY_VALUE, CARRIED_LATER_LOAD};
 use crate::merge_helpers::{CARRIED_NEWEST_BY, CARRIED_ONE_LOAD, CARRIED_SHARED_LACK};
-use crate::merge_helpers::{load_step, run_merge_case};
+use crate::merge_helpers::{MERGE_FAIL_SETTINGS, MERGE_SETTINGS};
+use crate::merge_helpers::{NULL_FAIL_SETTINGS, NULL_MERGE_CHECK, load_step, run_merge_case};
+use crate::merge_helpers::{RELOAD_CHECK, UNORDERED_MERGE_SETTINGS};
 use crate::test_types::{
     AfterLoadStep, AfterLoadTestCase, ArchivedReloadTestCase, FileSetTestCase,
 };
@@ -21,22 +23,6 @@ use crate::test_types::{PeakMemoryTestCase, SourceRowUpgradeTestCase, WideMergeT
 
 /// Every row as `id:v`, then how many merged files the run log records.
 pub(crate) const MERGE_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v, ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
-
-/// Every row as `id:v`, a NULL id as `NULL`, then how many merged files the run log records.
-const NULL_MERGE_CHECK: &str = "SELECT (SELECT COALESCE(string_agg(COALESCE(CAST(id AS VARCHAR), 'NULL') || ':' || v, ',' ORDER BY id NULLS LAST), '') FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
-
-const NULL_FAIL_SETTINGS: &str =
-    "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnull_keys = \"fail\"\n";
-
-/// Every row as `id:v`, the run log's events in order (each run with its file), and how many staging or build tables are left.
-const RELOAD_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v, ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT string_agg(event || coalesce(':' || nullif(array_to_string(list_transform(json_extract_string(record_json, '$.files[*]'), lambda file: regexp_extract(file, '([a-z]+[.]csv)', 1)), '+'), ''), ''), ',' ORDER BY recorded_at) FROM raw._sqlload_runs WHERE table_name = 'scores') || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name LIKE '%sqlload_staging%')";
-
-pub(crate) const MERGE_SETTINGS: &str = "write_strategy = \"merge\"\nunique_key = [\"id\"]\n";
-
-pub(crate) const MERGE_FAIL_SETTINGS: &str =
-    "write_strategy = \"merge\"\nunique_key = [\"id\"]\non_duplicate_keys = \"fail\"\n";
-
-const UNORDERED_MERGE_SETTINGS: &str = "write_strategy = \"merge\"\nunique_key = [\"id\"]\nexclude_columns = [\"_sqlload_source_row\"]\n";
 
 /// Two files merged in two runs, the second repeating a key.
 const UNORDERED_STEPS: &[MergeStep] = &[
@@ -1960,38 +1946,52 @@ fn given_an_append_parquet_table_with_move_to_when_reloading_then_each_archived_
 }
 
 #[test]
-fn given_a_table_of_1_mib_strings_when_a_merge_updates_rows_under_a_budget_then_it_loads_only_when_duckdb_can_read_their_vectors_back()
+fn given_a_table_of_1_mib_strings_when_a_merge_updates_rows_under_a_budget_then_it_loads_unless_no_route_fits_duckdb()
 -> Result<(), String> {
     let test_cases = [
         WideMergeTestCase {
-            description: "changing every row of 300 reads back 300 MiB of strings, 512 MiB as DuckDB holds them, past its 488 MiB: refused before the commit, naming the memory_limit it needs",
+            description: "changing every row of 300 would read back 512 MiB to update in place, past DuckDB's 488 MiB: the table is rebuilt beside itself and loads under the budget",
             rows: 300,
             changed: 300,
             wide: false,
-            expected_status: "failed",
-            expected_error: &[
-                "wide: the merge updates rows in place, and DuckDB reads back the 300 MiB of strings in the 300 rows sharing their vectors",
-                "about 512 MiB as it holds them, outside its 244 MiB memory_limit",
-                "raise memory_limit to at least",
-            ],
+            expected_status: "loaded",
+            expected_error: &[],
+            expected_rows: "300:300",
         },
         WideMergeTestCase {
-            description: "changing one row of 200 reads back 200 MiB, 256 MiB as DuckDB holds them, which fits: it loads under the budget",
+            description: "changing one row of 200 reads back 200 MiB, 256 MiB as DuckDB holds them, which fits: it updates in place under the budget",
             rows: 200,
             changed: 1,
             wide: true,
             expected_status: "loaded",
             expected_error: &[],
+            expected_rows: "200:1",
+        },
+        WideMergeTestCase {
+            description: "changing 150 rows of 300 in one vector: neither updating them in place nor copying the 150 left fits, so it is refused and the table stays",
+            rows: 300,
+            changed: 150,
+            wide: false,
+            expected_status: "failed",
+            expected_error: &[
+                "wide: the merge updates more strings than DuckDB reads back in place",
+                "copies the 150 rows it leaves of a group of 300",
+                "raise memory_limit to at least",
+            ],
+            expected_rows: "300:0",
         },
     ];
     for test_case in &test_cases {
-        let (status, error) = run_wide_merge(test_case)?;
+        let (outcome, missing, error) = wide_merge_outcome(test_case)?;
         assert_eq!(
+            (outcome, missing),
             (
-                status.as_str(),
-                missing_phrases(test_case.expected_error, ("wide", &error))
+                format!(
+                    "{} {} true",
+                    test_case.expected_status, test_case.expected_rows
+                ),
+                Vec::<String>::new()
             ),
-            (test_case.expected_status, Vec::<String>::new()),
             "{}: {error}",
             test_case.description
         );

@@ -1460,6 +1460,27 @@ pub(crate) struct PeakMemoryTestCase {
     pub(crate) expected_tables: &'static [bool],
 }
 
+/// A merge rebuilding a DuckDB table beside itself under a fault (a kill, a table holding a key twice, its row ids moving between the copy's pieces), then run again.
+pub(crate) struct RebuildFaultTestCase {
+    pub(crate) description: &'static str,
+    /// The rows the table starts with.
+    pub(crate) rows: u32,
+    /// DuckDB statements on the table before the faulted load.
+    pub(crate) prepare: &'static str,
+    /// Variables the faulted load runs with (`SQLLOAD_TEST_CRASH_AT`, `SQLLOAD_TEST_MOVE_ROWS`).
+    pub(crate) environment: &'static [(&'static str, &'static str)],
+    /// As [`run_rebuild_fault`](crate::memory_helpers::run_rebuild_fault) gives it.
+    pub(crate) expected_result: &'static str,
+}
+
+/// A merge into a small DuckDB table, once updating its rows in place and once rebuilding it beside itself.
+pub(crate) struct MergeRouteTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) settings: &'static str,
+    /// Both loads' status.
+    pub(crate) expected_status: &'static str,
+}
+
 /// A merge into a DuckDB table of 1 MiB strings under a memory budget, changing some of its rows.
 pub(crate) struct WideMergeTestCase {
     pub(crate) description: &'static str,
@@ -1470,6 +1491,8 @@ pub(crate) struct WideMergeTestCase {
     pub(crate) expected_status: &'static str,
     /// Phrases the table's error must hold; none when it loads.
     pub(crate) expected_error: &'static [&'static str],
+    /// The table's rows after the load, and those holding the new value, `rows:changed`.
+    pub(crate) expected_rows: &'static str,
 }
 
 /// What a load reported about memory.

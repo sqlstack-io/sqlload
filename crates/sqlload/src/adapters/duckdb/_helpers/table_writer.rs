@@ -21,8 +21,8 @@ use crate::file_store::main::delete_files::delete_files;
 use crate::file_store::main::write_file::write_file;
 use crate::loader::errors::LoaderError;
 use crate::memory_budget::main::large_values::large_values;
-use crate::memory_budget::main::read_back_problem::read_back_problem;
-use crate::memory_budget::models::DuckDbShare;
+use crate::memory_budget::main::merge_route::merge_route;
+use crate::memory_budget::models::{DuckDbShare, MergeRoute};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -115,19 +115,26 @@ impl TableWriter for DuckDbWriter {
         self.destination.own_limit
     }
 
-    /// DuckDB updates a merge's matched rows by reading back, outside its `memory_limit`, the strings of every row of their vectors ([`read_back_problem`]).
-    async fn refuse_read_back(
+    /// DuckDB updates a merge's matched rows by reading back, outside its `memory_limit`, the strings of every row of their vectors ([`merge_route`]); in a test build, `SQLLOAD_TEST_MERGE_ROUTE = "rebuild"` rebuilds the table wherever it may be, so a test compares both routes on a small table.
+    async fn merge_route(
         &mut self,
         query: Option<String>,
-        table: &str,
-    ) -> Result<(), LoaderError> {
+        (table, rebuilds): (&str, bool),
+    ) -> Result<MergeRoute, LoaderError> {
         let (Some(query), Some(share)) = (query, self.destination.memory) else {
-            return Ok(());
+            return Ok(MergeRoute::InPlace);
         };
         let text = query_text(&self.destination, query)
             .await?
             .unwrap_or_default();
-        read_back_problem(table, &text, &share).map_err(LoaderError::Invalid)
+        #[cfg(feature = "container-tests")]
+        let share = match std::env::var("SQLLOAD_TEST_MERGE_ROUTE")
+            .is_ok_and(|route| route == crate::adapters::duckdb::constants::REBUILT_MERGE_ROUTE)
+        {
+            true => DuckDbShare { bytes: 0, ..share },
+            false => share,
+        };
+        merge_route(table, &text, (&share, rebuilds)).map_err(LoaderError::Invalid)
     }
 
     async fn checkpoint(&mut self, force: bool) -> Result<(), LoaderError> {

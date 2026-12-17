@@ -16,3 +16,5 @@ mod s3_secret;
 mod test_types;
 #[path = "tests/test_unloaded_insert.rs"]
 mod unloaded_insert;
+#[path = "tests/test_written_file.rs"]
+mod written_file;

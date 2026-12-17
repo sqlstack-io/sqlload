@@ -40,6 +40,7 @@ pub(in crate::adapters) fn dropped_ordinals<A: SqlAdapter + ?Sized>(
         mode: request.mode,
         hashed: request.hashed,
         carried: request.carried,
+        replaces: request.replaces,
         layout: request.layout,
         built: request.built,
         spared_load: request.spared_load,

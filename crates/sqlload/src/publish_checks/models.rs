@@ -16,4 +16,6 @@ pub struct CheckedCommit<'a> {
     pub columns: &'a [DesiredColumn],
     /// Rows earlier commits of this load already published.
     pub committed: u64,
+    /// The table a merge rebuilding it beside itself into `table` replaces (see [`WriteStatementsRequest::replaces`](crate::adapters::contract::models::WriteStatementsRequest)).
+    pub replaces: Option<&'a TableName>,
 }

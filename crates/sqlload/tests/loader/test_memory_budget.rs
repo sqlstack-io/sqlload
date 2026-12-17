@@ -4,17 +4,13 @@ use crate::helpers::{MEGABYTE, duckdb_text, run_async};
 use crate::memory_helpers::{
     BUDGET, FEW_WIDE_ROWS, KILLED, LOAD, NEW_BODY, NEW_BODY_KILLED, NEW_BODY_LATER,
     NEW_BODY_TRIPPED, OFF, OFF_DUCKDB_2TB, OFF_DUCKDB_256MB, OFF_PLAN, OFF_TRIPPED, OLDER_MARKER,
-    PLAN, REPEATED_KEY, SMALL_ROWS, WIDE_THEN_SMALL, expected_loads, missing_phrases,
-    run_peak_memory, run_wide_load, wide_postgres,
+    PLAN, REBUILT, REPEATED_KEY, SMALL_ROWS, WIDE_THEN_SMALL, expected_loads, missing_phrases,
+    run_merge_route, run_peak_memory, run_rebuild_fault, run_wide_load, wide_postgres,
 };
-use crate::test_types::{PeakMemoryTestCase, RestatedPiecesTestCase, WideLoadTestCase};
-
-/// What a load refused for the strings its merge's updates would read back says.
-const REFUSED_UPDATE: &[&str] = &[
-    "the merge updates rows in place",
-    "about 512 MiB as it holds them",
-    "raise memory_limit to at least",
-];
+use crate::test_types::RebuildFaultTestCase;
+use crate::test_types::{
+    MergeRouteTestCase, PeakMemoryTestCase, RestatedPiecesTestCase, WideLoadTestCase,
+};
 
 #[test]
 fn given_300_rows_of_1_mib_when_loading_them_with_a_256mb_duckdb_limit_then_every_strategy_loads_them_in_pieces()
@@ -114,11 +110,11 @@ fn given_300_rows_of_1_mib_when_loading_them_with_a_256mb_duckdb_limit_then_ever
 }
 
 #[test]
-fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_limit_then_it_is_refused_before_its_commit_naming_the_memory_limit_it_needs()
+fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_limit_then_it_rebuilds_the_table_beside_itself_in_pieces()
 -> Result<(), String> {
     let test_cases = [
         WideLoadTestCase {
-            description: "merge creates the table, then is refused before updating every row, as DuckDB would read back all 300 MiB of strings around them",
+            description: "merge creates the table, then rebuilds it beside itself in pieces, as DuckDB would read back all 300 MiB of strings to update every row in place",
             table: "wide_merge",
             settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\ncursor_column = \"at\"",
             rows: 300,
@@ -127,12 +123,12 @@ fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_li
             steps: &[LOAD, NEW_BODY_LATER],
             expected_results: &[
                 (true, "300:300:0|2:2:0|none"),
-                (false, "300:300:0|2:2:0|none"),
+                (true, "300:300:300|2:2:0|none"),
             ],
-            expected_output: REFUSED_UPDATE,
+            expected_output: &[],
         },
         WideLoadTestCase {
-            description: "merge by newest_by is refused before updating every row, each newer than the table's",
+            description: "merge by newest_by rebuilds the table beside itself in pieces, each row newer than the table's",
             table: "wide_newest",
             settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnewest_by = \"at\"",
             rows: 300,
@@ -141,12 +137,12 @@ fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_li
             steps: &[LOAD, NEW_BODY_LATER],
             expected_results: &[
                 (true, "300:300:0|2:2:0|none"),
-                (false, "300:300:0|2:2:0|none"),
+                (true, "300:300:300|2:2:0|none"),
             ],
-            expected_output: REFUSED_UPDATE,
+            expected_output: &[],
         },
         WideLoadTestCase {
-            description: "merge sending its rows at commit is refused before its first piece commits",
+            description: "merge sending its rows at commit sends them a piece at a time into the table rebuilt beside it",
             table: "wide_held",
             settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nsend = \"at_commit\"",
             rows: 300,
@@ -155,9 +151,9 @@ fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_li
             steps: &[LOAD, NEW_BODY],
             expected_results: &[
                 (true, "300:300:0|2:2:0|none"),
-                (false, "300:300:0|2:2:0|none"),
+                (true, "300:300:300|2:2:0|none"),
             ],
-            expected_output: REFUSED_UPDATE,
+            expected_output: &[],
         },
     ];
     run_async(|| async move {
@@ -630,6 +626,133 @@ fn given_a_load_started_by_a_process_that_held_512_mib_when_it_reports_then_its_
         assert_eq!(
             report.tables, test_case.expected_tables,
             "{}: {report:?}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_small_table_when_a_merge_rebuilds_it_beside_itself_then_it_matches_the_merge_updating_it_in_place()
+-> Result<(), String> {
+    let test_cases = [
+        MergeRouteTestCase {
+            description: "a merge replaces two rows and adds one",
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\n",
+            expected_status: "loaded",
+        },
+        MergeRouteTestCase {
+            description: "a merge by newest_by keeps the table's newer row of one key",
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnewest_by = \"at\"\n",
+            expected_status: "loaded",
+        },
+    ];
+    for test_case in &test_cases {
+        let in_place = run_merge_route(test_case.settings, &[])?;
+        let rebuilt = run_merge_route(test_case.settings, REBUILT)?;
+        assert_eq!(
+            (&rebuilt.0, &rebuilt.1, &in_place.0, rebuilt.2 == in_place.2),
+            (
+                &in_place.0,
+                &in_place.1,
+                &test_case.expected_status.to_owned(),
+                false
+            ),
+            "{}:\nin place: {in_place:?}\nrebuilt:  {rebuilt:?}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the_table_stays_and_the_next_load_leaves_no_build_table()
+-> Result<(), String> {
+    let test_cases = [
+        RebuildFaultTestCase {
+            description: "killed after its first piece of the rows it leaves is copied into the build table: the table and its run log are as before, the build and staging tables stay, and the next load drops them and merges the file again",
+            rows: 40_000,
+            prepare: "",
+            environment: &[("SQLLOAD_TEST_CRASH_AT", "after-copied-piece")],
+            expected_result: "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+        },
+        RebuildFaultTestCase {
+            description: "killed with every row copied, just before the swap: the same",
+            rows: 40_000,
+            prepare: "",
+            environment: &[("SQLLOAD_TEST_CRASH_AT", "before-rebuild-swap")],
+            expected_result: "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+        },
+    ];
+    for test_case in &test_cases {
+        assert_eq!(
+            run_rebuild_fault(test_case)?,
+            test_case.expected_result,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_table_holding_a_key_twice_when_a_merge_would_rebuild_it_then_it_is_refused_and_the_table_keeps_every_row()
+-> Result<(), String> {
+    let test_cases = [RebuildFaultTestCase {
+        description: "the first stored row the merge leaves, twice, its rows in the first and the last of the copy's two pieces: the merge updates both in place, a rebuild would write one, so it is refused before its commit, naming why, the table row for row as it was",
+        rows: 40_000,
+        prepare: "INSERT INTO raw.wide SELECT * FROM raw.wide WHERE rowid = (SELECT min(rowid) FROM raw.wide WHERE id >= 10)",
+        environment: &[],
+        expected_result: "false|the table holds a key more than once|true|raw.wide,raw._sqlload_runs|40001:40000:0|failed|40001:40000:0|raw.wide,raw._sqlload_runs",
+    }];
+    for test_case in &test_cases {
+        assert_eq!(
+            run_rebuild_fault(test_case)?,
+            test_case.expected_result,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_pieces_then_every_kept_row_lands_once_or_the_table_stays()
+-> Result<(), String> {
+    let test_cases = [
+        RebuildFaultTestCase {
+            description: "the ten merged rows move into the last piece's range after the first piece: the copy skips them by key, and the table holds each row once",
+            rows: 40_000,
+            prepare: "",
+            environment: &[("SQLLOAD_TEST_MOVE_ROWS", "id < 10")],
+            expected_result: "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+        },
+        RebuildFaultTestCase {
+            description: "ten rows of the second group of 2,048, which the first piece copied, move into the last piece's range: the copy skips their keys, which the build table holds, and the table holds each row once",
+            rows: 40_000,
+            prepare: "",
+            environment: &[(
+                "SQLLOAD_TEST_MOVE_ROWS",
+                "rowid >= 2048 AND rowid < 2058 AND id >= 10",
+            )],
+            expected_result: "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+        },
+        RebuildFaultTestCase {
+            description: "ten rows the first piece copied, then 960 it hasn't, move to the end, the last ten past the last piece's range: the copy skips the ten copied, the count before the swap finds the ten past it missing, so the table fails and stays row for row as it was, and the next load merges the file",
+            rows: 40_000,
+            prepare: "",
+            environment: &[(
+                "SQLLOAD_TEST_MOVE_ROWS",
+                "(rowid >= 2048 AND rowid < 2058 AND id >= 10) OR (rowid >= 33000 AND rowid < 33960)",
+            )],
+            expected_result: "false|the rebuilt table holds other rows than the merge leaves in the table (kept|true|raw.wide,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+        },
+    ];
+    for test_case in &test_cases {
+        assert_eq!(
+            run_rebuild_fault(test_case)?,
+            test_case.expected_result,
+            "{}",
             test_case.description
         );
     }

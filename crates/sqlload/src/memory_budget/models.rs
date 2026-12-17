@@ -116,6 +116,28 @@ pub struct DuckDbShare {
     pub row_group_bytes: u64,
 }
 
+/// How a DuckDB merge updates the rows its staged keys match (see [`merge_route`](crate::memory_budget::main::merge_route::merge_route)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MergeRoute {
+    /// In place, by `MERGE ... UPDATE`: DuckDB can read back the strings of the vectors holding them.
+    InPlace,
+    /// Into a table built beside the table from its own definition, which the rows the merge leaves are copied into, in pieces, before it is swapped in; `held`: the bytes DuckDB would hold reading back their strings in place, which a refusal names the `memory_limit` for.
+    Rebuild { held: u64 },
+}
+
+/// A vector of rows a merge rebuilding its table beside itself copies into the new table (see [`copied_vectors`](crate::memory_budget::main::copied_vectors::copied_vectors)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeptVector {
+    /// Its number: its rows' `rowid` over [`DUCKDB_VECTOR_ROWS`](crate::memory_budget::constants::DUCKDB_VECTOR_ROWS).
+    pub vector: u64,
+    /// The merge leaves every row of it, so its rows are copied by their range, without listing them.
+    pub whole: bool,
+    /// The bytes of strings copying it reads.
+    pub bytes: u64,
+    /// The rows of it the merge leaves, and the bytes of their strings, at the table's average width.
+    pub kept: (u64, u64),
+}
+
 /// A run's memory budget as worked out before its targets connect, and what `plan` says of it.
 #[derive(Debug, Clone, Default)]
 pub struct RunMemory {

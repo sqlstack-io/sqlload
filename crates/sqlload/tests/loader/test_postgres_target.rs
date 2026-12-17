@@ -7,10 +7,9 @@ use sqlload_testkit::postgres::main::start_postgres_tls::start_postgres_tls;
 
 use crate::helpers::{described_project, run_async, run_sqlload, words};
 use crate::merge_helpers::run_merge_case;
+use crate::merge_helpers::{MERGE_FAIL_SETTINGS, MERGE_SETTINGS};
 use crate::postgres_helpers::{load_once, project_text, text};
-use crate::test_files_to_duckdb::{
-    MERGE_CHECK, MERGE_FAIL_SETTINGS, MERGE_SETTINGS, MERGE_SORT_SETTINGS, MONDAY,
-};
+use crate::test_files_to_duckdb::{MERGE_CHECK, MERGE_SORT_SETTINGS, MONDAY};
 use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep};
 use crate::test_types::{PostgresTargetTestCase, TargetTlsTestCase};
 

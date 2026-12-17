@@ -169,6 +169,8 @@ pub struct WriteStatementsRequest<'a> {
     pub spared_load: Option<(&'a str, &'a str, Option<&'a str>)>,
     /// The columns, by their names in the table, the staged rows' files carried, which a merge's matched rows take: a files source's file that lacks a column the table has from other files keeps the table's value of it. `None`: every column.
     pub carried: Option<&'a [String]>,
+    /// The table a merge rebuilding it beside itself into `table` replaces, whose rows `newest_by` compares with too, as the rows it leaves are copied in only before the swap; `None` otherwise.
+    pub replaces: Option<&'a TableName>,
     /// The table's layout as its config says: a BigQuery write prunes by its partitioning and swaps a build table in with its `require_partition_filter`.
     pub layout: &'a crate::loader::models::TableLayout,
 }
@@ -194,6 +196,8 @@ pub struct TableShape {
     pub definition: String,
     /// The statements creating its indexes.
     pub indexes: Vec<String>,
+    /// The `COMMENT ON` statements setting its comment and its columns' comments again.
+    pub comments: Vec<String>,
 }
 
 /// A cursor position to read from the destination.

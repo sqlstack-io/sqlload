@@ -4,6 +4,10 @@ pub const DESCRIBE_TABLE_SQL: &str = "SELECT column_name, data_type, numeric_pre
 pub const DEFINITION_QUERY: &str = "SELECT sql FROM duckdb_tables() WHERE database_name = current_database() AND lower(schema_name) = lower(?) AND lower(table_name) = lower(?)";
 /// The `CREATE INDEX` statements of a table's indexes, by schema and name.
 pub const INDEXES_QUERY: &str = "SELECT sql FROM duckdb_indexes() WHERE database_name = current_database() AND lower(schema_name) = lower(?) AND lower(table_name) = lower(?) AND sql IS NOT NULL ORDER BY index_name";
+/// A table's comment and its columns' comments, by schema and name, each as `column` (empty for the table's), a unit separator and the comment.
+pub const COMMENTS_QUERY: &str = "WITH named AS (SELECT lower(?) AS schema_wanted, lower(?) AS table_wanted) SELECT chr(31) || comment FROM duckdb_tables(), named WHERE database_name = current_database() AND lower(schema_name) = schema_wanted AND lower(table_name) = table_wanted AND comment IS NOT NULL UNION ALL SELECT column_name || chr(31) || comment FROM duckdb_columns(), named WHERE database_name = current_database() AND lower(schema_name) = schema_wanted AND lower(table_name) = table_wanted AND comment IS NOT NULL ORDER BY 1";
+/// What separates a column's name from its comment in [`COMMENTS_QUERY`]'s rows.
+pub const COMMENT_SEPARATOR: char = '\u{1f}';
 /// The UTC offset an unloaded timestamp with time zone's text is read with.
 pub const UTC_OFFSET: &str = "+00";
 /// The environment variables a MotherDuck token is taken from when the connection sets none, in order.
@@ -30,3 +34,6 @@ pub const NO_AUTOCHECKPOINT: &str = "SET checkpoint_threshold = '1TB'";
 pub const WAL_SUFFIX: &str = ".wal";
 /// How long a bucket secret on the AWS credential chain is used before it is set again: DuckDB resolves the chain's keys once, when the secret is set, and temporary keys from a role may have only five minutes left when fetched.
 pub const CHAIN_SECRET_REFRESH: std::time::Duration = std::time::Duration::from_secs(240);
+
+/// In a test build, the value of `SQLLOAD_TEST_MERGE_ROUTE` that rebuilds a merge's table beside itself wherever it may be.
+pub const REBUILT_MERGE_ROUTE: &str = "rebuild";

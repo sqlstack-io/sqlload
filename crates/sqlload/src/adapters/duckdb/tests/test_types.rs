@@ -169,3 +169,11 @@ pub(crate) struct GcsAccessTestCase {
     /// The secrets map key, the secret's statement and its parameters; `None` for no access.
     pub(crate) expected_access: Option<(&'static str, &'static str, &'static [&'static str])>,
 }
+
+pub(crate) struct WrittenFileTestCase {
+    pub(crate) description: &'static str,
+    /// The second load's path, relative to the directory holding the first load's `shop.duckdb`.
+    pub(crate) second: &'static str,
+    /// Whether the first load is alone on its file while the second is open.
+    pub(crate) expected_alone_beside: bool,
+}

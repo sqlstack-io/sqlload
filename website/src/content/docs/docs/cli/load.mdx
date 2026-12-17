@@ -178,12 +178,24 @@ Rows that can't be cut small enough fail only their table, while the others load
   ```
 
 - A `merge` (or a Postgres CDC table's changes) updates rows in place, and DuckDB reads back every
-  string of the 2,048 rows around each row it updates, outside its `memory_limit`. The table stops
-  before its commit when that wouldn't fit. The count is an upper bound: it includes matched rows
-  that `newest_by` or a change's position then leave alone. Not on MotherDuck:
+  string of the 2,048 rows around each row it updates, outside its `memory_limit`. The count is an
+  upper bound: it includes matched rows that `newest_by` or a change's position then leave alone.
+  Not on MotherDuck. When that wouldn't fit, a plain `merge` rebuilds the table beside itself
+  instead: its commits go into a new table made from the table's own definition (columns, defaults,
+  constraints), the rows the merge leaves are copied in, a group of 2,048 rows at a time, and the new
+  table is swapped in with the table's indexes, its comment, its columns' comments and its run
+  records in one transaction at the end of the load. A column a later file adds goes only to the new
+  table meanwhile. A load that stops first, or whose copy doesn't hold exactly the rows the merge
+  leaves, leaves the table and its run log as they were, and the next load drops what it built. The
+  old table's space stays in the DuckDB file until the next checkpoint. A table is rebuilt only when
+  the merge writes every column it has, each file carried every column, it holds no key twice, it
+  has no unnested child tables and no foreign key references it; otherwise, and for CDC changes, the
+  table stops before its commit. It also stops when a group of 2,048 rows holds both rows the merge
+  changes and rows it leaves, and copying the latter would read back more strings than DuckDB may
+  hold, as no route fits then:
 
   ```text
-  failed  raw.documents  documents: the merge updates rows in place, and DuckDB reads back the 300 MiB of strings in the 300 rows sharing their vectors (2,048 rows each), about 512 MiB as it holds them, outside its 244 MiB memory_limit and past the 488 MiB DuckDB may hold; raise memory_limit to at least 1.8GiB
+  failed  raw.documents  documents: the merge updates more strings than DuckDB reads back in place, and rebuilding the table beside itself copies the 150 rows it leaves of a group of 300 (2,048 rows each), reading back the group's 300 MiB of strings, about 512 MiB as DuckDB holds them, outside its 244 MiB memory_limit and past the 488 MiB DuckDB may hold; raise memory_limit to at least 1.8GiB
   ```
 
 Unnested child tables, Postgres CDC changes, the key scan of `--sync-deletes`, a `merge` with

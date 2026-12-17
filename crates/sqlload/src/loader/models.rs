@@ -1148,11 +1148,17 @@ pub enum CommitRange {
     Values(Vec<String>),
 }
 
-/// A files source's merge under `--reload`: each file merges into `build`, which replaces the table once every file merged, with `records` (a reset, then one per file) in the swap's transaction, so a failed reload leaves the table and its run log as they were.
+/// A merge into a table built beside it: a files source's under `--reload`, each file merging into `build`, or a DuckDB merge whose updates DuckDB can't read back in place under its memory share (`keeps`). `build` replaces the table at the end of the load, with `records` (under `--reload`, a reset, then one per file; every commit's otherwise) in the swap's transaction, so a load that fails first leaves the table and its run log as they were.
 #[derive(Debug)]
 pub struct MergeRebuild {
     pub build: TableName,
     pub records: Vec<RunRecord>,
+    /// The statements re-creating the table's indexes and setting its and its columns' comments again, in the swap's transaction.
+    pub restored: Vec<String>,
+    /// The table's rows whose key `build` lacks are copied into it before the swap: the merge leaves them as they are.
+    pub keeps: bool,
+    /// The table's columns when `build` was made, which its rows are copied by: a column added later goes only to `build`, so the table stays as it was until the swap.
+    pub columns: Vec<crate::schema_plan::models::DesiredColumn>,
 }
 
 /// One table's load as it commits batch by batch: where the batches go, and what is staged but not yet committed.
@@ -1225,7 +1231,7 @@ pub struct Publisher {
     pub settled_files: Vec<StoredFile>,
     /// The child tables `unnest` fills from the table's rows; `None` without `unnest`.
     pub children: Option<ChildTables>,
-    /// A files source's merge under `--reload`, which merges each file into a new table swapped in at the end.
+    /// A merge into a new table swapped in at the end: a files source's under `--reload`, or one DuckDB can't update in place under its memory share.
     pub rebuild: Option<MergeRebuild>,
     /// The `transform`'s calls so far, and how many the commits recorded: each commit records the version with the files or ranges since.
     pub transform: Option<(TransformRun, usize)>,

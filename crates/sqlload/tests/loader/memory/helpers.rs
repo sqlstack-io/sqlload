@@ -7,7 +7,8 @@ use tokio_postgres::Client;
 use crate::helpers::MEGABYTE;
 use crate::helpers::{duckdb_execute, duckdb_text};
 use crate::test_types::{
-    PeakMemoryReport, PeakMemoryTestCase, WideLoadTestCase, WideMergeTestCase, WideStep,
+    PeakMemoryReport, PeakMemoryTestCase, RebuildFaultTestCase, WideLoadTestCase,
+    WideMergeTestCase, WideStep,
 };
 
 /// The budget the loads run under: with what SQLLoad holds at plan, 30% of it is under the 512MB DuckDB's least `memory_limit` of 256MB takes, so DuckDB gets 256MB.
@@ -120,6 +121,18 @@ pub(crate) const OFF_DUCKDB_2TB: WideStep = WideStep {
 
 /// The bytes of each source row's `body`: 32 hex digits repeated 32,768 times.
 const BODY_REPEATS: u32 = 32_768;
+
+/// The environment that makes a test build's merge rebuild its table beside itself wherever it may.
+pub(crate) const REBUILT: &[(&str, &str)] = &[("SQLLOAD_TEST_MERGE_ROUTE", "rebuild")];
+
+/// Every table of a DuckDB file, by schema and name, a staging or build table's time and id as `*`.
+const TABLES_CHECK: &str = "SELECT string_agg(regexp_replace(schema_name || '.' || table_name, '__sqlload_staging_.*', '__sqlload_staging_*'), ',' ORDER BY ALL) FROM duckdb_tables()";
+
+/// Every row of `raw.wide` and of its run log, all their columns, hashed.
+const SNAPSHOT_CHECK: &str = "SELECT (SELECT count(*) || ':' || md5(string_agg(CAST(w AS VARCHAR), ';' ORDER BY id)) FROM raw.wide AS w) || '|' || (SELECT count(*) || ':' || md5(string_agg(CAST(r AS VARCHAR), ';' ORDER BY recorded_at, run_id, event)) FROM raw._sqlload_runs AS r)";
+
+/// The table's rows without the load's metadata, its columns (types, defaults, nullability, comments), its comment, constraints and indexes, and its run log's events and row counts, of a DuckDB file, then the ids in the order the table stores them, which a rebuild changes.
+const MERGED_TABLE_CHECK: &str = "SELECT (SELECT string_agg(CAST(t AS VARCHAR), ';' ORDER BY id) FROM (SELECT COLUMNS(lambda name: NOT starts_with(name, '_sqlload_')) FROM raw.wide) AS t) || '|' || (SELECT string_agg(column_name || ' ' || data_type || ' ' || coalesce(column_default, '-') || ' ' || is_nullable || ' ' || coalesce(comment, '-'), ', ' ORDER BY column_index) FROM duckdb_columns() WHERE table_name = 'wide') || '|' || (SELECT comment FROM duckdb_tables() WHERE table_name = 'wide') || '|' || (SELECT string_agg(constraint_text, ', ' ORDER BY constraint_text) FROM duckdb_constraints() WHERE table_name = 'wide') || '|' || (SELECT string_agg(sql, ', ' ORDER BY sql) FROM duckdb_indexes() WHERE table_name = 'wide') || '|' || (SELECT string_agg(event || ':' || coalesce(row_count, '-') || ':' || coalesce(cursor_after, '-'), ', ' ORDER BY recorded_at) FROM raw._sqlload_runs WHERE table_name = 'wide') || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM duckdb_tables() WHERE table_name LIKE '%sqlload_staging%')";
 
 /// The Postgres table `name` of `rows` rows whose `body` is 32 bytes `repeats` times (each row's own), `key_rows` rows to each `k`; `at` is indexed, `at2` the same times unindexed, `tag` an indexed text.
 fn wide_table(name: &str, (rows, key_rows, repeats): (u32, u32, u32)) -> String {
@@ -274,43 +287,64 @@ pub(crate) fn missing_phrases(
         .collect()
 }
 
-/// Load `test_case.rows` rows of a 1 MiB string into a DuckDB file by `merge` on `id` without a memory budget, then merge a file changing the first `test_case.changed` of them (to another 1 MiB string when `wide`, else to one character) under a 1.1 GiB budget: that load's table status and error.
-pub(crate) fn run_wide_merge(test_case: &WideMergeTestCase) -> Result<(String, String), String> {
-    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let config = root.path().join("sqlload.toml");
+/// The project of a files source `wide` loading `format` files from folder `wide/` of `root` into a DuckDB file there, by `settings`.
+fn local_project(
+    root: &Path,
+    (format, settings): (&str, &str),
+) -> Result<std::path::PathBuf, String> {
+    let config = root.join("sqlload.toml");
     std::fs::write(
         &config,
         format!(
-            "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[sources.wide]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"wide/\"\nformat = \"csv\"\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n",
-            root.path().join("out.duckdb").display(),
-            root.path().display()
+            "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[sources.wide]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"wide/\"\nformat = \"{format}\"\n{settings}",
+            root.join("out.duckdb").display(),
+            root.display()
         ),
     )
     .map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(root.join("wide")).map_err(|error| error.to_string())?;
+    Ok(config)
+}
+
+/// `sqlload load --json` of `config` under memory budget `budget`, with `environment` set: its report.
+fn local_load(
+    config: &Path,
+    budget: &str,
+    environment: &[(&str, &str)],
+) -> Result<serde_json::Value, String> {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
+        .arg("--config")
+        .arg(config)
+        .args(["load", "--json", "--memory-limit", budget])
+        .envs(environment.iter().copied())
+        .output()
+        .map_err(|error| error.to_string())?;
+    serde_json::from_slice(&output.stdout).map_err(|error| {
+        format!(
+            "{error}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+/// Load `test_case.rows` rows of a 1 MiB string into a DuckDB file by `merge` on `id` without a memory budget, then merge a file changing the first `test_case.changed` of them (to another 1 MiB string when `wide`, else to one character) under a 1.1 GiB budget: that load's table status and error, the table's rows and those holding the new value (`300:300`), and the run's peak memory.
+pub(crate) fn run_wide_merge(
+    test_case: &WideMergeTestCase,
+) -> Result<(String, String, String, u64), String> {
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = local_project(
+        root.path(),
+        ("csv", "write_strategy = \"merge\"\nunique_key = [\"id\"]\n"),
+    )?;
     let folder = root.path().join("wide");
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let wide = "a".repeat(1 << 20);
     let rows: String = (0..test_case.rows)
         .map(|row| format!("{row},{wide}\n"))
         .collect();
     std::fs::write(folder.join("a.csv"), format!("id,v\n{rows}"))
         .map_err(|error| error.to_string())?;
-    let load = |budget: &str| -> Result<serde_json::Value, String> {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
-            .arg("--config")
-            .arg(&config)
-            .args(["load", "--json", "--memory-limit", budget])
-            .output()
-            .map_err(|error| error.to_string())?;
-        serde_json::from_slice(&output.stdout).map_err(|error| {
-            format!(
-                "{error}: {}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            )
-        })
-    };
-    load("off")?;
+    local_load(&config, "off", &[])?;
     std::fs::remove_file(folder.join("a.csv")).map_err(|error| error.to_string())?;
     let value = ["b".to_owned(), "b".repeat(1 << 20)][usize::from(test_case.wide)].clone();
     let changed: String = (0..test_case.changed)
@@ -318,11 +352,136 @@ pub(crate) fn run_wide_merge(test_case: &WideMergeTestCase) -> Result<(String, S
         .collect();
     std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
         .map_err(|error| error.to_string())?;
-    let report = load("1.1GiB")?;
+    let report = local_load(&config, "1.1GiB", &[])?;
     let table = &report["tables"][0];
+    let rows = duckdb_text(
+        &root.path().join("out.duckdb"),
+        "SELECT count(*) || ':' || count(*) FILTER (WHERE v LIKE 'b%') FROM raw.wide",
+    )?;
     Ok((
         table["status"].as_str().unwrap_or_default().to_owned(),
         table["error"].as_str().unwrap_or_default().to_owned(),
+        rows,
+        report["summary"]["peak_memory_bytes"]
+            .as_u64()
+            .unwrap_or_default(),
+    ))
+}
+
+/// Merge two JSON files into a small DuckDB table by `settings`, the second under a memory budget after the table gained a primary key, an index, a column default and a column comment; the second load with `environment` set, which [`REBUILT`] makes rebuild the table beside itself, as it would if DuckDB couldn't update its rows in place (test builds only). The second load's status, the table as [`MERGED_TABLE_CHECK`] reads it, and the ids in the order the table stores them (a rebuilt table's merged rows come first).
+pub(crate) fn run_merge_route(
+    settings: &str,
+    environment: &[(&str, &str)],
+) -> Result<(String, String, String), String> {
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = local_project(root.path(), ("ndjson", settings))?;
+    let folder = root.path().join("wide");
+    let database = root.path().join("out.duckdb");
+    std::fs::write(
+        folder.join("a.ndjson"),
+        concat!(
+            "{\"id\": 1, \"at\": 1, \"price\": 1.5, \"seen\": \"2026-01-01T00:00:00Z\", \"tags\": [1], \"item\": {\"a\": 1, \"b\": \"x\"}, \"note\": \"one\"}\n",
+            "{\"id\": 2, \"at\": 1, \"price\": 2.5, \"seen\": null, \"tags\": null, \"item\": null, \"note\": \"two\"}\n",
+            "{\"id\": 3, \"at\": 5, \"price\": 3.5, \"seen\": \"2026-01-03T00:00:00Z\", \"tags\": [], \"item\": {\"a\": 3, \"b\": null}, \"note\": null}\n",
+        ),
+    )
+    .map_err(|error| error.to_string())?;
+    local_load(&config, "off", &[])?;
+    duckdb_execute(
+        &database,
+        "ALTER TABLE raw.wide ADD PRIMARY KEY (id); CREATE INDEX wide_at ON raw.wide (\"at\"); ALTER TABLE raw.wide ALTER COLUMN note SET DEFAULT 'none'; COMMENT ON COLUMN raw.wide.price IS 'kept in place'",
+    )?;
+    std::fs::write(
+        folder.join("b.ndjson"),
+        concat!(
+            "{\"id\": 2, \"at\": 2, \"price\": 20.125, \"seen\": \"2026-02-02T01:00:00+01:00\", \"tags\": [2, 2], \"item\": {\"a\": 2, \"b\": \"y\"}, \"note\": null}\n",
+            "{\"id\": 3, \"at\": 4, \"price\": 30.0, \"seen\": null, \"tags\": [3], \"item\": null, \"note\": \"older\"}\n",
+            "{\"id\": 4, \"at\": 1, \"price\": null, \"seen\": null, \"tags\": [4], \"item\": {\"a\": 4, \"b\": \"z\"}, \"note\": \"four\"}\n",
+        ),
+    )
+    .map_err(|error| error.to_string())?;
+    let report = local_load(&config, "1.1GiB", environment)?;
+    let table = duckdb_text(&database, MERGED_TABLE_CHECK)?;
+    let order = duckdb_text(
+        &database,
+        "SELECT string_agg(CAST(id AS VARCHAR), ',' ORDER BY rowid) FROM raw.wide",
+    )?;
+    Ok((
+        (report["tables"][0]["status"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        table,
+        order,
+    ))
+}
+
+/// What [`run_wide_merge`] found: `status rows under_budget` (whether its peak stayed under the 1.1 GiB budget), the phrases of `test_case.expected_error` its error lacks, and the error.
+pub(crate) fn wide_merge_outcome(
+    test_case: &WideMergeTestCase,
+) -> Result<(String, Vec<String>, String), String> {
+    let (status, error, rows, peak) = run_wide_merge(test_case)?;
+    let missing = missing_phrases(test_case.expected_error, ("wide", &error));
+    let under = peak <= (11 << 30) / 10;
+    Ok((format!("{status} {rows} {under}"), missing, error))
+}
+
+/// Whether `sqlload load` of `config` under a 1.1 GiB budget, with `environment` set, succeeded (a table failing, or a load stopping itself, doesn't), and its table's error after the table's name, up to its first comma (none from a load that stopped itself).
+fn stopped_load(config: &Path, environment: &[(&str, &str)]) -> Result<(bool, String), String> {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
+        .arg("--config")
+        .arg(config)
+        .args(["load", "--json", "--memory-limit", "1.1GiB"])
+        .envs(environment.iter().copied())
+        .output()
+        .map_err(|error| error.to_string())?;
+    let report: Option<serde_json::Value> = serde_json::from_slice(&output.stdout).ok();
+    let error = (report.as_ref())
+        .and_then(|report| report["tables"][0]["error"].as_str())
+        .and_then(|error| error.split(',').next())
+        .and_then(|error| error.split_once("wide: "))
+        .map_or("", |(_, error)| error);
+    Ok((output.status.success(), error.to_owned()))
+}
+
+/// The table's rows, distinct ids and rows holding the new value, `rows:ids:changed`.
+const MERGED_ROWS: &str = "SELECT count(*) || ':' || count(DISTINCT id) || ':' || count(*) FILTER (WHERE v = 'b') FROM raw.wide";
+
+/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables).
+pub(crate) fn run_rebuild_fault(test_case: &RebuildFaultTestCase) -> Result<String, String> {
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = local_project(
+        root.path(),
+        ("csv", "write_strategy = \"merge\"\nunique_key = [\"id\"]\n"),
+    )?;
+    let (folder, database) = (root.path().join("wide"), root.path().join("out.duckdb"));
+    let rows: String = (0..test_case.rows)
+        .map(|row| format!("{row},a\n"))
+        .collect();
+    std::fs::write(folder.join("a.csv"), format!("id,v\n{rows}"))
+        .map_err(|error| error.to_string())?;
+    local_load(&config, "off", &[])?;
+    duckdb_execute(&database, test_case.prepare)?;
+    let changed: String = (0..10).map(|row| format!("{row},b\n")).collect();
+    std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
+        .map_err(|error| error.to_string())?;
+    let before = duckdb_text(&database, SNAPSHOT_CHECK)?;
+    let faulting: Vec<(&str, &str)> = REBUILT
+        .iter()
+        .chain(test_case.environment)
+        .copied()
+        .collect();
+    let (succeeded, error) = stopped_load(&config, &faulting)?;
+    let unchanged = duckdb_text(&database, SNAPSHOT_CHECK)? == before;
+    let (tables, merged) = (
+        duckdb_text(&database, TABLES_CHECK)?,
+        duckdb_text(&database, MERGED_ROWS)?,
+    );
+    let report = local_load(&config, "1.1GiB", REBUILT)?;
+    Ok(format!(
+        "{succeeded}|{error}|{unchanged}|{tables}|{merged}|{}|{}|{}",
+        report["tables"][0]["status"].as_str().unwrap_or_default(),
+        duckdb_text(&database, MERGED_ROWS)?,
+        duckdb_text(&database, TABLES_CHECK)?
     ))
 }
 
