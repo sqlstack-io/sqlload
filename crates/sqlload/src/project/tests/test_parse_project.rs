@@ -577,14 +577,14 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
         },
         ParseProjectErrorTestCase {
-            description: "password is not a key SQLLoad takes yet: it signs in with no password",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\n",
-            expected_message: "unknown field `password`",
+            description: "a password reads sources but can't load a target, and says what can",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
+            expected_message: "[connections.sf] signs in with a password, which reads Snowflake sources but can't load a target",
         },
         ParseProjectErrorTestCase {
             description: "a Snowflake connection naming no way to sign in is refused, with the ways it can",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n",
-            expected_message: "[connections.sf] it names no authenticator, so it signs in with a password, which SQLLoad can't do yet; sign in with private_key_file",
+            expected_message: "[connections.sf] a connection naming no authenticator needs password; sign in with password, private_key_file",
         },
         ParseProjectErrorTestCase {
             description: "a programmatic access token needs its token",

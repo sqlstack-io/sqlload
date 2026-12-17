@@ -155,9 +155,21 @@ pub enum ConnectionConfig {
     Snowflake {
         account: String,
         user: String,
-        /// How to sign in, as the Snowflake connector names it: `snowflake_jwt` (a key pair, which `private_key_file` alone implies), `programmatic_access_token` or `oauth_authorization_code`.
+        /// How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.
         #[serde(default)]
         authenticator: Option<String>,
+        /// The user's password, with `authenticator` unset, `snowflake` or `username_password_mfa`. It signs in to read a Snowflake source, not to load a target.
+        #[serde(default)]
+        password: Option<sqlload_auth::auth::models::Secret>,
+        /// A Duo MFA passcode sent with the password.
+        #[serde(default)]
+        passcode: Option<sqlload_auth::auth::models::Secret>,
+        /// The Duo passcode is the end of `password`.
+        #[serde(default)]
+        passcode_in_password: bool,
+        /// With `authenticator = "username_password_mfa"`, cache the MFA token Snowflake returns so later runs skip the push; the Snowflake connector's default, off on Linux and on elsewhere.
+        #[serde(default)]
+        client_request_mfa_token: Option<bool>,
         /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
         #[serde(default)]
         token: Option<sqlload_auth::auth::models::Secret>,
