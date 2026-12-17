@@ -50,6 +50,16 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .values()
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
+        if let ConnectionConfig::BigQuery {
+            service_account_key: Some(_),
+            credentials_path: Some(_),
+            ..
+        } = connection
+        {
+            problems.push(format!(
+                "[connections.{name}] sets both service_account_key and credentials_path; keep the one that holds the key"
+            ));
+        }
         if let ConnectionConfig::Databricks { http_path, .. } = connection {
             problems.extend(
                 databricks_warehouse_id(http_path)

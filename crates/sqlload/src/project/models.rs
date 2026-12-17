@@ -196,6 +196,9 @@ pub enum ConnectionConfig {
         /// A service-account key file's JSON text, such as `${ENV:BIGQUERY_KEY}`; without it, Google's application default credentials: the file `GOOGLE_APPLICATION_CREDENTIALS` names, gcloud's login, else the machine's service account.
         #[serde(default)]
         service_account_key: Option<sqlload_auth::auth::models::Secret>,
+        /// A service-account key file to sign in with, read when the connection opens; in place of `service_account_key`.
+        #[serde(default)]
+        credentials_path: Option<PathBuf>,
         /// A service account to act as, with tokens from IAM Credentials, whichever identity signs in.
         #[serde(default)]
         impersonate_service_account: Option<String>,

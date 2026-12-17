@@ -1,3 +1,5 @@
+#[path = "tests/test_bigquery_key.rs"]
+mod bigquery_key;
 #[path = "tests/test_config_lines.rs"]
 mod config_lines;
 #[path = "tests/test_config_schema.rs"]

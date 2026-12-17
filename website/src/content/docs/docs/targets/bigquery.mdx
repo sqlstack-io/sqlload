@@ -32,6 +32,7 @@ loader_schema = "raw"
 |-----|---------|
 | `location` | Where query jobs run and datasets are created, such as `EU` or `europe-west2`. Required. |
 | `service_account_key` | A service-account key file's JSON text, not its path. Without it, SQLLoad signs in as [Authentication](#authentication) describes. |
+| `credentials_path` | A service-account key file's path, read when the connection opens, in place of `service_account_key`. |
 | `impersonate_service_account` | A service account's email to act as, such as `loader@my-project.iam.gserviceaccount.com`, whichever identity signs in. |
 | `project` | The project tables load into and jobs run in. Default: the project of `service_account_key`; without one, `GOOGLE_CLOUD_PROJECT`, else the credentials' own project (a key's `project_id`, the impersonated account's project, or the file's `quota_project_id`). On a VM or Cloud Run, set `project` or `GOOGLE_CLOUD_PROJECT`. |
 
@@ -43,7 +44,7 @@ such as `export BIGQUERY_KEY_JSON="$(cat loader-key.json)"`, to keep it out of `
 
 SQLLoad signs in with the first of these it finds, as Google's own libraries do:
 
-1. The connection's `service_account_key`.
+1. The connection's `service_account_key`, or the file its `credentials_path` names.
 2. The file `GOOGLE_APPLICATION_CREDENTIALS` names. A missing file fails rather than signing in as
    someone else.
 3. gcloud's login, from `gcloud auth application-default login`.

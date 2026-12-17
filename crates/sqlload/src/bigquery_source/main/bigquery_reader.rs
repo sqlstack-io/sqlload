@@ -3,6 +3,7 @@
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;
+use crate::project::main::bigquery_key::bigquery_key;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::clock::main::now_ms::now_ms;
 use sqlload_auth::http::main::http_client::build_http_client;
@@ -17,6 +18,7 @@ pub fn bigquery_reader(
         project: own_project,
         location,
         service_account_key,
+        credentials_path,
         impersonate_service_account,
         base_url,
         storage_url,
@@ -27,13 +29,12 @@ pub fn bigquery_reader(
             connection.kind()
         )));
     };
+    let key = bigquery_key(service_account_key.as_ref(), credentials_path.as_deref())
+        .map_err(BigQuerySourceError::Invalid)?;
     let client = signed_in_client(
         build_http_client(&ConnectionCounter::default())?,
         (own_project.as_deref(), location),
-        (
-            service_account_key.as_ref(),
-            impersonate_service_account.as_deref(),
-        ),
+        (key.as_ref(), impersonate_service_account.as_deref()),
         (base_url.as_deref(), storage_url.as_deref()),
     )?;
     Ok(BigQueryReader {

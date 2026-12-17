@@ -52,7 +52,7 @@ fn given_a_full_project_when_parsing_then_sources_and_table_settings_are_read() 
         ParseProjectTestCase {
             description: "a bigquery connection reads its location and key, the key redacted, and no project or impersonated account until set",
             read: |project| format!("{:?}", project.connections["bq"]),
-            expected_value: "BigQuery { project: None, location: \"europe-west2\", service_account_key: Some(<redacted>), impersonate_service_account: None, base_url: None, storage_url: None }",
+            expected_value: "BigQuery { project: None, location: \"europe-west2\", service_account_key: Some(<redacted>), credentials_path: None, impersonate_service_account: None, base_url: None, storage_url: None }",
         },
         ParseProjectTestCase {
             description: "new_tables is read",
@@ -564,6 +564,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             description: "a Databricks connection's warehouse_id was renamed http_path, and the old key says so",
             text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nwarehouse_id = \"w\"\ncatalog = \"c\"\n",
             expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
+        },
+        ParseProjectErrorTestCase {
+            description: "a BigQuery connection takes its key as text or as a file, not both",
+            text: "[connections.bq]\nkind = \"bigquery\"\nlocation = \"EU\"\nservice_account_key = \"{}\"\ncredentials_path = \"key.json\"\n",
+            expected_message: "[connections.bq] sets both service_account_key and credentials_path",
         },
         ParseProjectErrorTestCase {
             description: "a Databricks connection on a cluster is refused: statements run on a SQL warehouse",

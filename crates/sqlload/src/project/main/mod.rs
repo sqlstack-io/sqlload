@@ -1,3 +1,4 @@
+pub mod bigquery_key;
 pub mod config_at;
 pub mod config_lines;
 pub mod config_schema;

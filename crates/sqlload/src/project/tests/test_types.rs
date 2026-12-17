@@ -84,3 +84,10 @@ pub(crate) struct DatabricksWarehouseIdTestCase {
     pub(crate) http_path: &'static str,
     pub(crate) expected: Result<&'static str, &'static str>,
 }
+
+pub(crate) struct BigQueryKeyTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) service_account_key: Option<&'static str>,
+    pub(crate) credentials_file: Option<&'static str>,
+    pub(crate) expected: Result<Option<&'static str>, &'static str>,
+}

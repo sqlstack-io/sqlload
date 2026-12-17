@@ -380,6 +380,14 @@
                 "null"
               ]
             },
+            "credentials_path": {
+              "default": null,
+              "description": "A service-account key file to sign in with, read when the connection opens; in place of `service_account_key`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "impersonate_service_account": {
               "default": null,
               "description": "A service account to act as, with tokens from IAM Credentials, whichever identity signs in.",
