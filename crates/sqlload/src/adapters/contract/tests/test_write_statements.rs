@@ -478,6 +478,7 @@ fn given_a_write_mode_when_building_statements_then_each_write_is_atomic() {
         let request = WriteStatementsRequest {
             table: &table,
             columns: &columns,
+            whole_rows: false,
             mode: &test_case.mode,
             hashed: &[],
             layout: &TableLayout::default(),

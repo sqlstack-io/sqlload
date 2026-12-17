@@ -178,6 +178,19 @@ fn writes_directly(table: &TablePlan, writer: &Writer) -> bool {
         && (!table.route.as_ref().is_some_and(Route::pulls_unloaded) || unloads_directly(writer))
 }
 
+/// Whether `table`'s writes carry every column its table had when planned, so a merge may replace a matched row whole; false for a table its load creates, whose later commits may carry fewer columns than its first.
+fn writes_whole_rows(table: &TablePlan) -> bool {
+    table.live.as_deref().is_some_and(|live| {
+        live.iter().all(|live| {
+            table
+                .schema
+                .write_columns
+                .iter()
+                .any(|column| column.name.eq_ignore_ascii_case(&live.name))
+        })
+    })
+}
+
 /// Whether `table` is a table planned from its data (a Python table, or one of its child tables) that its load creates in a SQL destination, and whose rows load through a staging table anyway: a merge, a `delete_insert`, or an append that stages (logged state, checks, child tables, or a merge parent's child table). It is created at its first commit rather than its first batch, so the columns its later batches bring come before the `_sqlload_*` metadata. Other appends (including ones a warehouse writer stages internally) and `replace` (`--reload`) builds keep creating it at the first batch.
 pub(crate) fn created_at_commit(table: &TablePlan) -> bool {
     let spec = &table.spec;
@@ -1219,6 +1232,7 @@ impl Publisher {
             &WriteStatementsRequest {
                 table: target,
                 columns: &self.table.schema.write_columns,
+                whole_rows: writes_whole_rows(&self.table),
                 mode: &mode,
                 hashed: &[],
                 layout: &spec.layout,

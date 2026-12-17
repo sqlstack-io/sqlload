@@ -160,6 +160,8 @@ pub struct WriteStatementsRequest<'a> {
     pub table: &'a TableName,
     /// The columns each row carries, `_sqlload_*` metadata included.
     pub columns: &'a [DesiredColumn],
+    /// `columns` are every column the table has, so a merge may replace a matched row whole rather than update it in place: no column of the table keeps a value the staged row doesn't carry.
+    pub whole_rows: bool,
     pub mode: &'a WriteMode,
     /// Columns staged in plain text that the write hashes in SQL (`hash` masking on the direct route): the lowercase hex SHA-256 of their text.
     pub hashed: &'a [String],

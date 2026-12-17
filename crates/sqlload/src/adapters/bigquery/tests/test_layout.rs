@@ -95,6 +95,7 @@ fn given_a_partitioned_table_when_merging_then_only_a_key_holding_the_partition_
             &WriteStatementsRequest {
                 table: &orders(),
                 columns: &columns,
+                whole_rows: false,
                 mode: &test_case.mode,
                 hashed: &[],
                 built: None,

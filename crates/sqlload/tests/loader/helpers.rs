@@ -1927,6 +1927,58 @@ pub(crate) fn run_replaced_keys(
 /// A megabyte, the least a process's peak memory is.
 pub(crate) const MEGABYTE: u64 = 1_000_000;
 
+/// Merge `rows` rows of a 1 MiB string each into a DuckDB file by `id`, then, in a second `sqlload load --json`, a file changing one of them: the second run's peak memory, and its changed row as `id:size:first character`.
+pub(crate) fn run_wide_merge(rows: usize) -> Result<(u64, String), String> {
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = root.path().join("sqlload.toml");
+    let database = root.path().join("out.duckdb");
+    std::fs::write(
+        &config,
+        format!(
+            "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[sources.wide]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"wide/\"\nformat = \"csv\"\nwrite_strategy = \"merge\"\nunique_key = [\"id\"]\n",
+            database.display(),
+            root.path().display()
+        ),
+    )
+    .map_err(|error| error.to_string())?;
+    let folder = root.path().join("wide");
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let size = usize::try_from(MEBIBYTE).map_err(|error| error.to_string())?;
+    let mut first = String::from("id,v\n");
+    for row in 0..rows {
+        first.push_str(&format!("{row},{}\n", "a".repeat(size)));
+    }
+    std::fs::write(folder.join("a.csv"), first).map_err(|error| error.to_string())?;
+    let load = || -> Result<u64, String> {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
+            .arg("--config")
+            .arg(&config)
+            .args(["load", "--json"])
+            .output()
+            .map_err(|error| error.to_string())?;
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|error| {
+            format!(
+                "{error}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })?;
+        Ok(report["summary"]["peak_memory_bytes"].as_u64().unwrap_or(0))
+    };
+    load()?;
+    std::fs::write(folder.join("b.csv"), format!("id,v\n0,{}\n", "b".repeat(size)))
+        .map_err(|error| error.to_string())?;
+    let peak = load()?;
+    let changed = duckdb_text(
+        &database,
+        "SELECT string_agg(CAST(id AS VARCHAR) || ':' || CAST(length(v) AS VARCHAR) || ':' || left(v, 1), ',' ORDER BY id) FROM raw.wide WHERE id = 0",
+    )?;
+    Ok((peak, changed))
+}
+
+/// A mebibyte, the size of each string [`run_wide_merge`] loads.
+pub(crate) const MEBIBYTE: u64 = 1 << 20;
+
 /// Load two small CSV tables into DuckDB through `sqlload load --json --events-file` with `test_case.flags`: what the report and the events said about memory.
 pub(crate) fn run_peak_memory(test_case: &PeakMemoryTestCase) -> Result<PeakMemoryReport, String> {
     let root = tempfile::tempdir().map_err(|error| error.to_string())?;

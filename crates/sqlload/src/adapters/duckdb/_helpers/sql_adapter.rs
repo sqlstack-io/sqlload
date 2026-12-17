@@ -1,7 +1,10 @@
 //! DuckDB's SQL: the contract's shared rendering, with DuckDB's types.
 
+use crate::adapters::contract::_helpers::promote::merge_statement;
+use crate::adapters::contract::main::_keyed_merge::keyed_merge;
+use crate::adapters::contract::main::_ranked_source::ranked_source;
 use crate::adapters::contract::main::_rebuilt_in_place::rebuilt_in_place;
-use crate::adapters::contract::models::TableName;
+use crate::adapters::contract::models::{TableName, WriteStatementsRequest};
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::duckdb::_helpers::type_names::{logical_type, portable_type};
 use crate::adapters::duckdb::constants::DESCRIBE_TABLE_SQL;
@@ -107,5 +110,23 @@ impl SqlAdapter for DuckDbSql {
             self.render_loader_value_literal(&table.schema),
             self.render_loader_value_literal(&table.table)
         ))
+    }
+
+    /// A merge carrying every column of the table [deletes its matched rows and inserts the staged ones](keyed_merge) in one `MERGE`, as DuckDB's `UPDATE` reads every value of the matched rows' row groups back into memory outside `memory_limit`: one changed row of a table of 1 MiB strings costs hundreds of MiB. A table holding columns the load doesn't write keeps the update, which leaves them as they are.
+    fn render_merge(
+        &self,
+        request: &WriteStatementsRequest<'_>,
+        unique_key: &[String],
+        source: &str,
+        values: &[String],
+    ) -> String {
+        if !request.whole_rows {
+            return merge_statement(self, request, unique_key, (source, values));
+        }
+        let ranked = ranked_source(self, request, (source, values), false);
+        let kept = ranked.as_ref().map_or((source, values), |(source, names)| {
+            (source.as_str(), names.as_slice())
+        });
+        keyed_merge(self, request, kept, (unique_key, None))
     }
 }

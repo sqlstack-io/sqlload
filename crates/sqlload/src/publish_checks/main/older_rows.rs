@@ -12,6 +12,7 @@ pub async fn older_rows(commit: &CheckedCommit<'_>, mode: &WriteMode) -> Result<
     let request = WriteStatementsRequest {
         table: commit.table,
         columns: commit.columns,
+        whole_rows: false,
         mode,
         hashed: &[],
         layout: &TableLayout::default(),

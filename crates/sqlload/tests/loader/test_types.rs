@@ -1460,6 +1460,17 @@ pub(crate) struct PeakMemoryTestCase {
     pub(crate) expected_tables: &'static [bool],
 }
 
+/// A merge changing one row of a DuckDB table of wide rows, and how much memory it may take.
+pub(crate) struct WideMergeTestCase {
+    pub(crate) description: &'static str,
+    /// How many rows of a 1 MiB string the table holds.
+    pub(crate) rows: usize,
+    /// The changed row as `id:size:first character`.
+    pub(crate) expected_row: &'static str,
+    /// The second run's peak memory must stay below this many bytes.
+    pub(crate) peak_below: u64,
+}
+
 /// What a load reported about memory.
 #[derive(Debug)]
 pub(crate) struct PeakMemoryReport {

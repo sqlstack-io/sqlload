@@ -182,6 +182,7 @@ fn given_a_batch_commit_when_building_its_statements_then_the_write_record_and_e
         let request = WriteStatementsRequest {
             table: &table,
             columns: &columns,
+            whole_rows: false,
             mode: &test_case.mode,
             hashed: &[],
             layout: &TableLayout::default(),

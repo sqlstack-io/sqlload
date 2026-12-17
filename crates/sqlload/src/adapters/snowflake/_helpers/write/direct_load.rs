@@ -222,6 +222,7 @@ impl SnowflakeWriter {
                         &WriteStatementsRequest {
                             table,
                             columns: &bare,
+                            whole_rows: false,
                             mode,
                             hashed,
                             built: None,

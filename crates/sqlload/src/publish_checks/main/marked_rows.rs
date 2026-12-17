@@ -15,6 +15,7 @@ pub async fn marked_rows(commit: &CheckedCommit<'_>, mark: &MarkWrite) -> Result
     let request = WriteStatementsRequest {
         table: commit.table,
         columns: commit.columns,
+        whole_rows: false,
         mode: &mode,
         hashed: &[],
         layout: &TableLayout::default(),

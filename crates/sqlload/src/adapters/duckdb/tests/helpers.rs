@@ -240,8 +240,24 @@ pub(crate) fn unloaded_insert_sql(constants: &[(&str, ColumnType, &str)]) -> Str
     )
 }
 
-/// The rows, as `id:name` sorted, of `raw.app__accounts (id, name, score)` holding `existing` after DuckDB runs the merge on `id` that SQLLoad renders, with dedupe on (ranking by `_sqlload_row`, and by `newest_by`, newest first, which also keeps out a row older than the table's), from a staging table holding `staged` with its `_sqlload_row`.
+/// The rows, as `id:name` sorted, of `raw.app__accounts (id, name, score)` holding `existing` after DuckDB runs the merge on `id` that SQLLoad renders, with dedupe on (ranking by `_sqlload_row`, and by `newest_by`, newest first, which also keeps out a row older than the table's), from a staging table holding `staged` with its `_sqlload_row`: the same whether the merge updates the matched rows or replaces them whole, or an error naming both.
 pub(crate) fn merged_rows(
+    newest_by: &[&str],
+    (existing, staged): (&[&str], &[&str]),
+) -> Result<Vec<String>, String> {
+    let updated = merged_rows_by(false, newest_by, (existing, staged))?;
+    let replaced = merged_rows_by(true, newest_by, (existing, staged))?;
+    match updated == replaced {
+        true => Ok(replaced),
+        false => Err(format!(
+            "updating leaves {updated:?}, replacing whole rows {replaced:?}"
+        )),
+    }
+}
+
+/// [`merged_rows`] by one form of the merge: replacing matched rows whole (`whole_rows`), or updating them.
+fn merged_rows_by(
+    whole_rows: bool,
     newest_by: &[&str],
     (existing, staged): (&[&str], &[&str]),
 ) -> Result<Vec<String>, String> {
@@ -281,6 +297,7 @@ pub(crate) fn merged_rows(
         &WriteStatementsRequest {
             table: &table,
             columns: &columns,
+            whole_rows,
             mode: &mode,
             hashed: &[],
             layout: &TableLayout::default(),

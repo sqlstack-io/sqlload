@@ -82,6 +82,7 @@ fn given_any_sql_adapter_when_a_load_commits_then_rows_are_written_once_and_the_
                 &WriteStatementsRequest {
                     table: &accounts(),
                     columns: &columns(),
+                    whole_rows: false,
                     mode: &test_case.mode,
                     hashed: &[],
                     layout: &TableLayout::default(),

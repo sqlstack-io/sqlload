@@ -1683,6 +1683,7 @@ impl ChildTables {
         let request = WriteStatementsRequest {
             table: &spec.destination,
             columns: &parent.schema.write_columns,
+            whole_rows: false,
             mode,
             hashed: &[],
             layout: &TableLayout::default(),

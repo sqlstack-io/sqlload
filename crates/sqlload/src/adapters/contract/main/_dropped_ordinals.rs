@@ -37,6 +37,7 @@ pub(in crate::adapters) fn dropped_ordinals<A: SqlAdapter + ?Sized>(
     let widened = WriteStatementsRequest {
         table: request.table,
         columns: &columns,
+        whole_rows: false,
         mode: request.mode,
         hashed: request.hashed,
         layout: request.layout,

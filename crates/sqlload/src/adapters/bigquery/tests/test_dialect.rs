@@ -43,6 +43,7 @@ fn given_bigquery_sql_when_rendering_names_options_and_queries_then_googlesql_re
                 &WriteStatementsRequest {
                     table: &orders(),
                     columns: &keyed,
+                    whole_rows: false,
                     mode: &deduped,
                     hashed: &[],
                     layout: &TableLayout::default(),

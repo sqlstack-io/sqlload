@@ -31,6 +31,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
     let request = |mode| WriteStatementsRequest {
         table: &table,
         columns: &columns,
+        whole_rows: false,
         mode,
         hashed: &[],
         layout: &layout,
@@ -94,6 +95,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
                 &WriteStatementsRequest {
                     table: &table,
                     columns: &key_only,
+                    whole_rows: false,
                     mode: &merge,
                     hashed: &[],
                     layout: &TableLayout::default(),

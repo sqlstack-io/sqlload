@@ -3,7 +3,7 @@ use sqlload_testkit::seaweedfs::main::start_seaweedfs::start_seaweedfs;
 
 use crate::after_load_helpers::{run_after_load_case, run_archived_reload};
 use crate::files_helpers::run_source_row_upgrade;
-use crate::helpers::{MEGABYTE, run_peak_memory};
+use crate::helpers::{MEBIBYTE, MEGABYTE, run_peak_memory, run_wide_merge};
 use crate::helpers::{
     int96_in_a_later_batch, local_store, run_async, run_file_set, run_files_scenario,
     run_large_partition, run_replaced_keys, seaweedfs_store,
@@ -14,7 +14,7 @@ use crate::test_types::{
 };
 use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep, ReplacedKeysTestCase};
 use crate::test_types::{FilesRun, FilesScenarioTestCase, LargePartitionTestCase, ParquetFile};
-use crate::test_types::{PeakMemoryTestCase, SourceRowUpgradeTestCase};
+use crate::test_types::{PeakMemoryTestCase, SourceRowUpgradeTestCase, WideMergeTestCase};
 
 /// Every row as `id:v`, then how many merged files the run log records.
 pub(crate) const MERGE_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v, ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
@@ -50,6 +50,28 @@ const UNORDERED_STEPS: &[MergeStep] = &[
         &[MergeFile {
             key: "b.csv",
             contents: "id,v\n1,b\n1,bb\n",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+/// A file with a `note` column, then one without it merging over one of its rows and adding another.
+const DROPPED_COLUMN_STEPS: &[MergeStep] = &[
+    load_step(
+        &[MergeFile {
+            key: "a.csv",
+            contents: "id,v,note\n1,a,x\n2,a,y\n",
+            modified_secs: 1_000,
+        }],
+        "",
+        "",
+    ),
+    load_step(
+        &[MergeFile {
+            key: "b.csv",
+            contents: "id,v\n1,b\n3,b\n",
             modified_secs: 2_000,
         }],
         "",
@@ -707,6 +729,13 @@ fn given_csv_files_when_merging_into_duckdb_then_the_newest_modified_file_wins_a
                 }],
                 check_query: MERGE_CHECK,
                 expected_result: "1:wed,2:mon,3:wed|1",
+            },
+            FilesMergeTestCase {
+                description: "a column the table keeps but a later file no longer sends keeps its value in the rows that file merges over, and is NULL in the rows it adds",
+                settings: MERGE_SETTINGS,
+                steps: DROPPED_COLUMN_STEPS,
+                check_query: "SELECT string_agg(CAST(id AS VARCHAR) || ':' || v || ':' || coalesce(note, 'NULL'), ',' ORDER BY id) FROM raw.scores",
+                expected_result: "1:b:x,2:a:y,3:b:NULL",
             },
             FilesMergeTestCase {
                 description: "by default a file repeating a key merges its last row of that key",
@@ -1880,6 +1909,29 @@ fn given_an_append_parquet_table_with_move_to_when_reloading_then_each_archived_
             1,
             "{}, said once:\n{plan}",
             test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn given_a_table_of_wide_rows_when_a_file_changes_one_of_them_then_the_merge_replaces_it_without_reading_the_others_back()
+-> Result<(), String> {
+    let test_cases = [WideMergeTestCase {
+        description: "one changed row of 200 rows of 1 MiB merges well under the 200 MiB of strings an update in place reads back",
+        rows: 200,
+        expected_row: "0:1048576:b",
+        peak_below: 120 * MEBIBYTE,
+    }];
+    for test_case in &test_cases {
+        let (peak, changed) = run_wide_merge(test_case.rows)?;
+        assert_eq!(changed, test_case.expected_row, "{}", test_case.description);
+        assert!(
+            peak < test_case.peak_below,
+            "{}: peak {} MiB",
+            test_case.description,
+            peak / MEBIBYTE
         );
     }
     Ok(())

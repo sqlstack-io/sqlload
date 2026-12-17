@@ -81,6 +81,7 @@ fn given_merge_keys_that_may_be_null_when_rendering_the_write_then_each_warehous
         let request = WriteStatementsRequest {
             table: &table,
             columns: &columns,
+            whole_rows: false,
             mode: &test_case.mode,
             hashed: &[],
             layout: &TableLayout::default(),
