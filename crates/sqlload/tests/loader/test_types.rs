@@ -896,6 +896,16 @@ pub(crate) struct SshDebugTestCase {
     pub(crate) expected_text: &'static str,
 }
 
+/// A connection through a working bastion to a Postgres that never answers.
+pub(crate) struct TunnelStageTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's `connect_timeout` line, empty for unset.
+    pub(crate) connect_timeout: &'static str,
+    pub(crate) expected_text: &'static str,
+    /// The fewest and most seconds `debug` may take to give up.
+    pub(crate) expected_seconds: (u64, u64),
+}
+
 /// A `postgres_cdc` case through the SSH bastion.
 pub(crate) struct CdcSshTestCase {
     pub(crate) description: &'static str,

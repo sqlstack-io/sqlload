@@ -3,13 +3,12 @@
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
 
-use crate::postgres_source::_helpers::tcp::{open_tcp, within_connect_timeout};
+use crate::postgres_source::_helpers::tcp::{by_tunnel_deadline, open_tcp, open_tunnel};
 use crate::postgres_source::constants::SSL_REQUEST;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
 use crate::session_relay::main::relay_session::relay_session;
 use crate::session_relay::models::RelayEndpoint;
-use crate::ssh_tunnel::main::open_channel::open_channel;
 use sqlload_auth::postgres_tls::main::client_config::client_config;
 use sqlload_auth::postgres_tls::models::SslMode;
 
@@ -23,15 +22,15 @@ pub async fn relay_tls(
     };
     let name = address.session.application_name();
     if let Some(tunnel) = address.ssh {
-        let channel =
-            || within_connect_timeout(address, open_channel(tunnel, address.host, address.port));
         if address.tls.mode != SslMode::Disable {
-            let server = channel().await??;
-            if let Some(relayed) = negotiate(server, address).await? {
+            let (server, deadline) = open_tunnel(address, tunnel).await?;
+            if let Some(relayed) =
+                by_tunnel_deadline(address, deadline, negotiate(server, address)).await??
+            {
                 return Ok(Some(relayed));
             }
         }
-        let server = channel().await??;
+        let (server, _) = open_tunnel(address, tunnel).await?;
         return Ok(Some(
             relay_session(server, address.port, name)
                 .await

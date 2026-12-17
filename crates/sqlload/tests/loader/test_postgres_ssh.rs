@@ -13,7 +13,9 @@ use crate::helpers::{
     spawn_sqlload, ssh_settings, stop_sqlload, tls_project,
 };
 use crate::test_postgres_cdc::{MERGED_QUERY, MERGED_RESULT, SETUP};
-use crate::test_types::{CdcSshTestCase, SshDebugTestCase, TlsServer, TunnelDropTestCase};
+use crate::test_types::{
+    CdcSshTestCase, SshDebugTestCase, TlsServer, TunnelDropTestCase, TunnelStageTestCase,
+};
 
 /// How `debug` starts a source line that connected.
 const OK: &str = "ok    source app  ";
@@ -235,6 +237,65 @@ fn given_a_bastion_when_capturing_changes_then_they_land_once() -> Result<(), St
         })?;
     }
     Ok(())
+}
+
+/// A Postgres that stops answering behind a working bastion: the tunnel stage gives up within `connect_timeout`, SQLBuild's 30 seconds when unset, counted once the SSH session is open, and says so, rather than hanging.
+#[test]
+fn given_a_dead_postgres_behind_a_working_bastion_when_debugging_then_the_tunnel_stage_times_out_naming_it()
+-> Result<(), String> {
+    let test_cases = [
+        TunnelStageTestCase {
+            description: "an unset connect_timeout gives up after 30 seconds",
+            connect_timeout: "",
+            expected_text: "Postgres via the tunnel: no connection within 30 s (connect_timeout)",
+            expected_seconds: (30, 60),
+        },
+        TunnelStageTestCase {
+            description: "a connect_timeout the connection sets covers the Postgres connect too",
+            connect_timeout: "connect_timeout = 3\n",
+            expected_text: "Postgres via the tunnel: no connection within 3 s (connect_timeout)",
+            expected_seconds: (3, 20),
+        },
+    ];
+    run_async(|| async move {
+        let bastion = start_bastion().await?;
+        let plain = start_postgres().await?;
+        behind_bastion(&bastion, plain.container.id(), HOSTS[1])?;
+        plain
+            .container
+            .pause()
+            .await
+            .map_err(|error| error.to_string())?;
+        for test_case in test_cases {
+            let settings = format!(
+                "{}{}",
+                test_case.connect_timeout,
+                ssh_settings(TUNNEL, &bastion, "")
+            );
+            let project =
+                described_project(&tls_project((HOSTS[1], 5432, USER), &settings)).await?;
+            let started = std::time::Instant::now();
+            let (lines, _) =
+                tokio::time::timeout(Duration::from_secs(120), debug_project(&project, true))
+                    .await
+                    .map_err(|_| format!("{}: debug hung", test_case.description))?;
+            let seconds = started.elapsed().as_secs();
+            let source = lines
+                .iter()
+                .find(|line| line.contains("source app  "))
+                .cloned()
+                .unwrap_or_default();
+            assert!(
+                source.starts_with(FAIL)
+                    && source.contains(test_case.expected_text)
+                    && (test_case.expected_seconds.0..=test_case.expected_seconds.1)
+                        .contains(&seconds),
+                "{}: {seconds} s: {lines:?}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
 }
 
 /// A tunnel that drops in the middle of a read fails the table with an error naming the tunnel, not the database.

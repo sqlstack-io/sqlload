@@ -13,7 +13,7 @@ use crate::ssh_tunnel::models::{HostCheck, SshTunnel};
 pub(crate) async fn open_sftp(
     server: &SshTunnel,
 ) -> Result<(SftpSession, Arc<Handle<HostCheck>>), String> {
-    let session = shared_session(server).await?;
+    let session = shared_session(server, None).await?;
     let channel = session
         .channel_open_session()
         .await

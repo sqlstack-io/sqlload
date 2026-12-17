@@ -17,7 +17,7 @@ pub async fn open_channel(
         route: route.clone(),
         reason,
     };
-    let session = shared_session(tunnel).await.map_err(failed)?;
+    let session = shared_session(tunnel, None).await.map_err(failed)?;
     let channel = session
         .channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0)
         .await

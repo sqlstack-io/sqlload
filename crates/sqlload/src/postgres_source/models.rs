@@ -248,13 +248,6 @@ pub struct PostgresAddress<'a> {
 }
 
 impl PostgresAddress<'_> {
-    /// How long to wait for the connection to open: the session's `connect_timeout`, except that through a bastion an unset one sets no limit, since opening the SSH session has limits of its own.
-    pub fn connect_timeout(&self) -> Option<std::time::Duration> {
-        self.session
-            .connect_timeout()
-            .filter(|_| self.ssh.is_none() || self.session.connect_timeout.is_some())
-    }
-
     /// The address as errors show it: `host:port/database`, and the bastion it goes through.
     pub fn shown(&self) -> String {
         let route = self

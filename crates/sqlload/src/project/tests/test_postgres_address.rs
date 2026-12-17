@@ -72,10 +72,10 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             expected_keepalive_tuning: (None, None, None),
         },
         PostgresSessionTestCase {
-            description: "through a bastion, an unset timeout sets no limit, as opening the SSH session has its own",
+            description: "through a bastion, an unset timeout gives the tunnel stage SQLBuild's 30 seconds",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\n[connections.app.ssh]\nhost = \"bastion\"\nuser = \"jump\"\n",
             expected_application_name: "sqlload",
-            expected_connect_timeout_secs: None,
+            expected_connect_timeout_secs: Some(30),
             expected_options: "-c TimeZone=UTC",
             expected_tunes_tcp: false,
             expected_keepalive_tuning: (None, None, None),
@@ -145,7 +145,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             test_case.description
         );
         assert_eq!(
-            address.connect_timeout().map(|limit| limit.as_secs()),
+            session.connect_timeout().map(|limit| limit.as_secs()),
             test_case.expected_connect_timeout_secs,
             "{}",
             test_case.description
