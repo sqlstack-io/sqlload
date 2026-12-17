@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.100.0](https://github.com/sqlstack-io/sqlload/compare/v0.99.0...v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **snowflake:** name an s3 connection for an external stage's own keys ([#428](https://github.com/sqlstack-io/sqlload/issues/428)) ([9b59d27](https://github.com/sqlstack-io/sqlload/commit/9b59d275e2751e739f09dd1bf764252efa85a0a6))
+
 ## [0.99.0](https://github.com/sqlstack-io/sqlload/compare/v0.98.0...v0.99.0) (2026-12-16)
 
 
