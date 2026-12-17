@@ -1,10 +1,10 @@
 //! How a Snowflake connection signs in, read from the keys the Snowflake connector takes.
 
 use crate::project::constants::{
-    SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR, SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
-    SNOWFLAKE_OAUTH_AUTHENTICATOR, SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
-    SNOWFLAKE_PASSWORD_AUTHENTICATOR, SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,
-    SNOWFLAKE_PAT_AUTHENTICATOR,
+    SNOWFLAKE_AUTHENTICATORS, SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR,
+    SNOWFLAKE_KEY_PAIR_AUTHENTICATOR, SNOWFLAKE_OAUTH_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR, SNOWFLAKE_PASSWORD_AUTHENTICATOR,
+    SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR, SNOWFLAKE_PAT_AUTHENTICATOR,
 };
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::auth::models::AuthConfig;
@@ -64,7 +64,16 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
             .ok_or_else(|| format!("{name} needs password; {ways}"))
     };
     let needs_token = |name: &str| format!("authenticator = \"{name}\" needs token");
-    match authenticator.as_deref().map(str::to_lowercase).as_deref() {
+    let lowered = authenticator.as_deref().map(str::to_lowercase);
+    if let Some(other) = lowered
+        .as_deref()
+        .filter(|name| !SNOWFLAKE_AUTHENTICATORS.contains(name))
+    {
+        return Err(format!(
+            "authenticator {other:?} is not one SQLLoad signs in with yet; {ways}"
+        ));
+    }
+    match lowered.as_deref() {
         Some(SNOWFLAKE_KEY_PAIR_AUTHENTICATOR) => Err(format!(
             "authenticator = \"{SNOWFLAKE_KEY_PAIR_AUTHENTICATOR}\" needs private_key_file or private_key"
         )),

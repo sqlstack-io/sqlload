@@ -73,6 +73,13 @@ pub(crate) struct ConfigSchemaTestCase {
     pub(crate) expected_present: bool,
 }
 
+/// Snowflake `authenticator` values, and whether SQLLoad's sign-in refuses each as one it doesn't sign in with.
+pub(crate) struct ExportedAuthenticatorTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) authenticators: Vec<String>,
+    pub(crate) expected_refused: bool,
+}
+
 pub(crate) struct PostgresAddressTestCase {
     pub(crate) description: &'static str,
     pub(crate) connection: &'static str,

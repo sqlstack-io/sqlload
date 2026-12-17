@@ -1,5 +1,6 @@
+use crate::project::main::config_schema::config_schema;
 use crate::project::tests::helpers::snowflake_auth_outcome;
-use crate::project::tests::test_types::SnowflakeAuthTestCase;
+use crate::project::tests::test_types::{ExportedAuthenticatorTestCase, SnowflakeAuthTestCase};
 
 #[test]
 fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_the_snowflake_connector()
@@ -94,4 +95,58 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             test_case.description
         );
     }
+}
+
+#[test]
+fn given_the_authenticators_the_schema_exports_when_signing_in_with_each_then_sqlload_takes_every_one_and_refuses_others()
+ {
+    let exported: Vec<String> =
+        config_schema()["x-connection-values"]["snowflake"]["authenticator"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect();
+    let test_cases = [
+        ExportedAuthenticatorTestCase {
+            description: "every exported authenticator is one SQLLoad signs in with",
+            authenticators: exported.clone(),
+            expected_refused: false,
+        },
+        ExportedAuthenticatorTestCase {
+            description: "an exported authenticator written in upper case is the same one, as the connector ignores case",
+            authenticators: vec!["PROGRAMMATIC_ACCESS_TOKEN".to_owned()],
+            expected_refused: false,
+        },
+        ExportedAuthenticatorTestCase {
+            description: "browser single sign-on is not exported, and is refused",
+            authenticators: vec!["externalbrowser".to_owned()],
+            expected_refused: true,
+        },
+    ];
+    for test_case in test_cases {
+        let refused: Vec<String> = (test_case.authenticators.iter())
+            .map(|authenticator| {
+                snowflake_auth_outcome(&format!(
+                    "authenticator = \"{authenticator}\"\npassword = \"p\"\ntoken = \"t\"\noauth_client_id = \"i\"\noauth_client_secret = \"s\"\noauth_redirect_uri = \"http://localhost:8001\""
+                ))
+            })
+            .filter(|outcome| outcome.contains("is not one SQLLoad signs in with yet"))
+            .collect();
+        assert_eq!(
+            (
+                refused.len() == test_case.authenticators.len(),
+                refused.is_empty()
+            ),
+            (test_case.expected_refused, !test_case.expected_refused),
+            "{}: {refused:?} of {:?}",
+            test_case.description,
+            test_case.authenticators
+        );
+    }
+    assert_eq!(
+        exported.len(),
+        7,
+        "the seven sign-ins SQLLoad has: {exported:?}"
+    );
 }

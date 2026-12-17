@@ -591,6 +591,16 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.sf]: secondary_roles is a SQLBuild setting, which SQLLoad doesn't read",
         },
         ParseProjectErrorTestCase {
+            description: "the warehouse SQLBuild records a Snowflake connection's sessions use is SQLBuild's setting, and SQLLoad says so",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nconfigured_warehouse = \"WH\"\n",
+            expected_message: "[connections.sf]: configured_warehouse is a SQLBuild setting, which SQLLoad doesn't read",
+        },
+        ParseProjectErrorTestCase {
+            description: "a workload identity host the Snowflake connector reads is refused by name, not as an unknown field",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nworkload_identity_host = \"h\"\n",
+            expected_message: "workload_identity_host is a snowflake connection key SQLLoad can't use yet",
+        },
+        ParseProjectErrorTestCase {
             description: "a Postgres connection's SQLBuild test setting is refused by name, not as an unknown field",
             text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ntemporary_test_functions = true\n",
             expected_message: "[connections.app]: temporary_test_functions is a SQLBuild setting",
