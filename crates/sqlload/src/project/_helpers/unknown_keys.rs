@@ -1,3 +1,5 @@
+use sqlload_auth::connection_keys::main::connection_keys::connection_keys;
+use sqlload_auth::connection_keys::models::KeyOwner;
 use toml::Value;
 
 use crate::project::constants::{
@@ -31,7 +33,7 @@ pub(crate) fn renamed_connection_keys(value: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The problems for the renamed and replaced keys the connection `name` still sets.
+/// The problems for the renamed and replaced keys the connection `name` still sets, and the keys it sets that are SQLBuild's or that SQLLoad can't use yet.
 fn changed_keys(name: &str, connection: &toml::Table) -> Vec<String> {
     let kind = connection.get("kind").and_then(Value::as_str);
     let set = |(changed_kind, old, _): &&(&str, &str, &str)| {
@@ -47,7 +49,22 @@ fn changed_keys(name: &str, connection: &toml::Table) -> Vec<String> {
         .iter()
         .filter(set)
         .map(|(_, old, by)| format!("[connections.{name}]: {old} was replaced by {by}"));
-    renamed.chain(replaced).collect()
+    let not_for_sqlload = connection_keys(kind.unwrap_or_default())
+        .into_iter()
+        .filter(|key| connection.contains_key(key.key))
+        .filter_map(|key| match key.owner {
+            KeyOwner::SqlBuild => Some(format!(
+                "[connections.{name}]: {} is a SQLBuild setting, which SQLLoad doesn't read; remove it from SQLLoad's project",
+                key.key
+            )),
+            KeyOwner::NotYetInSqlLoad => Some(format!(
+                "[connections.{name}]: {} is a {} connection key SQLLoad can't use yet",
+                key.key,
+                kind.unwrap_or_default()
+            )),
+            KeyOwner::Connection | KeyOwner::NotYetInSqlBuild => None,
+        });
+    renamed.chain(replaced).chain(not_for_sqlload).collect()
 }
 
 /// Problems for every setting of Python sources and tables (`value` holds them as `sources`) SQLLoad does not know; `module` names each source's file.

@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod clock;
+pub mod connection_keys;
 pub mod databricks_token;
 pub mod google_identity;
 pub mod http;

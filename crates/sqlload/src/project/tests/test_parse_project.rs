@@ -577,6 +577,21 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
         },
         ParseProjectErrorTestCase {
+            description: "Snowflake secondary roles SQLBuild applies to its sessions are SQLBuild's setting, and SQLLoad says so",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nsecondary_roles = \"ALL\"\n",
+            expected_message: "[connections.sf]: secondary_roles is a SQLBuild setting, which SQLLoad doesn't read",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Postgres connection's SQLBuild test setting is refused by name, not as an unknown field",
+            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ntemporary_test_functions = true\n",
+            expected_message: "[connections.app]: temporary_test_functions is a SQLBuild setting",
+        },
+        ParseProjectErrorTestCase {
+            description: "a libpq key SQLLoad can't use yet is refused by name, not as an unknown field",
+            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nkrbsrvname = \"pg\"\n",
+            expected_message: "[connections.app]: krbsrvname is a postgres connection key SQLLoad can't use yet",
+        },
+        ParseProjectErrorTestCase {
             description: "a password reads sources but can't load a target, and says what can",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
             expected_message: "[connections.sf] signs in with a password, which reads Snowflake sources but can't load a target",
