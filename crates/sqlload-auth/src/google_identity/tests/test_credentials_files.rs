@@ -34,7 +34,7 @@ fn given_a_connection_and_its_environment_when_finding_how_it_signs_in_then_debu
             key: Some(KEY),
             impersonate: None,
             named: None,
-            expected_description: "the service-account key of loader@demo.iam.gserviceaccount.com (the connection's service_account_key)",
+            expected_description: "the service-account key of loader@demo.iam.gserviceaccount.com (the connection's key)",
             expected_project: Some("demo"),
             expected_default_project: Some("demo"),
             expected_error: "",
@@ -87,7 +87,7 @@ fn given_a_connection_and_its_environment_when_finding_how_it_signs_in_then_debu
             expected_description: "",
             expected_project: None,
             expected_default_project: None,
-            expected_error: "the connection's service_account_key is a \"authorized_user\" credentials file; it takes a service-account key",
+            expected_error: "the connection's key is a \"authorized_user\" credentials file; it takes a service-account key",
         },
         CredentialsTestCase {
             description: "a credentials file of a type SQLLoad cannot use is named, never skipped",

@@ -186,7 +186,7 @@ fn postgres(shown: &str, scheme: &str, rest: &str, role: Role) -> Result<Endpoin
         ("kind", "postgres"),
         ("host", host),
         ("user", &decoded(user)),
-        ("database", &decoded(database)),
+        ("dbname", &decoded(database)),
     ]);
     table.insert("port".to_owned(), port);
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {

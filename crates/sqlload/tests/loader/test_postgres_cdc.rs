@@ -898,7 +898,7 @@ host = "127.0.0.1"
 port = {port}
 user = "reader"
 password = "pw"
-database = "app"
+dbname = "app"
 
 [sources.reader]
 kind = "postgres_cdc"

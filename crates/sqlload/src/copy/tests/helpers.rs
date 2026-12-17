@@ -1,7 +1,7 @@
 use crate::copy::main::copy_project::copy_project;
 use crate::copy::models::CopyRequest;
 
-pub(crate) const PROJECT: &str = "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"loader\"\npassword = \"${ENV:APP_PASSWORD}\"\ndatabase = \"shop\"\n";
+pub(crate) const PROJECT: &str = "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"loader\"\npassword = \"${ENV:APP_PASSWORD}\"\ndbname = \"shop\"\n";
 
 /// The password every test URI uses; no output may contain it.
 const SECRET: &str = "hunter2";
@@ -13,6 +13,7 @@ const KEYS: &[&str] = &[
     "port",
     "user",
     "database",
+    "dbname",
     "include",
     "name",
     "root",

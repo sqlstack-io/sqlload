@@ -209,7 +209,7 @@ class SqlLoad(Competitor):
 		include = "public.multi_*" if scenario.name == "pg_multi" else f"public.{tables[0]}"
 		text = (
 			f'[connections.app_pg]\nkind = "postgres"\nhost = "127.0.0.1"\nport = {context.postgres.port}\n'
-			f'user = "{pg.USER}"\npassword = "${{ENV:PGPASSWORD}}"\ndatabase = "{pg.DATABASE}"\n\n'
+			f'user = "{pg.USER}"\npassword = "${{ENV:PGPASSWORD}}"\ndbname = "{pg.DATABASE}"\n\n'
 			f'[sources.app]\nkind = "postgres"\nconnection = "app_pg"\ninclude = ["{include}"]\n'
 		)
 		if scenario.name == "pg_incremental":

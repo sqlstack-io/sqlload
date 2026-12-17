@@ -33,10 +33,10 @@ default_target = "lakehouse"
 
 [connections.lakehouse]
 kind = "databricks"
-host = "${ENV:DATABRICKS_HOST}"
+server_hostname = "${ENV:DATABRICKS_HOST}"
 client_id = "${ENV:DATABRICKS_CLIENT_ID}"
 client_secret = "${ENV:DATABRICKS_CLIENT_SECRET}"
-warehouse_id = "${ENV:DATABRICKS_WAREHOUSE_ID}"
+http_path = "${ENV:DATABRICKS_HTTP_PATH}"
 catalog = "main"
 volume = "main.raw.stage"
 

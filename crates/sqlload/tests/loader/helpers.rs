@@ -85,7 +85,7 @@ host = "127.0.0.1"
 port = {port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 [connections.local]
 kind = "duckdb"
@@ -581,7 +581,7 @@ host = "127.0.0.1"
 port = {port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 [connections.lake]
 {connection}
@@ -842,7 +842,7 @@ pub(crate) async fn run_debug(
     (test_case.prepare)(&fake);
     let base = fake.base_url.clone();
     let text = format!(
-        "[connections.wh]\nkind = \"snowflake\"\naccount = \"acct\"\nuser = \"loader\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"DB\"\nbase_url = \"{base}\"\nload_method = {}\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n",
+        "[connections.wh]\nkind = \"snowflake\"\naccount = \"acct\"\nuser = \"loader\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"DB\"\nbase_url = \"{base}\"\nload_method = {}\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n",
         stage.replace("FAKE", &base)
     );
     let project = described_project(&text).await?;
@@ -1024,7 +1024,7 @@ pub(crate) async fn run_route(
     ][usize::from(test_case.stage.is_empty())]
     .clone();
     let text = format!(
-        "[connections.wh]\nkind = \"snowflake\"\naccount = \"acct\"\nuser = \"loader\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"DB\"\nbase_url = \"{base}\"\n{stage}\n[connections.lake]\n{lake}\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
+        "[connections.wh]\nkind = \"snowflake\"\naccount = \"acct\"\nuser = \"loader\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"DB\"\nbase_url = \"{base}\"\n{stage}\n[connections.lake]\n{lake}\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
         test_case.settings
     );
     let project = described_project(&text).await?;
@@ -1488,7 +1488,7 @@ pub(crate) fn databricks_cdc_project(port: u16, live: &LiveDatabricks, volume: &
     cdc_project_into(
         port,
         &format!(
-            "[connections.dbx]\nkind = \"databricks\"\nhost = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nwarehouse_id = \"{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{volume}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\""
+            "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nhttp_path = \"/sql/1.0/warehouses/{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{volume}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\""
         ),
     )
 }
@@ -1503,7 +1503,7 @@ host = "127.0.0.1"
 port = {port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 {target}
 
@@ -1539,7 +1539,7 @@ host = "127.0.0.1"
 port = {port}
 user = "{USER}"
 password = "{PASSWORD}"
-database = "app"
+dbname = "app"
 
 [connections.lake]
 {connection}
@@ -1824,7 +1824,7 @@ BEGIN; DELETE FROM public.orders WHERE id = 2; UPDATE public.items SET name = 'o
 /// A Postgres source `app` on `host:port` as `user` with the TLS `settings`, and an in-memory DuckDB target.
 pub(crate) fn tls_project((host, port, user): (&str, u16, &str), settings: &str) -> String {
     format!(
-        "[connections.pg]\nkind = \"postgres\"\nhost = \"{host}\"\nport = {port}\nuser = \"{user}\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"\n{settings}\n\n[connections.local]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n\n[targets.dev]\nconnection = \"local\"\nloader_schema = \"raw\"\n\n[sources.app]\nkind = \"postgres\"\nconnection = \"pg\"\ninclude = [\"public.*\"]\nwrite_strategy = \"replace\"\n"
+        "[connections.pg]\nkind = \"postgres\"\nhost = \"{host}\"\nport = {port}\nuser = \"{user}\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"\n{settings}\n\n[connections.local]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n\n[targets.dev]\nconnection = \"local\"\nloader_schema = \"raw\"\n\n[sources.app]\nkind = \"postgres\"\nconnection = \"pg\"\ninclude = [\"public.*\"]\nwrite_strategy = \"replace\"\n"
     )
 }
 

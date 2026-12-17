@@ -105,7 +105,7 @@ fn given_a_cache_a_refresh_token_or_a_terminal_when_a_token_is_needed_then_the_b
             browser: true,
             username: "LOADER",
             refusal: None,
-            expected_outcome: "needs a terminal; run `sqlload debug` from a terminal once, or use auth = { method = \"key_pair\" }",
+            expected_outcome: "needs a terminal; run `sqlload debug` from a terminal once, or sign in with a key pair",
             expected_grants: &["refresh_token"],
             expected_cached_refresh: Some("refresh-0"),
         },

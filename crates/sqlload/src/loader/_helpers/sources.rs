@@ -90,6 +90,7 @@ use crate::postgres_source::models::{
 };
 use crate::project::main::postgres_address::postgres_address;
 use crate::project::main::reader_flatten::reader_flatten;
+use crate::project::main::snowflake_session::snowflake_session;
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::{
     BatchStep, ConnectionConfig, OnDuplicateKeys, ProjectConfig, SourceConfig, SourceKind,
@@ -114,7 +115,6 @@ use crate::sheets_source::main::tab_name::tab_name;
 use crate::sheets_source::main::tab_ranges::tab_ranges;
 use crate::sheets_source::main::user_sheets_client::user_sheets_client;
 use crate::sheets_source::models::{Grid, HeaderRule, KeySource, SheetsClient};
-use crate::snowflake_source::constants::SESSION_SCHEMA;
 use crate::snowflake_source::main::connect_snowflake_source::connect_snowflake_source;
 use crate::snowflake_source::main::read_catalog::read_catalog as read_snowflake_catalog;
 use crate::snowflake_source::main::unload_files::unload_files;
@@ -128,7 +128,6 @@ use crate::table_options::main::table_naming::table_naming;
 use sqlload_auth::auth::constants::{GOOGLE_AUTHORIZE_URL, GOOGLE_TOKEN_URL};
 use sqlload_auth::auth::main::google_token_cache_file::google_token_cache_file;
 use sqlload_auth::auth::models::GoogleUser;
-use sqlload_auth::auth::models::SnowflakeConfig;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
 use sqlload_auth::postgres_tls::models::{Encryption, SslMode};
@@ -197,7 +196,7 @@ pub(crate) async fn open_source(
             project, source,
         )?)?)),
         SourceKind::Snowflake => Ok(SourceReader::Snowflake(Box::new(connect_snowflake_source(
-            snowflake_session(project, source)?,
+            snowflake_session(project, source).map_err(LoaderError::Invalid)?,
             source.stage.clone(),
         )?))),
         SourceKind::Odbc => Ok(open_odbc(project, source)?),
@@ -301,6 +300,7 @@ pub(crate) async fn source_tables(
         }
         SourceKind::Snowflake => {
             let reader = match snowflake_session(project, source)
+                .map_err(LoaderError::Invalid)
                 .and_then(|session| Ok(connect_snowflake_source(session, None)?))
             {
                 Ok(reader) => reader,
@@ -895,39 +895,6 @@ fn plain_text_warning(
             "[sources.{source_name}] reads {}:{} in plain text: the server does not offer TLS, so sslmode = \"prefer\" fell back; set sslmode = \"require\" (or \"verify-full\") on connection {connection} to refuse plain text, or \"disable\" to accept it",
             address.host, address.port
         )
-    })
-}
-
-/// The session a `snowflake` source reads in: its connection's account, credentials, role and database, on the source's `warehouse` or else the connection's.
-fn snowflake_session(
-    project: &ProjectConfig,
-    source: &SourceConfig,
-) -> Result<SnowflakeConfig, LoaderError> {
-    let Some(ConnectionConfig::Snowflake {
-        account,
-        user,
-        auth,
-        role,
-        warehouse,
-        database,
-        base_url,
-        ..
-    }) = project.connections.get(&source.connection)
-    else {
-        return Err(LoaderError::Invalid(format!(
-            "connection {:?} is not a snowflake connection",
-            source.connection
-        )));
-    };
-    Ok(SnowflakeConfig {
-        account: account.clone(),
-        user: user.clone(),
-        auth: auth.clone(),
-        role: role.clone(),
-        warehouse: source.warehouse.clone().or_else(|| warehouse.clone()),
-        database: database.clone(),
-        schema: SESSION_SCHEMA.to_owned(),
-        base_url: base_url.clone(),
     })
 }
 

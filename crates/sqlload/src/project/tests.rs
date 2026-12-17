@@ -1,7 +1,11 @@
+#[path = "tests/test_bigquery_key.rs"]
+mod bigquery_key;
 #[path = "tests/test_config_lines.rs"]
 mod config_lines;
 #[path = "tests/test_config_schema.rs"]
 mod config_schema;
+#[path = "tests/test_databricks_warehouse_id.rs"]
+mod databricks_warehouse_id;
 #[path = "tests/helpers.rs"]
 mod helpers;
 #[path = "tests/test_is_project.rs"]
@@ -10,5 +14,7 @@ mod is_project;
 mod parse_project;
 #[path = "tests/test_parse_python_project.rs"]
 mod parse_python_project;
+#[path = "tests/test_postgres_address.rs"]
+mod postgres_address;
 #[path = "tests/test_types.rs"]
 mod test_types;

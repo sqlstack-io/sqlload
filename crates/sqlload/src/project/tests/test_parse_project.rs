@@ -52,7 +52,7 @@ fn given_a_full_project_when_parsing_then_sources_and_table_settings_are_read() 
         ParseProjectTestCase {
             description: "a bigquery connection reads its location and key, the key redacted, and no project or impersonated account until set",
             read: |project| format!("{:?}", project.connections["bq"]),
-            expected_value: "BigQuery { project: None, location: \"europe-west2\", service_account_key: Some(<redacted>), impersonate_service_account: None, base_url: None, storage_url: None }",
+            expected_value: "BigQuery { project: None, location: \"europe-west2\", service_account_key: Some(<redacted>), credentials_path: None, impersonate_service_account: None, base_url: None, storage_url: None }",
         },
         ParseProjectTestCase {
             description: "new_tables is read",
@@ -194,7 +194,7 @@ fn given_a_files_target_when_parsing_then_paths_and_defaults_are_read() -> Resul
 fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
     let snowflake = |stage: &str| {
         format!(
-            "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"D\"\nload_method = {stage}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
+            "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = {stage}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
         )
     };
     let stage_cases = [
@@ -237,6 +237,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             snowflake("{ type = \"insert\" }").replace("load_method = { type = \"insert\" }\n", ""),
             "load_method is required: how should data get into Snowflake? Fix: add one of these to [connections.wh]:\nload_method = { type = \"external_stage\"",
         ),
+        (
+            "a Snowflake target needs a database, from the target or its connection",
+            snowflake("{ type = \"internal_user_stage\" }").replace("database = \"D\"\n", ""),
+            "[targets.dev] loads into Snowflake: name the database, in the target or its connection",
+        ),
     ];
     for (description, text, expected_message) in stage_cases {
         let error = parse_project(&text, &|_| None)
@@ -244,6 +249,27 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             .unwrap_or_else(|error| error.to_string());
         assert!(error.contains(expected_message), "{description}: {error}");
     }
+    let clickhouse = parse_project(
+        "[connections.ch]\nkind = \"clickhouse\"\nhost = \"h\"\nusername = \"loader\"\n",
+        &|_| None,
+    )
+    .map(|project| format!("{:?}", project.connections["ch"]));
+    assert!(
+        clickhouse
+            .as_ref()
+            .is_ok_and(|connection| connection.contains("user: \"loader\"")),
+        "a ClickHouse connection's username is its user: {clickhouse:?}"
+    );
+    let target_database = snowflake("{ type = \"internal_user_stage\" }")
+        .replace("database = \"D\"\n", "")
+        .replace(
+            "loader_schema = \"RAW\"\n",
+            "loader_schema = \"RAW\"\ndatabase = \"D\"\n",
+        );
+    assert!(
+        parse_project(&target_database, &|_| None).is_ok(),
+        "a Snowflake connection without a database parses when its target names one"
+    );
     let test_cases = [
         ParseProjectErrorTestCase {
             description: "shaping is gone: nothing chooses SQLLoad's route over the warehouse's own read",
@@ -447,7 +473,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         },
         ParseProjectErrorTestCase {
             description: "a databricks connection a target loads into needs a volume to stage files in",
-            text: "[connections.dbx]\nkind = \"databricks\"\nhost = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nwarehouse_id = \"w\"\ncatalog = \"main\"\n[targets.cloud]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nhttp_path = \"/sql/1.0/warehouses/w\"\ncatalog = \"main\"\n[targets.cloud]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n",
             expected_message: "[connections.dbx] needs volume = \"CATALOG.SCHEMA.VOLUME\"",
         },
         ParseProjectErrorTestCase {
@@ -541,6 +567,56 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "unknown variant `digest`",
         },
         ParseProjectErrorTestCase {
+            description: "a Postgres connection's database key was renamed dbname, and the old key says so",
+            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
+            expected_message: "[connections.app]: database was renamed dbname; write dbname = ...",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Databricks connection's warehouse_id was renamed http_path, and the old key says so",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nwarehouse_id = \"w\"\ncatalog = \"c\"\n",
+            expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
+        },
+        ParseProjectErrorTestCase {
+            description: "password is not a key SQLLoad takes yet: it signs in with no password",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\n",
+            expected_message: "unknown field `password`",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Snowflake connection naming no way to sign in is refused, with the ways it can",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n",
+            expected_message: "[connections.sf] it names no authenticator, so it signs in with a password, which SQLLoad can't do yet; sign in with private_key_file",
+        },
+        ParseProjectErrorTestCase {
+            description: "a programmatic access token needs its token",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\n",
+            expected_message: "[connections.sf] authenticator = \"programmatic_access_token\" needs token",
+        },
+        ParseProjectErrorTestCase {
+            description: "browser single sign-on isn't one SQLLoad signs in with yet",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"externalbrowser\"\n",
+            expected_message: "[connections.sf] authenticator \"externalbrowser\" is not one SQLLoad signs in with yet",
+        },
+        ParseProjectErrorTestCase {
+            description: "auth was replaced by the connector's keys, and the old key says which",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\n",
+            expected_message: "[connections.sf]: auth was replaced by the Snowflake connector's keys",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Snowflake source reads through its connection's database, so the connection must name one",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\n[sources.erp]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"*\"]\n",
+            expected_message: "reads through connection \"sf\", which names no database; set database on it",
+        },
+        ParseProjectErrorTestCase {
+            description: "a BigQuery connection takes its key as text or as a file, not both",
+            text: "[connections.bq]\nkind = \"bigquery\"\nlocation = \"EU\"\nservice_account_key = \"{}\"\ncredentials_path = \"key.json\"\n",
+            expected_message: "[connections.bq] sets both service_account_key and credentials_path",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Databricks connection on a cluster is refused: statements run on a SQL warehouse",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nhttp_path = \"/sql/protocolv1/o/1/c\"\ncatalog = \"c\"\n",
+            expected_message: "[connections.dbx] http_path \"/sql/protocolv1/o/1/c\" is not a SQL warehouse's",
+        },
+        ParseProjectErrorTestCase {
             description: "a rate limit on a connection that sends no HTTP request is refused",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nrate_limit = \"10/s\"\n",
             expected_message: "unknown field `rate_limit`",
@@ -587,22 +663,22 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         },
         ParseProjectErrorTestCase {
             description: "a snowflake source selects tables or has a query table",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\n",
             expected_message: "[sources.marts] include is empty, so it selects no tables; list tables in include, or give a table a sql query",
         },
         ParseProjectErrorTestCase {
             description: "an unload url needs the storage integration Snowflake writes with",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/unload/\" }\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/unload/\" }\n",
             expected_message: "[sources.marts] stage url needs the storage_integration Snowflake writes to it with",
         },
         ParseProjectErrorTestCase {
             description: "an unload stage is a url or a name, not both",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/u/\", storage_integration = \"I\", name = \"D.S.X\" }\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/u/\", storage_integration = \"I\", name = \"D.S.X\" }\n",
             expected_message: "[sources.marts] stage takes either url and storage_integration (an S3 folder) or name (an existing stage)",
         },
         ParseProjectErrorTestCase {
             description: "a snowflake connection a target loads into still needs a load_method",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
             expected_message: "connection sf: load_method is required",
         },
         ParseProjectErrorTestCase {

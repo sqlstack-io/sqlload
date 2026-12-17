@@ -13,7 +13,8 @@ them into the source's target. Some targets read the files, or the rows, themsel
 kind = "snowflake"
 account = "myorg-myaccount"
 user = "loader"
-auth = { method = "pat", token = "${ENV:SNOWFLAKE_TOKEN}" }
+authenticator = "programmatic_access_token"
+token = "${ENV:SNOWFLAKE_TOKEN}"
 warehouse = "LOAD_WH"
 database = "ANALYTICS"
 

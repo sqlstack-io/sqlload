@@ -832,7 +832,7 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
         }
         Warehouse::Postgres => {
             let project = parse_project(
-                "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
+                "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndbname = \"shop\"\n",
                 &|_| None,
             )
             .map_err(|error| error.to_string())?;

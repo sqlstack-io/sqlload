@@ -62,15 +62,15 @@ class Settings:
 
 	def auth_toml(self) -> str:
 		if self.private_key_file:
-			return f'{{ method = "key_pair", private_key_file = "{self.private_key_file}" }}'
-		return f'{{ method = "pat", token = "${{ENV:{TOKEN_ENV}}}" }}'
+			return f'private_key_file = "{self.private_key_file}"\n'
+		return f'authenticator = "programmatic_access_token"\ntoken = "${{ENV:{TOKEN_ENV}}}"\n'
 
 	def connection_toml(self, load_method: str) -> str:
 		role = f'role = "{self.role}"\n' if self.role else ""
 		stage_line = f"load_method = {load_method}\n"
 		return (
 			f'[connections.wh]\nkind = "snowflake"\naccount = "{self.account}"\nuser = "{self.user}"\n'
-			f'auth = {self.auth_toml()}\n{role}warehouse = "{self.warehouse}"\ndatabase = "{self.database}"\n{stage_line}\n'
+			f'{self.auth_toml()}{role}warehouse = "{self.warehouse}"\ndatabase = "{self.database}"\n{stage_line}\n'
 			f'[targets.dev]\nconnection = "wh"\nloader_schema = "{self.schema}"\n'
 		)
 

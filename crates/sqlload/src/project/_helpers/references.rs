@@ -18,7 +18,9 @@ use crate::project::constants::{
     MAX_BATCH_CONCURRENCY, MAX_POSTGRES_NAME_BYTES, MIN_BATCH_INTERVAL, SHAREABLE_CONNECTION_KINDS,
     STAGE_NAME_PARTS, TABLE_PLACEHOLDER,
 };
+use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::main::motherduck_stage::motherduck_stage;
+use crate::project::main::snowflake_auth::snowflake_auth;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{
     CdcMode, ConnectionConfig, ConstantColumns, Deletes, ProjectConfig, RenameSetting,
@@ -49,6 +51,30 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .values()
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
+        if let ConnectionConfig::Snowflake { .. } = connection {
+            problems.extend(
+                snowflake_auth(connection)
+                    .err()
+                    .map(|problem| format!("[connections.{name}] {problem}")),
+            );
+        }
+        if let ConnectionConfig::BigQuery {
+            service_account_key: Some(_),
+            credentials_path: Some(_),
+            ..
+        } = connection
+        {
+            problems.push(format!(
+                "[connections.{name}] sets both service_account_key and credentials_path; keep the one that holds the key"
+            ));
+        }
+        if let ConnectionConfig::Databricks { http_path, .. } = connection {
+            problems.extend(
+                databricks_warehouse_id(http_path)
+                    .err()
+                    .map(|problem| format!("[connections.{name}] {problem}")),
+            );
+        }
         problems.extend(motherduck_stage(project, name).err());
         if let ConnectionConfig::Snowflake {
             load_method: Some(load_method),
@@ -227,6 +253,14 @@ fn source_problems(project: &ProjectConfig, name: &str, source: &SourceConfig) -
                 source.kind.name(),
                 source.connection,
                 connection.kind()
+            ));
+        }
+        Some(ConnectionConfig::Snowflake { database: None, .. })
+            if source.kind == SourceKind::Snowflake =>
+        {
+            problems.push(format!(
+                "{place} reads through connection {:?}, which names no database; set database on it",
+                source.connection
             ));
         }
         Some(ConnectionConfig::Sftp { .. }) if source.after_load != AfterLoad::Keep => {

@@ -1296,7 +1296,7 @@ def test_given_allow_empty_on_a_source_with_a_bad_value_when_planning_then_the_s
 
 
 def test_given_allow_empty_in_sqlload_toml_when_parsing_then_it_is_an_unknown_key(tmp_path: Path) -> None:
-	toml = DUCKDB_PROJECT + '\n[connections.pg]\nkind = "postgres"\nhost = "h"\nuser = "u"\ndatabase = "d"\n\n[sources.app]\nwrite_strategy = "replace"\nkind = "postgres"\nconnection = "pg"\ninclude = ["*"]\nallow_empty = true\n'
+	toml = DUCKDB_PROJECT + '\n[connections.pg]\nkind = "postgres"\nhost = "h"\nuser = "u"\ndbname = "d"\n\n[sources.app]\nwrite_strategy = "replace"\nkind = "postgres"\nconnection = "pg"\ninclude = ["*"]\nallow_empty = true\n'
 	project = make_project(tmp_path, toml, "")
 	done = sqlload(project, "debug", "--no-connection")
 	assert done.returncode == 1

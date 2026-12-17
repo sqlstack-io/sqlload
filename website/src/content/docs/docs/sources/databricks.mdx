@@ -18,10 +18,10 @@ Nothing is written to a volume or a bucket, and the source only needs read acces
 ```toml
 [connections.dbx]
 kind = "databricks"
-host = "https://dbc-1234.cloud.databricks.com"
+server_hostname = "dbc-1234.cloud.databricks.com"
 client_id = "${ENV:DATABRICKS_CLIENT_ID}"
 client_secret = "${ENV:DATABRICKS_CLIENT_SECRET}"
-warehouse_id = "${ENV:DATABRICKS_WAREHOUSE_ID}"
+http_path = "${ENV:DATABRICKS_HTTP_PATH}"
 catalog = "main"
 
 [sources.marts]
@@ -50,7 +50,7 @@ write_strategy = "append"
 ## Connection
 
 A source uses a [`databricks` connection](/docs/targets/databricks/#connection), the same kind a
-Databricks target uses: it runs on the connection's `warehouse_id` and reads its `catalog`. A
+Databricks target uses: it runs on the SQL warehouse the connection's `http_path` names and reads its `catalog`. A
 connection that only a source uses needs no `volume`.
 
 ## Choosing tables

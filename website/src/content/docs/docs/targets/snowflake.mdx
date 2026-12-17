@@ -11,7 +11,7 @@ default:
 kind = "snowflake"
 account = "myorg-myaccount"
 user = "SQLLOAD"
-auth = { method = "key_pair", private_key_file = "/etc/sqlload/key.p8" }
+private_key_file = "/etc/sqlload/key.p8"
 role = "LOADER"
 warehouse = "LOAD_WH"
 database = "RAW"
@@ -33,11 +33,16 @@ A method the role can't use fails at `plan`. SQLLoad never falls back to another
 
 ## Signing in
 
-| `auth` | Use it for | Notes |
-|--------|------------|-------|
-| `{ method = "key_pair", private_key_file = "..." }` | Unattended runs: schedulers, CI, servers. | The only method Snowpipe `insertFiles` accepts. |
-| `{ method = "pat", token = "${ENV:SNOWFLAKE_TOKEN}" }` | Unattended runs. | A programmatic access token. |
-| `{ method = "oauth_authorization_code" }` | A person at a terminal. | Signs in in the browser. |
+A connection signs in with the Snowflake connector's keys, as SQLBuild's Snowflake connections do.
+
+| Keys | Use it for | Notes |
+|------|------------|-------|
+| `private_key_file = "..."` | Unattended runs: schedulers, CI, servers. | A key pair; `authenticator = "snowflake_jwt"` is optional. The only method Snowpipe `insertFiles` accepts. |
+| `authenticator = "programmatic_access_token"`, `token = "${ENV:SNOWFLAKE_TOKEN}"` | Unattended runs. | A programmatic access token. |
+| `authenticator = "oauth_authorization_code"` | A person at a terminal. | Signs in in the browser. |
+
+A connection with no `authenticator` and no `private_key_file` would sign in with a password, which
+SQLLoad can't do yet, so it fails before anything runs. So does any other `authenticator`.
 
 `oauth_authorization_code` uses Snowflake's built-in `SNOWFLAKE$LOCAL_APPLICATION` integration, so
 nobody has to create one. The first command that connects opens a sign-in address in your browser,
@@ -50,16 +55,16 @@ Tokens are cached in `~/.cache/sqlload/snowflake-tokens.json` (under `XDG_CACHE_
 sign in again only once the refresh token expires or is revoked. Deleting the file forgets every
 connection's sign-in on this machine but doesn't revoke the tokens. `sqlload debug` shows the method and the cache file. With no
 terminal, or with `plan --json` or `contract ... --json`, a run that needs to sign in fails at once;
-sign in once from a terminal, or use `key_pair` or `pat`.
+sign in once from a terminal, or use a key pair or a programmatic access token.
 
 A security integration of your own can stand in for the built-in one. Its redirect URI must be the
 one it registered, on `http://127.0.0.1`, and needs `OAUTH_ALLOW_NON_TLS_REDIRECT_URI = TRUE`:
 
 ```toml
-auth.method = "oauth_authorization_code"
-auth.client_id = "..."
-auth.client_secret = "${ENV:OAUTH_SECRET}"
-auth.redirect_uri = "http://127.0.0.1:8765/"
+authenticator = "oauth_authorization_code"
+oauth_client_id = "..."
+oauth_client_secret = "${ENV:OAUTH_SECRET}"
+oauth_redirect_uri = "http://127.0.0.1:8765/"
 ```
 
 ## External stage

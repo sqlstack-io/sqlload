@@ -22,7 +22,6 @@ use crate::project::constants::{
     DEFAULT_TABLE_NAME,
 };
 use crate::row_batches::models::Flatten;
-use sqlload_auth::auth::models::AuthConfig;
 
 /// A loader project: `sqlload.toml` with `[connections]`, `[targets]` and `[sources]`.
 #[derive(Debug, Clone, Deserialize)]
@@ -156,12 +155,30 @@ pub enum ConnectionConfig {
     Snowflake {
         account: String,
         user: String,
-        auth: AuthConfig,
+        /// How to sign in, as the Snowflake connector names it: `snowflake_jwt` (a key pair, which `private_key_file` alone implies), `programmatic_access_token` or `oauth_authorization_code`.
+        #[serde(default)]
+        authenticator: Option<String>,
+        /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
+        #[serde(default)]
+        token: Option<sqlload_auth::auth::models::Secret>,
+        /// The key pair's unencrypted private key (PEM).
+        #[serde(default)]
+        private_key_file: Option<PathBuf>,
+        /// A custom OAuth security integration's client, with `authenticator = "oauth_authorization_code"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.
+        #[serde(default)]
+        oauth_client_id: Option<String>,
+        #[serde(default)]
+        oauth_client_secret: Option<sqlload_auth::auth::models::Secret>,
+        /// The redirect URI a custom integration registered, on 127.0.0.1; a free local port when unset.
+        #[serde(default)]
+        oauth_redirect_uri: Option<String>,
         #[serde(default)]
         role: Option<String>,
         #[serde(default)]
         warehouse: Option<String>,
-        database: String,
+        /// The database tables load into and sources read from; a target's `database` overrides it, and one of the two must name it.
+        #[serde(default)]
+        database: Option<String>,
         /// Overrides the account URL, for tests.
         #[serde(default)]
         base_url: Option<String>,
@@ -171,12 +188,12 @@ pub enum ConnectionConfig {
     },
     /// A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.
     Databricks {
-        /// The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.
-        host: String,
+        /// The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.
+        server_hostname: String,
         client_id: String,
         client_secret: sqlload_auth::auth::models::Secret,
-        /// The SQL warehouse statements run on.
-        warehouse_id: String,
+        /// The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.
+        http_path: String,
         /// The Unity Catalog catalog tables load into.
         catalog: String,
         /// The managed volume load files are staged in, `catalog.schema.volume`; it must exist, and is needed only when a target loads into the connection.
@@ -194,6 +211,9 @@ pub enum ConnectionConfig {
         /// A service-account key file's JSON text, such as `${ENV:BIGQUERY_KEY}`; without it, Google's application default credentials: the file `GOOGLE_APPLICATION_CREDENTIALS` names, gcloud's login, else the machine's service account.
         #[serde(default)]
         service_account_key: Option<sqlload_auth::auth::models::Secret>,
+        /// A service-account key file to sign in with, read when the connection opens; in place of `service_account_key`.
+        #[serde(default)]
+        credentials_path: Option<PathBuf>,
         /// A service account to act as, with tokens from IAM Credentials, whichever identity signs in.
         #[serde(default)]
         impersonate_service_account: Option<String>,
@@ -211,7 +231,8 @@ pub enum ConnectionConfig {
         /// 8123, or 8443 with `secure = true`, when omitted.
         #[serde(default)]
         port: Option<u16>,
-        #[serde(default = "defaults::clickhouse_user")]
+        /// `username` also names it, as ClickHouse's clients take either.
+        #[serde(default = "defaults::clickhouse_user", alias = "username")]
         user: String,
         #[serde(default)]
         password: Option<sqlload_auth::auth::models::Secret>,
@@ -226,7 +247,9 @@ pub enum ConnectionConfig {
         user: String,
         #[serde(default)]
         password: Option<sqlload_auth::auth::models::Secret>,
-        database: String,
+        /// The database to connect to; libpq's default, the user's name, when unset.
+        #[serde(default)]
+        dbname: Option<String>,
         /// Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default.
         #[serde(default)]
         sslmode: sqlload_auth::postgres_tls::models::SslMode,

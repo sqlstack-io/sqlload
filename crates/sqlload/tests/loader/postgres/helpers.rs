@@ -24,7 +24,7 @@ host = "127.0.0.1"
 port = {port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 [targets.mart]
 connection = "app_pg"
@@ -120,7 +120,7 @@ host = "127.0.0.1"
 port = {port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 [connections.local]
 kind = "duckdb"

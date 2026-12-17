@@ -128,6 +128,14 @@ pub(crate) fn target_problems(
                     "{place} loads into MotherDuck, which attaches every database in the account: name the database, in the target or its connection"
                 ));
             }
+            if let ConnectionConfig::Snowflake { database, .. } = connection
+                && target.database.is_none()
+                && database.is_none()
+            {
+                problems.push(format!(
+                    "{place} loads into Snowflake: name the database, in the target or its connection"
+                ));
+            }
             if target.json_type.is_some()
                 && !matches!(
                     connection,
