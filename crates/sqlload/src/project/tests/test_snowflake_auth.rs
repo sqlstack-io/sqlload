@@ -38,6 +38,8 @@ fn summary(auth: &AuthConfig) -> String {
             password.expose(),
             shown(passcode)
         ),
+        AuthConfig::ExternalBrowser { cache_id_token } => format!("browser {cache_id_token}"),
+        AuthConfig::Okta { url, password } => format!("okta {url} {}", password.expose()),
         AuthConfig::OauthAuthorizationCode { client_id, .. } => {
             format!("authorization code {client_id:?}")
         }
@@ -107,6 +109,26 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             description: "a private key wins over a password, as in the connector",
             keys: "password = \"pw\"\nprivate_key = \"TUlJ\"",
             expected: Ok("key pair None Some(\"TUlJ\") None"),
+        },
+        SnowflakeAuthTestCase {
+            description: "browser single sign-on caches its ID token by default, as SQLBuild does",
+            keys: "authenticator = \"externalbrowser\"",
+            expected: Ok("browser true"),
+        },
+        SnowflakeAuthTestCase {
+            description: "browser single sign-on with ID token caching turned off",
+            keys: "authenticator = \"EXTERNALBROWSER\"\nclient_store_temporary_credential = false",
+            expected: Ok("browser false"),
+        },
+        SnowflakeAuthTestCase {
+            description: "native Okta keeps the address as written, with the password",
+            keys: "authenticator = \"https://Acme.okta.com\"\npassword = \"pw\"",
+            expected: Ok("okta https://Acme.okta.com pw"),
+        },
+        SnowflakeAuthTestCase {
+            description: "native Okta without a password",
+            keys: "authenticator = \"https://acme.okta.com\"",
+            expected: Err("an Okta authenticator needs password"),
         },
         SnowflakeAuthTestCase {
             description: "the MFA authenticator without a password",

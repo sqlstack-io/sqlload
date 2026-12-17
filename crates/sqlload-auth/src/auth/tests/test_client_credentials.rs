@@ -140,7 +140,7 @@ fn given_an_oauth_token_obtained_elsewhere_when_signing_in_then_snowflake_gets_i
                 .await
                 .map_err(|error| error.to_string())?,
             authenticator
-                .login_fields()
+                .login_fields(&serde_json::Map::new())
                 .await
                 .map_err(|error| error.to_string())?,
         ))

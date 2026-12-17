@@ -54,9 +54,20 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
         if let ConnectionConfig::Snowflake { .. } = connection {
             match snowflake_auth(connection) {
                 Err(problem) => problems.push(format!("[connections.{name}] {problem}")),
-                Ok(AuthConfig::Password { .. }) if targeted => problems.push(format!(
-                    "[connections.{name}] signs in with a password, which reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which take no password session; sign the target's connection in with a key pair, a programmatic access token or OAuth"
-                )),
+                Ok(
+                    auth @ (AuthConfig::Password { .. }
+                    | AuthConfig::ExternalBrowser { .. }
+                    | AuthConfig::Okta { .. }),
+                ) if targeted => {
+                    let way = match auth {
+                        AuthConfig::Password { .. } => "a password",
+                        AuthConfig::ExternalBrowser { .. } => "browser single sign-on",
+                        _ => "Okta",
+                    };
+                    problems.push(format!(
+                        "[connections.{name}] signs in with {way}, which reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which take no such session; sign the target's connection in with a key pair, a programmatic access token or OAuth"
+                    ));
+                }
                 Ok(_) => {}
             }
         }

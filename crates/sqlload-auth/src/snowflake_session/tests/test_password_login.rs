@@ -226,7 +226,7 @@ fn given_a_password_sign_in_when_a_session_logs_in_then_it_answers_duo_mfa_as_th
             for _ in 0..test_case.runs {
                 let auth = Authenticator::from_config(&config)
                     .expect("authenticator")
-                    .with_mfa_cache_file(folder.path().join("tokens.json"));
+                    .with_token_cache_file(folder.path().join("tokens.json"));
                 let http = build_http_client(&ConnectionCounter::default()).expect("client");
                 let session = DriverSession::new(http, Arc::new(auth), &config);
                 outcome = session
@@ -326,7 +326,7 @@ fn given_a_cached_mfa_token_when_a_login_fails_then_the_token_is_forgotten() {
         };
         let auth = Authenticator::from_config(&config)
             .expect("authenticator")
-            .with_mfa_cache_file(file.clone());
+            .with_token_cache_file(file.clone());
         let http = build_http_client(&ConnectionCounter::default()).expect("client");
         let session = DriverSession::new(http, Arc::new(auth), &config);
         assert!(

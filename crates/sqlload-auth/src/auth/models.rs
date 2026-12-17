@@ -4,12 +4,14 @@ use std::sync::Mutex;
 use crate::auth::_helpers::client_credentials::client_credentials_token;
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::{fresh_access_token, now_secs};
-use crate::auth::_helpers::sign_in::{say, terminal_io};
+use crate::auth::_helpers::sign_in::{SignInIo, say, terminal_io};
+use crate::auth::_helpers::sso::sso_fields;
 use crate::auth::_helpers::token_cache::{read_entry, token_cache_file, write_entry};
 use crate::auth::constants::{
-    JWT_LIFETIME_SECS, JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION,
-    MFA_TOKEN_CACHE_KEY, MFA_TOKEN_LIFETIME_SECS, OAUTH, PASSWORD_HAS_NO_BEARER,
-    PROGRAMMATIC_ACCESS_TOKEN, ROLE_SCOPE_PREFIX, SNOWFLAKE_JWT, TOKEN_CACHE_FILE,
+    CACHED_LOGIN_TOKEN_LIFETIME_SECS, ID_TOKEN_CACHE_KEY, ID_TOKEN_FIELD, JWT_LIFETIME_SECS,
+    JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION, MFA_TOKEN_CACHE_KEY, MFA_TOKEN_FIELD,
+    OAUTH, PASSWORD_HAS_NO_BEARER, PROGRAMMATIC_ACCESS_TOKEN, ROLE_SCOPE_PREFIX, SNOWFLAKE_JWT,
+    TOKEN_CACHE_FILE,
 };
 use crate::auth::main::account_url::account_url;
 use crate::clock::main::now_ms::now_ms;
@@ -140,6 +142,30 @@ enum Method {
     },
     /// Signs in only over the driver protocol's login request, so it has no bearer token.
     Password(Box<PasswordLogin>),
+    /// Single sign-on, also only over the login request.
+    Sso(Box<SsoLogin>),
+}
+
+/// Single sign-on through the driver login: in the browser, or with a password at Okta.
+#[derive(Debug)]
+pub(crate) struct SsoLogin {
+    pub(crate) kind: SsoKind,
+    pub(crate) account_url: String,
+    pub(crate) user: String,
+    /// The cache file and key a browser sign-in's ID token is kept under, so later runs skip the browser.
+    pub(crate) id_token_cache: Option<(PathBuf, String)>,
+    pub(crate) http: reqwest::Client,
+    pub(crate) io: SignInIo,
+}
+
+#[derive(Debug)]
+pub(crate) enum SsoKind {
+    Browser,
+    /// The Okta address the connection names as its authenticator, and the user's Okta password.
+    Okta {
+        url: String,
+        password: Secret,
+    },
 }
 
 /// Produces bearer and login tokens from a programmatic access token, a key pair, a browser sign-in, an OAuth token, or OAuth client credentials.
@@ -232,6 +258,40 @@ impl Authenticator {
                     )),
                 },
             })),
+            AuthConfig::ExternalBrowser { cache_id_token } => Method::Sso(Box::new(SsoLogin {
+                kind: SsoKind::Browser,
+                account_url: account_url(destination),
+                user: destination.user.clone(),
+                id_token_cache: match cache_id_token {
+                    false => None,
+                    true => Some((
+                        token_cache_file(TOKEN_CACHE_FILE).ok_or_else(|| {
+                            ApiError::Auth(
+                                "no folder to cache the ID token in: set XDG_CACHE_HOME or HOME"
+                                    .to_owned(),
+                            )
+                        })?,
+                        format!(
+                            "{} {} {ID_TOKEN_CACHE_KEY}",
+                            account_url(destination),
+                            destination.user.to_ascii_uppercase()
+                        ),
+                    )),
+                },
+                http: build_http_client(&ConnectionCounter::default())?,
+                io: terminal_io(),
+            })),
+            AuthConfig::Okta { url, password } => Method::Sso(Box::new(SsoLogin {
+                kind: SsoKind::Okta {
+                    url: url.clone(),
+                    password: password.clone(),
+                },
+                account_url: account_url(destination),
+                user: destination.user.clone(),
+                id_token_cache: None,
+                http: build_http_client(&ConnectionCounter::default())?,
+                io: terminal_io(),
+            })),
             AuthConfig::OauthAuthorizationCode {
                 client_id,
                 client_secret,
@@ -265,7 +325,7 @@ impl Authenticator {
 
     /// False for a sign-in that works only over a driver session, so Snowflake's REST APIs can't be used.
     pub fn has_bearer(&self) -> bool {
-        !matches!(self.method, Method::Password(_))
+        !matches!(self.method, Method::Password(_) | Method::Sso(_))
     }
 
     /// True when a key pair is configured; Snowpipe `insertFiles` accepts only key-pair JWTs.
@@ -292,12 +352,17 @@ impl Authenticator {
                 token: client_credentials_token(client, cached).await?,
                 token_type: OAUTH,
             }),
-            Method::Password(_) => Err(ApiError::Auth(PASSWORD_HAS_NO_BEARER.to_owned())),
+            Method::Password(_) | Method::Sso(_) => {
+                Err(ApiError::Auth(PASSWORD_HAS_NO_BEARER.to_owned()))
+            }
         }
     }
 
     /// The sign-in fields of a driver-protocol login's `data`.
-    pub async fn login_fields(&self) -> Result<Map<String, Value>, ApiError> {
+    pub async fn login_fields(
+        &self,
+        base: &Map<String, Value>,
+    ) -> Result<Map<String, Value>, ApiError> {
         let token = |authenticator: &str, token: String| {
             Map::from_iter([
                 ("AUTHENTICATOR".to_owned(), json!(authenticator)),
@@ -318,24 +383,39 @@ impl Authenticator {
                 client_credentials_token(client, cached).await?,
             )),
             Method::Password(login) => Ok(password_fields(login, now_secs())),
+            Method::Sso(login) => sso_fields(login, base).await,
         }
     }
 
-    /// Keep what a successful login's `data` returned for later sign-ins: the MFA token, when the password sign-in caches it.
+    /// Where this sign-in caches the token a successful login returns, and the response field that holds it: a password's MFA token, a browser sign-in's ID token.
+    fn login_cache(&self) -> Option<(&PathBuf, &String, &'static str)> {
+        match &self.method {
+            Method::Password(login) => login
+                .mfa_cache
+                .as_ref()
+                .map(|(file, key)| (file, key, MFA_TOKEN_FIELD)),
+            Method::Sso(login) => login
+                .id_token_cache
+                .as_ref()
+                .map(|(file, key)| (file, key, ID_TOKEN_FIELD)),
+            _ => None,
+        }
+    }
+
+    /// Keep what a successful login's `data` returned for later sign-ins: the MFA or ID token, when the sign-in caches it.
     pub fn remember_login(&self, data: &Value) {
-        let Method::Password(login) = &self.method else {
-            return;
-        };
-        if let (Some((file, key)), Some(token)) = (&login.mfa_cache, data["mfaToken"].as_str()) {
+        if let Some((file, key, field)) = self.login_cache()
+            && let Some(token) = data[field].as_str()
+        {
             let tokens = OauthTokens {
                 access_token: Secret(token.to_owned()),
-                renew_after: now_secs() + MFA_TOKEN_LIFETIME_SECS,
+                renew_after: now_secs() + CACHED_LOGIN_TOKEN_LIFETIME_SECS,
                 refresh_token: None,
                 refresh_expires_at: None,
             };
             if let Err(error) = write_entry(file, key, &tokens) {
                 say(&format!(
-                    "warning: cannot cache the MFA token in {}: {error}",
+                    "warning: cannot cache the sign-in token in {}: {error}",
                     file.display()
                 ));
             }
@@ -344,10 +424,7 @@ impl Authenticator {
 
     /// Forget what `remember_login` kept, after a login that may have sent it failed: Snowflake refused it, or it no longer helps.
     pub fn forget_login(&self) {
-        let Method::Password(login) = &self.method else {
-            return;
-        };
-        if let Some((file, key)) = &login.mfa_cache
+        if let Some((file, key, _)) = self.login_cache()
             && read_entry(file, key).is_some()
         {
             let expired = OauthTokens {
@@ -358,20 +435,32 @@ impl Authenticator {
             };
             if let Err(error) = write_entry(file, key, &expired) {
                 say(&format!(
-                    "warning: cannot clear the MFA token in {}: {error}",
+                    "warning: cannot clear the sign-in token in {}: {error}",
                     file.display()
                 ));
             }
         }
     }
 
-    /// The same authenticator caching a password sign-in's MFA token in `file`.
+    /// The same authenticator caching a password's MFA token or a browser sign-in's ID token in `file`.
     #[cfg(test)]
-    pub(crate) fn with_mfa_cache_file(mut self, file: PathBuf) -> Self {
-        if let Method::Password(login) = &mut self.method
-            && let Some((cached, _)) = &mut login.mfa_cache
-        {
+    pub(crate) fn with_token_cache_file(mut self, file: PathBuf) -> Self {
+        let cache = match &mut self.method {
+            Method::Password(login) => login.mfa_cache.as_mut(),
+            Method::Sso(login) => login.id_token_cache.as_mut(),
+            _ => None,
+        };
+        if let Some((cached, _)) = cache {
             *cached = file;
+        }
+        self
+    }
+
+    /// The same authenticator signing in in the browser through `io`.
+    #[cfg(test)]
+    pub(crate) fn with_sign_in_io(mut self, io: SignInIo) -> Self {
+        if let Method::Sso(login) = &mut self.method {
+            login.io = io;
         }
         self
     }
@@ -386,6 +475,14 @@ impl Authenticator {
                 client.client_id, client.token_url
             ),
             Method::KeyPair { .. } => "a key pair".to_owned(),
+            Method::Sso(login) => match (&login.kind, &login.id_token_cache) {
+                (SsoKind::Okta { url, .. }, _) => format!("Okta at {url}"),
+                (SsoKind::Browser, Some((file, _))) => format!(
+                    "browser single sign-on, ID tokens cached in {}",
+                    file.display()
+                ),
+                (SsoKind::Browser, None) => "browser single sign-on".to_owned(),
+            },
             Method::Password(login) => match &login.mfa_cache {
                 None => "a password".to_owned(),
                 Some((file, _)) => format!("a password, MFA tokens cached in {}", file.display()),
@@ -475,6 +572,17 @@ pub enum AuthConfig {
         passcode_in_password: bool,
         #[serde(default)]
         cache_mfa_token: bool,
+    },
+    /// Browser single sign-on (SAML) through the account's identity provider; `cache_id_token` keeps the ID token Snowflake returns, so later runs skip the browser. Works only over the driver protocol.
+    #[serde(skip)]
+    ExternalBrowser {
+        cache_id_token: bool,
+    },
+    /// Native Okta: the user's Okta password, sent only to the Okta at `url`, for a SAML response Snowflake takes. Works only over the driver protocol.
+    #[serde(skip)]
+    Okta {
+        url: String,
+        password: Secret,
     },
     /// Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.
     OauthAuthorizationCode {
