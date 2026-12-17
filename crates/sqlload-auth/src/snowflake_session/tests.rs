@@ -6,5 +6,7 @@ mod password_login;
 mod sequence_ids;
 #[path = "tests/test_session_renewal.rs"]
 mod session_renewal;
+#[path = "tests/test_sso_login.rs"]
+mod sso_login;
 #[path = "tests/test_types.rs"]
 mod test_types;

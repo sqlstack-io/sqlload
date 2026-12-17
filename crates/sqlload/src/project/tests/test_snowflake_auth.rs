@@ -66,6 +66,26 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             expected_outcome: "KeyPair { private_key_file: None, private_key: Some(<redacted>), passphrase: None }",
         },
         SnowflakeAuthTestCase {
+            description: "browser single sign-on caches its ID token by default, as SQLBuild does",
+            keys: "authenticator = \"externalbrowser\"",
+            expected_outcome: "ExternalBrowser { cache_id_token: true }",
+        },
+        SnowflakeAuthTestCase {
+            description: "browser single sign-on with ID token caching turned off",
+            keys: "authenticator = \"EXTERNALBROWSER\"\nclient_store_temporary_credential = false",
+            expected_outcome: "ExternalBrowser { cache_id_token: false }",
+        },
+        SnowflakeAuthTestCase {
+            description: "native Okta keeps the address as written, with the password",
+            keys: "authenticator = \"https://Acme.okta.com\"\npassword = \"pw\"",
+            expected_outcome: "Okta { url: \"https://Acme.okta.com\", password: <redacted> }",
+        },
+        SnowflakeAuthTestCase {
+            description: "native Okta without a password",
+            keys: "authenticator = \"https://acme.okta.com\"",
+            expected_outcome: "an Okta authenticator needs password",
+        },
+        SnowflakeAuthTestCase {
             description: "the MFA authenticator without a password",
             keys: "authenticator = \"username_password_mfa\"",
             expected_outcome: "authenticator = \"username_password_mfa\" needs password",
