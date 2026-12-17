@@ -119,6 +119,8 @@ pub const NATIVE_TYPE_NAMES: &[(&str, PgType)] = &[
 
 /// Session settings: UTC so timestamp text and filter literals ignore the server zone; standard strings so `\\` is literal.
 pub const SESSION_OPTIONS: &str = "-c TimeZone=UTC -c standard_conforming_strings=on";
+/// Seconds to wait for a connection to open when `connect_timeout` is unset, as SQLBuild waits.
+pub const DEFAULT_CONNECT_TIMEOUT_SECS: i64 = 30;
 /// The shortest `connect_timeout` libpq honours, in seconds: it treats 1 as 2.
 pub const MIN_CONNECT_TIMEOUT_SECS: u64 = 2;
 /// Batches read ahead of the consumer, so Postgres keeps sending while one is written.

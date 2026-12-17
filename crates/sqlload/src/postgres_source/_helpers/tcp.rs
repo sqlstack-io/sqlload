@@ -14,7 +14,7 @@ pub(crate) async fn within_connect_timeout<T>(
     address: &PostgresAddress<'_>,
     opening: impl Future<Output = T>,
 ) -> Result<T, PostgresError> {
-    let Some(limit) = address.session.connect_timeout() else {
+    let Some(limit) = address.connect_timeout() else {
         return Ok(opening.await);
     };
     tokio::time::timeout(limit, opening)

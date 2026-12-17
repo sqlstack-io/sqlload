@@ -182,16 +182,19 @@ impl PostgresSession {
             .unwrap_or(crate::session_relay::constants::APPLICATION_NAME)
     }
 
-    /// How long to wait for the connection to open, as libpq reads `connect_timeout`: none for 0 or less or unset, and at least 2 seconds.
+    /// How long to wait for the connection to open, as libpq reads `connect_timeout`: none for 0 or less, at least 2 seconds, and 30 seconds when unset, as SQLBuild waits.
     pub fn connect_timeout(&self) -> Option<std::time::Duration> {
-        self.connect_timeout
-            .filter(|seconds| *seconds > 0)
-            .map(i64::unsigned_abs)
-            .map(|seconds| {
-                std::time::Duration::from_secs(
-                    seconds.max(crate::postgres_source::constants::MIN_CONNECT_TIMEOUT_SECS),
-                )
-            })
+        Some(
+            self.connect_timeout
+                .unwrap_or(crate::postgres_source::constants::DEFAULT_CONNECT_TIMEOUT_SECS),
+        )
+        .filter(|seconds| *seconds > 0)
+        .map(i64::unsigned_abs)
+        .map(|seconds| {
+            std::time::Duration::from_secs(
+                seconds.max(crate::postgres_source::constants::MIN_CONNECT_TIMEOUT_SECS),
+            )
+        })
     }
 
     /// The keepalive tuning a socket gets, as libpq reads it: idle and interval seconds and the count, each `None` when unset or 0, which leave the system's default.
@@ -245,6 +248,13 @@ pub struct PostgresAddress<'a> {
 }
 
 impl PostgresAddress<'_> {
+    /// How long to wait for the connection to open: the session's `connect_timeout`, except that through a bastion an unset one sets no limit, since opening the SSH session has limits of its own.
+    pub fn connect_timeout(&self) -> Option<std::time::Duration> {
+        self.session
+            .connect_timeout()
+            .filter(|_| self.ssh.is_none() || self.session.connect_timeout.is_some())
+    }
+
     /// The address as errors show it: `host:port/database`, and the bastion it goes through.
     pub fn shown(&self) -> String {
         let route = self

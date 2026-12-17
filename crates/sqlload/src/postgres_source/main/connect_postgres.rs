@@ -117,7 +117,7 @@ fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config
         .options(session.options_before(SESSION_OPTIONS))
         .ssl_mode(mode)
         .keepalives(session.keepalives != Some(0));
-    if let Some(limit) = session.connect_timeout() {
+    if let Some(limit) = address.connect_timeout() {
         config.connect_timeout(limit);
     }
     let (idle, interval, count) = session.keepalive_tuning();

@@ -34,7 +34,7 @@ loader_schema = "reporting"
 | `port` | Default: 5432. |
 | `password` | Use `${ENV:NAME}`. |
 | `sslmode`, `sslrootcert`, `sslcert`, `sslkey` | TLS, as libpq takes it. See [TLS](/docs/sources/postgres/#tls). |
-| `connect_timeout` | Seconds to wait for the connection to open. 0 or less waits for ever, and 1 counts as 2, as in libpq. Default: no limit. |
+| `connect_timeout` | Seconds to wait for the connection to open. 0 or less waits for ever, and 1 counts as 2, as in libpq. Default: 30, as in SQLBuild, except through an `ssh` bastion, where opening the SSH session has its own limits. |
 | `application_name` | The name the server shows for SQLLoad's sessions. Default: `sqlload`. |
 | `options` | Command-line options for the server, such as `-c statement_timeout=0`. SQLLoad's own settings come after them and win. |
 | `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count`, `tcp_user_timeout` | TCP keepalives, as libpq takes them: `keepalives = 0` turns them off, and 0 for the others leaves the system's default. `tcp_user_timeout` is in milliseconds and applies on Linux. |

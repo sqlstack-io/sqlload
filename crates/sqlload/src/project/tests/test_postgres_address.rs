@@ -36,10 +36,10 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
  {
     let test_cases = [
         PostgresSessionTestCase {
-            description: "no settings: SQLLoad's name and options, no timeout, the system's TCP defaults",
+            description: "no settings: SQLLoad's name and options, SQLBuild's 30-second timeout, which doesn't reach the socket, and the system's TCP defaults",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\n",
             expected_application_name: "sqlload",
-            expected_connect_timeout_secs: None,
+            expected_connect_timeout_secs: Some(30),
             expected_options: "-c TimeZone=UTC",
             expected_tunes_tcp: false,
             expected_keepalive_tuning: (None, None, None),
@@ -48,7 +48,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             description: "the connection's name, and its options before SQLLoad's, which win",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\napplication_name = \"nightly\"\noptions = \"-c statement_timeout=0\"\n",
             expected_application_name: "nightly",
-            expected_connect_timeout_secs: None,
+            expected_connect_timeout_secs: Some(30),
             expected_options: "-c statement_timeout=0 -c TimeZone=UTC",
             expected_tunes_tcp: false,
             expected_keepalive_tuning: (None, None, None),
@@ -58,6 +58,33 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nconnect_timeout = 1\n",
             expected_application_name: "sqlload",
             expected_connect_timeout_secs: Some(2),
+            expected_options: "-c TimeZone=UTC",
+            expected_tunes_tcp: true,
+            expected_keepalive_tuning: (None, None, None),
+        },
+        PostgresSessionTestCase {
+            description: "a timeout the connection sets wins over the default",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nconnect_timeout = 90\n",
+            expected_application_name: "sqlload",
+            expected_connect_timeout_secs: Some(90),
+            expected_options: "-c TimeZone=UTC",
+            expected_tunes_tcp: true,
+            expected_keepalive_tuning: (None, None, None),
+        },
+        PostgresSessionTestCase {
+            description: "through a bastion, an unset timeout sets no limit, as opening the SSH session has its own",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\n[connections.app.ssh]\nhost = \"bastion\"\nuser = \"jump\"\n",
+            expected_application_name: "sqlload",
+            expected_connect_timeout_secs: None,
+            expected_options: "-c TimeZone=UTC",
+            expected_tunes_tcp: false,
+            expected_keepalive_tuning: (None, None, None),
+        },
+        PostgresSessionTestCase {
+            description: "through a bastion, a timeout the connection sets still applies",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nconnect_timeout = 90\n[connections.app.ssh]\nhost = \"bastion\"\nuser = \"jump\"\n",
+            expected_application_name: "sqlload",
+            expected_connect_timeout_secs: Some(90),
             expected_options: "-c TimeZone=UTC",
             expected_tunes_tcp: true,
             expected_keepalive_tuning: (None, None, None),
@@ -75,7 +102,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             description: "keepalive settings tune the TCP connection",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nkeepalives_idle = 30\nkeepalives_count = 3\n",
             expected_application_name: "sqlload",
-            expected_connect_timeout_secs: None,
+            expected_connect_timeout_secs: Some(30),
             expected_options: "-c TimeZone=UTC",
             expected_tunes_tcp: true,
             expected_keepalive_tuning: (Some(30), None, Some(3)),
@@ -93,7 +120,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             description: "a keepalive setting of 0 leaves the system's default, as in libpq, rather than reaching the socket",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nkeepalives_idle = 0\nkeepalives_interval = 10\nkeepalives_count = 0\n",
             expected_application_name: "sqlload",
-            expected_connect_timeout_secs: None,
+            expected_connect_timeout_secs: Some(30),
             expected_options: "-c TimeZone=UTC",
             expected_tunes_tcp: true,
             expected_keepalive_tuning: (None, Some(10), None),
@@ -118,7 +145,7 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             test_case.description
         );
         assert_eq!(
-            session.connect_timeout().map(|limit| limit.as_secs()),
+            address.connect_timeout().map(|limit| limit.as_secs()),
             test_case.expected_connect_timeout_secs,
             "{}",
             test_case.description
