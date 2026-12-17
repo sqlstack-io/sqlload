@@ -1488,7 +1488,7 @@ pub(crate) fn databricks_cdc_project(port: u16, live: &LiveDatabricks, volume: &
     cdc_project_into(
         port,
         &format!(
-            "[connections.dbx]\nkind = \"databricks\"\nhost = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nwarehouse_id = \"{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{volume}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\""
+            "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nhttp_path = \"/sql/1.0/warehouses/{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{volume}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\""
         ),
     )
 }

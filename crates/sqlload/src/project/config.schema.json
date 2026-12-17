@@ -337,12 +337,16 @@
             "client_secret": {
               "$ref": "#/$defs/Secret"
             },
-            "host": {
-              "description": "The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.",
+            "http_path": {
+              "description": "The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.",
               "type": "string"
             },
             "kind": {
               "const": "databricks",
+              "type": "string"
+            },
+            "server_hostname": {
+              "description": "The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.",
               "type": "string"
             },
             "volume": {
@@ -352,18 +356,14 @@
                 "string",
                 "null"
               ]
-            },
-            "warehouse_id": {
-              "description": "The SQL warehouse statements run on.",
-              "type": "string"
             }
           },
           "required": [
             "kind",
-            "host",
+            "server_hostname",
             "client_id",
             "client_secret",
-            "warehouse_id",
+            "http_path",
             "catalog"
           ],
           "type": "object"

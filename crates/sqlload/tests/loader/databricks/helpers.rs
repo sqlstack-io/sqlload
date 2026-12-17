@@ -127,7 +127,7 @@ pub(crate) async fn run_databricks(
             .map_err(|error| error.to_string())?;
     }
     let text = format!(
-        "[connections.dbx]\nkind = \"databricks\"\nhost = \"{}\"\nclient_id = \"id\"\nclient_secret = \"secret\"\nwarehouse_id = \"wh\"\ncatalog = \"{FAKE_CATALOG}\"\nvolume = \"{FAKE_VOLUME}\"\n\n[connections.lake]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
+        "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"{}\"\nclient_id = \"id\"\nclient_secret = \"secret\"\nhttp_path = \"/sql/1.0/warehouses/wh\"\ncatalog = \"{FAKE_CATALOG}\"\nvolume = \"{FAKE_VOLUME}\"\n\n[connections.lake]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
         fake.base_url, test_case.settings
     );
     let project = described_project(&text).await?;
@@ -232,7 +232,7 @@ pub(crate) async fn run_live_databricks(
         schema,
     } = live;
     let text = format!(
-        "[connections.dbx]\nkind = \"databricks\"\nhost = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nwarehouse_id = \"{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{catalog}.{schema}.sqlload_stage\"\n\n[connections.lake]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\"\n\n[sources.{}]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"{}/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
+        "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"{host}\"\nclient_id = \"{client_id}\"\nclient_secret = \"{client_secret}\"\nhttp_path = \"/sql/1.0/warehouses/{warehouse_id}\"\ncatalog = \"{catalog}\"\nvolume = \"{catalog}.{schema}.sqlload_stage\"\n\n[connections.lake]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[targets.dev]\nconnection = \"dbx\"\nloader_schema = \"{schema}\"\n\n[sources.{}]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"{}/\"\npartition_columns = {{ day = \"date\" }}\n{}\n",
         load.source, load.source, load.settings
     );
     let project = described_project(&text).await?;
@@ -317,7 +317,7 @@ pub(crate) fn databricks_source_project(
     database: &std::path::Path,
 ) -> String {
     format!(
-        "[connections.dbx]\nkind = \"databricks\"\nhost = \"{}\"\nclient_id = \"id\"\nclient_secret = \"secret\"\nwarehouse_id = \"wh\"\ncatalog = \"{}\"\n\n[connections.local]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[targets.dev]\nconnection = \"local\"\nloader_schema = \"raw\"\n\n[sources.marts]\nkind = \"databricks\"\nconnection = \"dbx\"\ninclude = [\"marts.*\"]\n\n[sources.marts.tables.\"marts.orders\"]\ndescription = \"Orders.\"\ncursor_column = \"id\"\nwrite_strategy = \"append\"\n",
+        "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"{}\"\nclient_id = \"id\"\nclient_secret = \"secret\"\nhttp_path = \"/sql/1.0/warehouses/wh\"\ncatalog = \"{}\"\n\n[connections.local]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[targets.dev]\nconnection = \"local\"\nloader_schema = \"raw\"\n\n[sources.marts]\nkind = \"databricks\"\nconnection = \"dbx\"\ninclude = [\"marts.*\"]\n\n[sources.marts.tables.\"marts.orders\"]\ndescription = \"Orders.\"\ncursor_column = \"id\"\nwrite_strategy = \"append\"\n",
         fake.base_url,
         sqlload_testkit::fake_databricks::constants::FAKE_CATALOG,
         database.display(),

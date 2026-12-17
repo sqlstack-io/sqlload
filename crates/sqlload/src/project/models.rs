@@ -173,12 +173,12 @@ pub enum ConnectionConfig {
     },
     /// A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.
     Databricks {
-        /// The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.
-        host: String,
+        /// The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.
+        server_hostname: String,
         client_id: String,
         client_secret: sqlload_auth::auth::models::Secret,
-        /// The SQL warehouse statements run on.
-        warehouse_id: String,
+        /// The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.
+        http_path: String,
         /// The Unity Catalog catalog tables load into.
         catalog: String,
         /// The managed volume load files are staged in, `catalog.schema.volume`; it must exist, and is needed only when a target loads into the connection.

@@ -462,7 +462,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         },
         ParseProjectErrorTestCase {
             description: "a databricks connection a target loads into needs a volume to stage files in",
-            text: "[connections.dbx]\nkind = \"databricks\"\nhost = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nwarehouse_id = \"w\"\ncatalog = \"main\"\n[targets.cloud]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nhttp_path = \"/sql/1.0/warehouses/w\"\ncatalog = \"main\"\n[targets.cloud]\nconnection = \"dbx\"\nloader_schema = \"raw\"\n",
             expected_message: "[connections.dbx] needs volume = \"CATALOG.SCHEMA.VOLUME\"",
         },
         ParseProjectErrorTestCase {
@@ -559,6 +559,16 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             description: "a Postgres connection's database key was renamed dbname, and the old key says so",
             text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
             expected_message: "[connections.app]: database was renamed dbname; write dbname = ...",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Databricks connection's warehouse_id was renamed http_path, and the old key says so",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nwarehouse_id = \"w\"\ncatalog = \"c\"\n",
+            expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Databricks connection on a cluster is refused: statements run on a SQL warehouse",
+            text: "[connections.dbx]\nkind = \"databricks\"\nserver_hostname = \"h\"\nclient_id = \"i\"\nclient_secret = \"s\"\nhttp_path = \"/sql/protocolv1/o/1/c\"\ncatalog = \"c\"\n",
+            expected_message: "[connections.dbx] http_path \"/sql/protocolv1/o/1/c\" is not a SQL warehouse's",
         },
         ParseProjectErrorTestCase {
             description: "a rate limit on a connection that sends no HTTP request is refused",
