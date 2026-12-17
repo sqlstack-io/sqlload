@@ -9,6 +9,7 @@ pub mod motherduck_stage;
 pub mod parse_project;
 pub mod parse_python_project;
 pub mod postgres_address;
+pub mod postgres_password;
 pub mod reader_flatten;
 pub mod snowflake_auth;
 pub mod snowflake_session;

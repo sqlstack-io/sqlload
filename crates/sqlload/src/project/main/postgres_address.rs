@@ -28,6 +28,8 @@ pub fn postgres_address<'a>(
         keepalives_interval,
         keepalives_count,
         tcp_user_timeout,
+        passfile,
+        ..
     }) = project.connections.get(name)
     else {
         return Err(format!("connection {name:?} is not a Postgres connection"));
@@ -42,6 +44,7 @@ pub fn postgres_address<'a>(
         port: *port,
         user,
         password: password.as_ref().map(|secret| secret.expose()),
+        passfile: passfile.as_deref(),
         database: dbname.as_deref().unwrap_or(user),
         tls: PostgresTls {
             mode: *sslmode,

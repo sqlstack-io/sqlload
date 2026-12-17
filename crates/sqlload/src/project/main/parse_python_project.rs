@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::adapters::session::models::SessionConnection;
 use crate::config::main::interpolate_toml::interpolate_toml;
+use crate::project::_helpers::libpq_files::with_libpq_files;
 use crate::project::_helpers::python_checks::{checked_python_sources, with_python_sources};
 use crate::project::_helpers::references::reference_problems;
 use crate::project::_helpers::serde_values::typed_constants;
@@ -29,8 +30,7 @@ pub fn parse_python_project(
     let declared =
         checked_python_sources(&value, python, &modules).map_err(ProjectError::Invalid)?;
     let variables = connection_variables(&value);
-    let value =
-        typed_constants(interpolate_toml(value, lookup).map_err(ProjectError::Interpolation)?);
+    let value = resolved(value, lookup)?;
     let settings = connection_settings(&value);
     let mut project: ProjectConfig = with_python_sources(value, &declared)
         .try_into()
@@ -52,6 +52,16 @@ pub fn parse_python_project(
         true => Ok(with_tombstone_tables(project)),
         false => Err(ProjectError::Invalid(problems)),
     }
+}
+
+/// `value` with its `${ENV:NAME}` references resolved through `lookup`, its constant dates typed, and its Postgres connections completed from libpq's service and password files.
+fn resolved(
+    value: toml::Value,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Value, ProjectError> {
+    let value =
+        typed_constants(interpolate_toml(value, lookup).map_err(ProjectError::Interpolation)?);
+    with_libpq_files(value, lookup).map_err(ProjectError::Invalid)
 }
 
 /// The `${ENV:NAME}` variables each connection's settings read, by connection name, found by the parser that resolves them.

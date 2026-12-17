@@ -912,6 +912,16 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "postgres",
+        key: "service",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
+        key: "passfile",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
         key: "temporary_test_functions",
         owner: SqlBuild,
     },
@@ -953,11 +963,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "postgres",
         key: "hostaddr",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "passfile",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
@@ -1083,11 +1088,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "postgres",
         key: "scram_server_key",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "postgres",
-        key: "service",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
