@@ -1,9 +1,11 @@
 use serde_json::{Value, json};
 
 use crate::sql_api::_helpers::results::{parse_columns, parse_rows};
+use crate::sql_api::constants::SQL_API_REQUEST_TIMEOUT;
 use crate::sql_api::models::{SqlClient, SqlRows};
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::check_response::check_response;
+use sqlload_auth::snowflake_session::main::session_parameters::session_parameters;
 
 /// The request body for one statement.
 pub(crate) fn statement_body(client: &SqlClient, statement: &str) -> Value {
@@ -19,8 +21,16 @@ pub(crate) fn statement_body(client: &SqlClient, statement: &str) -> Value {
     if let Some(role) = &client.destination.role {
         body["role"] = json!(role);
     }
-    if client.utc_sessions {
-        body["parameters"] = json!({ "TIMEZONE": "UTC" });
+    let own = match client.utc_sessions {
+        true => json!({ "TIMEZONE": "UTC" }),
+        false => Value::Null,
+    };
+    let parameters = session_parameters(&client.destination.session, own);
+    if parameters
+        .as_object()
+        .is_some_and(|parameters| !parameters.is_empty())
+    {
+        body["parameters"] = parameters;
     }
     body
 }
@@ -42,6 +52,13 @@ pub(crate) async fn request(
     Ok(client
         .http
         .request(method, format!("{}{path}", client.base_url))
+        .timeout(
+            client
+                .destination
+                .session
+                .network_timeout
+                .unwrap_or(SQL_API_REQUEST_TIMEOUT),
+        )
         .bearer_auth(bearer.token)
         .header("X-Snowflake-Authorization-Token-Type", bearer.token_type)
         .header("Accept", "application/json"))
