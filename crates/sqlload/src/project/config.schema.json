@@ -386,6 +386,8 @@
               "description": "The programmatic access token, with `authenticator = \"programmatic_access_token\"`; the OAuth token with `oauth`, or the OIDC token with `workload_identity`."
             },
             "user": {
+              "default": "",
+              "description": "The user to sign in as; a token or OAuth sign-in may leave it out, as in the Snowflake connector.",
               "type": "string"
             },
             "warehouse": {
@@ -422,8 +424,7 @@
           },
           "required": [
             "kind",
-            "account",
-            "user"
+            "account"
           ],
           "type": "object"
         },

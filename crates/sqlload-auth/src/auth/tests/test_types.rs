@@ -15,6 +15,10 @@ pub(crate) struct TokenLifecycleTestCase {
     pub(crate) browser: bool,
     /// The user the browser signs in as.
     pub(crate) username: &'static str,
+    /// The connection's `user`; empty when it names none.
+    pub(crate) user: &'static str,
+    /// Who an earlier sign-in this run signed in as, for a connection naming no user.
+    pub(crate) signed_in_before: Option<&'static str>,
     /// The error Snowflake redirects with instead of a code.
     pub(crate) refusal: Option<&'static str>,
     /// The token, or text the error contains.
@@ -234,4 +238,16 @@ pub(crate) struct StsHostTestCase {
     pub(crate) host: &'static str,
     /// The base URL and authority signed, joined with a space, or how the refusal starts after `refused: `.
     pub(crate) expected_outcome: &'static str,
+}
+
+pub(crate) struct SharedOauthTestCase {
+    pub(crate) description: &'static str,
+    /// The connections of the first and the second authenticator.
+    pub(crate) connections: (
+        crate::auth::models::SnowflakeConfig,
+        crate::auth::models::SnowflakeConfig,
+    ),
+    /// What happens between the two: nothing, or a new command starting.
+    pub(crate) between: fn(),
+    pub(crate) expected_shared: bool,
 }

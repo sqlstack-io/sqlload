@@ -36,14 +36,20 @@ pub(crate) fn cache_key(client: &OauthClient) -> String {
     )
 }
 
-/// The cached sign-in for `client`; none when the file is missing or unreadable.
+/// The cached sign-in for `client`; none when the file is missing or unreadable, or the connection names no user, whose sign-ins are never cached.
 pub(crate) fn read_cached(client: &OauthClient) -> Option<OauthTokens> {
-    read_entry(&client.cache_file, &cache_key(client))
+    match client.user.is_empty() {
+        true => None,
+        false => read_entry(&client.cache_file, &cache_key(client)),
+    }
 }
 
-/// Cache `tokens` for `client`, keeping other sign-ins in the file.
+/// Cache `tokens` for `client`, keeping other sign-ins in the file; nothing for a connection naming no user, so two people never share one sign-in.
 pub(crate) fn write_cached(client: &OauthClient, tokens: &OauthTokens) -> Result<(), String> {
-    write_entry(&client.cache_file, &cache_key(client), tokens)
+    match client.user.is_empty() {
+        true => Ok(()),
+        false => write_entry(&client.cache_file, &cache_key(client), tokens),
+    }
 }
 
 /// The sign-in cached in `path` under `key`; none when the file is missing or unreadable.

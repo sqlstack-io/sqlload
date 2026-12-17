@@ -15,7 +15,7 @@ use crate::auth::_helpers::google_oauth::{cache_key, google_access_token};
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::{challenge, fresh_access_token, now_secs};
 use crate::auth::_helpers::sign_in::SignInIo;
-use crate::auth::_helpers::token_cache::{read_cached, read_entry, write_cached, write_entry};
+use crate::auth::_helpers::token_cache::{read_entry, write_cached, write_entry};
 use crate::auth::models::{
     AuthConfig, Authenticator, GoogleUser, OauthClient, OauthState, OauthTokens, Secret,
     SnowflakeConfig, WorkloadSources,
@@ -55,6 +55,7 @@ pub(crate) fn test_client(base: &str, file: &Path, user: &str) -> Result<OauthCl
         cache_file: file.to_owned(),
         http: build_http_client(&ConnectionCounter::default())
             .map_err(|error| error.to_string())?,
+        signed_in_as: Default::default(),
     })
 }
 
@@ -86,7 +87,11 @@ pub(crate) async fn lifecycle(
         ..FakeOauth::default()
     }));
     let base = start_fake_oauth(fake.clone()).await?;
-    let client = test_client(&base, &folder.path().join("tokens.json"), "loader")?;
+    let client = test_client(&base, &folder.path().join("tokens.json"), test_case.user)?;
+    *client
+        .signed_in_as
+        .lock()
+        .map_err(|error| error.to_string())? = test_case.signed_in_before.map(str::to_owned);
     let now = now_secs();
     test_case
         .cached
@@ -110,9 +115,12 @@ pub(crate) async fn lifecycle(
         .lock()
         .map(|fake| fake.grants.clone())
         .map_err(|error| error.to_string())?;
-    let cached_refresh = read_cached(&client)
-        .and_then(|cached| cached.refresh_token)
-        .map(|token| token.expose().to_owned());
+    let cached_refresh = read_entry(
+        &client.cache_file,
+        &crate::auth::_helpers::token_cache::cache_key(&client),
+    )
+    .and_then(|cached| cached.refresh_token)
+    .map(|token| token.expose().to_owned());
     let repeated = fresh_access_token(&client, &state, &io)
         .await
         .unwrap_or_else(|error| error.to_string());

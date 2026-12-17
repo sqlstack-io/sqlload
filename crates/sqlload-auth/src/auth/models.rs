@@ -5,6 +5,7 @@ use crate::auth::_helpers::client_credentials::{checked_token_url, client_creden
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::{fresh_access_token, now_secs};
 use crate::auth::_helpers::password::password_fields;
+use crate::auth::_helpers::shared_oauth::shared_oauth;
 use crate::auth::_helpers::sign_in::terminal_io;
 use crate::auth::_helpers::token_cache::{read_entry, token_cache_file, write_entry};
 use crate::auth::_helpers::workload_identity::{
@@ -70,10 +71,13 @@ pub struct OauthClient {
     pub client_secret: Option<Secret>,
     /// The redirect URI a custom integration registered, on `http://127.0.0.1`; `None` takes a free port.
     pub redirect_uri: Option<String>,
+    /// The connection's user; empty when it names none, and then nothing is cached, so no two people share a sign-in.
     pub user: String,
     pub role: Option<String>,
     pub cache_file: PathBuf,
     pub http: reqwest::Client,
+    /// With no `user`: the login name Snowflake returned at this run's first sign-in, which every later one must match.
+    pub signed_in_as: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// An OAuth client that gets access tokens with its own credentials, from an identity provider's token endpoint.
@@ -194,7 +198,7 @@ enum Method {
     },
     Oauth {
         client: Box<OauthClient>,
-        tokens: tokio::sync::Mutex<OauthState>,
+        tokens: std::sync::Arc<tokio::sync::Mutex<OauthState>>,
     },
     ClientCredentials {
         client: Box<ClientCredentials>,
@@ -255,9 +259,9 @@ impl Authenticator {
                 scope,
             } => Method::ClientCredentials {
                 client: Box::new(ClientCredentials {
-                    token_url: checked_token_url(token_request_url.clone().unwrap_or_else(
-                        || format!("{}/oauth/token-request", account_url(destination)),
-                    ))?,
+                    token_url: checked_token_url(token_request_url.clone().unwrap_or_else(|| {
+                        format!("{}/oauth/token-request", account_url(destination))
+                    }))?,
                     client_id: client_id.clone(),
                     client_secret: client_secret.clone(),
                     scope: scope.clone().filter(|scope| !scope.is_empty()).or_else(|| {
@@ -300,12 +304,15 @@ impl Authenticator {
                 client_id,
                 client_secret,
                 redirect_uri,
-            } => Method::Oauth {
+            } => {
+                let client_id = client_id
+                    .clone()
+                    .unwrap_or_else(|| LOCAL_APPLICATION.to_owned());
+                let (tokens, signed_in_as) = shared_oauth(destination);
+                Method::Oauth {
                 client: Box::new(OauthClient {
                     account_url: account_url(destination),
-                    client_id: client_id
-                        .clone()
-                        .unwrap_or_else(|| LOCAL_APPLICATION.to_owned()),
+                    client_id,
                     client_secret: client_secret.clone(),
                     redirect_uri: redirect_uri.clone(),
                     user: destination.user.clone(),
@@ -317,9 +324,11 @@ impl Authenticator {
                         )
                     })?,
                     http: build_http_client(&ConnectionCounter::default())?,
+                    signed_in_as,
                 }),
-                tokens: tokio::sync::Mutex::new(OauthState::default()),
-            },
+                tokens,
+            }
+            }
             AuthConfig::WorkloadIdentity {
                 provider,
                 token,
@@ -339,7 +348,9 @@ impl Authenticator {
                 Method::WorkloadIdentity(Box::new(WorkloadIdentity {
                     provider: *provider,
                     token,
-                    entra_resource: entra_resource.clone().filter(|resource| !resource.is_empty()),
+                    entra_resource: entra_resource
+                        .clone()
+                        .filter(|resource| !resource.is_empty()),
                     sts,
                     sources: cloud_sources(),
                     http: build_http_client(&ConnectionCounter::default())?,
