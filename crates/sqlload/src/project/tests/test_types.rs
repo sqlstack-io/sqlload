@@ -101,3 +101,11 @@ pub(crate) struct SnowflakeAuthTestCase {
     /// The sign-in it reads as, in its debug form with secrets redacted, or text the refusal contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+/// A connection kind whose keys the shared registry lists.
+pub(crate) struct ConnectionKeyDriftTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) kind: &'static str,
+    /// Keys the registry tags as keys SQLLoad uses that the connection type's schema doesn't name, such as a serde alias.
+    pub(crate) expected_unlisted: &'static [&'static str],
+}
