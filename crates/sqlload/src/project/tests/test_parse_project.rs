@@ -237,6 +237,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             snowflake("{ type = \"insert\" }").replace("load_method = { type = \"insert\" }\n", ""),
             "load_method is required: how should data get into Snowflake? Fix: add one of these to [connections.wh]:\nload_method = { type = \"external_stage\"",
         ),
+        (
+            "a Snowflake target needs a database, from the target or its connection",
+            snowflake("{ type = \"internal_user_stage\" }").replace("database = \"D\"\n", ""),
+            "[targets.dev] loads into Snowflake: name the database, in the target or its connection",
+        ),
     ];
     for (description, text, expected_message) in stage_cases {
         let error = parse_project(&text, &|_| None)
@@ -244,6 +249,16 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             .unwrap_or_else(|error| error.to_string());
         assert!(error.contains(expected_message), "{description}: {error}");
     }
+    let target_database = snowflake("{ type = \"internal_user_stage\" }")
+        .replace("database = \"D\"\n", "")
+        .replace(
+            "loader_schema = \"RAW\"\n",
+            "loader_schema = \"RAW\"\ndatabase = \"D\"\n",
+        );
+    assert!(
+        parse_project(&target_database, &|_| None).is_ok(),
+        "a Snowflake connection without a database parses when its target names one"
+    );
     let test_cases = [
         ParseProjectErrorTestCase {
             description: "shaping is gone: nothing chooses SQLLoad's route over the warehouse's own read",

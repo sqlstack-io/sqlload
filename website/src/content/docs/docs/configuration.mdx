@@ -96,7 +96,7 @@ The `ssh` table:
 | [`auth`](/docs/targets/snowflake/#signing-in) | required | `{ method = "key_pair", private_key_file = "..." }`, `{ method = "pat", token = "${ENV:...}" }` or `{ method = "oauth_authorization_code" }` (browser). |
 | `role` | none | |
 | `warehouse` | none | |
-| `database` | required | |
+| `database` | required, here or in the target | A target's `database` overrides it. A Snowflake source reads through this one. |
 | [`load_method`](/docs/targets/snowflake/) | required for targets | How data gets into Snowflake. |
 
 ### `databricks`

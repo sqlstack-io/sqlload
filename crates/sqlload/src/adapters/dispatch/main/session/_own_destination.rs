@@ -114,18 +114,27 @@ fn snowflake(
             "target {name:?}: its connection has no load_method"
         ))
     })?;
+    let database: String = target
+        .database
+        .clone()
+        .or_else(|| database.clone())
+        .ok_or_else(|| {
+            LoaderError::Invalid(format!(
+                "target {name:?} loads into Snowflake: name the database, in the target or its connection"
+            ))
+        })?;
     Ok(connect_snowflake(SnowflakeAccount {
         account: account.clone(),
         user: user.clone(),
         auth: auth.clone(),
         role: role.clone(),
         warehouse: warehouse.clone(),
-        database: target.database.clone().unwrap_or_else(|| database.clone()),
+        database: database.clone(),
         base_url: base_url.clone(),
         stage: forced_stage(
             load_method,
             TableName {
-                database: Some(target.database.clone().unwrap_or_else(|| database.clone())),
+                database: Some(database),
                 schema: target.loader_schema.clone().unwrap_or_default(),
                 table: String::new(),
             },

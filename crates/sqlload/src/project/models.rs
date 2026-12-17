@@ -161,7 +161,9 @@ pub enum ConnectionConfig {
         role: Option<String>,
         #[serde(default)]
         warehouse: Option<String>,
-        database: String,
+        /// The database tables load into and sources read from; a target's `database` overrides it, and one of the two must name it.
+        #[serde(default)]
+        database: Option<String>,
         /// Overrides the account URL, for tests.
         #[serde(default)]
         base_url: Option<String>,

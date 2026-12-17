@@ -7,7 +7,7 @@ use crate::project::models::ConnectionConfig;
 pub fn connection_warehouse(connection: &ConnectionConfig) -> Option<(Warehouse, Option<String>)> {
     match connection {
         ConnectionConfig::Snowflake { database, .. } => {
-            Some((Warehouse::Snowflake, Some(database.clone())))
+            Some((Warehouse::Snowflake, database.clone()))
         }
         ConnectionConfig::Databricks { catalog, .. } => {
             Some((Warehouse::Databricks, Some(catalog.clone())))

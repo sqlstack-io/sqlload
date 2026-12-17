@@ -925,7 +925,12 @@ fn snowflake_session(
         auth: auth.clone(),
         role: role.clone(),
         warehouse: source.warehouse.clone().or_else(|| warehouse.clone()),
-        database: database.clone(),
+        database: database.clone().ok_or_else(|| {
+            LoaderError::Invalid(format!(
+                "connection {:?} names no database, which a Snowflake source reads through; set database on it",
+                source.connection
+            ))
+        })?,
         schema: SESSION_SCHEMA.to_owned(),
         base_url: base_url.clone(),
     })
