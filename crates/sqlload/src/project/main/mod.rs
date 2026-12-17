@@ -1,6 +1,8 @@
+pub mod bigquery_key;
 pub mod config_at;
 pub mod config_lines;
 pub mod config_schema;
+pub mod databricks_warehouse_id;
 pub mod is_project;
 pub mod motherduck_path;
 pub mod motherduck_stage;
@@ -8,5 +10,7 @@ pub mod parse_project;
 pub mod parse_python_project;
 pub mod postgres_address;
 pub mod reader_flatten;
+pub mod snowflake_auth;
+pub mod snowflake_session;
 pub mod snowflake_stage_location;
 pub mod table_flatten;

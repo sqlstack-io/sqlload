@@ -8,7 +8,7 @@ kind = "postgres"
 host = "$${not a variable}"
 user = "${ENV:PG_USER}"
 password = "${ENV:PG_PASSWORD}${ENV:PG_USER}"
-database = "app"
+dbname = "app"
 
 [sources.app]
 kind = "postgres"

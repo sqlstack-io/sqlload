@@ -10,10 +10,10 @@ pub(crate) fn live_settings() -> Result<Option<Live>, String> {
     let Ok(account) = std::env::var("SQLLOAD_PARITY_ACCOUNT") else {
         return Ok(None);
     };
-    let auth = match std::env::var("SQLLOAD_PARITY_PRIVATE_KEY_FILE") {
-        Ok(file) => format!("{{ method = \"key_pair\", private_key_file = \"{file}\" }}"),
+    let sign_in = match std::env::var("SQLLOAD_PARITY_PRIVATE_KEY_FILE") {
+        Ok(file) => format!("private_key_file = \"{file}\"\n"),
         Err(_) => format!(
-            "{{ method = \"pat\", token = \"{}\" }}",
+            "authenticator = \"programmatic_access_token\"\ntoken = \"{}\"\n",
             required("SQLLOAD_PARITY_TOKEN")?
         ),
     };
@@ -30,7 +30,7 @@ pub(crate) fn live_settings() -> Result<Option<Live>, String> {
     Ok(Some(Live {
         account,
         user: required("SQLLOAD_PARITY_USER")?,
-        auth,
+        sign_in,
         role: required("SQLLOAD_PARITY_ROLE")?,
         warehouse: required("SQLLOAD_PARITY_WAREHOUSE")?,
         database: required("SQLLOAD_PARITY_DATABASE")?,

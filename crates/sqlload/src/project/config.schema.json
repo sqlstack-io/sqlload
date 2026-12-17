@@ -145,85 +145,6 @@
         }
       ]
     },
-    "AuthConfig": {
-      "description": "How sqlload authenticates to the warehouse.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "method": {
-              "const": "pat",
-              "type": "string"
-            },
-            "token": {
-              "$ref": "#/$defs/Secret"
-            }
-          },
-          "required": [
-            "method",
-            "token"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "method": {
-              "const": "key_pair",
-              "type": "string"
-            },
-            "private_key_file": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "method",
-            "private_key_file"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.",
-          "properties": {
-            "client_id": {
-              "default": null,
-              "description": "A custom OAuth security integration's client; default Snowflake's built-in `LOCAL_APPLICATION`.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "client_secret": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/Secret"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "method": {
-              "const": "oauth_authorization_code",
-              "type": "string"
-            },
-            "redirect_uri": {
-              "default": null,
-              "description": "The redirect URI registered on a custom integration, on 127.0.0.1; default a free local port.",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "method"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "ClientAuth": {
       "description": "How the client's id and secret reach the token endpoint.",
       "oneOf": [
@@ -263,8 +184,13 @@
             "account": {
               "type": "string"
             },
-            "auth": {
-              "$ref": "#/$defs/AuthConfig"
+            "authenticator": {
+              "default": null,
+              "description": "How to sign in, as the Snowflake connector names it: `snowflake_jwt` (a key pair, which `private_key_file` alone implies), `programmatic_access_token` or `oauth_authorization_code`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "base_url": {
               "default": null,
@@ -275,7 +201,12 @@
               ]
             },
             "database": {
-              "type": "string"
+              "default": null,
+              "description": "The database tables load into and sources read from; a target's `database` overrides it, and one of the two must name it.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "kind": {
               "const": "snowflake",
@@ -292,12 +223,57 @@
               ],
               "description": "How loads get into Snowflake; required (`None` only so that its absence is reported with a fix)."
             },
+            "oauth_client_id": {
+              "default": null,
+              "description": "A custom OAuth security integration's client, with `authenticator = \"oauth_authorization_code\"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "oauth_client_secret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "oauth_redirect_uri": {
+              "default": null,
+              "description": "The redirect URI a custom integration registered, on 127.0.0.1; a free local port when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "private_key_file": {
+              "default": null,
+              "description": "The key pair's unencrypted private key (PEM).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "role": {
               "default": null,
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The programmatic access token, with `authenticator = \"programmatic_access_token\"`."
             },
             "user": {
               "type": "string"
@@ -313,9 +289,7 @@
           "required": [
             "kind",
             "account",
-            "user",
-            "auth",
-            "database"
+            "user"
           ],
           "type": "object"
         },
@@ -333,12 +307,16 @@
             "client_secret": {
               "$ref": "#/$defs/Secret"
             },
-            "host": {
-              "description": "The workspace URL, such as `https://dbc-1234.cloud.databricks.com`.",
+            "http_path": {
+              "description": "The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.",
               "type": "string"
             },
             "kind": {
               "const": "databricks",
+              "type": "string"
+            },
+            "server_hostname": {
+              "description": "The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.",
               "type": "string"
             },
             "volume": {
@@ -348,18 +326,14 @@
                 "string",
                 "null"
               ]
-            },
-            "warehouse_id": {
-              "description": "The SQL warehouse statements run on.",
-              "type": "string"
             }
           },
           "required": [
             "kind",
-            "host",
+            "server_hostname",
             "client_id",
             "client_secret",
-            "warehouse_id",
+            "http_path",
             "catalog"
           ],
           "type": "object"
@@ -371,6 +345,14 @@
             "base_url": {
               "default": null,
               "description": "Overrides the REST API's root, for tests.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "credentials_path": {
+              "default": null,
+              "description": "A service-account key file to sign in with, read when the connection opens; in place of `service_account_key`.",
               "type": [
                 "string",
                 "null"
@@ -465,6 +447,7 @@
             },
             "user": {
               "default": "default",
+              "description": "`username` also names it, as ClickHouse's clients take either.",
               "type": "string"
             }
           },
@@ -477,8 +460,13 @@
         {
           "additionalProperties": false,
           "properties": {
-            "database": {
-              "type": "string"
+            "dbname": {
+              "default": null,
+              "description": "The database to connect to; libpq's default, the user's name, when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "host": {
               "type": "string"
@@ -550,8 +538,7 @@
           "required": [
             "kind",
             "host",
-            "user",
-            "database"
+            "user"
           ],
           "type": "object"
         },

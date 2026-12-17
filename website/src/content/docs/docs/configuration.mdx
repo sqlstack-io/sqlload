@@ -16,7 +16,7 @@ kind = "postgres"
 host = "localhost"
 user = "postgres"
 password = "${ENV:PGPASSWORD}"
-database = "postgres"
+dbname = "postgres"
 
 [connections.warehouse]
 kind = "duckdb"
@@ -69,7 +69,7 @@ For [Postgres sources](/docs/sources/postgres/) and [targets](/docs/targets/post
 | `port` | 5432 | |
 | `user` | required | |
 | `password` | none | |
-| `database` | required | |
+| `dbname` | the user's name | The database, as in libpq. |
 | [`sslmode`](/docs/sources/postgres/#tls) | `prefer` | `disable`, `prefer`, `require`, `verify-ca` or `verify-full`, as in libpq. |
 | `sslrootcert` | none | CA certificates (PEM) to trust instead of SQLLoad's built-in public roots. |
 | `sslcert`, `sslkey` | none | A client certificate and its key (PEM). Set both or neither. |
@@ -93,15 +93,16 @@ The `ssh` table:
 |-----|---------|---------|
 | `account` | required | Such as `myorg-myaccount`. |
 | `user` | required | |
-| [`auth`](/docs/targets/snowflake/#signing-in) | required | `{ method = "key_pair", private_key_file = "..." }`, `{ method = "pat", token = "${ENV:...}" }` or `{ method = "oauth_authorization_code" }` (browser). |
+| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with `private_key_file` | `programmatic_access_token` with `token`, or `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`. |
+| `private_key_file` | none | A key pair's unencrypted private key (PEM). |
 | `role` | none | |
 | `warehouse` | none | |
-| `database` | required | |
+| `database` | required, here or in the target | A target's `database` overrides it. A Snowflake source reads through this one. |
 | [`load_method`](/docs/targets/snowflake/) | required for targets | How data gets into Snowflake. |
 
 ### `databricks`
 
-In beta. `host`, `client_id`, `client_secret`, `warehouse_id`, `catalog` and `volume`, all required
+In beta. `server_hostname`, `client_id`, `client_secret`, `http_path` (a SQL warehouse's, such as `/sql/1.0/warehouses/abc123`), `catalog` and `volume`, all required
 except `volume` on a connection only a [source](/docs/sources/databricks/) uses. See
 [Databricks](/docs/targets/databricks/#connection).
 
@@ -113,6 +114,7 @@ In beta. See [BigQuery](/docs/targets/bigquery/).
 |-----|---------|---------|
 | `location` | required | Where jobs run and datasets are created, such as `EU`. |
 | `service_account_key` | application default credentials | A key file's JSON text. |
+| `credentials_path` | none | A key file's path, in place of `service_account_key`. |
 | `impersonate_service_account` | none | A service account to act as, whoever signs in. |
 | `project` | see [Connection](/docs/targets/bigquery/#connection) | The project tables load into and jobs run in. |
 

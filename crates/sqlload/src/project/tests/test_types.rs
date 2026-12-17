@@ -72,3 +72,24 @@ pub(crate) struct ConfigSchemaTestCase {
     pub(crate) text: &'static str,
     pub(crate) expected_present: bool,
 }
+
+pub(crate) struct PostgresAddressTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) expected_database: &'static str,
+}
+
+pub(crate) struct DatabricksWarehouseIdTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) http_path: &'static str,
+    /// The warehouse ID, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}
+
+pub(crate) struct BigQueryKeyTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) service_account_key: Option<&'static str>,
+    pub(crate) credentials_file: Option<&'static str>,
+    /// The key's text, `<none>` when there is no key, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

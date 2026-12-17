@@ -14,7 +14,7 @@ host = "db.example.com"
 port = 5432
 user = "loader"
 password = "${ENV:APP_DB_PASSWORD}"
-database = "shop"
+dbname = "shop"
 
 [sources.app]
 kind = "postgres"
@@ -32,7 +32,7 @@ cursor_column = "updated_at"
 
 ## Connection
 
-A `postgres` connection takes `host`, `port`, `user`, `password` and `database`, the
+A `postgres` connection takes `host`, `port`, `user`, `password` and `dbname`, the
 [TLS](#tls) settings, and an `ssh` table for an [SSH tunnel](#ssh-tunnels). Every key and its
 default is in [`sqlload.toml`](/docs/configuration/#postgres). [Postgres targets](/docs/targets/postgres/)
 use the same connection.

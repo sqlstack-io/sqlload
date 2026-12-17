@@ -295,7 +295,7 @@ host = "127.0.0.1"
 port = 5432
 user = "postgres"
 password = "${{ENV:PGPASSWORD}}"
-database = "postgres"
+dbname = "postgres"
 
 [connections.local]
 kind = "duckdb"

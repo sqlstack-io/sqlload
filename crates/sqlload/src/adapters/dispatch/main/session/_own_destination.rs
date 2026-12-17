@@ -13,6 +13,7 @@ use crate::adapters::snowflake::main::session::_connect_snowflake::connect_snowf
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::SnowflakeAccount;
 use crate::loader::errors::LoaderError;
+use crate::project::main::snowflake_auth::snowflake_auth;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{ConnectionConfig, ProjectConfig, TargetConfig};
 use crate::store_paths::main::connection_store::connection_store;
@@ -97,12 +98,12 @@ fn snowflake(
     let ConnectionConfig::Snowflake {
         account,
         user,
-        auth,
         role,
         warehouse,
         database,
         base_url,
         load_method,
+        ..
     } = connection
     else {
         return Err(LoaderError::Invalid(format!(
@@ -114,18 +115,28 @@ fn snowflake(
             "target {name:?}: its connection has no load_method"
         ))
     })?;
+    let database: String = target
+        .database
+        .clone()
+        .or_else(|| database.clone())
+        .ok_or_else(|| {
+            LoaderError::Invalid(format!(
+                "target {name:?} loads into Snowflake: name the database, in the target or its connection"
+            ))
+        })?;
     Ok(connect_snowflake(SnowflakeAccount {
         account: account.clone(),
         user: user.clone(),
-        auth: auth.clone(),
+        auth: snowflake_auth(connection)
+            .map_err(|problem| LoaderError::Invalid(format!("target {name:?}: {problem}")))?,
         role: role.clone(),
         warehouse: warehouse.clone(),
-        database: target.database.clone().unwrap_or_else(|| database.clone()),
+        database: database.clone(),
         base_url: base_url.clone(),
         stage: forced_stage(
             load_method,
             TableName {
-                database: Some(target.database.clone().unwrap_or_else(|| database.clone())),
+                database: Some(database),
                 schema: target.loader_schema.clone().unwrap_or_default(),
                 table: String::new(),
             },
