@@ -7,7 +7,7 @@ use sqlload_auth::snowflake_session::models::DriverSession;
 #[derive(Debug)]
 pub struct SnowflakeReader {
     pub(crate) sql: SqlClient,
-    pub(crate) driver: DriverSession,
+    pub(crate) driver: std::sync::Arc<DriverSession>,
     pub(crate) http: reqwest::Client,
     pub(crate) stage: Option<UnloadStage>,
 }

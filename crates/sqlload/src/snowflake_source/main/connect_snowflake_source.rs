@@ -19,11 +19,13 @@ pub fn connect_snowflake_source(
 ) -> Result<SnowflakeReader, ApiError> {
     let http = build_http_client(&ConnectionCounter::default())?;
     let auth = Arc::new(Authenticator::from_config(&config)?);
+    let driver = Arc::new(DriverSession::new(http.clone(), auth.clone(), &config));
     Ok(SnowflakeReader {
-        sql: SqlClient::new(http.clone(), auth.clone(), &config)
+        sql: SqlClient::new(http.clone(), auth, &config)
             .in_utc()
-            .with_timeout(0),
-        driver: DriverSession::new(http.clone(), auth, &config),
+            .with_timeout(0)
+            .with_driver(driver.clone()),
+        driver,
         http,
         stage,
     })

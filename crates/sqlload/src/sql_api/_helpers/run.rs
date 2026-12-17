@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use crate::sql_api::_helpers::driver::run_in_driver;
 use crate::sql_api::_helpers::requests::{collect_partitions, request};
 use crate::sql_api::constants::{ASYNC_ACCEPTED, POLL_INTERVAL};
 use crate::sql_api::models::{SqlClient, SqlRows};
@@ -8,6 +9,12 @@ use sqlload_auth::http::main::check_response::check_response;
 
 /// Run `body` and wait for its result.
 pub(crate) async fn run_body(client: &SqlClient, body: Value) -> Result<SqlRows, ApiError> {
+    if !client.auth.has_bearer() {
+        return Ok(run_in_driver(client, &body)
+            .await?
+            .pop()
+            .unwrap_or_default());
+    }
     let value = run_to_end(client, body).await?;
     let handle = value["statementHandle"].as_str().unwrap_or_default();
     collect_partitions(client, &value, handle).await
@@ -15,6 +22,9 @@ pub(crate) async fn run_body(client: &SqlClient, body: Value) -> Result<SqlRows,
 
 /// Run `body` (several statements) and wait for it; each statement's rows, in order.
 pub(crate) async fn run_script(client: &SqlClient, body: Value) -> Result<Vec<SqlRows>, ApiError> {
+    if !client.auth.has_bearer() {
+        return run_in_driver(client, &body).await;
+    }
     let value = run_to_end(client, body).await?;
     let listed = value["statementHandles"]
         .as_array()

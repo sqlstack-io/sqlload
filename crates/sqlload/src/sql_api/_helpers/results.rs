@@ -20,7 +20,7 @@ pub(crate) fn parse_rows(result: &Value) -> Vec<Vec<Option<String>>> {
     rows.iter().map(parse_row).collect()
 }
 
-fn parse_row(row: &Value) -> Vec<Option<String>> {
+pub(crate) fn parse_row(row: &Value) -> Vec<Option<String>> {
     let Some(cells) = row.as_array() else {
         return Vec::new();
     };

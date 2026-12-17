@@ -263,6 +263,11 @@ impl Authenticator {
         })
     }
 
+    /// False for a sign-in that works only over a driver session, so Snowflake's REST APIs can't be used.
+    pub fn has_bearer(&self) -> bool {
+        !matches!(self.method, Method::Password(_))
+    }
+
     /// True when a key pair is configured; Snowpipe `insertFiles` accepts only key-pair JWTs.
     pub fn uses_key_pair(&self) -> bool {
         matches!(self.method, Method::KeyPair { .. })

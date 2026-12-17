@@ -4,7 +4,8 @@ use crate::auth::models::{Authenticator, SnowflakeConfig};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::snowflake_session::constants::{
-    MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS, SESSION_EXPIRED,
+    MFA_APPROVED, MFA_PUSH_ACTIONS, PASSWORD_CHANGE, QUERY_IN_PROGRESS, SESSION_EXPIRED, SSE_C_AES,
+    SSE_C_ALGORITHM, SSE_C_KEY,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -65,15 +66,23 @@ impl DriverSession {
 
     /// Run `statement` in this session over the driver's query-request endpoint, renewing the session once if it has expired: the response's `data`.
     pub async fn query(&self, statement: &str) -> Result<Value, ApiError> {
+        self.query_with(statement, Value::Null).await
+    }
+
+    /// Run `statement` as `query` does, with statement `parameters` (an object, or null for none).
+    pub async fn query_with(&self, statement: &str, parameters: Value) -> Result<Value, ApiError> {
         let mut renewed = false;
         loop {
             let token = self.session_token().await?;
-            let body = json!({
+            let mut body = json!({
                 "sqlText": statement,
                 "asyncExec": false,
                 "sequenceId": self.sequence.next(),
                 "querySubmissionTime": now_ms(),
             });
+            if parameters.is_object() {
+                body["parameters"] = parameters.clone();
+            }
             let mut response = self
                 .post_json("/queries/v1/query-request", &token, &body)
                 .await?;
@@ -99,6 +108,57 @@ impl DriverSession {
             }
             return Ok(response["data"].take());
         }
+    }
+
+    /// The result of query `id`, run earlier in this session, as `query` returns its `data`: how a multi-statement query's statements are read.
+    pub async fn query_result(&self, id: &str) -> Result<Value, ApiError> {
+        let token = self.session_token().await?;
+        let mut response = self
+            .result_json(&format!("/queries/{id}/result"), &token)
+            .await?;
+        if !response["success"].as_bool().unwrap_or(false) {
+            return Err(ApiError::Status {
+                status: 200,
+                code: response["code"].as_str().unwrap_or_default().to_owned(),
+                message: response["message"].as_str().unwrap_or_default().to_owned(),
+            });
+        }
+        Ok(response["data"].take())
+    }
+
+    /// Every row of a JSON result's `data`: the rows sent inline, then each remote chunk's, fetched with the headers the result names (`chunkHeaders`, else its `qrmk` as the chunks' encryption key).
+    pub async fn result_rows(&self, data: &Value) -> Result<Vec<Value>, ApiError> {
+        let mut rows = data["rowset"].as_array().cloned().unwrap_or_default();
+        let chunks = data["chunks"].as_array().cloned().unwrap_or_default();
+        let mut headers: Vec<(String, String)> =
+            match (data["chunkHeaders"].as_object(), data["qrmk"].as_str()) {
+                (Some(named), _) => named
+                    .iter()
+                    .map(|(name, value)| {
+                        (name.clone(), value.as_str().unwrap_or_default().to_owned())
+                    })
+                    .collect(),
+                (None, Some(key)) => vec![
+                    (SSE_C_ALGORITHM.to_owned(), SSE_C_AES.to_owned()),
+                    (SSE_C_KEY.to_owned(), key.to_owned()),
+                ],
+                (None, None) => Vec::new(),
+            };
+        headers.retain(|(name, _)| !name.is_empty());
+        for chunk in chunks {
+            let url = chunk["url"].as_str().unwrap_or_default();
+            let mut request = self.http.get(url);
+            for (name, value) in &headers {
+                request = request.header(name, value);
+            }
+            let text = request.send().await?.error_for_status()?.text().await?;
+            let chunk_rows: Vec<Value> =
+                serde_json::from_str(&format!("[{text}]")).map_err(|error| {
+                    ApiError::Protocol(format!("a result chunk is not JSON rows: {error}"))
+                })?;
+            rows.extend(chunk_rows);
+        }
+        Ok(rows)
     }
 
     async fn session_token(&self) -> Result<String, ApiError> {
