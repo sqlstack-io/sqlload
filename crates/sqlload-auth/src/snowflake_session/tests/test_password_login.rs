@@ -74,7 +74,7 @@ fn given_a_password_sign_in_when_a_session_logs_in_then_it_answers_duo_mfa_as_th
             expected_logins: &[
                 "pw - - - - true",
                 "pw push - - ctx-push true",
-                "- - - - ctx-done false",
+                "- - - - ctx-done true",
                 "pw - - mfa-1 - true",
             ],
             expected_cache: "token \"mfa-1\" renewal due: false",

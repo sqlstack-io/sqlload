@@ -27,6 +27,7 @@ pub(in crate::adapters) fn connect_snowflake(
         database: account.database.clone(),
         schema: SESSION_SCHEMA.to_owned(),
         base_url: account.base_url,
+        session: account.session,
     };
     let http = build_http_client(&ConnectionCounter::default())?;
     let auth = Arc::new(Authenticator::from_config(&destination)?);

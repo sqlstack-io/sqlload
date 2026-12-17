@@ -231,6 +231,26 @@
               ],
               "description": "How loads get into Snowflake; required (`None` only so that its absence is reported with a fix)."
             },
+            "login_timeout": {
+              "default": null,
+              "description": "Seconds each login request may take; 120 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "network_timeout": {
+              "default": null,
+              "description": "Seconds each other request to Snowflake may take; 300 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "oauth_client_id": {
               "default": null,
               "description": "A custom OAuth security integration's client, with `authenticator = \"oauth_authorization_code\"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.",
@@ -347,6 +367,12 @@
                 "string",
                 "null"
               ]
+            },
+            "session_parameters": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Session parameters every session starts with, such as `QUERY_TAG`, as the Snowflake connector's `session_parameters`; through Snowflake's SQL API only those it allows, and none that change how results come back.",
+              "type": "object"
             },
             "token": {
               "anyOf": [
@@ -1962,10 +1988,10 @@
       "load_method": "connection",
       "log_imported_packages_in_telemetry": "not_in_sqlload_yet",
       "log_max_query_length": "not_in_sqlload_yet",
-      "login_timeout": "not_in_sqlload_yet",
+      "login_timeout": "connection",
       "master_token": "not_in_sqlload_yet",
       "master_validity_in_seconds": "not_in_sqlload_yet",
-      "network_timeout": "not_in_sqlload_yet",
+      "network_timeout": "connection",
       "no_proxy": "not_in_sqlload_yet",
       "numpy": "not_in_sqlload_yet",
       "oauth_authorization_url": "not_in_sqlload_yet",
@@ -2010,7 +2036,7 @@
       "server_session_keep_alive": "not_in_sqlload_yet",
       "service_name": "not_in_sqlload_yet",
       "session_id": "not_in_sqlload_yet",
-      "session_parameters": "not_in_sqlload_yet",
+      "session_parameters": "connection",
       "session_token": "not_in_sqlload_yet",
       "snowflake_server_dop_cap_for_file_transfer": "not_in_sqlload_yet",
       "socket_timeout": "not_in_sqlload_yet",
