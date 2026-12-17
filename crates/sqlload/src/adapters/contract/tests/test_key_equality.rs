@@ -83,6 +83,7 @@ fn given_merge_keys_that_may_be_null_when_rendering_the_write_then_each_warehous
             columns: &columns,
             mode: &test_case.mode,
             hashed: &[],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

@@ -9,6 +9,8 @@ use crate::helpers::{
     run_large_partition, run_replaced_keys, seaweedfs_store,
 };
 use crate::memory_helpers::{missing_phrases, run_wide_merge};
+use crate::merge_helpers::{CARRIED_CHECK, CARRIED_EMPTY_VALUE, CARRIED_LATER_LOAD};
+use crate::merge_helpers::{CARRIED_NEWEST_BY, CARRIED_ONE_LOAD, CARRIED_SHARED_LACK};
 use crate::merge_helpers::{load_step, run_merge_case};
 use crate::test_types::{
     AfterLoadStep, AfterLoadTestCase, ArchivedReloadTestCase, FileSetTestCase,
@@ -87,6 +89,14 @@ const NOV_5: ParquetFile = ParquetFile {
     ids: &[5],
     score: 1.0,
     extra: Some("z"),
+};
+
+/// Day 3's rows again a day later, rescored, from a writer that no longer writes `extra`.
+const NOV_5_WITHOUT_EXTRA: ParquetFile = ParquetFile {
+    key: "day=2026-11-05/part-0.parquet",
+    ids: &[3],
+    score: 2.0,
+    extra: None,
 };
 
 /// A Spark-style escaped folder (`%3A`), which must be read as listed, not escaped again.
@@ -294,6 +304,34 @@ fn given_parquet_files_when_loading_into_duckdb_then_new_files_and_partitions_lo
             ],
             check_query: "SELECT CAST(count(*) AS VARCHAR) || ':' || CAST(sum(score) AS VARCHAR) || ':' || string_agg(COALESCE(extra, '-'), ',' ORDER BY id) FROM raw.scores",
             expected_result: "4:6.0:-,-,y,y",
+        },
+        FilesScenarioTestCase {
+            description: "a direct merge loads a file without extra in its own commit, leaving extra on the rows it updates",
+            store: local_store,
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\npartition_columns = { day = \"date\" }\n",
+            runs: &[FilesRun {
+                files: &[NOV_4, NOV_5_WITHOUT_EXTRA],
+                expected_error: "",
+            }],
+            check_query: "SELECT string_agg(id || ':' || score || ':' || COALESCE(extra, 'NULL'), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "3:2.0:x",
+        },
+        FilesScenarioTestCase {
+            description: "a direct merge of a file without extra in a later load leaves extra on the rows it updates",
+            store: local_store,
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\npartition_columns = { day = \"date\" }\n",
+            runs: &[
+                FilesRun {
+                    files: &[NOV_4],
+                    expected_error: "",
+                },
+                FilesRun {
+                    files: &[NOV_5_WITHOUT_EXTRA],
+                    expected_error: "",
+                },
+            ],
+            check_query: "SELECT string_agg(id || ':' || score || ':' || COALESCE(extra, 'NULL'), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "3:2.0:x",
         },
         FilesScenarioTestCase {
             description: "a files merge refuses a cursor_column, as its run log picks the files",
@@ -1041,6 +1079,41 @@ fn given_csv_files_when_merging_into_duckdb_then_the_newest_modified_file_wins_a
                 }],
                 check_query: NULL_MERGE_CHECK,
                 expected_result: "|0",
+            },
+            FilesMergeTestCase {
+                description: "a file without a column the table has from an earlier load leaves its value on the rows it merges, and a new key gets NULL",
+                settings: MERGE_SETTINGS,
+                steps: CARRIED_LATER_LOAD,
+                check_query: CARRIED_CHECK,
+                expected_result: "1001:shipped:5,1002:new:NULL|1+1",
+            },
+            FilesMergeTestCase {
+                description: "files of one load carrying different columns commit apart, each run record naming its own file, so the later file leaves the earlier one's discount",
+                settings: MERGE_SETTINGS,
+                steps: CARRIED_ONE_LOAD,
+                check_query: CARRIED_CHECK,
+                expected_result: "1001:shipped:5,1002:new:NULL|1+1",
+            },
+            FilesMergeTestCase {
+                description: "CSV files that all lack the column still merge in one commit",
+                settings: MERGE_SETTINGS,
+                steps: CARRIED_SHARED_LACK,
+                check_query: CARRIED_CHECK,
+                expected_result: "1001:done:5,1002:new:NULL|1+2",
+            },
+            FilesMergeTestCase {
+                description: "a file holding the column with an empty value sets it NULL",
+                settings: MERGE_SETTINGS,
+                steps: CARRIED_EMPTY_VALUE,
+                check_query: CARRIED_CHECK,
+                expected_result: "1001:shipped:NULL|1+1",
+            },
+            FilesMergeTestCase {
+                description: "with newest_by a newer row from a file without the column keeps the table's value of it",
+                settings: MERGE_SORT_SETTINGS,
+                steps: CARRIED_NEWEST_BY,
+                check_query: CARRIED_CHECK,
+                expected_result: "1001:shipped:5|1+1",
             },
         ];
         for test_case in &test_cases {

@@ -184,6 +184,7 @@ fn given_a_batch_commit_when_building_its_statements_then_the_write_record_and_e
             columns: &columns,
             mode: &test_case.mode,
             hashed: &[],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

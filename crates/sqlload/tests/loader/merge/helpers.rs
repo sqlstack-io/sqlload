@@ -39,6 +39,81 @@ INSERT INTO public.readings VALUES
   (8, 's3', 4, '2026-11-01 00:00:00+00');
 ";
 
+/// Every row as `id:v:discount`, a NULL discount as `NULL`, then the number of files each run record names, in order.
+pub(crate) const CARRIED_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v || ':' || COALESCE(CAST(discount AS VARCHAR), 'NULL'), ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT string_agg(CAST(json_array_length(record_json, '$.files') AS VARCHAR), '+' ORDER BY recorded_at) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
+
+/// January's orders: 1001 with a discount.
+const JANUARY: MergeFile = MergeFile {
+    key: "jan.csv",
+    contents: "id,v,discount\n1001,new,5\n",
+    modified_secs: 1_000,
+};
+
+/// February's orders, without a discount column: 1001 shipped, and a new 1002.
+const FEBRUARY: MergeFile = MergeFile {
+    key: "feb.csv",
+    contents: "id,v\n1001,shipped\n1002,new\n",
+    modified_secs: 2_000,
+};
+
+/// January's orders, then February's in a later load.
+pub(crate) const CARRIED_LATER_LOAD: &[MergeStep] = &[
+    load_step(&[JANUARY], "", ""),
+    load_step(&[FEBRUARY], "", ""),
+];
+
+/// January's and February's orders in one load.
+pub(crate) const CARRIED_ONE_LOAD: &[MergeStep] = &[load_step(&[JANUARY, FEBRUARY], "", "")];
+
+/// January's orders, then February's holding the discount column with no value.
+pub(crate) const CARRIED_EMPTY_VALUE: &[MergeStep] = &[
+    load_step(&[JANUARY], "", ""),
+    load_step(
+        &[MergeFile {
+            key: "feb.csv",
+            contents: "id,v,discount\n1001,shipped,\n",
+            modified_secs: 2_000,
+        }],
+        "",
+        "",
+    ),
+];
+
+/// January's and February's orders by day, February's without a discount.
+pub(crate) const CARRIED_NEWEST_BY: &[MergeStep] = &[load_step(
+    &[
+        MergeFile {
+            key: "jan.csv",
+            contents: "id,v,day,discount\n1001,new,2026-01-05,5\n",
+            modified_secs: 1_000,
+        },
+        MergeFile {
+            key: "feb.csv",
+            contents: "id,v,day\n1001,shipped,2026-02-01\n",
+            modified_secs: 2_000,
+        },
+    ],
+    "",
+    "",
+)];
+
+/// January's orders, then February's and March's, neither with a discount, in one load.
+pub(crate) const CARRIED_SHARED_LACK: &[MergeStep] = &[
+    load_step(&[JANUARY], "", ""),
+    load_step(
+        &[
+            FEBRUARY,
+            MergeFile {
+                key: "mar.csv",
+                contents: "id,v\n1001,done\n",
+                modified_secs: 3_000,
+            },
+        ],
+        "",
+        "",
+    ),
+];
+
 /// What a merge keeps of `public.readings` by each repeated-key rule, the same on every target.
 const RULES: [DedupeRule; 4] = [
     DedupeRule {
@@ -285,7 +360,11 @@ pub(crate) async fn run_merge_case(
     let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
     let root = directory.path().display().to_string();
     let text = format!(
-        "[connections.files]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[connections.target]\n{target}\n\n[targets.dev]\nconnection = \"target\"\nloader_schema = \"{schema}\"\n\n[sources.scores]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"drop/\"\nformat = \"csv\"\n{}\n",
+        "[connections.files]\nkind = \"filesystem\"\nroot = \"{root}\"\n\n[connections.target]\n{target}\n\n[targets.dev]\nconnection = \"target\"\nloader_schema = \"{schema}\"\n\n[sources.scores]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"drop/\"\n{}{}\n",
+        match test_case.settings.contains("format = ") {
+            true => "",
+            false => "format = \"csv\"\n",
+        },
         test_case.settings
     );
     let project = described_project(&text).await?;
@@ -1012,4 +1091,33 @@ pub(crate) async fn run_many_files_case(
         .await
         .map_err(|error| error.to_string())?;
     Ok((after_error, result))
+}
+
+/// Rows of key 1 with `k` 5; then, in one load, a file without `k` updating key 1, and a file whose first batch (65,536 rows, as SQLLoad reads a file) lacks `k` and whose last row has it.
+pub(crate) fn widening_steps() -> &'static [MergeStep] {
+    let mut widening: String = (10..65_546)
+        .map(|id| format!("{{\"id\":{id},\"v\":\"b\"}}\n"))
+        .collect();
+    widening.push_str("{\"id\":99999999,\"v\":\"b\",\"k\":7}\n");
+    let files: &'static [MergeFile] = Box::leak(Box::new([
+        MergeFile {
+            key: "a.ndjson",
+            contents: "{\"id\":1,\"v\":\"a\",\"k\":5}\n",
+            modified_secs: 1_000,
+        },
+        MergeFile {
+            key: "b.ndjson",
+            contents: "{\"id\":1,\"v\":\"x\"}\n",
+            modified_secs: 2_000,
+        },
+        MergeFile {
+            key: "c.ndjson",
+            contents: Box::leak(widening.into_boxed_str()),
+            modified_secs: 3_000,
+        },
+    ]));
+    Box::leak(Box::new([
+        load_step(&files[..1], "", ""),
+        load_step(&files[1..], "", ""),
+    ]))
 }

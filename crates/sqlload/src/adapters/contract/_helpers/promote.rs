@@ -36,7 +36,7 @@ fn may_be_null(matched: &[(&str, bool)], key: &str) -> bool {
         .is_none_or(|(_, nullable)| *nullable)
 }
 
-/// One `MERGE`: key matches update every other column, the rest are inserted (sqlbuild `render_merge`); the staged rows are first kept to one per key when the mode dedupes.
+/// One `MERGE`: key matches update every other column the staged rows' files carried, the rest are inserted (sqlbuild `render_merge`); the staged rows are first kept to one per key when the mode dedupes.
 pub(crate) fn merge_statement<A: SqlAdapter + ?Sized>(
     adapter: &A,
     request: &WriteStatementsRequest<'_>,
@@ -53,19 +53,16 @@ pub(crate) fn merge_statement<A: SqlAdapter + ?Sized>(
         .iter()
         .map(|column| adapter.render_identifier(&column.name))
         .collect();
-    let keys: Vec<String> = unique_key
-        .iter()
-        .map(|key| adapter.render_identifier(key))
-        .collect();
     let selected: Vec<String> = values
         .iter()
         .zip(&names)
         .map(|(value, name)| format!("{value} AS {name}"))
         .collect();
     let join = key_join(adapter, request.mode, unique_key, ("__target", "__source"));
-    let updates: Vec<String> = names
+    let updates: Vec<String> = request
+        .updated_columns(unique_key)
         .iter()
-        .filter(|name| !keys.contains(name))
+        .map(|column| adapter.render_identifier(&column.name))
         .map(|name| format!("{name} = __source.{name}"))
         .collect();
     let inserted: Vec<String> = names

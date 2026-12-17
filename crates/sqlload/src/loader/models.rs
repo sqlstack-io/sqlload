@@ -1235,6 +1235,17 @@ pub struct Publisher {
     pub pending: Pending,
     /// The commit being cut into pieces under DuckDB's memory share.
     pub pieces: Pieces,
+    /// Which planned columns the files of the staged rows lacked, which their merge leaves as the table holds them.
+    pub carried: Carried,
+}
+
+/// What a files source's merge knows of the columns its staged rows' files carried.
+#[derive(Debug, Default)]
+pub struct Carried {
+    /// The file (as its rows' `_sqlload_source_file` names it) of the last batch staged.
+    pub file: Option<String>,
+    /// The table's columns, by name, the staged rows' files lacked, NULL in them only for that: a merge leaves the table's value of these. Empty when they carried every column.
+    pub uncarried: std::collections::BTreeSet<String>,
 }
 
 /// Where a table's commit may be cut into pieces.

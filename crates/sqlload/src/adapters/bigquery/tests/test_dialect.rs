@@ -45,6 +45,7 @@ fn given_bigquery_sql_when_rendering_names_options_and_queries_then_googlesql_re
                     columns: &keyed,
                     mode: &deduped,
                     hashed: &[],
+                    carried: None,
                     layout: &TableLayout::default(),
                     built: None,
                     spared_load: None,

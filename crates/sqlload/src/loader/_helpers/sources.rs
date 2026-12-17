@@ -57,6 +57,7 @@ use crate::loader::_helpers::python::{fitting_type, python_tables};
 use crate::loader::_helpers::resolve::{
     display_name, resolve_tables, source_target, spec_names, target_display_name,
 };
+use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
     file_column_problem, loaded_file, logs_files, merge_ledger, reload_order,
 };
@@ -1356,7 +1357,7 @@ pub(crate) async fn file_rows(
 ) -> Result<(Vec<RecordBatch>, SchemaRef), FilesError> {
     let mut rows: Vec<RecordBatch> = Vec::new();
     read_files(folder, read, &BatchFooters::default(), async |batch| {
-        rows.push(batch);
+        rows.push(unmarked(&batch).map_err(|error| error.to_string())?);
         Ok(())
     })
     .await?;
@@ -1396,7 +1397,7 @@ pub(crate) struct ReadPart {
     pub(crate) connection: usize,
 }
 
-/// Read `part` of `table`'s rows from `reader`, handing each batch to `on_batch` with its `parse` columns parsed; when `on_batch` fails, the read fails with the reader's text, and stays retryable when `on_batch`'s error was.
+/// Read `part` of `table`'s rows from `reader`, handing each batch to `on_batch` with its `parse` columns parsed and its schema's metadata kept; when `on_batch` fails, the read fails with the reader's text, and stays retryable when `on_batch`'s error was.
 pub(crate) async fn read_source(
     reader: &SourceReader,
     table: &TablePlan,
@@ -1407,7 +1408,12 @@ pub(crate) async fn read_source(
     let zone = table.spec.timezone.map_or(Tz::UTC, |(zone, _)| zone);
     let mut rows: u64 = 0;
     let read = Box::pin(read_each(reader, table, part, async |batch| {
-        let batch = parsed_batch(&batch, &table.spec.parses, zone, rows)?;
+        let metadata = batch.schema().metadata().clone();
+        let parsed = parsed_batch(&batch, &table.spec.parses, zone, rows)?;
+        let schema = parsed.schema().as_ref().clone().with_metadata(metadata);
+        let batch = parsed
+            .with_schema(Arc::new(schema))
+            .map_err(|error| error.to_string())?;
         rows += batch.num_rows() as u64;
         on_batch(batch).await.map_err(|error| {
             let text = error.to_string();

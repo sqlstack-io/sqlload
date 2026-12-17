@@ -14,6 +14,7 @@ pub async fn older_rows(commit: &CheckedCommit<'_>, mode: &WriteMode) -> Result<
         columns: commit.columns,
         mode,
         hashed: &[],
+        carried: None,
         layout: &TableLayout::default(),
         built: None,
         spared_load: None,

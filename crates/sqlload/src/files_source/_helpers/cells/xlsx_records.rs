@@ -122,6 +122,7 @@ pub(crate) fn xlsx_records(
         let mut record = CellRecord {
             line: row,
             cells: Vec::with_capacity(cells.len()),
+            nulls: Vec::new(),
         };
         for (column, cell) in cells {
             let name = match names.get(&column) {

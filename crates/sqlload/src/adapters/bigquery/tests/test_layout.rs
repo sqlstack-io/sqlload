@@ -99,6 +99,7 @@ fn given_a_partitioned_table_when_merging_then_only_a_key_holding_the_partition_
                 hashed: &[],
                 built: None,
                 spared_load: None,
+                carried: None,
                 layout: &layout,
             },
             &orders_build(),

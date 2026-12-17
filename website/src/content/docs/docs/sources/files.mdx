@@ -213,6 +213,14 @@ unique_key = ["sku"]
 - A key repeated in one file merges its last row, or the newest by `newest_by`; see
   [Repeated keys](/docs/concepts/write-strategies/#repeated-keys). `on_duplicate_keys = "fail"`
   fails such a file instead, and commits each file alone.
+- A file without a column other files have leaves that column as the table holds it on the rows it
+  updates. If `jan.csv` (`order_id,status,discount`) loaded order 1001 with a discount of 5, then
+  `feb.csv` (`order_id,status`) sets its status and keeps the discount at 5. A column the file has
+  still updates, even when empty, and a new key from the file gets NULL. A JSON file has a column
+  when any of its records has the key, even as `null`; an XML file, when any record has the
+  element, even empty. Files that carry different columns commit separately. A JSON merge whose
+  files leave out columns also commits at each file boundary, so it can make more commits and run
+  records; the values it loads are the same.
 - It loads into DuckDB and Postgres targets only (MotherDuck through its DuckDB connection, not
   tested live). `state = "logged"` and a `cursor_column` are refused.
 

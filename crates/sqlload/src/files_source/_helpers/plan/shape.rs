@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -9,8 +10,8 @@ use arrow_select::concat::concat;
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::main::exact_cast::exact_cast;
 use crate::files_source::constants::{
-    MAX_TEXT_ARRAY_BYTES, NESTED_JSON_SLICE_ROWS, SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN,
-    SOURCE_VERSION_COLUMN,
+    BATCH_FILE_METADATA_KEY, MAX_TEXT_ARRAY_BYTES, NESTED_JSON_SLICE_ROWS, SOURCE_FILE_COLUMN,
+    SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN, UNCARRIED_METADATA_KEY, UNCARRIED_SEPARATOR,
 };
 use crate::files_source::errors::ShapeError;
 use crate::files_source::models::DataFile;
@@ -44,7 +45,7 @@ pub(crate) fn output_schema(
     Ok(Arc::new(Schema::new(fields)))
 }
 
-/// `batch` from `file` reshaped to `schema`: data columns cast, missing ones and the file's `nulls` NULL, partition and file columns filled in, and rows numbered after the file's `rows_before`.
+/// `batch` from `file` reshaped to `schema`: data columns cast, missing ones and the file's `nulls` NULL, partition and file columns filled in, and rows numbered after the file's `rows_before`; its schema's metadata names the file and the columns it did not carry, the missing ones and its `nulls` (see [`UNCARRIED_METADATA_KEY`]).
 pub(crate) fn shape_batch(
     batch: &RecordBatch,
     file: &DataFile,
@@ -70,10 +71,48 @@ pub(crate) fn shape_batch(
             _ => shape_column(batch, &constants, field),
         })
         .collect::<Result<_, ShapeError>>()?;
-    RecordBatch::try_new(schema.clone(), columns).map_err(|error| ShapeError {
+    let schema = Arc::new(schema.as_ref().clone().with_metadata(read_metadata(
+        batch,
+        (file, file_name),
+        (&constants, schema),
+    )));
+    RecordBatch::try_new(schema, columns).map_err(|error| ShapeError {
         row: None,
         reason: error.to_string(),
     })
+}
+
+/// The metadata of `batch` from `file`, named `file_name`, shaped to `schema`: the file's name, and the columns of `schema` it did not carry (see [`carried`]).
+fn read_metadata(
+    batch: &RecordBatch,
+    (file, file_name): (&DataFile, &str),
+    (constants, schema): (&[(&str, &str)], &SchemaRef),
+) -> HashMap<String, String> {
+    let uncarried: Vec<&str> = schema
+        .fields()
+        .iter()
+        .map(|field| field.name().as_str())
+        .filter(|name| !carried(name, (batch, file), constants))
+        .collect();
+    let mut metadata = HashMap::from([(BATCH_FILE_METADATA_KEY.to_owned(), file_name.to_owned())]);
+    if !uncarried.is_empty() {
+        metadata.insert(
+            UNCARRIED_METADATA_KEY.to_owned(),
+            uncarried.join(UNCARRIED_SEPARATOR),
+        );
+    }
+    metadata
+}
+
+/// Whether `file` carried column `name` in `batch`: it is filled in (`constants`, row numbers), or `batch` has it and it is not one of the file's `nulls`.
+fn carried(
+    name: &str,
+    (batch, file): (&RecordBatch, &DataFile),
+    constants: &[(&str, &str)],
+) -> bool {
+    name == SOURCE_ROW_COLUMN
+        || constants.iter().any(|(key, _)| *key == name)
+        || (batch.column_by_name(name).is_some() && !file.nulls.iter().any(|null| null == name))
 }
 
 /// `rows` row numbers after `rows_before`.

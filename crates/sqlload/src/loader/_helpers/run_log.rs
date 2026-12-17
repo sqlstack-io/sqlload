@@ -1,12 +1,14 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 
-use arrow_array::RecordBatch;
+use arrow_array::{RecordBatch, RecordBatchOptions};
+use arrow_schema::Schema;
 use bytes::Bytes;
 
 use crate::adapters::contract::main::cursor_text::cursor_text;
 use crate::adapters::contract::main::staging_id::staging_id;
-use crate::adapters::contract::models::WriteMode;
+use crate::adapters::contract::models::{DirectLoaded, WriteMode};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::ddl_guard::ddl_guard;
 use crate::adapters::dispatch::main::session::execute::execute;
@@ -22,23 +24,31 @@ use crate::file_store::main::list_files::list_files;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::read_file::read_file;
 use crate::file_store::main::write_file::write_file;
+use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::constants::{
-    SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN, VERSION_SEPARATOR,
+    BATCH_FILE_METADATA_KEY, SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
+    UNCARRIED_METADATA_KEY, UNCARRIED_SEPARATOR, VERSION_SEPARATOR,
 };
 use crate::files_source::main::merge_order::merge_order;
-use crate::files_source::models::{DataFile, FilesOrder, LoadedFile};
+use crate::files_source::models::{
+    AfterLoad, BatchFooters, DataFile, FilesOrder, LoadedFile, SourceFormat,
+};
 use crate::load_naming::models::NumberedName;
+use crate::loader::_helpers::publish::records_files;
 use crate::loader::_helpers::python::batch_cursor_max;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, column_fix, live_has};
+use crate::loader::_helpers::sources::{ReadPart, read_source, unarchived};
 use crate::loader::constants::TRANSFORM_REWROTE_NOTE;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{
-    MergeRebuild, ProjectPlan, PythonLoad, RunEntry, TablePlan, TableSpec, TransformRun,
+    CommitRange, LoadRun, MergeRebuild, ProjectPlan, Publisher, PythonLoad, RunEntry, SourceReader,
+    TablePlan, TableSpec, TransformRun,
 };
 use crate::number_text::main::thousands::thousands;
 use crate::project::models::{OnOverlappingFiles, WriteStrategy};
 use crate::publish_checks::main::key_sources::key_sources;
 use crate::publish_checks::models::CheckedCommit;
+use crate::routing::models::Route;
 use crate::row_batches::models::Unnest;
 use crate::run_log::constants::RECORD_FORMAT_VERSION;
 use crate::run_log::main::cursor_order::cursor_order;
@@ -1246,4 +1256,278 @@ pub(crate) fn loaded_file(text: String, versioned: bool) -> LoadedFile {
             version: String::new(),
         },
     }
+}
+
+/// A files source's file groups, a merge's committed so each commit's rows come from files carrying the same columns, and a column a file lacks stays as the table holds it.
+impl Publisher {
+    /// Load `groups` of the table's planned files, each group a commit (or, for a merge, one per run of its files carrying the same columns).
+    pub(in crate::loader) async fn feed_groups(
+        &mut self,
+        (reader, table): (&SourceReader, &TablePlan),
+        groups: &[FileGroup],
+        (run, transform): (&LoadRun<'_>, Option<&TransformRun>),
+    ) -> Result<(), LoaderError> {
+        let planned = table.files.as_ref().map(|files| files.files.as_slice());
+        for group in groups {
+            let files: Vec<DataFile> = group
+                .files
+                .iter()
+                .filter_map(|index| planned.and_then(|files| files.get(*index)).cloned())
+                .collect();
+            let merged = match records_files(table) {
+                true => merged_file_text(table, &files),
+                false => Vec::new(),
+            };
+            self.merged_files = merged.clone();
+            if table.spec.after_load != AfterLoad::Keep {
+                self.fed_files.extend(unarchived(table, &files));
+            }
+            let fed = self.feed_group(reader, (group, &files), (run, transform));
+            Box::pin(fed)
+                .await
+                .map_err(|error| match merged.as_slice() {
+                    [name] => in_file(name, error),
+                    _ => error,
+                })?;
+        }
+        Ok(())
+    }
+
+    /// Load one group's `files`: the destination loads them itself where the plan chose that, otherwise SQLLoad reads and stages them; then cut its commit.
+    async fn feed_group(
+        &mut self,
+        reader: &SourceReader,
+        (group, files): (&FileGroup, &[DataFile]),
+        (run, transform): (&LoadRun<'_>, Option<&TransformRun>),
+    ) -> Result<(), LoaderError> {
+        let folder = match reader {
+            SourceReader::Files(folder) => Some(folder),
+            _ => None,
+        };
+        let footers = match folder {
+            Some(folder) => self.widen_for(run, folder, files).await?,
+            None => BatchFooters::default(),
+        };
+        let range = match group.values.is_empty() {
+            true => CommitRange::Planned,
+            false => CommitRange::Values(group.values.clone()),
+        };
+        if self.load_runs((files, &footers, folder), &range).await? {
+            return Ok(());
+        }
+        self.note_read(files);
+        let part = ReadPart {
+            files: Some(files.to_vec()),
+            footers,
+            transform: transform.cloned(),
+            ..ReadPart::default()
+        };
+        let current = self.table.clone();
+        read_source(reader, &current, part, async |batch| {
+            self.stage(batch, None).await
+        })
+        .await?;
+        self.cut(range).await
+    }
+
+    /// Have the destination load `files` itself, where the plan chose that: in one statement, or for a merge, one per run of consecutive files whose footers hold the same columns, each its own commit naming its files. Whether it loaded them.
+    async fn load_runs(
+        &mut self,
+        (files, footers, folder): (&[DataFile], &BatchFooters, Option<&OpenFolder>),
+        range: &CommitRange,
+    ) -> Result<bool, LoaderError> {
+        let runs = match self.table.route.as_ref().is_some_and(Route::is_direct) {
+            true => self.footer_runs(files, footers),
+            false => vec![(0..files.len(), BTreeSet::new())],
+        };
+        let merged = std::mem::take(&mut self.merged_files);
+        for (span, uncarried) in runs {
+            self.carried.uncarried = uncarried;
+            self.merged_files = merged
+                .get(span.clone())
+                .map(<[String]>::to_vec)
+                .unwrap_or_default();
+            let later = self.held_back(&merged[span.end.min(merged.len())..]);
+            let run_footers = footers_of(footers, &files[span.clone()]);
+            let loaded = self
+                .load_direct((&files[span], &run_footers, folder), range)
+                .await;
+            match loaded {
+                Ok(None) => {
+                    self.merged_files = merged;
+                    self.fed_files.extend(later);
+                    return Ok(false);
+                }
+                Ok(Some(DirectLoaded::Committed(rows))) => {
+                    self.note_direct(&DirectLoaded::Committed(rows));
+                }
+                Ok(Some(staged)) => {
+                    self.note_direct(&staged);
+                    self.cut(range.clone()).await?;
+                }
+                Err(error) => return Err(error),
+            }
+            self.fed_files.extend(later);
+        }
+        self.carried.uncarried.clear();
+        Ok(true)
+    }
+
+    /// `files` as runs of consecutive files a direct merge loads together, each with the planned columns its files' footers lack (by their names in the table): one run of every file, lacking none, for other writes, or when a footer is missing.
+    fn footer_runs(
+        &self,
+        files: &[DataFile],
+        footers: &BatchFooters,
+    ) -> Vec<(Range<usize>, BTreeSet<String>)> {
+        let whole = vec![(0..files.len(), BTreeSet::new())];
+        let (Some(read), Some(source), WriteMode::Merge { .. }) =
+            (&self.table.files, &self.table.spec.files, &self.table.mode)
+        else {
+            return whole;
+        };
+        let filled: Vec<&str> = (source.partition_types.iter())
+            .map(|(name, _)| name.as_str())
+            .chain([SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN, SOURCE_ROW_COLUMN])
+            .collect();
+        let mut runs: Vec<(Range<usize>, BTreeSet<String>)> = Vec::new();
+        for (index, data) in files.iter().enumerate() {
+            let Some(footer) = footers.parquet.get(&data.file.store_key()) else {
+                return whole;
+            };
+            let schema = footer.schema();
+            let lacked: BTreeSet<String> = (read.columns.iter())
+                .map(|column| column.name.as_str())
+                .filter(|name| lacks(data, schema, (name, &filled)))
+                .map(|name| self.table.spec.source_table.loaded_as(name).to_owned())
+                .collect();
+            match runs.last_mut() {
+                Some((span, seen)) if *seen == lacked => span.end = index + 1,
+                _ => runs.push((index..index + 1, lacked)),
+            }
+        }
+        match runs.is_empty() {
+            true => whole,
+            false => runs,
+        }
+    }
+
+    /// `batch` without what its reader noted of its file, which only this reads: before staging a batch of a files source's merge, note the columns its file lacked. At a new file, rows staged since the last commit commit first, the run record naming only the files finished, when this one's files lack other columns, or, for JSON, whose files show their keys a batch at a time, when theirs lacked any, so each `MERGE` updates the columns all its rows' files carried. A later batch of the same file carrying a column its earlier batches lacked (a JSON key first seen there) widens the set for that file's rows alone, as rows of earlier files that lacked a column are committed by then, and a file is not split between commits.
+    pub(in crate::loader) async fn carry(
+        &mut self,
+        batch: RecordBatch,
+    ) -> Result<RecordBatch, LoaderError> {
+        let schema = batch.schema();
+        let Some(file) = schema.metadata().get(BATCH_FILE_METADATA_KEY) else {
+            return Ok(batch);
+        };
+        let batch = unmarked(&batch)?;
+        if batch.num_rows() == 0
+            || !matches!(self.table.mode, WriteMode::Merge { .. })
+            || !records_files(&self.table)
+        {
+            return Ok(batch);
+        }
+        let lacked: BTreeSet<String> = (schema.metadata().get(UNCARRIED_METADATA_KEY))
+            .into_iter()
+            .flat_map(|names| names.split(UNCARRIED_SEPARATOR))
+            .map(|name| self.table.spec.source_table.loaded_as(name).to_owned())
+            .collect();
+        let same_file = self.carried.file.as_ref() == Some(file);
+        self.carried.file = Some(file.clone());
+        let staged = self.waiting_rows + self.batch_rows > 0;
+        let finished = (self.merged_files.iter()).position(|merged| merged_name(merged) == file);
+        let per_batch = (self.table.spec.files.as_ref()).is_some_and(|files| {
+            matches!(
+                files.encoding.format,
+                SourceFormat::Json | SourceFormat::Ndjson
+            )
+        });
+        let differs =
+            lacked != self.carried.uncarried || (per_batch && !self.carried.uncarried.is_empty());
+        match (staged, same_file, finished) {
+            (false, _, _) => self.carried.uncarried = lacked,
+            (true, false, Some(at)) if at > 0 && differs => {
+                self.commit_finished(at).await?;
+                self.carried.uncarried = lacked;
+            }
+            _ if lacked == self.carried.uncarried => {}
+            _ => self.carried.uncarried.retain(|name| lacked.contains(name)),
+        }
+        Ok(batch)
+    }
+
+    /// Commit the rows staged so far, of the first `at` files of the commit's `merged_files`, as a commit of their own; the rest of the files wait for the next.
+    async fn commit_finished(&mut self, at: usize) -> Result<(), LoaderError> {
+        let rest = self.merged_files.split_off(at);
+        let later = self.held_back(&rest);
+        self.flush_batch().await?;
+        Box::pin(self.commit(false)).await?;
+        self.merged_files = rest;
+        self.fed_files.extend(later);
+        Ok(())
+    }
+
+    /// Take the files of `merged` (`name|version`) out of `fed_files`, so a commit of the files before them does not settle them.
+    fn held_back(&mut self, merged: &[String]) -> Vec<StoredFile> {
+        let location = (self.table.spec.files.as_ref())
+            .map(|files| files.location.to_string())
+            .unwrap_or_default();
+        let (later, finished): (Vec<StoredFile>, Vec<StoredFile>) =
+            std::mem::take(&mut self.fed_files)
+                .into_iter()
+                .partition(|stored| {
+                    merged_holds(merged, &format!("{location}{}", stored.relative_key))
+                });
+        self.fed_files = finished;
+        later
+    }
+
+    /// The columns, by name, a merge of the staged rows updates: `None` for every column, when their files carried them all.
+    pub(in crate::loader) fn carried_columns(&self) -> Option<Vec<String>> {
+        (!self.carried.uncarried.is_empty()).then(|| {
+            (self.table.schema.write_columns.iter())
+                .filter(|column| !self.carried.uncarried.contains(&column.name))
+                .map(|column| column.name.clone())
+                .collect()
+        })
+    }
+}
+
+/// `batch` without the metadata a files source's reader gives it (its file, and the columns that file lacked), which only the publisher reads.
+pub(crate) fn unmarked(batch: &RecordBatch) -> Result<RecordBatch, LoaderError> {
+    let schema = batch.schema();
+    let mut metadata = schema.metadata().clone();
+    metadata.remove(BATCH_FILE_METADATA_KEY);
+    metadata.remove(UNCARRIED_METADATA_KEY);
+    let schema = schema.as_ref().clone().with_metadata(metadata);
+    let options = RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(
+        std::sync::Arc::new(schema),
+        batch.columns().to_vec(),
+        &options,
+    )
+    .map_err(|error| LoaderError::Invalid(error.to_string()))
+}
+
+/// The footers of `footers` of `files`.
+fn footers_of(footers: &BatchFooters, files: &[DataFile]) -> BatchFooters {
+    let keys: BTreeSet<String> = files.iter().map(|data| data.file.store_key()).collect();
+    BatchFooters {
+        parquet: (footers.parquet.iter())
+            .filter(|(key, _)| keys.contains(*key))
+            .map(|(key, footer)| (key.clone(), footer.clone()))
+            .collect(),
+        headers: footers.headers.clone(),
+    }
+}
+
+/// Whether `data`, whose footer's schema is `schema`, lacks source column `name`: one of its `nulls`, or neither `filled` in nor in the file.
+fn lacks(data: &DataFile, schema: &Schema, (name, filled): (&str, &[&str])) -> bool {
+    data.nulls.iter().any(|null| null == name)
+        || !(filled.contains(&name) || schema.column_with_name(name).is_some())
+}
+
+/// Whether `merged` (`name|version`) lists the file `name`.
+fn merged_holds(merged: &[String], name: &str) -> bool {
+    merged.iter().any(|merged| merged_name(merged) == name)
 }

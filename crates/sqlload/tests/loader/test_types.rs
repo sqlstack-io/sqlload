@@ -1133,7 +1133,7 @@ pub(crate) struct MergeStep {
     pub(crate) expected_plan: &'static str,
 }
 
-/// A files source loading CSV files with `settings` into one table, step by step, then `check_query`'s single text.
+/// A files source loading CSV files (or the `format` `settings` names) with `settings` into one table, step by step, then `check_query`'s single text.
 pub(crate) struct FilesMergeTestCase {
     pub(crate) description: &'static str,
     pub(crate) settings: &'static str,

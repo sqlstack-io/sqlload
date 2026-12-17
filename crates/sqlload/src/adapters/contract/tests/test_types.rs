@@ -13,6 +13,13 @@ pub(crate) struct WriteStatementsTestCase {
     pub(crate) expected_statements: &'static [&'static str],
 }
 
+/// A merge whose staged rows' files carried only `carried`.
+pub(crate) struct CarriedMergeTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) carried: &'static [&'static str],
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
 pub(crate) struct CursorBoundTestCase {
     pub(crate) description: &'static str,
     pub(crate) raw: &'static str,

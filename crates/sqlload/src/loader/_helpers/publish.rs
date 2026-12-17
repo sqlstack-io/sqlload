@@ -48,7 +48,6 @@ use crate::files_source::main::batch_columns::batch_columns;
 use crate::files_source::main::batch_footers::batch_footers;
 use crate::files_source::main::batch_headers::batch_headers;
 use crate::files_source::main::key_columns::key_columns;
-use crate::files_source::models::AfterLoad;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::number_text::main::memory_text::memory_text;
@@ -77,8 +76,7 @@ use crate::loader::_helpers::run_log::ensure_runs_table;
 use crate::loader::_helpers::run_log::fold_maximum;
 use crate::loader::_helpers::run_log::logs_files;
 use crate::loader::_helpers::run_log::{
-    checked_file_keys, commit_transform, in_file, merge_rebuild, merged_file_text, merged_record,
-    swap_rebuild, with_transform,
+    checked_file_keys, commit_transform, merge_rebuild, merged_record, swap_rebuild, with_transform,
 };
 use crate::loader::_helpers::run_log::{record_numbered, recorded_names, transformed};
 use crate::loader::_helpers::sources::ReadPart;
@@ -103,6 +101,7 @@ use crate::loader::constants::REPLACED_KEYS_SHOWN;
 use crate::loader::constants::SNAPSHOT_BEGIN;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_repair::files_to_replace;
+use crate::loader::models::Carried;
 use crate::loader::models::ChildTables;
 use crate::loader::models::CommitRange;
 use crate::loader::models::CommitRule;
@@ -681,6 +680,7 @@ impl Publisher {
             spool,
             pieces: Pieces::default(),
             pending: Pending::default(),
+            carried: Carried::default(),
         };
         publisher.create_marker_table().await?;
         Ok(publisher)
@@ -695,6 +695,7 @@ impl Publisher {
         if state.is_some() {
             self.state = state;
         }
+        let batch = self.carry(batch).await?;
         let masked = mask_batch(batch, &self.table.spec.masked).map_err(LoaderError::Invalid)?;
         self.stage_masked(masked).await
     }
@@ -1211,15 +1212,16 @@ impl Publisher {
             .map(|record| insert_run(&runs, &record, warehouse).map_err(LoaderError::Invalid))
             .transpose()?;
         let spec = &self.table.spec;
-        let target = (self.rebuild.as_ref())
+        let target = &(self.rebuild.as_ref())
             .map_or(&spec.destination, |rebuild| &rebuild.build)
             .clone();
-        let target = &target;
+        let carried = self.carried_columns();
         let request = WriteStatementsRequest {
             table: target,
             columns: &self.table.schema.write_columns,
             mode: &mode,
             hashed: &[],
+            carried: carried.as_deref(),
             layout: &spec.layout,
             built: self.builds.then_some(self.indexes.as_slice()),
             spared_load: (self.pieces.committed > 0).then_some((
@@ -1349,7 +1351,7 @@ impl Publisher {
 
 impl Publisher {
     /// Before a files batch: read its Parquet files' footers once, or have the destination list a JSON batch's keys where it reads the files itself (its `COPY` would skip a key it is not given), and combine them with the columns known so far; when they add columns, plan the table for them (one read of the live columns) and apply the schema changes once, to the table and the staging table. Returns the footers, which reading the files reuses.
-    async fn widen_for(
+    pub(in crate::loader) async fn widen_for(
         &mut self,
         run: &LoadRun<'_>,
         folder: &StoreFolder,
@@ -1668,71 +1670,9 @@ async fn feed(
                 snapshot(reader, COMMIT_STATEMENT).await?;
             }
             CommitRule::FileGroups(groups) => {
-                let planned = table.files.as_ref().map(|files| files.files.as_slice());
-                let merging = records_files(table);
-                for group in groups {
-                    let files: Vec<DataFile> = group
-                        .files
-                        .iter()
-                        .filter_map(|index| planned.and_then(|files| files.get(*index)).cloned())
-                        .collect();
-                    let merged = match merging {
-                        true => merged_file_text(table, &files),
-                        false => Vec::new(),
-                    };
-                    publisher.merged_files = merged.clone();
-                    if table.spec.after_load != AfterLoad::Keep {
-                        publisher.fed_files.extend(unarchived(table, &files));
-                    }
-                    let fed_group = async {
-                        let footers = match reader {
-                            SourceReader::Files(folder) => {
-                                publisher.widen_for(run, folder, &files).await?
-                            }
-                            _ => BatchFooters::default(),
-                        };
-                        let range = match group.values.is_empty() {
-                            true => CommitRange::Planned,
-                            false => CommitRange::Values(group.values.clone()),
-                        };
-                        let folder = match reader {
-                            SourceReader::Files(folder) => Some(folder),
-                            _ => None,
-                        };
-                        match publisher
-                            .load_direct((&files, &footers, folder), &range)
-                            .await?
-                        {
-                            Some(DirectLoaded::Committed(rows)) => {
-                                publisher.note_direct(&DirectLoaded::Committed(rows));
-                                return Ok(());
-                            }
-                            Some(staged) => {
-                                publisher.note_direct(&staged);
-                                publisher.cut(range).await?;
-                                return Ok(());
-                            }
-                            None => {}
-                        }
-                        publisher.note_read(&files);
-                        let part = ReadPart {
-                            files: Some(files),
-                            footers,
-                            transform: transform.cloned(),
-                            ..ReadPart::default()
-                        };
-                        let current = publisher.table.clone();
-                        read_source(reader, &current, part, async |batch| {
-                            stage(&mut publisher, batch).await
-                        })
-                        .await?;
-                        publisher.cut(range).await
-                    };
-                    fed_group.await.map_err(|error| match merged.as_slice() {
-                        [name] => in_file(name, error),
-                        _ => error,
-                    })?;
-                }
+                publisher
+                    .feed_groups((reader, table), groups, (run, transform))
+                    .await?;
             }
             CommitRule::Ordered {
                 column,

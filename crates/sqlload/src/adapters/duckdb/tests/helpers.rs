@@ -283,6 +283,7 @@ pub(crate) fn merged_rows(
             columns: &columns,
             mode: &mode,
             hashed: &[],
+            carried: None,
             layout: &TableLayout::default(),
             built: None,
             spared_load: None,

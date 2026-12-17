@@ -112,7 +112,7 @@ impl SqlAdapter for DuckDbSql {
         ))
     }
 
-    /// DuckDB updates a matched row in place by reading back, outside its `memory_limit`, the strings of every row of its vector: an upper bound, as it counts every matched row, even those `newest_by` or a change's position leave alone; the table's rows in the vectors (by `rowid`) holding a row the staged keys match, with the table's rows and the bytes of its strings as its storage records them. None for a changelog, which only appends, or a merge of key columns alone, which updates nothing.
+    /// DuckDB updates a matched row in place by reading back, outside its `memory_limit`, the strings of every row of its vector: an upper bound, as it counts every matched row, even those `newest_by` or a change's position leave alone; the table's rows in the vectors (by `rowid`) holding a row the staged keys match, with the table's rows and the bytes of its strings as its storage records them. None for a changelog, which only appends, or a merge of key columns alone, or of files that carried no other column, which updates nothing.
     fn render_read_back_rows(
         &self,
         request: &WriteStatementsRequest<'_>,
@@ -125,7 +125,7 @@ impl SqlAdapter for DuckDbSql {
             }
             _ => return None,
         };
-        if (request.columns.iter()).all(|column| unique_key.contains(&column.name)) {
+        if request.updated_columns(unique_key).is_empty() {
             return None;
         }
         let matched = request.mode.matched_keys();
