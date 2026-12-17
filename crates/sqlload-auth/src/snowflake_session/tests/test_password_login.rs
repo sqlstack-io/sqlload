@@ -286,3 +286,64 @@ fn given_a_password_sign_in_when_a_rest_api_asks_for_a_bearer_token_then_it_is_r
         "the password stays out of debug output"
     );
 }
+
+#[test]
+fn given_a_cached_mfa_token_when_a_login_fails_then_the_token_is_forgotten() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let file = folder.path().join("tokens.json");
+    let fake: Shared = Arc::default();
+    let cached = block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("port");
+        let base = format!("http://{}", listener.local_addr().expect("address"));
+        let router = Router::new()
+            .route("/session/v1/login-request", post(login))
+            .with_state(fake.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let key = format!("{base} LOADER MFA");
+        let stale = crate::auth::models::OauthTokens {
+            access_token: Secret("mfa-stale".to_owned()),
+            renew_after: u64::MAX,
+            refresh_token: None,
+            refresh_expires_at: None,
+        };
+        crate::auth::_helpers::token_cache::write_entry(&file, &key, &stale).expect("cache");
+        let config = SnowflakeConfig {
+            account: "acct".to_owned(),
+            user: "loader".to_owned(),
+            auth: AuthConfig::Password {
+                password: Secret("wrong".to_owned()),
+                passcode: None,
+                passcode_in_password: false,
+                cache_mfa_token: true,
+            },
+            role: None,
+            warehouse: None,
+            database: "RAW".to_owned(),
+            schema: "PUBLIC".to_owned(),
+            base_url: Some(base),
+        };
+        let auth = Authenticator::from_config(&config)
+            .expect("authenticator")
+            .with_mfa_cache_file(file.clone());
+        let http = build_http_client(&ConnectionCounter::default()).expect("client");
+        let session = DriverSession::new(http, Arc::new(auth), &config);
+        assert!(
+            session.run("SELECT 1").await.is_err(),
+            "the wrong password fails"
+        );
+        crate::auth::_helpers::token_cache::read_entry(&file, &key)
+    });
+    let logins = fake.lock().expect("fake").logins.clone();
+    assert_eq!(
+        logins,
+        ["wrong - - mfa-stale - true"],
+        "the cached token was sent"
+    );
+    assert_eq!(
+        cached.map(|tokens| tokens.renew_after),
+        Some(0),
+        "and is forgotten"
+    );
+}

@@ -8,10 +8,10 @@ use crate::sql_api::models::{SqlClient, SqlRows};
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::snowflake_session::models::DriverSession;
 
-/// Run `body`, a SQL API request, in the client's driver session: each statement's rows, in order (one for a single statement).
+/// Run `statements` in order in the client's driver session, one request each, since Snowflake refuses several statements in one request from it, and with no other statement of the session between them: what each returned. Stops at the first failure.
 pub(crate) async fn run_in_driver(
     client: &SqlClient,
-    body: &Value,
+    statements: &[String],
 ) -> Result<Vec<SqlRows>, ApiError> {
     let driver = client.driver.as_ref().ok_or_else(|| {
         ApiError::Auth(
@@ -23,43 +23,51 @@ pub(crate) async fn run_in_driver(
         "PYTHON_CONNECTOR_QUERY_RESULT_FORMAT": DRIVER_RESULT_FORMAT,
         "STATEMENT_TIMEOUT_IN_SECONDS": client.timeout_secs,
     });
-    if let Some(timezone) = body["parameters"]["TIMEZONE"].as_str() {
-        parameters["TIMEZONE"] = json!(timezone);
+    if client.utc_sessions {
+        parameters["TIMEZONE"] = json!("UTC");
     }
-    if let Some(count) = body["parameters"]["MULTI_STATEMENT_COUNT"]
-        .as_str()
-        .and_then(|count| count.parse::<u64>().ok())
-    {
-        parameters["MULTI_STATEMENT_COUNT"] = json!(count);
-    }
-    let statement = body["statement"].as_str().unwrap_or_default();
-    let data = driver.query_with(statement, parameters).await?;
-    let Some(ids) = data["resultIds"].as_str().filter(|ids| !ids.is_empty()) else {
-        return Ok(vec![rows(driver, &data).await?]);
+    let answers = match statements {
+        [statement] => vec![driver.query_with(statement, parameters).await?],
+        _ => driver.query_script(statements, parameters).await?,
     };
-    let mut results = Vec::new();
-    for id in ids.split(',') {
-        results.push(rows(driver, &driver.query_result(id).await?).await?);
+    let mut results = Vec::with_capacity(answers.len());
+    for data in &answers {
+        results.push(rows(driver, data).await?);
     }
     Ok(results)
 }
 
-/// The columns and rows of one JSON result.
+/// The columns and rows of one JSON result, booleans written `true` and `false` as the SQL API writes them.
 async fn rows(driver: &DriverSession, data: &Value) -> Result<SqlRows, ApiError> {
-    let columns = data["rowtype"]
+    let types: Vec<&Value> = data["rowtype"]
         .as_array()
-        .map(|columns| {
-            columns
-                .iter()
-                .map(|column| column["name"].as_str().unwrap_or_default().to_owned())
-                .collect()
-        })
+        .map(|columns| columns.iter().collect())
         .unwrap_or_default();
+    let columns = types
+        .iter()
+        .map(|column| column["name"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    let boolean: Vec<bool> = types
+        .iter()
+        .map(|column| {
+            column["type"]
+                .as_str()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("boolean"))
+        })
+        .collect();
     let rows = driver
         .result_rows(data)
         .await?
         .iter()
-        .map(parse_row)
+        .map(|row| {
+            let mut cells = parse_row(row);
+            for (cell, boolean) in cells.iter_mut().zip(&boolean) {
+                if let (true, Some(text)) = (boolean, cell.as_mut()) {
+                    *text = (text.as_str() == "1" || text.eq_ignore_ascii_case("true")).to_string();
+                }
+            }
+            cells
+        })
         .collect();
     Ok(SqlRows { columns, rows })
 }

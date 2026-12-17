@@ -39,9 +39,21 @@ async fn fake(
             json!({"success": true, "data": {"token": "session", "masterToken": "master", "validityInSeconds": 3600}})
         }
         "/queries/v1/query-request"
-            if request["parameters"]["MULTI_STATEMENT_COUNT"].is_number() =>
+            if request["sqlText"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("SELECT '")) =>
         {
-            json!({"success": true, "data": {"resultIds": "q1,q2"}})
+            let value: String = request["sqlText"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .nth(8)
+                .map(String::from)
+                .unwrap_or_default();
+            json!({"success": true, "data": {
+                "rowtype": [{"name": "A", "type": "text"}, {"name": "B", "type": "boolean"}],
+                "rowset": [[value, "1"], [null, "0"]],
+            }})
         }
         "/queries/v1/query-request" => json!({"success": true, "data": {
             "rowtype": [{"name": "N"}, {"name": "S"}],
@@ -55,12 +67,6 @@ async fn fake(
                 .is_some_and(|key| key == "k") =>
         {
             return "[\"2\",null],[\"3\",\"c\"]".into_response();
-        }
-        "/queries/q1/result" => {
-            json!({"success": true, "data": {"rowtype": [{"name": "A"}], "rowset": [["x"]]}})
-        }
-        "/queries/q2/result" => {
-            json!({"success": true, "data": {"rowtype": [{"name": "A"}], "rowset": [["y"]]}})
         }
         _ => return StatusCode::FORBIDDEN.into_response(),
     };
@@ -78,7 +84,7 @@ fn rows(columns: &[&str], rows: &[&[Option<&str>]]) -> SqlRows {
 }
 
 #[test]
-fn given_a_password_sign_in_when_running_statements_then_they_run_in_the_driver_session_and_return_every_row()
+fn given_a_password_sign_in_when_running_statements_then_they_run_one_by_one_in_the_driver_session_and_return_every_row()
  {
     let seen: Seen = Arc::default();
     let (single, script) = tokio::runtime::Builder::new_current_thread()
@@ -138,10 +144,16 @@ fn given_a_password_sign_in_when_running_statements_then_they_run_in_the_driver_
     assert_eq!(
         script,
         Ok(vec![
-            rows(&["A"], &[&[Some("x")]]),
-            rows(&["A"], &[&[Some("y")]])
+            rows(
+                &["A", "B"],
+                &[&[Some("x"), Some("true")], &[None, Some("false")]]
+            ),
+            rows(
+                &["A", "B"],
+                &[&[Some("y"), Some("true")], &[None, Some("false")]]
+            ),
         ]),
-        "each statement of a script, read by its result ID"
+        "each statement of a script in its own request, booleans as the SQL API writes them"
     );
     let seen = seen.lock().expect("seen").clone();
     let paths: Vec<&str> = seen.iter().map(|(path, _)| path.as_str()).collect();
@@ -152,8 +164,7 @@ fn given_a_password_sign_in_when_running_statements_then_they_run_in_the_driver_
             "POST /queries/v1/query-request",
             "GET /chunk/1",
             "POST /queries/v1/query-request",
-            "GET /queries/q1/result",
-            "GET /queries/q2/result",
+            "POST /queries/v1/query-request",
         ],
         "one login, and never the SQL API"
     );
@@ -161,5 +172,9 @@ fn given_a_password_sign_in_when_running_statements_then_they_run_in_the_driver_
         seen[1].1,
         json!({"PYTHON_CONNECTOR_QUERY_RESULT_FORMAT": "JSON", "STATEMENT_TIMEOUT_IN_SECONDS": 0, "TIMEZONE": "UTC"})
     );
-    assert_eq!(seen[3].1["MULTI_STATEMENT_COUNT"], json!(2));
+    assert!(
+        seen.iter()
+            .all(|(_, parameters)| parameters["MULTI_STATEMENT_COUNT"].is_null()),
+        "Snowflake refuses multi-statement requests from this session"
+    );
 }

@@ -342,6 +342,29 @@ impl Authenticator {
         }
     }
 
+    /// Forget what `remember_login` kept, after a login that may have sent it failed: Snowflake refused it, or it no longer helps.
+    pub fn forget_login(&self) {
+        let Method::Password(login) = &self.method else {
+            return;
+        };
+        if let Some((file, key)) = &login.mfa_cache
+            && read_entry(file, key).is_some()
+        {
+            let expired = OauthTokens {
+                access_token: Secret(String::new()),
+                renew_after: 0,
+                refresh_token: None,
+                refresh_expires_at: None,
+            };
+            if let Err(error) = write_entry(file, key, &expired) {
+                say(&format!(
+                    "warning: cannot clear the MFA token in {}: {error}",
+                    file.display()
+                ));
+            }
+        }
+    }
+
     /// The same authenticator caching a password sign-in's MFA token in `file`.
     #[cfg(test)]
     pub(crate) fn with_mfa_cache_file(mut self, file: PathBuf) -> Self {
