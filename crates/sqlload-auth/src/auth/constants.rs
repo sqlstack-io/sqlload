@@ -44,6 +44,18 @@ pub const REDIRECT_REQUEST_LIMIT: usize = 16 * 1024;
 pub const SIGNED_IN_PAGE: &str = "<!doctype html><title>SQLLoad</title><p>Signed in to {provider}. You can close this tab and return to the terminal.</p>";
 /// The name in the pages above.
 pub const PROVIDER_PLACEHOLDER: &str = "{provider}";
+/// The header naming the length of a request's body.
+pub const CONTENT_LENGTH_HEADER: &str = "content-length";
+/// The header naming the site a browser request came from.
+pub const ORIGIN_HEADER: &str = "origin";
+/// The `Origin` a browser sends from a page with no site of its own, such as a file.
+pub const OPAQUE_ORIGIN: &str = "null";
+/// The query parameter and JSON field the sign-in redirect carries Snowflake's token in.
+pub const TOKEN_PARAMETER: &str = "token";
+/// The address a bare request target is read against to find its token.
+pub const TOKEN_URL_BASE: &str = "http://127.0.0.1/";
+/// The longest HTML character reference decoded, from its `&` to before its `;`.
+pub const HTML_REFERENCE_MAX_CHARS: usize = 10;
 /// The provider of Snowflake sign-ins, as messages name it.
 pub const SNOWFLAKE_PROVIDER: &str = "Snowflake";
 /// Google's OAuth authorization endpoint, where a person consents in the browser.

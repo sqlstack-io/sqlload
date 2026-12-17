@@ -103,3 +103,13 @@ pub(crate) struct SsoAnswerTestCase {
     /// Text the response contains; empty for none.
     pub(crate) expected_text: &'static str,
 }
+
+/// The fake: what it saw, and which Okta answers point elsewhere.
+#[derive(Default)]
+pub(crate) struct SsoFake {
+    pub(crate) requests: Vec<String>,
+    pub(crate) foreign_okta: bool,
+    pub(crate) foreign_post_back: bool,
+    pub(crate) refuses_role: bool,
+    pub(crate) bad_sso_url: bool,
+}

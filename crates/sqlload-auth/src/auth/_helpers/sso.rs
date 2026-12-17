@@ -11,9 +11,10 @@ use tokio::sync::mpsc;
 use crate::auth::_helpers::oauth::now_secs;
 use crate::auth::_helpers::token_cache::read_entry;
 use crate::auth::constants::{
-    BROWSER_CHECK_MILLIS, EXTERNAL_BROWSER, ID_TOKEN, LOOPBACK_HOST, NOT_THIS_SIGN_IN_PAGE,
-    OKTA_RELAY_STATE, PROVIDER_PLACEHOLDER, REDIRECT_READ_TIMEOUT_SECS, REDIRECT_REQUEST_LIMIT,
-    SIGN_IN_TIMEOUT_SECS, SIGNED_IN_PAGE, SNOWFLAKE_PROVIDER,
+    BROWSER_CHECK_MILLIS, CONTENT_LENGTH_HEADER, EXTERNAL_BROWSER, HTML_REFERENCE_MAX_CHARS,
+    ID_TOKEN, LOOPBACK_HOST, NOT_THIS_SIGN_IN_PAGE, OKTA_RELAY_STATE, OPAQUE_ORIGIN, ORIGIN_HEADER,
+    PROVIDER_PLACEHOLDER, REDIRECT_READ_TIMEOUT_SECS, REDIRECT_REQUEST_LIMIT, SIGN_IN_TIMEOUT_SECS,
+    SIGNED_IN_PAGE, SNOWFLAKE_PROVIDER, TOKEN_PARAMETER, TOKEN_URL_BASE,
 };
 use crate::auth::main::say::say;
 use crate::auth::models::{Secret, SsoKind, SsoLogin};
@@ -275,14 +276,18 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<String> {
     while request.len() < REDIRECT_REQUEST_LIMIT {
         if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&request[..end]);
-            let length = head
+            let length = match head
                 .lines()
-                .find_map(|line| {
-                    line.split_once(':')
-                        .filter(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
-                        .and_then(|(_, value)| value.trim().parse::<usize>().ok())
-                })
-                .unwrap_or(0);
+                .find_map(|line| header_value(line, CONTENT_LENGTH_HEADER))
+            {
+                Some(value) => value.parse::<usize>().map_err(|error| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("Content-Length {value:?}: {error}"),
+                    )
+                })?,
+                None => 0,
+            };
             if request.len() >= end + 4 + length {
                 break;
             }
@@ -296,20 +301,29 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&request).into_owned())
 }
 
+/// The value of the header `name` in a request's `head`, after its request line.
+fn request_header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines()
+        .skip(1)
+        .find_map(|line| header_value(line, name))
+}
+
+/// The trimmed value of the header `line` when its name is `name`, compared without case.
+fn header_value<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let (found, value) = line.split_once(':')?;
+    found
+        .trim()
+        .eq_ignore_ascii_case(name)
+        .then(|| value.trim())
+}
+
 /// The response to one request to the sign-in listener, and the token it carries with whether the person agreed to keep the ID token, as the connector answers: a `GET` with `?token=` from no site or the account's, a CORS preflight from the account's site, or a `POST` of the token, and the person's `consent`, from it.
 pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(String, bool)>) {
     let (head, body) = request.split_once("\r\n\r\n").unwrap_or((request, ""));
     let mut first = head.lines().next().unwrap_or_default().split_whitespace();
     let method = first.next().unwrap_or_default().to_ascii_uppercase();
     let target = first.next().unwrap_or_default();
-    let header = |name: &str| {
-        head.lines().skip(1).find_map(|line| {
-            line.split_once(':')
-                .filter(|(found, _)| found.trim().eq_ignore_ascii_case(name))
-                .map(|(_, value)| value.trim().to_owned())
-        })
-    };
-    let origin = header("origin");
+    let origin = request_header(head, ORIGIN_HEADER).map(str::to_owned);
     let from_account = origin
         .as_deref()
         .is_some_and(|origin| same_origin(origin, account_url));
@@ -332,13 +346,16 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(S
     match method.as_str() {
         "OPTIONS"
             if from_account
-                && header("access-control-request-method")
+                && request_header(head, "access-control-request-method")
                     .is_some_and(|method| method.eq_ignore_ascii_case("POST"))
-                && header("access-control-request-headers").is_none_or(|headers| {
-                    headers.split(',').all(|name| {
-                        name.trim().is_empty() || name.trim().eq_ignore_ascii_case("content-type")
-                    })
-                }) =>
+                && request_header(head, "access-control-request-headers").is_none_or(
+                    |headers| {
+                        headers.split(',').all(|name| {
+                            name.trim().is_empty()
+                                || name.trim().eq_ignore_ascii_case("content-type")
+                        })
+                    },
+                ) =>
         {
             let mut headers = cors(origin.as_deref().unwrap_or_default());
             headers.extend([
@@ -348,7 +365,12 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(S
             ]);
             (respond("200 OK", &headers, "text/plain", ""), None)
         }
-        "GET" if origin.as_deref().is_none_or(|origin| origin == "null") || from_account => {
+        "GET"
+            if origin
+                .as_deref()
+                .is_none_or(|origin| origin == OPAQUE_ORIGIN)
+                || from_account =>
+        {
             match url_token(target) {
                 Some(token) => (
                     respond(
@@ -363,16 +385,7 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(S
             }
         }
         "POST" if from_account => {
-            let json = serde_json::from_str::<Value>(body).ok();
-            let consent = json
-                .as_ref()
-                .and_then(|value| value["consent"].as_bool())
-                .unwrap_or(true);
-            let token = json
-                .as_ref()
-                .and_then(|value| value["token"].as_str().map(str::to_owned))
-                .or_else(|| url_token(&format!("/?{body}")))
-                .filter(|token| !token.is_empty());
+            let (consent, token) = posted_token(body);
             match token {
                 Some(token) => (
                     respond(
@@ -388,6 +401,21 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(S
         }
         _ => ignored,
     }
+}
+
+/// Whether the person agreed to keep the ID token, and the token, from a `POST` body: JSON with `consent` and `token`, else a form with `token`.
+fn posted_token(body: &str) -> (bool, Option<String>) {
+    let (consent, token) = match serde_json::from_str::<Value>(body) {
+        Ok(json) => (
+            json["consent"].as_bool().unwrap_or(true),
+            json[TOKEN_PARAMETER].as_str().map(str::to_owned),
+        ),
+        Err(_) => (true, None),
+    };
+    let token = token
+        .or_else(|| url_token(&format!("/?{body}")))
+        .filter(|token| !token.is_empty());
+    (consent, token)
 }
 
 fn respond(status: &str, headers: &[String], content_type: &str, body: &str) -> String {
@@ -406,11 +434,15 @@ fn respond(status: &str, headers: &[String], content_type: &str, body: &str) -> 
 
 /// The `token` query parameter of `address`, a request target or a whole address.
 pub(crate) fn url_token(address: &str) -> Option<String> {
-    let base = reqwest::Url::parse("http://127.0.0.1/").ok()?;
-    base.join(address.trim())
-        .ok()?
-        .query_pairs()
-        .find(|(name, _)| name == "token")
+    let url = match reqwest::Url::parse(TOKEN_URL_BASE).and_then(|base| base.join(address.trim())) {
+        Ok(url) => url,
+        Err(error) => {
+            tracing::debug!(%error, "{address:?} is not an address to read a sign-in token from");
+            return None;
+        }
+    };
+    url.query_pairs()
+        .find(|(name, _)| name == TOKEN_PARAMETER)
         .map(|(_, value)| value.into_owned())
         .filter(|token| !token.is_empty())
 }
@@ -444,24 +476,27 @@ fn unescape_html(text: &str) -> String {
     while let Some(start) = rest.find('&') {
         decoded.push_str(&rest[..start]);
         rest = &rest[start..];
-        let character = rest.find(';').filter(|end| *end <= 10).and_then(|end| {
-            let entity = &rest[1..end];
-            let character = match entity {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                _ => entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                    .map(|hex| u32::from_str_radix(hex, 16))
-                    .or_else(|| entity.strip_prefix('#').map(str::parse::<u32>))
-                    .and_then(Result::ok)
-                    .and_then(char::from_u32),
-            };
-            character.map(|character| (character, end))
-        });
+        let character = rest
+            .find(';')
+            .filter(|end| *end <= HTML_REFERENCE_MAX_CHARS)
+            .and_then(|end| {
+                let entity = &rest[1..end];
+                let character = match entity {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => entity
+                        .strip_prefix("#x")
+                        .or_else(|| entity.strip_prefix("#X"))
+                        .map(|hex| u32::from_str_radix(hex, 16))
+                        .or_else(|| entity.strip_prefix('#').map(str::parse::<u32>))
+                        .and_then(Result::ok)
+                        .and_then(char::from_u32),
+                };
+                character.map(|character| (character, end))
+            });
         match character {
             Some((character, end)) => {
                 decoded.push(character);
