@@ -131,3 +131,11 @@ pub(crate) struct LibpqFilesTestCase {
     /// The address as `host port user database password`, or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+/// A Snowflake connection's session settings and what its sessions use.
+pub(crate) struct SnowflakeSettingsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    /// The parameters as `NAME=value` joined with `,` and the two timeouts in seconds (`-` for unset), or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

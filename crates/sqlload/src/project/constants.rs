@@ -290,3 +290,20 @@ pub const WINDOWS_PG_FOLDER: &str = "postgresql";
 pub const PASSFILE_ANY: &str = "*";
 /// The host a password file names for a Unix socket connection.
 pub const PASSFILE_LOCAL_HOST: &str = "localhost";
+
+/// Snowflake session parameters SQLLoad sets itself, or that change the form results come back in, which SQLLoad reads.
+pub const SQLLOAD_SNOWFLAKE_PARAMETERS: &[&str] = &[
+    "TIMEZONE",
+    "MULTI_STATEMENT_COUNT",
+    "ROWS_PER_RESULTSET",
+    "DATE_OUTPUT_FORMAT",
+    "TIME_OUTPUT_FORMAT",
+    "TIMESTAMP_OUTPUT_FORMAT",
+    "TIMESTAMP_LTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_NTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_TZ_OUTPUT_FORMAT",
+    "BINARY_OUTPUT_FORMAT",
+];
+/// The session parameters Snowflake's SQL API takes that leave results in SQLLoad's form; it refuses others with error 391917.
+pub const SQL_API_SESSION_PARAMETERS: &[&str] =
+    &["QUERY_TAG", "USE_CACHED_RESULT", "CLIENT_RESULT_CHUNK_SIZE"];

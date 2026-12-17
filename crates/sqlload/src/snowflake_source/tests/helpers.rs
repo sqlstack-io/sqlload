@@ -123,6 +123,7 @@ fn source_config(user: &str, password: bool) -> SnowflakeConfig {
         database: "RAW".to_owned(),
         schema: "PUBLIC".to_owned(),
         base_url: Some("http://127.0.0.1:1".to_owned()),
+        session: Default::default(),
     }
 }
 

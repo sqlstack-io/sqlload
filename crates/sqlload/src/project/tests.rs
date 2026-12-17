@@ -21,5 +21,7 @@ mod parse_python_project;
 mod postgres_address;
 #[path = "tests/test_snowflake_auth.rs"]
 mod snowflake_auth;
+#[path = "tests/test_snowflake_settings.rs"]
+mod snowflake_settings;
 #[path = "tests/test_types.rs"]
 mod test_types;

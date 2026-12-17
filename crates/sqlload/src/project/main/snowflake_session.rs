@@ -3,6 +3,7 @@
 use sqlload_auth::auth::models::SnowflakeConfig;
 
 use crate::project::main::snowflake_auth::snowflake_auth;
+use crate::project::main::snowflake_settings::snowflake_settings;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
 use crate::snowflake_source::constants::SESSION_SCHEMA;
 
@@ -43,5 +44,7 @@ pub fn snowflake_session(
         })?,
         schema: SESSION_SCHEMA.to_owned(),
         base_url: base_url.clone(),
+        session: snowflake_settings(connection)
+            .map_err(|problem| format!("connection {:?} {problem}", source.connection))?,
     })
 }

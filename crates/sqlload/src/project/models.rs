@@ -212,6 +212,15 @@ pub enum ConnectionConfig {
         /// How loads get into Snowflake; required (`None` only so that its absence is reported with a fix).
         #[serde(default)]
         load_method: Option<Box<LoadMethod>>,
+        /// Session parameters every session starts with, such as `QUERY_TAG`, as the Snowflake connector's `session_parameters`; through Snowflake's SQL API only those it allows, and none that change how results come back.
+        #[serde(default)]
+        session_parameters: std::collections::BTreeMap<String, serde_json::Value>,
+        /// Seconds each login request may take; 120 when unset.
+        #[serde(default)]
+        login_timeout: Option<u64>,
+        /// Seconds each other request to Snowflake may take; 300 when unset.
+        #[serde(default)]
+        network_timeout: Option<u64>,
     },
     /// A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.
     Databricks {
