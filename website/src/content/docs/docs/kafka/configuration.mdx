@@ -41,7 +41,7 @@ Snowflake:
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `account`, `user` | required | The Snowflake account and user. |
-| `auth` | required | `{ method = "pat", token = "..." }` or `{ method = "key_pair", private_key_file = "..." }`. Browser sign-in (`oauth_authorization_code`) needs a person at a terminal. |
+| `auth` | required | `{ method = "pat", token = "..." }`; `{ method = "key_pair", private_key_file = "..." }` or `private_key = "..."` (base64 DER), with optional `passphrase`; `{ method = "oauth", token = "..." }`; or `{ method = "oauth_client_credentials", client_id = "...", client_secret = "..." }` with optional `token_request_url` and `scope`. Browser sign-in (`oauth_authorization_code`) needs a person at a terminal. |
 | `role` | none | The role to use. |
 | `warehouse` | none | For `COPY` loads, `plan` and `apply`; required with `s3.auto_ingest`. Streaming doesn't use it. |
 | `database`, `schema` | required | Where the tables, stages and pipes go. |

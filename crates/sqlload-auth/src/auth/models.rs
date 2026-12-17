@@ -1,13 +1,14 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::auth::_helpers::jwt::{KeyPair, load_key_pair, sign_jwt};
+use crate::auth::_helpers::client_credentials::{checked_token_url, client_credentials_token};
+use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::fresh_access_token;
 use crate::auth::_helpers::sign_in::terminal_io;
 use crate::auth::_helpers::token_cache::token_cache_file;
 use crate::auth::constants::{
     JWT_LIFETIME_SECS, JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION, OAUTH,
-    PROGRAMMATIC_ACCESS_TOKEN, TOKEN_CACHE_FILE,
+    PROGRAMMATIC_ACCESS_TOKEN, ROLE_SCOPE_PREFIX, SNOWFLAKE_JWT, TOKEN_CACHE_FILE,
 };
 use crate::auth::main::account_url::account_url;
 use crate::clock::main::now_ms::now_ms;
@@ -62,6 +63,17 @@ pub struct OauthClient {
     pub http: reqwest::Client,
 }
 
+/// An OAuth client that gets access tokens with its own credentials, from an identity provider's token endpoint.
+#[derive(Debug, Clone)]
+pub struct ClientCredentials {
+    pub token_url: String,
+    pub client_id: String,
+    pub client_secret: Secret,
+    /// The scope asked for; none when `None`.
+    pub scope: Option<String>,
+    pub http: reqwest::Client,
+}
+
 /// A Google user who consents in the browser to an installed app's OAuth client: the client, a refresh token the connection gives (for unattended runs) or the one cached at consent, and Google's endpoints.
 #[derive(Debug, Clone)]
 pub struct GoogleUser {
@@ -105,7 +117,8 @@ pub(crate) struct CachedTokens {
 
 #[derive(Debug)]
 enum Method {
-    Pat(Secret),
+    /// A token Snowflake takes as it is, with its token type: a programmatic access token, or an OAuth access token obtained elsewhere.
+    Token(Secret, &'static str),
     KeyPair {
         key: Box<KeyPair>,
         cached: Mutex<Option<(Secret, u64)>>,
@@ -114,9 +127,13 @@ enum Method {
         client: Box<OauthClient>,
         tokens: tokio::sync::Mutex<OauthState>,
     },
+    ClientCredentials {
+        client: Box<ClientCredentials>,
+        cached: tokio::sync::Mutex<Option<(Secret, u64)>>,
+    },
 }
 
-/// Produces bearer and login tokens from a programmatic access token, a key pair, or a browser sign-in.
+/// Produces bearer and login tokens from a programmatic access token, a key pair, a browser sign-in, an OAuth token, or OAuth client credentials.
 #[derive(Debug)]
 pub struct Authenticator {
     qualified_user: String,
@@ -133,19 +150,53 @@ impl Authenticator {
             .to_ascii_uppercase();
         let qualified_user = format!("{account}.{}", destination.user.to_ascii_uppercase());
         let method = match &destination.auth {
-            AuthConfig::Pat { token } => Method::Pat(token.clone()),
-            AuthConfig::KeyPair { private_key_file } => {
-                let pem = std::fs::read_to_string(private_key_file).map_err(|error| {
-                    ApiError::Auth(format!(
-                        "cannot read {}: {error}",
-                        private_key_file.display()
-                    ))
-                })?;
+            AuthConfig::Pat { token } => Method::Token(token.clone(), PROGRAMMATIC_ACCESS_TOKEN),
+            AuthConfig::Oauth { token } => Method::Token(token.clone(), OAUTH),
+            AuthConfig::KeyPair {
+                private_key_file,
+                private_key,
+                passphrase,
+            } => {
+                let source = match (private_key_file, private_key) {
+                    (Some(file), None) => KeySource::File(file),
+                    (None, Some(key)) => KeySource::Inline(key.expose()),
+                    _ => {
+                        return Err(ApiError::Auth(
+                            "a key pair needs exactly one of private_key_file and private_key"
+                                .to_owned(),
+                        ));
+                    }
+                };
                 Method::KeyPair {
-                    key: Box::new(load_key_pair(&pem).map_err(ApiError::Auth)?),
+                    key: Box::new(
+                        read_key_pair(&source, passphrase.as_ref().map(Secret::expose))
+                            .map_err(ApiError::Auth)?,
+                    ),
                     cached: Mutex::new(None),
                 }
             }
+            AuthConfig::OauthClientCredentials {
+                client_id,
+                client_secret,
+                token_request_url,
+                scope,
+            } => Method::ClientCredentials {
+                client: Box::new(ClientCredentials {
+                    token_url: checked_token_url(token_request_url.clone().unwrap_or_else(
+                        || format!("{}/oauth/token-request", account_url(destination)),
+                    ))?,
+                    client_id: client_id.clone(),
+                    client_secret: client_secret.clone(),
+                    scope: scope.clone().filter(|scope| !scope.is_empty()).or_else(|| {
+                        destination
+                            .role
+                            .as_ref()
+                            .map(|role| format!("{ROLE_SCOPE_PREFIX}{role}"))
+                    }),
+                    http: build_http_client(&ConnectionCounter::default())?,
+                }),
+                cached: tokio::sync::Mutex::new(None),
+            },
             AuthConfig::OauthAuthorizationCode {
                 client_id,
                 client_secret,
@@ -185,9 +236,9 @@ impl Authenticator {
     /// The bearer token for REST endpoints; a browser sign-in signs in or refreshes first when its token is missing or old.
     pub async fn bearer(&self) -> Result<Bearer, ApiError> {
         match &self.method {
-            Method::Pat(token) => Ok(Bearer {
+            Method::Token(token, kind) => Ok(Bearer {
                 token: token.expose().to_owned(),
-                token_type: PROGRAMMATIC_ACCESS_TOKEN,
+                token_type: kind,
             }),
             Method::KeyPair { key, cached } => Ok(Bearer {
                 token: self.cached_jwt(key, cached)?,
@@ -197,23 +248,31 @@ impl Authenticator {
                 token: fresh_access_token(client, tokens, &terminal_io()).await?,
                 token_type: OAUTH,
             }),
+            Method::ClientCredentials { client, cached } => Ok(Bearer {
+                token: client_credentials_token(client, cached).await?,
+                token_type: OAUTH,
+            }),
         }
     }
 
     /// The token for a driver-protocol login.
     pub async fn login_token(&self) -> Result<LoginToken, ApiError> {
         match &self.method {
-            Method::Pat(token) => Ok(LoginToken {
-                authenticator: PROGRAMMATIC_ACCESS_TOKEN,
+            Method::Token(token, kind) => Ok(LoginToken {
+                authenticator: kind,
                 token: token.expose().to_owned(),
             }),
             Method::KeyPair { key, cached } => Ok(LoginToken {
-                authenticator: "SNOWFLAKE_JWT",
+                authenticator: SNOWFLAKE_JWT,
                 token: self.cached_jwt(key, cached)?,
             }),
             Method::Oauth { client, tokens } => Ok(LoginToken {
                 authenticator: OAUTH,
                 token: fresh_access_token(client, tokens, &terminal_io()).await?,
+            }),
+            Method::ClientCredentials { client, cached } => Ok(LoginToken {
+                authenticator: OAUTH,
+                token: client_credentials_token(client, cached).await?,
             }),
         }
     }
@@ -221,7 +280,12 @@ impl Authenticator {
     /// How this authenticator signs in, for `sqlload debug`: a browser sign-in names its token cache.
     pub fn describe(&self) -> String {
         match &self.method {
-            Method::Pat(_) => "a programmatic access token".to_owned(),
+            Method::Token(_, PROGRAMMATIC_ACCESS_TOKEN) => "a programmatic access token".to_owned(),
+            Method::Token(..) => "an OAuth access token".to_owned(),
+            Method::ClientCredentials { client, .. } => format!(
+                "OAuth client credentials (client {}, tokens from {})",
+                client.client_id, client.token_url
+            ),
             Method::KeyPair { .. } => "a key pair".to_owned(),
             Method::Oauth { client, .. } => format!(
                 "browser sign-in (OAuth client {}), tokens cached in {}",
@@ -276,8 +340,27 @@ pub enum AuthConfig {
     Pat {
         token: Secret,
     },
+    /// A key pair's private key: a PEM file, or the key as base64-encoded DER, encrypted PKCS#8 with `passphrase`.
     KeyPair {
-        private_key_file: PathBuf,
+        #[serde(default)]
+        private_key_file: Option<PathBuf>,
+        #[serde(default)]
+        private_key: Option<Secret>,
+        #[serde(default)]
+        passphrase: Option<Secret>,
+    },
+    /// An OAuth access token obtained elsewhere, such as from an identity provider; it is not renewed.
+    Oauth {
+        token: Secret,
+    },
+    /// OAuth client credentials, exchanged for access tokens at `token_request_url` (Snowflake's own token endpoint when unset), asking for `scope` (the role, when unset and the connection names one).
+    OauthClientCredentials {
+        client_id: String,
+        client_secret: Secret,
+        #[serde(default)]
+        token_request_url: Option<String>,
+        #[serde(default)]
+        scope: Option<String>,
     },
     /// Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.
     OauthAuthorizationCode {

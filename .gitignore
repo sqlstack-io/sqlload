@@ -12,6 +12,7 @@ target/
 *.local.toml
 *.pem
 *.p8
+!crates/sqlload-auth/src/auth/tests/fixtures/*
 
 # Editors
 .idea/

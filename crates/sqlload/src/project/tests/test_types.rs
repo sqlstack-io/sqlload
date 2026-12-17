@@ -93,3 +93,11 @@ pub(crate) struct BigQueryKeyTestCase {
     /// The key's text, `<none>` when there is no key, or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+pub(crate) struct SnowflakeAuthTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's sign-in keys, after `kind`, `account` and `user`.
+    pub(crate) keys: &'static str,
+    /// The sign-in it reads as, in its debug form with secrets redacted, or text the refusal contains.
+    pub(crate) expected_outcome: &'static str,
+}

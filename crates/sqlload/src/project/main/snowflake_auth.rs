@@ -1,20 +1,27 @@
 //! How a Snowflake connection signs in, read from the keys the Snowflake connector takes.
 
 use crate::project::constants::{
-    SNOWFLAKE_KEY_PAIR_AUTHENTICATOR, SNOWFLAKE_OAUTH_AUTHENTICATOR, SNOWFLAKE_PAT_AUTHENTICATOR,
+    SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR, SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_AUTHENTICATOR, SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
+    SNOWFLAKE_PAT_AUTHENTICATOR,
 };
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::auth::models::AuthConfig;
 
-/// The sign-in `connection` (a Snowflake one) asks for with `authenticator` and the keys it reads, as the Snowflake connector reads them, or why SQLLoad can't sign in that way.
+/// The sign-in `connection` (a Snowflake one) asks for, as the Snowflake connector reads its keys, or why SQLLoad can't sign in that way. As in the connector, a private key means a key pair whatever `authenticator` says, and `private_key_file` wins over `private_key`.
 pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, String> {
     let ConnectionConfig::Snowflake {
         authenticator,
         token,
         private_key_file,
+        private_key_file_pwd,
+        private_key,
+        private_key_passphrase,
         oauth_client_id,
         oauth_client_secret,
         oauth_redirect_uri,
+        oauth_token_request_url,
+        oauth_scope,
         ..
     } = connection
     else {
@@ -23,32 +30,58 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
             connection.kind()
         ));
     };
+    if let Some(file) = private_key_file {
+        return Ok(AuthConfig::KeyPair {
+            private_key_file: Some(file.clone()),
+            private_key: None,
+            passphrase: private_key_file_pwd.clone(),
+        });
+    }
+    if let Some(key) = private_key {
+        return Ok(AuthConfig::KeyPair {
+            private_key_file: None,
+            private_key: Some(key.clone()),
+            passphrase: private_key_passphrase.clone(),
+        });
+    }
     let ways = format!(
-        "sign in with private_key_file, authenticator = \"{SNOWFLAKE_PAT_AUTHENTICATOR}\" and token, or authenticator = \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
+        "sign in with private_key_file or private_key, or authenticator = \"{SNOWFLAKE_PAT_AUTHENTICATOR}\", \"{SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR}\", \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" or \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
     );
-    let authenticator: Option<String> = authenticator.as_deref().map(str::to_lowercase);
-    match (authenticator.as_deref(), private_key_file) {
-        (None | Some(SNOWFLAKE_KEY_PAIR_AUTHENTICATOR), Some(file)) => Ok(AuthConfig::KeyPair {
-            private_key_file: file.clone(),
-        }),
-        (Some(SNOWFLAKE_KEY_PAIR_AUTHENTICATOR), None) => Err(format!(
-            "authenticator = \"{SNOWFLAKE_KEY_PAIR_AUTHENTICATOR}\" needs private_key_file"
+    let needs_token = |name: &str| format!("authenticator = \"{name}\" needs token");
+    match authenticator.as_deref().map(str::to_lowercase).as_deref() {
+        Some(SNOWFLAKE_KEY_PAIR_AUTHENTICATOR) => Err(format!(
+            "authenticator = \"{SNOWFLAKE_KEY_PAIR_AUTHENTICATOR}\" needs private_key_file or private_key"
         )),
-        (Some(SNOWFLAKE_PAT_AUTHENTICATOR), _) => token
+        Some(SNOWFLAKE_PAT_AUTHENTICATOR) => token
             .clone()
             .map(|token| AuthConfig::Pat { token })
-            .ok_or_else(|| {
-                format!("authenticator = \"{SNOWFLAKE_PAT_AUTHENTICATOR}\" needs token")
-            }),
-        (Some(SNOWFLAKE_OAUTH_AUTHENTICATOR), _) => Ok(AuthConfig::OauthAuthorizationCode {
+            .ok_or_else(|| needs_token(SNOWFLAKE_PAT_AUTHENTICATOR)),
+        Some(SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR) => token
+            .clone()
+            .map(|token| AuthConfig::Oauth { token })
+            .ok_or_else(|| needs_token(SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR)),
+        Some(SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR) => {
+            match (oauth_client_id, oauth_client_secret) {
+                (Some(client_id), Some(client_secret)) => Ok(AuthConfig::OauthClientCredentials {
+                    client_id: client_id.clone(),
+                    client_secret: client_secret.clone(),
+                    token_request_url: oauth_token_request_url.clone(),
+                    scope: oauth_scope.clone(),
+                }),
+                _ => Err(format!(
+                    "authenticator = \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" needs oauth_client_id and oauth_client_secret"
+                )),
+            }
+        }
+        Some(SNOWFLAKE_OAUTH_AUTHENTICATOR) => Ok(AuthConfig::OauthAuthorizationCode {
             client_id: oauth_client_id.clone(),
             client_secret: oauth_client_secret.clone(),
             redirect_uri: oauth_redirect_uri.clone(),
         }),
-        (None, None) => Err(format!(
+        None => Err(format!(
             "it names no authenticator, so it signs in with a password, which SQLLoad can't do yet; {ways}"
         )),
-        (Some(other), _) => Err(format!(
+        Some(other) => Err(format!(
             "authenticator {other:?} is not one SQLLoad signs in with yet; {ways}"
         )),
     }
