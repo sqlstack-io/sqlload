@@ -11,3 +11,5 @@ pub(crate) const PASSWORD_CHANGE: &str = "PWD_CHANGE";
 pub(crate) const SSE_C_ALGORITHM: &str = "x-amz-server-side-encryption-customer-algorithm";
 pub(crate) const SSE_C_KEY: &str = "x-amz-server-side-encryption-customer-key";
 pub(crate) const SSE_C_AES: &str = "AES256";
+/// The `statementTypeId`s of DML, such as `COPY INTO`, whose `total` counts the rows it changed rather than the rows it returns.
+pub(crate) const DML_STATEMENT_TYPES: std::ops::Range<u64> = 0x3000..0x4000;

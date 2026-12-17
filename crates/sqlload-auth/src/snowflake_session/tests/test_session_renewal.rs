@@ -21,7 +21,7 @@ struct Fake {
 
 type Shared = Arc<Mutex<Fake>>;
 
-/// Sessions last one second; a query of `SLOW` runs until polled, `SHORT` reports more rows than it sends.
+/// Sessions last one second; a query of `SLOW` runs until polled, `SHORT` reports more rows than it sends, and `COPY` (DML) reports the rows it unloaded.
 async fn fake(State(state): State<Shared>, uri: Uri, headers: HeaderMap, body: String) -> String {
     let body: Value = serde_json::from_str(&body).unwrap_or_default();
     let token = headers
@@ -47,6 +47,9 @@ async fn fake(State(state): State<Shared>, uri: Uri, headers: HeaderMap, body: S
         "/queries/v1/query-request" if body["sqlText"] == "SLOW" => {
             fake.expire_poll = true;
             json!({"success": true, "code": "333334", "data": {"getResultUrl": "/queries/q/result"}})
+        }
+        "/queries/v1/query-request" if body["sqlText"] == "COPY" => {
+            json!({"success": true, "data": {"total": 5, "statementTypeId": 12544, "rowset": [["5"]]}})
         }
         "/queries/v1/query-request" if body["sqlText"] == "SHORT" => {
             json!({"success": true, "data": {"total": 3, "rowset": [["1"]]}})
@@ -110,6 +113,14 @@ fn given_a_long_lived_session_when_its_token_is_due_or_expires_mid_poll_then_it_
                 .run("SLOW")
                 .await
                 .map_err(|error| error.to_string())?;
+            let copy = session
+                .query("COPY")
+                .await
+                .map_err(|error| error.to_string())?;
+            session
+                .result_rows(&copy)
+                .await
+                .map_err(|error| error.to_string())?;
             let short = session
                 .query("SHORT")
                 .await
@@ -141,6 +152,7 @@ fn given_a_long_lived_session_when_its_token_is_due_or_expires_mid_poll_then_it_
             "/queries/q/result session-2",
             "/session/token-request master",
             "/queries/q/result session-3",
+            "/queries/v1/query-request session-3",
             "/queries/v1/query-request session-3",
         ],
         "one login: a due token renews with the master token, and so does one that expires while polling"
