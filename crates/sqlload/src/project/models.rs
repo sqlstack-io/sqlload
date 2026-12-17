@@ -275,6 +275,15 @@ pub enum ConnectionConfig {
         /// HTTPS instead of HTTP.
         #[serde(default)]
         secure: bool,
+        /// The database unqualified names resolve in, sent with every request; the user's default database when unset.
+        #[serde(default)]
+        database: Option<String>,
+        /// ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.
+        #[serde(default)]
+        settings: std::collections::BTreeMap<String, serde_json::Value>,
+        /// Seconds opening a connection may take; 15 when unset.
+        #[serde(default)]
+        connect_timeout: Option<u64>,
     },
     Postgres {
         host: String,

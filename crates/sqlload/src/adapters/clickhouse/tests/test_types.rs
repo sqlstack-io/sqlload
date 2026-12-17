@@ -93,3 +93,11 @@ pub(crate) struct ExceptionCodeTestCase {
     pub(crate) message: &'static str,
     pub(crate) expected_code: Option<&'static str>,
 }
+
+pub(crate) struct ConnectionRequestTestCase {
+    pub(crate) description: &'static str,
+    /// A project's `[connections.ch]`, whose `PORT` becomes a local server's port.
+    pub(crate) connection: &'static str,
+    /// The request's query parameters before SQLLoad's own settings, as `name=value` joined with `&`, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

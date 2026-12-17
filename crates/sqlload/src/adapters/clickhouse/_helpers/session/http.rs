@@ -80,7 +80,15 @@ async fn request(
             return Err(ApiError::Transport("stopped by a test".to_owned()));
         }
     }
-    let mut parameters: Vec<(&str, &str)> = SESSION_SETTINGS.to_vec();
+    let mut parameters: Vec<(&str, &str)> = destination
+        .settings
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    if let Some(database) = &destination.database {
+        parameters.push(("database", database));
+    }
+    parameters.extend_from_slice(SESSION_SETTINGS);
     if let Some(query) = query {
         parameters.extend_from_slice(INSERT_SETTINGS);
         parameters.push(("query", query));
