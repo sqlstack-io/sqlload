@@ -23,6 +23,7 @@ use crate::memory_budget::main::watch_table::watch_table;
 use crate::memory_budget::models::MemoryGuard;
 use crate::peak_memory::main::with_table_peak::with_table_peak;
 use crate::project::models::ProjectConfig;
+use crate::table_done::main::tell_table_done::tell_table_done;
 
 /// The most tables loading at once: `--concurrency`, else the project's `concurrency`, lowered to as many as the memory budget gives a share.
 pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
@@ -154,8 +155,9 @@ pub(crate) fn strategy_name(table: &TablePlan) -> &'static str {
     }
 }
 
-/// Send `outcome` as the load event it ends with: done, failed, or not started.
+/// Send `outcome` as the load event it ends with: done, failed, or not started; and tell the load's table-done callback, if it has one.
 pub(crate) fn emit_outcome(outcome: &TableOutcome) {
+    tell_table_done(outcome);
     let elapsed_ms = u64::try_from(outcome.elapsed.as_millis()).unwrap_or(u64::MAX);
     let kind = match &outcome.loaded {
         Ok(loaded) => EventKind::TableDone {

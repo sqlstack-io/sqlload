@@ -2,9 +2,9 @@
 
 use sqlload::loader::models::PlanOptions;
 
-use crate::committed_helpers::{committed_project, load_counting};
+use crate::committed_helpers::{committed_project, load_counting, load_hearing_tables};
 use crate::helpers::{duckdb_execute, run_async};
-use crate::test_types::{CommittedReloadTestCase, CommittedRowsTestCase};
+use crate::test_types::{CommittedReloadTestCase, CommittedRowsTestCase, TableDoneTestCase};
 
 const SOURCE: &str = "
 CREATE SCHEMA sales;
@@ -103,6 +103,58 @@ fn given_a_files_merge_when_it_loads_then_reloads_then_each_commit_is_heard_then
                     .expected_totals
                     .map(|totals| (totals.to_vec(), 1_001)),
                 "{}: each total heard, and the rows each load reports",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_load_of_several_tables_when_each_finishes_then_its_caller_hears_that_tables_outcome_once()
+-> Result<(), String> {
+    let test_cases = [TableDoneTestCase {
+        description: "two tables load and one fails its not_null check: each is heard once, with its own rows or error, as the load returns them",
+        source: "
+CREATE SCHEMA sales;
+CREATE TABLE sales.events (id BIGINT NOT NULL, happened_on DATE NOT NULL);
+INSERT INTO sales.events VALUES (1, '2026-01-01'), (2, '2026-01-01'), (3, '2026-01-02'), (4, '2026-01-03'), (5, '2026-01-03');
+CREATE TABLE sales.orders (id BIGINT NOT NULL, note VARCHAR);
+INSERT INTO sales.orders VALUES (1, 'a'), (2, 'b');
+CREATE TABLE sales.refunds (id BIGINT NOT NULL, reason VARCHAR);
+INSERT INTO sales.refunds VALUES (1, 'late'), (2, NULL), (3, 'broken');
+",
+        settings: "write_strategy = \"replace\"\n\n[sources.shop.tables.\"sales.refunds\"]\ndescription = \"Refunds.\"\nchecks = { not_null = [\"reason\"] }\n",
+        expected_heard: &[
+            "raw.shop__events: rows 5",
+            "raw.shop__orders: rows 2",
+            "raw.shop__refunds: failed: checks.not_null failed: 1 row has no reason",
+        ],
+    }];
+    for test_case in test_cases {
+        let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let source = folder.path().join("shop.duckdb");
+        let target = folder.path().join("out.duckdb");
+        duckdb_execute(&source, test_case.source)?;
+        let text = committed_project(&source, &target, "")
+            .replace("include = [\"sales.events\"]", "include = [\"sales.*\"]")
+            .replace(
+                "[sources.shop.tables.\"sales.events\"]\ndescription = \"Events, one row each.\"\n",
+                test_case.settings,
+            );
+        run_async(|| async {
+            let (heard, returned) = load_hearing_tables(&text).await?;
+            assert_eq!(
+                heard, returned,
+                "{}: each table heard once, with the outcome the load returns",
+                test_case.description
+            );
+            assert!(
+                heard.len() == test_case.expected_heard.len()
+                    && (heard.iter().zip(test_case.expected_heard))
+                        .all(|(said, expected)| said.contains(expected)),
+                "{}: {heard:#?}",
                 test_case.description
             );
             Ok(())
