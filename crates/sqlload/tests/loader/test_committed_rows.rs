@@ -13,6 +13,18 @@ INSERT INTO sales.events VALUES
     (1, '2026-01-01'), (2, '2026-01-01'), (3, '2026-01-02'), (4, '2026-01-03'), (5, '2026-01-03');
 ";
 
+const SHOP_TABLES: &str = "
+CREATE SCHEMA sales;
+CREATE TABLE sales.audits (id BIGINT NOT NULL, reason VARCHAR);
+INSERT INTO sales.audits VALUES (1, 'late'), (2, NULL), (3, 'broken');
+CREATE TABLE sales.events (id BIGINT NOT NULL, happened_on DATE NOT NULL);
+INSERT INTO sales.events VALUES (1, '2026-01-01'), (2, '2026-01-01'), (3, '2026-01-02'), (4, '2026-01-03'), (5, '2026-01-03');
+CREATE TABLE sales.orders (id BIGINT NOT NULL, note VARCHAR);
+INSERT INTO sales.orders VALUES (1, 'a'), (2, 'b');
+";
+
+const AUDITS_CHECKED: &str = "write_strategy = \"replace\"\n\n[sources.shop.tables.\"sales.audits\"]\ndescription = \"Audits.\"\nchecks = { not_null = [\"reason\"] }\n";
+
 #[test]
 fn given_two_loads_at_once_when_their_tables_commit_then_each_callback_hears_only_its_own_rising_totals()
 -> Result<(), String> {
@@ -112,26 +124,34 @@ fn given_a_files_merge_when_it_loads_then_reloads_then_each_commit_is_heard_then
 }
 
 #[test]
-fn given_a_load_of_several_tables_when_each_finishes_then_its_caller_hears_that_tables_outcome_once()
+fn given_a_load_of_several_tables_when_each_finishes_then_its_caller_hears_that_tables_outcome_once_before_the_next_table_commits()
 -> Result<(), String> {
-    let test_cases = [TableDoneTestCase {
-        description: "two tables load and one fails its not_null check: each is heard once, with its own rows or error, as the load returns them",
-        source: "
-CREATE SCHEMA sales;
-CREATE TABLE sales.events (id BIGINT NOT NULL, happened_on DATE NOT NULL);
-INSERT INTO sales.events VALUES (1, '2026-01-01'), (2, '2026-01-01'), (3, '2026-01-02'), (4, '2026-01-03'), (5, '2026-01-03');
-CREATE TABLE sales.orders (id BIGINT NOT NULL, note VARCHAR);
-INSERT INTO sales.orders VALUES (1, 'a'), (2, 'b');
-CREATE TABLE sales.refunds (id BIGINT NOT NULL, reason VARCHAR);
-INSERT INTO sales.refunds VALUES (1, 'late'), (2, NULL), (3, 'broken');
-",
-        settings: "write_strategy = \"replace\"\n\n[sources.shop.tables.\"sales.refunds\"]\ndescription = \"Refunds.\"\nchecks = { not_null = [\"reason\"] }\n",
-        expected_heard: &[
-            "raw.shop__events: rows 5",
-            "raw.shop__orders: rows 2",
-            "raw.shop__refunds: failed: checks.not_null failed: 1 row has no reason",
-        ],
-    }];
+    let test_cases = [
+        TableDoneTestCase {
+            description: "a table failing its not_null check and two that load: each is heard once, as it finishes, before the next table commits",
+            source: SHOP_TABLES,
+            settings: AUDITS_CHECKED,
+            fail_fast: false,
+            expected_log: &[
+                "done raw.shop__audits: failed: checks.not_null failed: 1 row has no reason",
+                "commit 5",
+                "done raw.shop__events: rows 5",
+                "commit 7",
+                "done raw.shop__orders: rows 2",
+            ],
+        },
+        TableDoneTestCase {
+            description: "--fail-fast after the first table fails: the tables it never starts are each heard once, as not started",
+            source: SHOP_TABLES,
+            settings: AUDITS_CHECKED,
+            fail_fast: true,
+            expected_log: &[
+                "done raw.shop__audits: failed: checks.not_null failed",
+                "done raw.shop__events: failed: not started: --fail-fast",
+                "done raw.shop__orders: failed: not started: --fail-fast",
+            ],
+        },
+    ];
     for test_case in test_cases {
         let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
         let source = folder.path().join("shop.duckdb");
@@ -144,17 +164,17 @@ INSERT INTO sales.refunds VALUES (1, 'late'), (2, NULL), (3, 'broken');
                 test_case.settings,
             );
         run_async(|| async {
-            let (heard, returned) = load_hearing_tables(&text).await?;
+            let (log, heard, returned) = load_hearing_tables(&text, test_case.fail_fast).await?;
             assert_eq!(
                 heard, returned,
                 "{}: each table heard once, with the outcome the load returns",
                 test_case.description
             );
             assert!(
-                heard.len() == test_case.expected_heard.len()
-                    && (heard.iter().zip(test_case.expected_heard))
-                        .all(|(said, expected)| said.contains(expected)),
-                "{}: {heard:#?}",
+                log.len() == test_case.expected_log.len()
+                    && (log.iter().zip(test_case.expected_log))
+                        .all(|(event, expected)| event.contains(expected)),
+                "{}: {log:#?}",
                 test_case.description
             );
             Ok(())
