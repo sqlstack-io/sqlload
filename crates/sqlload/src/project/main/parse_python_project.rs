@@ -54,14 +54,18 @@ pub fn parse_python_project(
     }
 }
 
-/// `value` with its `${ENV:NAME}` references resolved through `lookup`, its constant dates typed, and its Postgres connections completed from libpq's service and password files.
+/// `value` with its `${ENV:NAME}` references resolved through `lookup`, its constant dates typed, and its Postgres connections completed from libpq's service and password files. libpq's variables (`HOME`, `PGSERVICEFILE`, `PGSYSCONFDIR`, `PGPASSFILE`) come from `lookup`, else the process environment, as libpq reads them, so a caller that resolves `${ENV:}` itself and passes an empty `lookup` still gets libpq's files.
 fn resolved(
     value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<toml::Value, ProjectError> {
     let value =
         typed_constants(interpolate_toml(value, lookup).map_err(ProjectError::Interpolation)?);
-    with_libpq_files(value, lookup).map_err(ProjectError::Invalid)
+    let libpq_variable = |name: &str| {
+        lookup(name)
+            .or_else(|| std::env::var_os(name).map(|value| value.to_string_lossy().into_owned()))
+    };
+    with_libpq_files(value, &libpq_variable).map_err(ProjectError::Invalid)
 }
 
 /// The `${ENV:NAME}` variables each connection's settings read, by connection name, found by the parser that resolves them.
