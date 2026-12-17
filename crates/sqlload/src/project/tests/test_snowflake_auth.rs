@@ -28,6 +28,16 @@ fn summary(auth: &AuthConfig) -> String {
             "client credentials {client_id} {} {token_request_url:?} {scope:?}",
             client_secret.expose()
         ),
+        AuthConfig::Password {
+            password,
+            passcode,
+            passcode_in_password,
+            cache_mfa_token,
+        } => format!(
+            "password {} {:?} {passcode_in_password} {cache_mfa_token}",
+            password.expose(),
+            shown(passcode)
+        ),
         AuthConfig::OauthAuthorizationCode { client_id, .. } => {
             format!("authorization code {client_id:?}")
         }
@@ -67,6 +77,36 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             description: "client credentials with an identity provider's endpoint and scope",
             keys: "authenticator = \"oauth_client_credentials\"\noauth_client_id = \"c\"\noauth_client_secret = \"s\"\noauth_token_request_url = \"https://idp/t\"\noauth_scope = \"x\"",
             expected: Ok("client credentials c s Some(\"https://idp/t\") Some(\"x\")"),
+        },
+        SnowflakeAuthTestCase {
+            description: "a password with no authenticator, as the connector's default",
+            keys: "password = \"pw\"",
+            expected: Ok("password pw None false false"),
+        },
+        SnowflakeAuthTestCase {
+            description: "a Duo passcode with the password",
+            keys: "authenticator = \"SNOWFLAKE\"\npassword = \"pw\"\npasscode = \"123456\"",
+            expected: Ok("password pw Some(\"123456\") false false"),
+        },
+        SnowflakeAuthTestCase {
+            description: "MFA with its token cached, as asked",
+            keys: "authenticator = \"username_password_mfa\"\npassword = \"pw123456\"\npasscode_in_password = true\nclient_request_mfa_token = true",
+            expected: Ok("password pw123456 None true true"),
+        },
+        SnowflakeAuthTestCase {
+            description: "MFA token caching turned off",
+            keys: "authenticator = \"username_password_mfa\"\npassword = \"pw\"\nclient_request_mfa_token = false",
+            expected: Ok("password pw None false false"),
+        },
+        SnowflakeAuthTestCase {
+            description: "a private key wins over a password, as in the connector",
+            keys: "password = \"pw\"\nprivate_key = \"TUlJ\"",
+            expected: Ok("key pair None Some(\"TUlJ\") None"),
+        },
+        SnowflakeAuthTestCase {
+            description: "the MFA authenticator without a password",
+            keys: "authenticator = \"username_password_mfa\"",
+            expected: Err("authenticator = \"username_password_mfa\" needs password"),
         },
         SnowflakeAuthTestCase {
             description: "an OAuth token authenticator without its token",

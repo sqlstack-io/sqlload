@@ -3,11 +3,12 @@ use std::sync::Mutex;
 
 use crate::auth::_helpers::client_credentials::client_credentials_token;
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
-use crate::auth::_helpers::oauth::fresh_access_token;
-use crate::auth::_helpers::sign_in::terminal_io;
-use crate::auth::_helpers::token_cache::token_cache_file;
+use crate::auth::_helpers::oauth::{fresh_access_token, now_secs};
+use crate::auth::_helpers::sign_in::{say, terminal_io};
+use crate::auth::_helpers::token_cache::{read_entry, token_cache_file, write_entry};
 use crate::auth::constants::{
-    JWT_LIFETIME_SECS, JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION, OAUTH,
+    JWT_LIFETIME_SECS, JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION,
+    MFA_TOKEN_CACHE_KEY, MFA_TOKEN_LIFETIME_SECS, OAUTH, PASSWORD_HAS_NO_BEARER,
     PROGRAMMATIC_ACCESS_TOKEN, ROLE_SCOPE_PREFIX, SNOWFLAKE_JWT, TOKEN_CACHE_FILE,
 };
 use crate::auth::main::account_url::account_url;
@@ -15,6 +16,7 @@ use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
+use serde_json::{Map, Value, json};
 
 /// A credential that never appears in logs or debug output.
 #[derive(Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
@@ -41,11 +43,16 @@ pub struct Bearer {
     pub token_type: &'static str,
 }
 
-/// The `AUTHENTICATOR` and `TOKEN` fields of a driver-protocol login.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoginToken {
-    pub authenticator: &'static str,
-    pub token: String,
+/// A password sign-in, with the Duo MFA the user's account may need, and where an MFA token Snowflake returns is cached when `mfa_cache` is set.
+#[derive(Debug, Clone)]
+pub struct PasswordLogin {
+    pub password: Secret,
+    /// A Duo passcode sent with the password.
+    pub passcode: Option<Secret>,
+    /// The passcode is the end of `password`.
+    pub passcode_in_password: bool,
+    /// The cache file and the key the MFA token is kept under, so later sign-ins skip the push.
+    pub mfa_cache: Option<(PathBuf, String)>,
 }
 
 /// A Snowflake OAuth client that signs a user in through the browser, and where its tokens are cached.
@@ -131,6 +138,8 @@ enum Method {
         client: Box<ClientCredentials>,
         cached: tokio::sync::Mutex<Option<(Secret, u64)>>,
     },
+    /// Signs in only over the driver protocol's login request, so it has no bearer token.
+    Password(Box<PasswordLogin>),
 }
 
 /// Produces bearer and login tokens from a programmatic access token, a key pair, a browser sign-in, an OAuth token, or OAuth client credentials.
@@ -197,6 +206,32 @@ impl Authenticator {
                 }),
                 cached: tokio::sync::Mutex::new(None),
             },
+            AuthConfig::Password {
+                password,
+                passcode,
+                passcode_in_password,
+                cache_mfa_token,
+            } => Method::Password(Box::new(PasswordLogin {
+                password: password.clone(),
+                passcode: passcode.clone(),
+                passcode_in_password: *passcode_in_password,
+                mfa_cache: match cache_mfa_token {
+                    false => None,
+                    true => Some((
+                        token_cache_file(TOKEN_CACHE_FILE).ok_or_else(|| {
+                            ApiError::Auth(
+                                "no folder to cache the MFA token in: set XDG_CACHE_HOME or HOME"
+                                    .to_owned(),
+                            )
+                        })?,
+                        format!(
+                            "{} {} {MFA_TOKEN_CACHE_KEY}",
+                            account_url(destination),
+                            destination.user.to_ascii_uppercase()
+                        ),
+                    )),
+                },
+            })),
             AuthConfig::OauthAuthorizationCode {
                 client_id,
                 client_secret,
@@ -228,6 +263,11 @@ impl Authenticator {
         })
     }
 
+    /// False for a sign-in that works only over a driver session, so Snowflake's REST APIs can't be used.
+    pub fn has_bearer(&self) -> bool {
+        !matches!(self.method, Method::Password(_))
+    }
+
     /// True when a key pair is configured; Snowpipe `insertFiles` accepts only key-pair JWTs.
     pub fn uses_key_pair(&self) -> bool {
         matches!(self.method, Method::KeyPair { .. })
@@ -252,29 +292,65 @@ impl Authenticator {
                 token: client_credentials_token(client, cached).await?,
                 token_type: OAUTH,
             }),
+            Method::Password(_) => Err(ApiError::Auth(PASSWORD_HAS_NO_BEARER.to_owned())),
         }
     }
 
-    /// The token for a driver-protocol login.
-    pub async fn login_token(&self) -> Result<LoginToken, ApiError> {
+    /// The sign-in fields of a driver-protocol login's `data`.
+    pub async fn login_fields(&self) -> Result<Map<String, Value>, ApiError> {
+        let token = |authenticator: &str, token: String| {
+            Map::from_iter([
+                ("AUTHENTICATOR".to_owned(), json!(authenticator)),
+                ("TOKEN".to_owned(), json!(token)),
+            ])
+        };
         match &self.method {
-            Method::Token(token, kind) => Ok(LoginToken {
-                authenticator: kind,
-                token: token.expose().to_owned(),
-            }),
-            Method::KeyPair { key, cached } => Ok(LoginToken {
-                authenticator: SNOWFLAKE_JWT,
-                token: self.cached_jwt(key, cached)?,
-            }),
-            Method::Oauth { client, tokens } => Ok(LoginToken {
-                authenticator: OAUTH,
-                token: fresh_access_token(client, tokens, &terminal_io()).await?,
-            }),
-            Method::ClientCredentials { client, cached } => Ok(LoginToken {
-                authenticator: OAUTH,
-                token: client_credentials_token(client, cached).await?,
-            }),
+            Method::Token(secret, kind) => Ok(token(kind, secret.expose().to_owned())),
+            Method::KeyPair { key, cached } => {
+                Ok(token(SNOWFLAKE_JWT, self.cached_jwt(key, cached)?))
+            }
+            Method::Oauth { client, tokens } => Ok(token(
+                OAUTH,
+                fresh_access_token(client, tokens, &terminal_io()).await?,
+            )),
+            Method::ClientCredentials { client, cached } => Ok(token(
+                OAUTH,
+                client_credentials_token(client, cached).await?,
+            )),
+            Method::Password(login) => Ok(password_fields(login, now_secs())),
         }
+    }
+
+    /// Keep what a successful login's `data` returned for later sign-ins: the MFA token, when the password sign-in caches it.
+    pub fn remember_login(&self, data: &Value) {
+        let Method::Password(login) = &self.method else {
+            return;
+        };
+        if let (Some((file, key)), Some(token)) = (&login.mfa_cache, data["mfaToken"].as_str()) {
+            let tokens = OauthTokens {
+                access_token: Secret(token.to_owned()),
+                renew_after: now_secs() + MFA_TOKEN_LIFETIME_SECS,
+                refresh_token: None,
+                refresh_expires_at: None,
+            };
+            if let Err(error) = write_entry(file, key, &tokens) {
+                say(&format!(
+                    "warning: cannot cache the MFA token in {}: {error}",
+                    file.display()
+                ));
+            }
+        }
+    }
+
+    /// The same authenticator caching a password sign-in's MFA token in `file`.
+    #[cfg(test)]
+    pub(crate) fn with_mfa_cache_file(mut self, file: PathBuf) -> Self {
+        if let Method::Password(login) = &mut self.method
+            && let Some((cached, _)) = &mut login.mfa_cache
+        {
+            *cached = file;
+        }
+        self
     }
 
     /// How this authenticator signs in, for `sqlload debug`: a browser sign-in names its token cache.
@@ -287,6 +363,10 @@ impl Authenticator {
                 client.client_id, client.token_url
             ),
             Method::KeyPair { .. } => "a key pair".to_owned(),
+            Method::Password(login) => match &login.mfa_cache {
+                None => "a password".to_owned(),
+                Some((file, _)) => format!("a password, MFA tokens cached in {}", file.display()),
+            },
             Method::Oauth { client, .. } => format!(
                 "browser sign-in (OAuth client {}), tokens cached in {}",
                 client.client_id,
@@ -362,6 +442,17 @@ pub enum AuthConfig {
         #[serde(default)]
         scope: Option<String>,
     },
+    /// A password, with Duo MFA when the account needs it: `passcode`, a passcode at the end of the password, or else a push to approve. `cache_mfa_token` keeps the MFA token Snowflake returns, so later sign-ins skip the push. Works only over the driver protocol: it has no bearer token.
+    #[serde(skip)]
+    Password {
+        password: Secret,
+        #[serde(default)]
+        passcode: Option<Secret>,
+        #[serde(default)]
+        passcode_in_password: bool,
+        #[serde(default)]
+        cache_mfa_token: bool,
+    },
     /// Sign in once in the browser (Snowflake OAuth for local applications, with PKCE); the tokens are cached and refreshed.
     OauthAuthorizationCode {
         /// A custom OAuth security integration's client; default Snowflake's built-in `LOCAL_APPLICATION`.
@@ -373,4 +464,25 @@ pub enum AuthConfig {
         #[serde(default)]
         redirect_uri: Option<String>,
     },
+}
+
+/// The login fields of `login` at `now`: the password, how Duo MFA is answered, and a cached MFA token still fresh.
+fn password_fields(login: &PasswordLogin, now: u64) -> Map<String, Value> {
+    let mut fields = Map::from_iter([("PASSWORD".to_owned(), json!(login.password.expose()))]);
+    if login.passcode_in_password || login.passcode.is_some() {
+        fields.insert("EXT_AUTHN_DUO_METHOD".to_owned(), json!("passcode"));
+    }
+    if let (false, Some(passcode)) = (login.passcode_in_password, &login.passcode) {
+        fields.insert("PASSCODE".to_owned(), json!(passcode.expose()));
+    }
+    if let Some((file, key)) = &login.mfa_cache {
+        fields.insert(
+            "SESSION_PARAMETERS".to_owned(),
+            json!({ "CLIENT_REQUEST_MFA_TOKEN": true }),
+        );
+        if let Some(cached) = read_entry(file, key).filter(|cached| cached.renew_after > now) {
+            fields.insert("TOKEN".to_owned(), json!(cached.access_token.expose()));
+        }
+    }
+    fields
 }

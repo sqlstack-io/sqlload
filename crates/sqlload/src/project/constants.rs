@@ -63,6 +63,10 @@ pub const REPLACED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[(
     "the Snowflake connector's keys: private_key_file for a key pair, authenticator = \"programmatic_access_token\" with token, or authenticator = \"oauth_authorization_code\" with oauth_client_id, oauth_client_secret and oauth_redirect_uri",
 )];
 
+/// The Snowflake connector's `authenticator` for a password, which is also its default.
+pub const SNOWFLAKE_PASSWORD_AUTHENTICATOR: &str = "snowflake";
+/// The Snowflake connector's `authenticator` for a password with Duo MFA, whose token it can cache.
+pub const SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR: &str = "username_password_mfa";
 /// The Snowflake connector's `authenticator` for a key pair.
 pub const SNOWFLAKE_KEY_PAIR_AUTHENTICATOR: &str = "snowflake_jwt";
 /// The Snowflake connector's `authenticator` for a programmatic access token.
