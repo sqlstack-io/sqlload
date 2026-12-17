@@ -311,7 +311,7 @@ pub enum ConnectionConfig {
         /// libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.
         #[serde(default)]
         passfile: Option<PathBuf>,
-        /// Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.
+        /// Seconds to wait for the connection to open, through a bastion too; 30 when unset, which through a bastion starts once its SSH session, with limits of its own, is open; 0 or less waits for ever, and 1 counts as 2, as in libpq.
         #[serde(default)]
         connect_timeout: Option<i64>,
         /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.

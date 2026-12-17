@@ -11,7 +11,9 @@ use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_s
 
 #[cfg(any(windows, test))]
 use crate::ssh_tunnel::constants::OPENSSH_AGENT_PIPE;
-use crate::ssh_tunnel::constants::{CONNECT_TIMEOUT, KEEPALIVE_INTERVAL, KEEPALIVE_MAX};
+use crate::ssh_tunnel::constants::{
+    CONNECT_TIMEOUT, KEEPALIVE_INTERVAL, KEEPALIVE_MAX, SSH_CONNECT_STAGE, SSH_SIGN_IN_STAGE,
+};
 use crate::ssh_tunnel::models::{HostCheck, SshTunnel};
 
 /// One bastion's session, opened by one runtime; locked while it opens, so connections to other bastions don't wait on it.
@@ -55,14 +57,26 @@ fn slot(key: &str) -> Slot {
     slots.entry(key.to_owned()).or_default().clone()
 }
 
-/// The open session with the bastion of `tunnel`, opening one when there is none or it closed.
-pub(crate) async fn shared_session(tunnel: &SshTunnel) -> Result<Arc<Handle<HostCheck>>, String> {
+/// The open session with the bastion of `tunnel`, opening one when there is none or it closed: each stage within its own limit, or by `deadline` when that comes first; waiting for a session another connection is opening has no limit of its own. A failure names its stage, `SSH connect` or `SSH sign-in`.
+pub(crate) async fn shared_session(
+    tunnel: &SshTunnel,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Arc<Handle<HostCheck>>, String> {
     let slot = slot(&slot_key(tunnel));
-    let mut session = slot.lock().await;
+    let mut session = match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, slot.lock())
+            .await
+            .map_err(|_| {
+                format!(
+                    "{SSH_CONNECT_STAGE}: the session another connection is opening wasn't ready within the connection's connect_timeout"
+                )
+            })?,
+        None => slot.lock().await,
+    };
     if let Some(open) = session.as_ref().filter(|open| !open.is_closed()) {
         return Ok(open.clone());
     }
-    let open = Arc::new(open_session(tunnel).await?);
+    let open = Arc::new(open_session(tunnel, deadline).await?);
     *session = Some(open.clone());
     Ok(open)
 }
@@ -138,8 +152,21 @@ pub(crate) fn host_key_refusal(check: &HostCheck, key: &PublicKeyOrCertificate) 
     }
 }
 
-/// A signed-in session with the bastion of `tunnel`, sending keepalives.
-async fn open_session(tunnel: &SshTunnel) -> Result<Handle<HostCheck>, String> {
+/// How long a stage of opening a session may take: SSH's own limit, or what is left until `deadline` when that is shorter, and how a failure names it.
+fn stage_limit(deadline: Option<tokio::time::Instant>) -> (std::time::Duration, String) {
+    let left =
+        deadline.map(|deadline| deadline.saturating_duration_since(tokio::time::Instant::now()));
+    match left.filter(|left| *left < CONNECT_TIMEOUT) {
+        Some(left) => (left, "the connection's connect_timeout".to_owned()),
+        None => (CONNECT_TIMEOUT, format!("{} s", CONNECT_TIMEOUT.as_secs())),
+    }
+}
+
+/// A signed-in session with the bastion of `tunnel`, sending keepalives, each stage within [`stage_limit`].
+async fn open_session(
+    tunnel: &SshTunnel,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Handle<HostCheck>, String> {
     let config = Config {
         keepalive_interval: Some(KEEPALIVE_INTERVAL),
         keepalive_max: KEEPALIVE_MAX,
@@ -158,8 +185,9 @@ async fn open_session(tunnel: &SshTunnel) -> Result<Handle<HostCheck>, String> {
         ),
         refusal: refusal.clone(),
     };
+    let (limit, shown) = stage_limit(deadline);
     let connected = tokio::time::timeout(
-        CONNECT_TIMEOUT,
+        limit,
         russh::client::connect(
             Arc::new(config),
             (tunnel.host.as_str(), tunnel.port()),
@@ -168,7 +196,7 @@ async fn open_session(tunnel: &SshTunnel) -> Result<Handle<HostCheck>, String> {
     )
     .await;
     let session = match connected {
-        Err(_) => return Err(format!("no answer within {}s", CONNECT_TIMEOUT.as_secs())),
+        Err(_) => return Err(format!("{SSH_CONNECT_STAGE}: no answer within {shown}")),
         Ok(Ok(session)) => session,
         Ok(Err(error)) => {
             let refused = refusal
@@ -178,9 +206,10 @@ async fn open_session(tunnel: &SshTunnel) -> Result<Handle<HostCheck>, String> {
             return Err(refused.unwrap_or_else(|| error.to_string()));
         }
     };
-    tokio::time::timeout(CONNECT_TIMEOUT, sign_in(session, tunnel))
+    let (limit, shown) = stage_limit(deadline);
+    tokio::time::timeout(limit, sign_in(session, tunnel))
         .await
-        .map_err(|_| format!("signing in took longer than {}s", CONNECT_TIMEOUT.as_secs()))?
+        .map_err(|_| format!("{SSH_SIGN_IN_STAGE}: took longer than {shown}"))?
 }
 
 /// `session` signed in as `tunnel.user` with its private key, else its password, else ssh-agent's keys.

@@ -12,12 +12,13 @@ use tokio_postgres::{Client, Config};
 
 use crate::postgres_source::_helpers::rustls_connect::RustlsConnect;
 use crate::postgres_source::_helpers::server_reason::server_reason;
-use crate::postgres_source::_helpers::tcp::within_connect_timeout;
+use crate::postgres_source::_helpers::tcp::{
+    by_tunnel_deadline, open_tunnel, within_connect_timeout,
+};
 use crate::postgres_source::constants::SESSION_OPTIONS;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
 use crate::project::main::postgres_password::postgres_password;
-use crate::ssh_tunnel::main::open_channel::open_channel;
 use crate::ssh_tunnel::models::TunnelStream;
 use sqlload_auth::postgres_tls::main::certificate_check::certificate_check;
 use sqlload_auth::postgres_tls::main::client_config::client_config;
@@ -72,13 +73,13 @@ async fn attempt(
     type Connection = Pin<Box<dyn Future<Output = Result<(), tokio_postgres::Error>> + Send>>;
     let (client, connection): (Client, Connection) = match address.ssh {
         None => {
-            let (client, connection) = settings.connect(tls).await.map_err(failed)?;
+            let (client, connection) = within_connect_timeout(address, settings.connect(tls))
+                .await?
+                .map_err(failed)?;
             (client, Box::pin(connection))
         }
         Some(tunnel) => {
-            let stream =
-                within_connect_timeout(address, open_channel(tunnel, address.host, address.port))
-                    .await??;
+            let (stream, deadline) = open_tunnel(address, tunnel).await?;
             let handshake =
                 MakeTlsConnect::<TunnelStream>::make_tls_connect(&mut tls, address.host).map_err(
                     |error| PostgresError::Tls {
@@ -86,10 +87,10 @@ async fn attempt(
                         reason: error.to_string(),
                     },
                 )?;
-            let (client, connection) = settings
-                .connect_raw(stream, handshake)
-                .await
-                .map_err(failed)?;
+            let (client, connection) =
+                by_tunnel_deadline(address, deadline, settings.connect_raw(stream, handshake))
+                    .await?
+                    .map_err(failed)?;
             (client, Box::pin(connection))
         }
     };

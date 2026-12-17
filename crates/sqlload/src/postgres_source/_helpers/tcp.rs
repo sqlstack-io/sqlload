@@ -6,8 +6,12 @@ use std::time::Duration;
 use socket2::{SockRef, TcpKeepalive};
 use tokio::net::TcpStream;
 
+use crate::postgres_source::constants::POSTGRES_TUNNEL_STAGE;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::PostgresAddress;
+use crate::ssh_tunnel::main::open_channel::open_channel;
+use crate::ssh_tunnel::main::open_session::open_session;
+use crate::ssh_tunnel::models::{SshTunnel, TunnelStream};
 
 /// `opening`'s result, or a refusal naming `connect_timeout` once it takes longer than the connection allows.
 pub(crate) async fn within_connect_timeout<T>(
@@ -24,6 +28,54 @@ pub(crate) async fn within_connect_timeout<T>(
             reason: format!(
                 "no connection within {} s (connect_timeout)",
                 limit.as_secs()
+            ),
+        })
+}
+
+/// A channel through `tunnel` to `address`, and the deadline the Postgres session opened over it must meet. With `connect_timeout` set, one deadline covers reaching the bastion, signing in, opening the channel and the Postgres session over it. Unset, SSH's own limits govern the bastion's session, after which the 30-second default covers opening the channel and the Postgres session over it, so a dead server behind a working tunnel can't hang the run. A timeout names its stage.
+pub(crate) async fn open_tunnel(
+    address: &PostgresAddress<'_>,
+    tunnel: &SshTunnel,
+) -> Result<(TunnelStream, Option<tokio::time::Instant>), PostgresError> {
+    let limit = address.session.connect_timeout();
+    let explicit = address.session.connect_timeout.is_some();
+    let session_deadline = limit
+        .filter(|_| explicit)
+        .and_then(|limit| tokio::time::Instant::now().checked_add(limit));
+    open_session(tunnel, session_deadline).await?;
+    let deadline = session_deadline.or_else(|| {
+        limit
+            .filter(|_| !explicit)
+            .and_then(|limit| tokio::time::Instant::now().checked_add(limit))
+    });
+    let stream = by_tunnel_deadline(
+        address,
+        deadline,
+        open_channel(tunnel, address.host, address.port),
+    )
+    .await??;
+    Ok((stream, deadline))
+}
+
+/// `opening`'s result, or a refusal naming the tunnel stage and `connect_timeout` once `deadline` passes; no limit without one.
+pub(crate) async fn by_tunnel_deadline<T>(
+    address: &PostgresAddress<'_>,
+    deadline: Option<tokio::time::Instant>,
+    opening: impl Future<Output = T>,
+) -> Result<T, PostgresError> {
+    let Some(deadline) = deadline else {
+        return Ok(opening.await);
+    };
+    tokio::time::timeout_at(deadline, opening)
+        .await
+        .map_err(|_| PostgresError::Open {
+            address: address.shown(),
+            reason: format!(
+                "{POSTGRES_TUNNEL_STAGE}: no connection within {} s (connect_timeout)",
+                address
+                    .session
+                    .connect_timeout()
+                    .map_or(0, |limit| limit.as_secs())
             ),
         })
 }

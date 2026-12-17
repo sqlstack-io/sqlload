@@ -7,8 +7,12 @@ pub const SSH_PORT: u16 = 22;
 #[cfg(any(windows, test))]
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 
-/// How long to wait for the bastion to answer and sign the client in.
+/// How long to wait for the bastion to answer, and again for it to sign the client in.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How an error names the stage of reaching the bastion.
+pub const SSH_CONNECT_STAGE: &str = "SSH connect";
+/// How an error names the stage of signing in to the bastion.
+pub const SSH_SIGN_IN_STAGE: &str = "SSH sign-in";
 
 /// How often an idle tunnel asks the bastion whether it is still there, so long reads and `load --follow` survive idle firewalls.
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
