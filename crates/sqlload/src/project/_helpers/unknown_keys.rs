@@ -5,6 +5,7 @@ use toml::Value;
 use crate::project::constants::{
     PYTHON_SETTING_KEYS, PYTHON_SOURCE_KEYS, RENAMED_CONNECTION_KEYS, RENAMED_SCHEMA_KEY,
     REPLACED_CONNECTION_KEYS, SOURCE_ONLY_KEYS, TABLE_ONLY_KEYS, TABLE_SETTING_KEYS,
+    WAREHOUSE_CONNECTION_KINDS,
 };
 use crate::similar_names::main::nearest_name::nearest_name;
 
@@ -33,7 +34,7 @@ pub(crate) fn renamed_connection_keys(value: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The problems for the renamed and replaced keys the connection `name` still sets, and the keys it sets that are SQLBuild's or that SQLLoad can't use yet.
+/// The problems for the renamed and replaced keys the connection `name` still sets, and, on a warehouse kind SQLLoad connects to, the keys it sets that are SQLBuild's or that SQLLoad can't use yet; a kind SQLLoad doesn't know is left to the parser, which names the kind.
 fn changed_keys(name: &str, connection: &toml::Table) -> Vec<String> {
     let kind = connection.get("kind").and_then(Value::as_str);
     let set = |(changed_kind, old, _): &&(&str, &str, &str)| {
@@ -51,6 +52,7 @@ fn changed_keys(name: &str, connection: &toml::Table) -> Vec<String> {
         .map(|(_, old, by)| format!("[connections.{name}]: {old} was replaced by {by}"));
     let not_for_sqlload = connection_keys(kind.unwrap_or_default())
         .into_iter()
+        .filter(|_| kind.is_some_and(|kind| WAREHOUSE_CONNECTION_KINDS.contains(&kind)))
         .filter(|key| connection.contains_key(key.key))
         .filter_map(|key| match key.owner {
             KeyOwner::SqlBuild => Some(format!(

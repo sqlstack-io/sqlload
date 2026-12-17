@@ -118,6 +118,21 @@ fn given_the_shared_key_registry_when_comparing_it_with_each_connection_type_the
             kind: "postgres",
             expected_unlisted: &[],
         },
+        ConnectionKeyDriftTestCase {
+            description: "DuckDB",
+            kind: "duckdb",
+            expected_unlisted: &[],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "MotherDuck",
+            kind: "motherduck",
+            expected_unlisted: &[],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "ODBC",
+            kind: "odbc",
+            expected_unlisted: &[],
+        },
     ];
     for test_case in &test_cases {
         let (untagged, unlisted) = connection_key_drift(test_case.kind);

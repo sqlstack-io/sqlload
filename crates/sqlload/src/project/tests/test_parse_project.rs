@@ -586,6 +586,21 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
         },
         ParseProjectErrorTestCase {
+            description: "a SQL Server connection, a kind SQLLoad doesn't connect to, is refused by its kind, not key by key",
+            text: "[connections.mssql]\nkind = \"sqlserver\"\nhost = \"db\"\nuser = \"u\"\n",
+            expected_message: "unknown variant `sqlserver`",
+        },
+        ParseProjectErrorTestCase {
+            description: "a DuckDB file SQLBuild opens read-only is SQLBuild's setting, and SQLLoad says so",
+            text: "[connections.shop]\nkind = \"duckdb\"\ndatabase = \"shop.duckdb\"\nread_only = true\n",
+            expected_message: "[connections.shop]: read_only is a SQLBuild setting, which SQLLoad doesn't read",
+        },
+        ParseProjectErrorTestCase {
+            description: "a DuckDB extension SQLBuild loads is a key SQLLoad can't use yet, and SQLLoad says so",
+            text: "[connections.shop]\nkind = \"duckdb\"\ndatabase = \"shop.duckdb\"\nextensions = [\"httpfs\"]\n",
+            expected_message: "[connections.shop]: extensions is a duckdb connection key SQLLoad can't use yet",
+        },
+        ParseProjectErrorTestCase {
             description: "Snowflake secondary roles SQLBuild applies to its sessions are SQLBuild's setting, and SQLLoad says so",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nsecondary_roles = \"ALL\"\n",
             expected_message: "[connections.sf]: secondary_roles is a SQLBuild setting, which SQLLoad doesn't read",
