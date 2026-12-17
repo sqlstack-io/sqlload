@@ -1882,6 +1882,21 @@
       "token": "not_in_sqlload_yet",
       "volume": "connection"
     },
+    "duckdb": {
+      "attach": "not_in_sqlload_yet",
+      "database": "connection",
+      "extensions": "not_in_sqlload_yet",
+      "read_only": "sqlbuild",
+      "settings": "not_in_sqlload_yet"
+    },
+    "motherduck": {
+      "attach": "not_in_sqlload_yet",
+      "database": "connection",
+      "extensions": "not_in_sqlload_yet",
+      "load_method": "connection",
+      "settings": "not_in_sqlload_yet",
+      "token": "connection"
+    },
     "postgres": {
       "application_name": "connection",
       "channel_binding": "not_in_sqlload_yet",

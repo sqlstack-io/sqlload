@@ -1135,4 +1135,124 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
         key: "conninfo",
         owner: NotYetInSqlLoad,
     },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "host",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "server",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "port",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "user",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "username",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "password",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "database",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "dbname",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "sqlserver",
+        key: "login_timeout",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "odbc",
+        key: "connection_string",
+        owner: NotYetInSqlBuild,
+    },
+    ConnectionKey {
+        kind: "odbc",
+        key: "dsn",
+        owner: NotYetInSqlBuild,
+    },
+    ConnectionKey {
+        kind: "odbc",
+        key: "user",
+        owner: NotYetInSqlBuild,
+    },
+    ConnectionKey {
+        kind: "odbc",
+        key: "password",
+        owner: NotYetInSqlBuild,
+    },
+    ConnectionKey {
+        kind: "duckdb",
+        key: "database",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "duckdb",
+        key: "read_only",
+        owner: SqlBuild,
+    },
+    ConnectionKey {
+        kind: "duckdb",
+        key: "extensions",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "duckdb",
+        key: "settings",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "duckdb",
+        key: "attach",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "database",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "token",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "load_method",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "extensions",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "settings",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "motherduck",
+        key: "attach",
+        owner: NotYetInSqlLoad,
+    },
 ];

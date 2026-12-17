@@ -56,6 +56,8 @@ pub const SHARED_CONNECTION_KINDS: &[&str] = &[
     "bigquery",
     "clickhouse",
     "postgres",
+    "duckdb",
+    "motherduck",
 ];
 /// The exported tag of a key SQLBuild hands to SQLLoad.
 pub const CONNECTION_OWNER: &str = "connection";
