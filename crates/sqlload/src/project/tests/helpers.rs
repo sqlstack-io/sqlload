@@ -113,9 +113,18 @@ lookahead = "7d"
 lookback_from = "now"
 "#;
 
-/// Every `${ENV:NAME}` resolves to `<NAME>`.
+/// Every `${ENV:NAME}` resolves to `<NAME>`; libpq's own variables are empty, as [`no_libpq_environment`] gives them.
 pub(crate) fn environment(name: &str) -> Option<String> {
-    Some(format!("<{name}>"))
+    no_libpq_environment(name).or_else(|| Some(format!("<{name}>")))
+}
+
+/// Empty for libpq's variables that fill in a Postgres connection, such as `PGHOST` and `PGSERVICE`, which counts as unset, so neither a test nor the shell running it gives a connection more than it sets; `None`, the process environment, for every other name.
+pub(crate) fn no_libpq_environment(name: &str) -> Option<String> {
+    let libpq = crate::project::constants::POSTGRES_ENVIRONMENT_KEYS
+        .iter()
+        .any(|(variable, _)| *variable == name)
+        || name == crate::project::constants::PG_SERVICE_VARIABLE;
+    Some(String::new()).filter(|_| libpq)
 }
 
 /// `toml` after [`CONNECTIONS`] parsed with the Python `sources` (the host's JSON), and the value `read` takes from it.
@@ -225,7 +234,7 @@ pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
     (untagged, unlisted)
 }
 
-/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions; run as a user other than root, who can open a file of mode 000.
+/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`, and no other environment variable than its `environment` (`PGSYSCONFDIR` names an empty folder, an empty `PGPASSFILE` is unset): its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions; run as a user other than root, who can open a file of mode 000.
 #[cfg(unix)]
 pub(crate) fn libpq_files_outcome(
     test_case: &crate::project::tests::test_types::LibpqFilesTestCase,
@@ -243,17 +252,32 @@ pub(crate) fn libpq_files_outcome(
     .expect("password file permissions");
     let home = folder.path().display().to_string();
     let services = service_file.display().to_string();
-    let mut variables = vec![("HOME", home.clone()), ("PGSERVICEFILE", services)];
+    let mut variables = vec![
+        ("HOME", home.clone()),
+        ("PGSERVICEFILE", services),
+        (
+            "PGSYSCONFDIR",
+            folder.path().join("system").display().to_string(),
+        ),
+        (
+            "PGPASSFILE",
+            test_case
+                .pgpassfile
+                .map_or_else(String::new, |path| path.replace("{folder}", &home)),
+        ),
+    ];
     variables.extend(
         test_case
-            .pgpassfile
-            .map(|path| ("PGPASSFILE", path.replace("{folder}", &home))),
+            .environment
+            .iter()
+            .map(|(name, value)| (*name, (*value).to_owned())),
     );
     let lookup = |name: &str| {
         variables
             .iter()
             .find(|(variable, _)| *variable == name)
             .map(|(_, value)| value.clone())
+            .or_else(|| no_libpq_environment(name))
     };
     let text = test_case.connection.replace("{folder}", &home);
     crate::project::main::parse_project::parse_project(&text, &lookup)
@@ -306,4 +330,30 @@ pub(crate) fn snowflake_settings_outcome(connection: &str) -> String {
             )
         })
         .unwrap_or_else(|problem| problem)
+}
+
+/// The folder libpq's personal files are in, from this process's environment: `APPDATA`'s `postgresql` folder.
+#[cfg(windows)]
+fn personal_folder() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|folder| {
+        std::path::Path::new(&folder).join(crate::project::constants::WINDOWS_PG_FOLDER)
+    })
+}
+
+/// The folder libpq's personal files are in, from this process's environment: `HOME`.
+#[cfg(not(windows))]
+fn personal_folder() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(std::path::PathBuf::from)
+}
+
+/// The personal service file libpq reads in this process's environment, as text an error listing it contains: `PGSERVICEFILE`, else `.pg_service.conf` in [`personal_folder`]; empty when neither is set.
+pub(crate) fn process_service_file() -> String {
+    std::env::var_os("PGSERVICEFILE")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            personal_folder()
+                .map(|folder| folder.join(crate::project::constants::PG_SERVICE_FILE_NAME))
+        })
+        .map(|file| file.display().to_string())
+        .unwrap_or_default()
 }

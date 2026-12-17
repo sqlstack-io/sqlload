@@ -511,7 +511,7 @@ pub(crate) fn not_null_keys(
             "[connections.erp]\nkind = \"postgres\"\nhost = \"localhost\"\nuser = \"u\"\ndbname = \"erp\"\n[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n[sources.erp]\nkind = \"postgres\"\nconnection = \"erp\"\ndescription = \"ERP.\"\ninclude = [\"erp.stock\"]\n[sources.erp.tables.\"erp.stock\"]\ndescription = \"Stock.\"\n{}\n",
             test_case.settings
         ),
-        &|_| None,
+        &crate::project::tests::helpers::no_libpq_environment,
     )
     .map_err(|error| error.to_string())?;
     let table = SourceTable {

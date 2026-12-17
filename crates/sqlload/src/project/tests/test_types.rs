@@ -142,7 +142,9 @@ pub(crate) struct LibpqFilesTestCase {
     pub(crate) pgpassfile: Option<&'static str>,
     /// The database a target connects to instead of the connection's, when it names one.
     pub(crate) target_database: Option<&'static str>,
-    /// The address as `host port user database password`, or text the problem contains.
+    /// Environment variables beyond the case's files, such as `PGHOST`; every other one is unset.
+    pub(crate) environment: &'static [(&'static str, &'static str)],
+    /// The address as `host port user database password`, or text the problem contains; `{default_host}` and `{default_user}` stand for the host and user used when none is named.
     pub(crate) expected_outcome: &'static str,
 }
 
