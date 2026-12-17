@@ -1951,6 +1951,7 @@
       "client_session_keep_alive": "not_in_sqlload_yet",
       "client_session_keep_alive_heartbeat_frequency": "not_in_sqlload_yet",
       "client_store_temporary_credential": "not_in_sqlload_yet",
+      "configured_warehouse": "sqlbuild",
       "connection_diag_allowlist_path": "not_in_sqlload_yet",
       "connection_diag_log_path": "not_in_sqlload_yet",
       "connection_diag_whitelist_path": "not_in_sqlload_yet",
@@ -2038,7 +2039,6 @@
       "session_id": "not_in_sqlload_yet",
       "session_parameters": "connection",
       "session_token": "not_in_sqlload_yet",
-      "snowflake_server_dop_cap_for_file_transfer": "not_in_sqlload_yet",
       "socket_timeout": "not_in_sqlload_yet",
       "source": "sqlbuild",
       "support_negative_year": "not_in_sqlload_yet",
@@ -2054,8 +2054,52 @@
       "warehouse": "connection",
       "workload_identity_aws_use_outbound_token": "not_in_sqlload_yet",
       "workload_identity_entra_resource": "not_in_sqlload_yet",
+      "workload_identity_host": "not_in_sqlload_yet",
       "workload_identity_impersonation_path": "not_in_sqlload_yet",
       "workload_identity_provider": "not_in_sqlload_yet"
+    }
+  },
+  "x-connection-values": {
+    "snowflake": {
+      "authenticator": [
+        "snowflake",
+        "username_password_mfa",
+        "snowflake_jwt",
+        "programmatic_access_token",
+        "oauth",
+        "oauth_client_credentials",
+        "oauth_authorization_code"
+      ],
+      "session_parameters": {
+        "sql_api_takes": [
+          "QUERY_TAG",
+          "USE_CACHED_RESULT",
+          "CLIENT_RESULT_CHUNK_SIZE"
+        ],
+        "sqlload_sets": [
+          "TIMEZONE",
+          "MULTI_STATEMENT_COUNT",
+          "STATEMENT_TIMEOUT_IN_SECONDS",
+          "PYTHON_CONNECTOR_QUERY_RESULT_FORMAT",
+          "AUTOCOMMIT",
+          "DATE_INPUT_FORMAT",
+          "TIME_INPUT_FORMAT",
+          "TIMESTAMP_INPUT_FORMAT",
+          "BINARY_INPUT_FORMAT",
+          "TIMESTAMP_TYPE_MAPPING",
+          "QUOTED_IDENTIFIERS_IGNORE_CASE",
+          "GEOGRAPHY_OUTPUT_FORMAT",
+          "GEOMETRY_OUTPUT_FORMAT",
+          "ROWS_PER_RESULTSET",
+          "DATE_OUTPUT_FORMAT",
+          "TIME_OUTPUT_FORMAT",
+          "TIMESTAMP_OUTPUT_FORMAT",
+          "TIMESTAMP_LTZ_OUTPUT_FORMAT",
+          "TIMESTAMP_NTZ_OUTPUT_FORMAT",
+          "TIMESTAMP_TZ_OUTPUT_FORMAT",
+          "BINARY_OUTPUT_FORMAT"
+        ]
+      }
     }
   }
 }

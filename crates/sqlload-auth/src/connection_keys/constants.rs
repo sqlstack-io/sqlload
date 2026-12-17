@@ -132,6 +132,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "snowflake",
+        key: "configured_warehouse",
+        owner: SqlBuild,
+    },
+    ConnectionKey {
+        kind: "snowflake",
         key: "source",
         owner: SqlBuild,
     },
@@ -258,6 +263,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "workload_identity_aws_use_outbound_token",
+        owner: NotYetInSqlLoad,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "workload_identity_host",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
@@ -538,11 +548,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "unsafe_skip_file_permissions_check",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "snowflake",
-        key: "snowflake_server_dop_cap_for_file_transfer",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {
