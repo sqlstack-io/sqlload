@@ -4,8 +4,11 @@ use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 use tokio_postgres::Client;
 
+use crate::helpers::MEGABYTE;
 use crate::helpers::{duckdb_execute, duckdb_text};
-use crate::test_types::{WideLoadTestCase, WideMergeTestCase, WideStep};
+use crate::test_types::{
+    PeakMemoryReport, PeakMemoryTestCase, WideLoadTestCase, WideMergeTestCase, WideStep,
+};
 
 /// The budget the loads run under: with what SQLLoad holds at plan, 30% of it is under the 512MB DuckDB's least `memory_limit` of 256MB takes, so DuckDB gets 256MB.
 pub(crate) const BUDGET: &str = "1200MB";
@@ -321,4 +324,71 @@ pub(crate) fn run_wide_merge(test_case: &WideMergeTestCase) -> Result<(String, S
         table["status"].as_str().unwrap_or_default().to_owned(),
         table["error"].as_str().unwrap_or_default().to_owned(),
     ))
+}
+
+/// Load two small CSV tables into DuckDB through `sqlload load --json --events-file` with `test_case.flags`, started after this process has held `held` bytes: what the report and the events said about memory.
+pub(crate) fn run_peak_memory(
+    test_case: &PeakMemoryTestCase,
+    held: usize,
+) -> Result<PeakMemoryReport, String> {
+    std::hint::black_box(vec![1_u8; held]);
+    let root = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let config = root.path().join("sqlload.toml");
+    let mut text = format!(
+        "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n",
+        root.path().join("out.duckdb").display(),
+        root.path().display()
+    );
+    for source in ["orders", "refunds"] {
+        std::fs::create_dir_all(root.path().join(source)).map_err(|error| error.to_string())?;
+        std::fs::write(root.path().join(source).join("a.csv"), "id,v\n1,x\n2,y\n")
+            .map_err(|error| error.to_string())?;
+        text.push_str(&format!("\n[sources.{source}]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"{source}/\"\nformat = \"csv\"\nwrite_strategy = \"replace\"\n"));
+    }
+    std::fs::write(&config, text).map_err(|error| error.to_string())?;
+    let events = root.path().join("events.jsonl");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
+        .arg("--config")
+        .arg(&config)
+        .args(["load", "--json", "--events-file"])
+        .arg(&events)
+        .args(test_case.flags)
+        .output()
+        .map_err(|error| error.to_string())?;
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|error| {
+        format!(
+            "{error}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })?;
+    let lines = std::fs::read_to_string(&events).map_err(|error| error.to_string())?;
+    let events = lines
+        .lines()
+        .map(|line| serde_json::from_str(line).map_err(|error| format!("{error}: {line}")))
+        .collect::<Result<Vec<serde_json::Value>, String>>()?;
+    let of = |event: &'static str| events.iter().filter(move |line| line["event"] == event);
+    let run = report["summary"]["peak_memory_bytes"].as_u64().unwrap_or(0);
+    let measured = |value: &serde_json::Value| {
+        value["peak_memory_bytes"]
+            .as_u64()
+            .is_some_and(|bytes| (MEGABYTE..=run).contains(&bytes))
+    };
+    let tables = report["tables"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|table| {
+            measured(table)
+                && of("table_done").any(|event| event["table"] == table["table"] && measured(event))
+        })
+        .collect();
+    Ok(PeakMemoryReport {
+        run,
+        finished: of("run_finished")
+            .find_map(|event| event["peak_memory_bytes"].as_u64())
+            .unwrap_or(0),
+        tables,
+    })
 }

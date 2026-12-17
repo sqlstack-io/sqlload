@@ -1,13 +1,13 @@
 //! Rows of 1 MiB loaded into a DuckDB file under a memory budget that gives DuckDB a `memory_limit` of 256MB, which one commit of 300 of them overflows.
 
-use crate::helpers::{duckdb_text, run_async};
+use crate::helpers::{MEGABYTE, duckdb_text, run_async};
 use crate::memory_helpers::{
     BUDGET, FEW_WIDE_ROWS, KILLED, LOAD, NEW_BODY, NEW_BODY_KILLED, NEW_BODY_LATER,
     NEW_BODY_TRIPPED, OFF, OFF_DUCKDB_2TB, OFF_DUCKDB_256MB, OFF_PLAN, OFF_TRIPPED, OLDER_MARKER,
     PLAN, REPEATED_KEY, SMALL_ROWS, WIDE_THEN_SMALL, expected_loads, missing_phrases,
-    run_wide_load, wide_postgres,
+    run_peak_memory, run_wide_load, wide_postgres,
 };
-use crate::test_types::{RestatedPiecesTestCase, WideLoadTestCase};
+use crate::test_types::{PeakMemoryTestCase, RestatedPiecesTestCase, WideLoadTestCase};
 
 /// What a load refused for the strings its merge's updates would read back says.
 const REFUSED_UPDATE: &[&str] = &[
@@ -604,6 +604,32 @@ fn given_a_later_file_restating_a_value_an_earlier_piece_committed_when_loading_
         assert_eq!(
             result, test_case.expected_result,
             "{}:\n{output}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn given_a_load_started_by_a_process_that_held_512_mib_when_it_reports_then_its_peak_is_only_its_own()
+-> Result<(), String> {
+    let test_cases = [PeakMemoryTestCase {
+        description: "a small load reports its own peak, not the 512 MiB its parent held",
+        flags: &[],
+        expected_tables: &[false, false],
+    }];
+    for test_case in &test_cases {
+        let report = run_peak_memory(test_case, 512 << 20)?;
+        assert!(
+            (MEGABYTE..256 * MEGABYTE).contains(&report.run)
+                && (MEGABYTE..256 * MEGABYTE).contains(&report.finished),
+            "{}: {report:?}",
+            test_case.description
+        );
+        assert_eq!(
+            report.tables, test_case.expected_tables,
+            "{}: {report:?}",
             test_case.description
         );
     }
