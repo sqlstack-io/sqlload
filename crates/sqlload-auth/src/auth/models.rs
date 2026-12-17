@@ -66,10 +66,13 @@ pub struct OauthClient {
     pub client_secret: Option<Secret>,
     /// The redirect URI a custom integration registered, on `http://127.0.0.1`; `None` takes a free port.
     pub redirect_uri: Option<String>,
+    /// The connection's user; empty when it names none, and then nothing is cached, so no two people share a sign-in.
     pub user: String,
     pub role: Option<String>,
     pub cache_file: PathBuf,
     pub http: reqwest::Client,
+    /// With no `user`: the login name Snowflake returned at this run's first sign-in, which every later one must match.
+    pub signed_in_as: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// An OAuth client that gets access tokens with its own credentials, from an identity provider's token endpoint.
@@ -255,6 +258,7 @@ impl Authenticator {
                         )
                     })?,
                     http: build_http_client(&ConnectionCounter::default())?,
+                    signed_in_as: Default::default(),
                 }),
                 tokens: tokio::sync::Mutex::new(OauthState::default()),
             },

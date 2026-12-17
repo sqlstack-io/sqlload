@@ -154,6 +154,8 @@ pub enum MotherDuckLoadMethod {
 pub enum ConnectionConfig {
     Snowflake {
         account: String,
+        /// The user to sign in as; a token or OAuth sign-in may leave it out, as in the Snowflake connector.
+        #[serde(default)]
         user: String,
         /// How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.
         #[serde(default)]
