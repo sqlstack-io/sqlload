@@ -37,6 +37,20 @@ fn given_a_private_key_in_each_form_the_snowflake_connector_takes_when_loading_i
             expected: Ok(()),
         },
         KeyPairTestCase {
+            description: "a PKCS#8 file encrypted with 3DES, as Snowflake's key-pair guide makes it",
+            file: Some("encrypted-des3.p8"),
+            inline: None,
+            passphrase: Some(PASSPHRASE),
+            expected: Ok(()),
+        },
+        KeyPairTestCase {
+            description: "a PKCS#8 file whose key derivation uses SHA-1, as older OpenSSL makes it",
+            file: Some("encrypted-sha1.p8"),
+            inline: None,
+            passphrase: Some(PASSPHRASE),
+            expected: Ok(()),
+        },
+        KeyPairTestCase {
             description: "an inline unencrypted key, base64-encoded DER",
             file: None,
             inline: Some("plain.der.b64"),

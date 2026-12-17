@@ -72,7 +72,7 @@ fn pem_key(pem: &str, passphrase: Option<&str>) -> Result<RsaPrivateKey, String>
     }
     match (pem.contains(ENCRYPTED_PKCS8_LABEL), passphrase) {
         (true, Some(passphrase)) => RsaPrivateKey::from_pkcs8_encrypted_pem(pem, passphrase)
-            .map_err(|_| "cannot decrypt it; check its passphrase".to_owned()),
+            .map_err(|error| format!("cannot decrypt it; check its passphrase ({error})")),
         (true, None) => Err("it is encrypted; give its passphrase".to_owned()),
         (false, Some(_)) => Err(
             "a passphrase is given, but the key is not encrypted; remove the passphrase".to_owned(),
@@ -87,9 +87,10 @@ fn pem_key(pem: &str, passphrase: Option<&str>) -> Result<RsaPrivateKey, String>
 fn der_key(der: &[u8], passphrase: Option<&str>) -> Result<RsaPrivateKey, String> {
     match passphrase {
         Some(passphrase) => {
-            RsaPrivateKey::from_pkcs8_encrypted_der(der, passphrase).map_err(|_| {
-                "cannot decrypt it; check its passphrase, and that it is encrypted PKCS#8"
-                    .to_owned()
+            RsaPrivateKey::from_pkcs8_encrypted_der(der, passphrase).map_err(|error| {
+                format!(
+                    "cannot decrypt it; check its passphrase, and that it is encrypted PKCS#8 ({error})"
+                )
             })
         }
         None => RsaPrivateKey::from_pkcs8_der(der)
