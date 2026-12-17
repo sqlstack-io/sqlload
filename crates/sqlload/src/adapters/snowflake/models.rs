@@ -111,6 +111,7 @@ pub struct SnowflakeAccount {
     pub warehouse: Option<String>,
     pub database: String,
     pub base_url: Option<String>,
+    pub session: sqlload_auth::auth::models::SnowflakeSessionSettings,
     pub stage: ForcedStage,
 }
 

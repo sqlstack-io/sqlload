@@ -215,13 +215,28 @@ pub enum ConnectionConfig {
         /// How loads get into Snowflake; required (`None` only so that its absence is reported with a fix).
         #[serde(default)]
         load_method: Option<Box<LoadMethod>>,
+        /// Session parameters every session starts with, such as `QUERY_TAG`, as the Snowflake connector's `session_parameters`; through Snowflake's SQL API only those it allows, and none that change how results come back.
+        #[serde(default)]
+        session_parameters: std::collections::BTreeMap<String, serde_json::Value>,
+        /// Seconds each login request may take; 120 when unset.
+        #[serde(default)]
+        login_timeout: Option<u64>,
+        /// Seconds each other request to Snowflake may take; 300 when unset.
+        #[serde(default)]
+        network_timeout: Option<u64>,
     },
-    /// A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.
+    /// A Databricks SQL warehouse with Unity Catalog, reached with a service principal's OAuth machine-to-machine credentials or a token.
     Databricks {
         /// The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.
         server_hostname: String,
-        client_id: String,
-        client_secret: sqlload_auth::auth::models::Secret,
+        /// The service principal's OAuth client ID, with `client_secret`; instead of `token`.
+        #[serde(default)]
+        client_id: Option<String>,
+        #[serde(default)]
+        client_secret: Option<sqlload_auth::auth::models::Secret>,
+        /// A token used as is, such as a personal access token, instead of `client_id` and `client_secret`.
+        #[serde(default)]
+        token: Option<sqlload_auth::auth::models::Secret>,
         /// The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.
         http_path: String,
         /// The Unity Catalog catalog tables load into.
@@ -269,6 +284,15 @@ pub enum ConnectionConfig {
         /// HTTPS instead of HTTP.
         #[serde(default)]
         secure: bool,
+        /// The database unqualified names resolve in, sent with every request; the user's default database when unset.
+        #[serde(default)]
+        database: Option<String>,
+        /// ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.
+        #[serde(default)]
+        settings: std::collections::BTreeMap<String, serde_json::Value>,
+        /// Seconds opening a connection may take; 15 when unset.
+        #[serde(default)]
+        connect_timeout: Option<u64>,
     },
     Postgres {
         host: String,
@@ -295,6 +319,36 @@ pub enum ConnectionConfig {
         /// A bastion to reach `host` through, over SSH.
         #[serde(default)]
         ssh: Option<crate::ssh_tunnel::models::SshTunnel>,
+        /// A section of libpq's service file whose keys fill in the ones this connection doesn't set.
+        #[serde(default)]
+        service: Option<String>,
+        /// libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.
+        #[serde(default)]
+        passfile: Option<PathBuf>,
+        /// Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.
+        #[serde(default)]
+        connect_timeout: Option<i64>,
+        /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.
+        #[serde(default)]
+        application_name: Option<String>,
+        /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
+        #[serde(default)]
+        options: Option<String>,
+        /// 1 (the default) sends TCP keepalives; 0 doesn't.
+        #[serde(default)]
+        keepalives: Option<u8>,
+        /// Idle seconds before a keepalive is sent; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_idle: Option<u64>,
+        /// Seconds between unanswered keepalives; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_interval: Option<u64>,
+        /// Unanswered keepalives after which the connection counts as dropped; the system's default when unset or 0.
+        #[serde(default)]
+        keepalives_count: Option<u32>,
+        /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).
+        #[serde(default)]
+        tcp_user_timeout: Option<u64>,
     },
     /// An S3 bucket; credentials come from `AWS_*` environment variables, the shared credentials file (under `profile`, else `AWS_PROFILE`), web identity, or the instance/container role.
     S3 {

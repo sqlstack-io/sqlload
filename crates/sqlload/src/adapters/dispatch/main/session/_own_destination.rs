@@ -14,6 +14,7 @@ use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::SnowflakeAccount;
 use crate::loader::errors::LoaderError;
 use crate::project::main::snowflake_auth::snowflake_auth;
+use crate::project::main::snowflake_settings::snowflake_settings;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{ConnectionConfig, ProjectConfig, TargetConfig};
 use crate::store_paths::main::connection_store::connection_store;
@@ -133,6 +134,8 @@ fn snowflake(
         warehouse: warehouse.clone(),
         database: database.clone(),
         base_url: base_url.clone(),
+        session: snowflake_settings(connection)
+            .map_err(|problem| LoaderError::Invalid(format!("target {name:?}: {problem}")))?,
         stage: forced_stage(
             load_method,
             TableName {

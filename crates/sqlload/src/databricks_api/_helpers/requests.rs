@@ -15,7 +15,7 @@ async fn access_token(
 ) -> Result<Secret, ApiError> {
     databricks_access_token(
         &client.http,
-        (&client.host, &client.oauth),
+        (&client.host, &client.sign_in),
         &client.token,
         refused,
     )

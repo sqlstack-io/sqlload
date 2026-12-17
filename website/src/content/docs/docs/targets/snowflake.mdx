@@ -100,6 +100,20 @@ oauth_client_secret = "${ENV:OAUTH_SECRET}"
 oauth_redirect_uri = "http://127.0.0.1:8765/"
 ```
 
+## Session settings
+
+```toml
+session_parameters = { QUERY_TAG = "nightly" }
+login_timeout = 60
+network_timeout = 600
+```
+
+| Key | Meaning |
+|-----|---------|
+| `session_parameters` | Parameters every session starts with, as the Snowflake connector takes them. A connection signing in with a key pair, a token or OAuth runs statements through Snowflake's SQL API, which takes only `QUERY_TAG`, `USE_CACHED_RESULT` and `CLIENT_RESULT_CHUNK_SIZE`; a password session takes others too. Parameters SQLLoad sets itself or depends on, such as `TIMEZONE`, `AUTOCOMMIT`, `STATEMENT_TIMEOUT_IN_SECONDS`, the input and output formats and `QUOTED_IDENTIFIERS_IGNORE_CASE`, are refused. |
+| `login_timeout` | Seconds each login request may take. Default: 120. |
+| `network_timeout` | Seconds each other request may take. Default: 300. |
+
 ## External stage
 
 | Key | Meaning |

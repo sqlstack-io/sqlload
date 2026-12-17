@@ -179,3 +179,139 @@ pub(crate) fn snowflake_auth_outcome(keys: &str) -> String {
         .and_then(|connection| snowflake_auth(&connection))
         .map_or_else(|problem| problem, |auth| format!("{auth:?}"))
 }
+
+/// For a `kind` connection: the keys its schema names that the shared registry doesn't tag as keys SQLLoad uses, and the registry's keys SQLLoad uses that its schema doesn't name.
+pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
+    let schema = crate::project::main::config_schema::config_schema();
+    let variants = schema["$defs"]["ConnectionConfig"]["oneOf"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let properties: Vec<String> = variants
+        .iter()
+        .filter(|variant| variant["properties"]["kind"]["const"] == kind)
+        .flat_map(|variant| {
+            variant["properties"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+        })
+        .map(|(key, _)| key)
+        .filter(|key| key != "kind")
+        .collect();
+    let tagged: Vec<String> =
+        sqlload_auth::connection_keys::main::connection_keys::connection_keys(kind)
+            .into_iter()
+            .filter(|key| {
+                [
+                    sqlload_auth::connection_keys::models::KeyOwner::Connection,
+                    sqlload_auth::connection_keys::models::KeyOwner::NotYetInSqlBuild,
+                ]
+                .contains(&key.owner)
+            })
+            .map(|key| key.key.to_owned())
+            .collect();
+    let untagged = properties
+        .iter()
+        .filter(|key| !tagged.contains(key))
+        .cloned()
+        .collect();
+    let unlisted = tagged
+        .iter()
+        .filter(|key| !properties.contains(key))
+        .cloned()
+        .collect();
+    (untagged, unlisted)
+}
+
+/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem.
+pub(crate) fn libpq_files_outcome(
+    test_case: &crate::project::tests::test_types::LibpqFilesTestCase,
+) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let service_file = folder.path().join("services.conf");
+    std::fs::write(&service_file, test_case.service_file).expect("service file");
+    let passfile = folder.path().join(".pgpass");
+    std::fs::write(&passfile, test_case.passfile).expect("password file");
+    std::fs::set_permissions(
+        &passfile,
+        std::fs::Permissions::from_mode(test_case.passfile_mode),
+    )
+    .expect("password file permissions");
+    let home = folder.path().display().to_string();
+    let services = service_file.display().to_string();
+    let variables = [("HOME", home.clone()), ("PGSERVICEFILE", services)];
+    let lookup = |name: &str| {
+        variables
+            .iter()
+            .find(|(variable, _)| *variable == name)
+            .map(|(_, value)| value.clone())
+    };
+    let text = test_case.connection.replace("{folder}", &home);
+    crate::project::main::parse_project::parse_project(&text, &lookup)
+        .map_err(|error| error.to_string())
+        .and_then(|project| {
+            crate::project::main::postgres_address::postgres_address(&project, "app").map(
+                |mut address| {
+                    address.database = test_case.target_database.unwrap_or(address.database);
+                    format!(
+                        "{} {} {} {} {}",
+                        address.host,
+                        address.port,
+                        address.user,
+                        address.database,
+                        crate::project::main::postgres_password::postgres_password(&address)
+                            .unwrap_or_else(|| "-".to_owned())
+                    )
+                },
+            )
+        })
+        .unwrap_or_else(|problem| problem)
+}
+
+/// Snowflake connection `sf` of `connection`'s session settings as `NAME=value,... login network`, or the problem parsing reports.
+pub(crate) fn snowflake_settings_outcome(connection: &str) -> String {
+    let parsed = crate::project::main::parse_project::parse_project(connection, &|_| None)
+        .map_err(|error| error.to_string());
+    let settings = parsed.and_then(|project| {
+        project
+            .connections
+            .get("sf")
+            .map(crate::project::main::snowflake_settings::snowflake_settings)
+            .unwrap_or_else(|| Err("no connection sf".to_owned()))
+    });
+    let seconds = |limit: Option<std::time::Duration>| {
+        limit.map_or_else(|| "-".to_owned(), |limit| limit.as_secs().to_string())
+    };
+    settings
+        .map(|settings| {
+            let parameters: Vec<String> = settings
+                .session_parameters
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            format!(
+                "{} {} {}",
+                parameters.join(","),
+                seconds(settings.login_timeout),
+                seconds(settings.network_timeout)
+            )
+        })
+        .unwrap_or_else(|problem| problem)
+}
+
+/// How Databricks connection `db` of `connection` signs in, in debug form, or the problem parsing reports.
+pub(crate) fn databricks_sign_in_outcome(connection: &str) -> String {
+    crate::project::main::parse_project::parse_project(connection, &|_| None)
+        .map_err(|error| error.to_string())
+        .and_then(|project| {
+            project
+                .connections
+                .get("db")
+                .map(crate::project::main::databricks_sign_in::databricks_sign_in)
+                .unwrap_or_else(|| Err("no connection db".to_owned()))
+        })
+        .map_or_else(|problem| problem, |sign_in| format!("{sign_in:?}"))
+}

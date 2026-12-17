@@ -15,7 +15,10 @@ use crate::session_relay::models::RelayEndpoint;
 use sqlload_auth::auth::models::Secret;
 
 /// A port on 127.0.0.1 that pipes `server` to the first connection presenting the returned application name; it closes once that connection is admitted, or after [`RELAY_ACCEPT_TIMEOUT`] without one. Other connections are dropped, each after [`RELAY_STARTUP_TIMEOUT`] at most, without a byte of theirs reaching the server.
-pub(crate) async fn loopback_relay<S>(server: S) -> Result<RelayEndpoint, String>
+pub(crate) async fn loopback_relay<S>(
+    server: S,
+    application_name: &str,
+) -> Result<RelayEndpoint, String>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -29,7 +32,12 @@ where
         .local_addr()
         .map_err(|error| error.to_string())?
         .port();
-    tokio::spawn(serve(listener, server, expected.clone()));
+    tokio::spawn(serve(
+        listener,
+        server,
+        expected.clone(),
+        application_name.to_owned(),
+    ));
     Ok(RelayEndpoint {
         host: Ipv4Addr::LOCALHOST.to_string(),
         port,
@@ -38,7 +46,7 @@ where
 }
 
 /// Admit connections to `listener` side by side, so a silent one holds up none of the others, and pipe `server` to the first admitted. A refused connection's result is matched inside its arm: a pattern on the arm itself would disable it for the rest of the `select!` after one refusal.
-async fn serve<S>(listener: TcpListener, mut server: S, expected: Secret)
+async fn serve<S>(listener: TcpListener, mut server: S, expected: Secret, forwarded: String)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -48,7 +56,7 @@ where
         tokio::select! {
             accepted = listener.accept() => {
                 if let Ok((stream, _)) = accepted {
-                    pending.spawn(admit(stream, expected.clone()));
+                    pending.spawn(admit(stream, expected.clone(), forwarded.clone()));
                 }
             }
             Some(joined) = pending.join_next() => {
@@ -69,11 +77,15 @@ where
 }
 
 /// `stream` and the startup message to forward for it, when it sends one naming `expected` within [`RELAY_STARTUP_TIMEOUT`]; why it is refused otherwise.
-async fn admit(mut stream: TcpStream, expected: Secret) -> Result<(TcpStream, Vec<u8>), String> {
+async fn admit(
+    mut stream: TcpStream,
+    expected: Secret,
+    forwarded_name: String,
+) -> Result<(TcpStream, Vec<u8>), String> {
     let message = tokio::time::timeout(RELAY_STARTUP_TIMEOUT, read_startup(&mut stream))
         .await
         .map_err(|_| "no startup message in time".to_owned())??;
-    let forwarded = admitted_startup(&message, expected.expose())?;
+    let forwarded = admitted_startup(&message, expected.expose(), &forwarded_name)?;
     stream
         .set_nodelay(true)
         .map_err(|error| error.to_string())?;

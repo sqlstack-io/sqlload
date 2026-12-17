@@ -65,6 +65,14 @@ pub(crate) struct RenewalFake {
     pub(crate) expire_poll: bool,
 }
 
+/// A connection's session parameters merged with the ones SQLLoad sets.
+pub(crate) struct SessionParametersTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) configured: &'static [(&'static str, &'static str)],
+    pub(crate) own: serde_json::Value,
+    pub(crate) expected_parameters: serde_json::Value,
+}
+
 /// A single sign-on against a fake Snowflake that is also the fake Okta.
 pub(crate) struct SsoLoginTestCase {
     pub(crate) description: &'static str,

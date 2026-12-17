@@ -1,5 +1,5 @@
 use crate::session_relay::_helpers::startup::admitted_startup;
-use crate::session_relay::constants::PROTOCOL_VERSION;
+use crate::session_relay::constants::{APPLICATION_NAME, PROTOCOL_VERSION};
 use crate::session_relay::tests::helpers::{
     FORWARDED, SECRET, SSL_REQUEST, client_startup, contains, declaring_one_less, framed,
     startup_message, startup_params, without_final_nul,
@@ -94,7 +94,7 @@ fn given_startup_messages_when_the_relay_checks_them_then_only_its_secret_is_adm
         },
     ];
     for test_case in test_cases {
-        let forwarded = admitted_startup(&test_case.message, SECRET);
+        let forwarded = admitted_startup(&test_case.message, SECRET, APPLICATION_NAME);
         let found = forwarded.clone().map(|bytes| startup_params(&bytes));
         assert_eq!(
             found,

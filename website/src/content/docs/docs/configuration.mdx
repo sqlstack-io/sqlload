@@ -109,8 +109,9 @@ The `ssh` table:
 
 ### `databricks`
 
-In beta. `server_hostname`, `client_id`, `client_secret`, `http_path` (a SQL warehouse's, such as `/sql/1.0/warehouses/abc123`), `catalog` and `volume`, all required
-except `volume` on a connection only a [source](/docs/sources/databricks/) uses. See
+In beta. `server_hostname`, `http_path` (a SQL warehouse's, such as `/sql/1.0/warehouses/abc123`), `catalog` and `volume`, all required
+except `volume` on a connection only a [source](/docs/sources/databricks/) uses. It signs in with
+`client_id` and `client_secret`, or with `token`; one of the two. See
 [Databricks](/docs/targets/databricks/#connection).
 
 ### `bigquery`

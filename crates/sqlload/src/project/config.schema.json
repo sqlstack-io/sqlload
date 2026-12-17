@@ -239,6 +239,26 @@
               ],
               "description": "How loads get into Snowflake; required (`None` only so that its absence is reported with a fix)."
             },
+            "login_timeout": {
+              "default": null,
+              "description": "Seconds each login request may take; 120 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "network_timeout": {
+              "default": null,
+              "description": "Seconds each other request to Snowflake may take; 300 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "oauth_client_id": {
               "default": null,
               "description": "A custom OAuth security integration's client, with `authenticator = \"oauth_authorization_code\"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.",
@@ -356,6 +376,12 @@
                 "null"
               ]
             },
+            "session_parameters": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Session parameters every session starts with, such as `QUERY_TAG`, as the Snowflake connector's `session_parameters`; through Snowflake's SQL API only those it allows, and none that change how results come back.",
+              "type": "object"
+            },
             "token": {
               "anyOf": [
                 {
@@ -387,17 +413,29 @@
         },
         {
           "additionalProperties": false,
-          "description": "A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.",
+          "description": "A Databricks SQL warehouse with Unity Catalog, reached with a service principal's OAuth machine-to-machine credentials or a token.",
           "properties": {
             "catalog": {
               "description": "The Unity Catalog catalog tables load into.",
               "type": "string"
             },
             "client_id": {
-              "type": "string"
+              "default": null,
+              "description": "The service principal's OAuth client ID, with `client_secret`; instead of `token`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "client_secret": {
-              "$ref": "#/$defs/Secret"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "http_path": {
               "description": "The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.",
@@ -411,6 +449,17 @@
               "description": "The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.",
               "type": "string"
             },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A token used as is, such as a personal access token, instead of `client_id` and `client_secret`."
+            },
             "volume": {
               "default": null,
               "description": "The managed volume load files are staged in, `catalog.schema.volume`; it must exist, and is needed only when a target loads into the connection.",
@@ -423,8 +472,6 @@
           "required": [
             "kind",
             "server_hostname",
-            "client_id",
-            "client_secret",
             "http_path",
             "catalog"
           ],
@@ -504,6 +551,24 @@
           "additionalProperties": false,
           "description": "A ClickHouse server, reached over its HTTP interface.",
           "properties": {
+            "connect_timeout": {
+              "default": null,
+              "description": "Seconds opening a connection may take; 15 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "database": {
+              "default": null,
+              "description": "The database unqualified names resolve in, sent with every request; the user's default database when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "host": {
               "type": "string"
             },
@@ -537,6 +602,12 @@
               "description": "HTTPS instead of HTTP.",
               "type": "boolean"
             },
+            "settings": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.",
+              "type": "object"
+            },
             "user": {
               "default": "default",
               "description": "`username` also names it, as ClickHouse's clients take either.",
@@ -552,6 +623,23 @@
         {
           "additionalProperties": false,
           "properties": {
+            "application_name": {
+              "default": null,
+              "description": "The name the server shows for SQLLoad's sessions; `sqlload` when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "connect_timeout": {
+              "default": null,
+              "description": "Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "dbname": {
               "default": null,
               "description": "The database to connect to; libpq's default, the user's name, when unset.",
@@ -563,9 +651,66 @@
             "host": {
               "type": "string"
             },
+            "keepalives": {
+              "default": null,
+              "description": "1 (the default) sends TCP keepalives; 0 doesn't.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_count": {
+              "default": null,
+              "description": "Unanswered keepalives after which the connection counts as dropped; the system's default when unset or 0.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_idle": {
+              "default": null,
+              "description": "Idle seconds before a keepalive is sent; the system's default when unset or 0.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "keepalives_interval": {
+              "default": null,
+              "description": "Seconds between unanswered keepalives; the system's default when unset or 0.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "kind": {
               "const": "postgres",
               "type": "string"
+            },
+            "options": {
+              "default": null,
+              "description": "Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "passfile": {
+              "default": null,
+              "description": "libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "password": {
               "anyOf": [
@@ -583,6 +728,14 @@
               "maximum": 65535,
               "minimum": 0,
               "type": "integer"
+            },
+            "service": {
+              "default": null,
+              "description": "A section of libpq's service file whose keys fill in the ones this connection doesn't set.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "ssh": {
               "anyOf": [
@@ -620,6 +773,16 @@
               "description": "CA certificates (PEM) to trust instead of the built-in public roots.",
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "tcp_user_timeout": {
+              "default": null,
+              "description": "Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
                 "null"
               ]
             },
@@ -1710,5 +1873,242 @@
     }
   },
   "title": "SQLLoad connections and targets",
-  "type": "object"
+  "type": "object",
+  "x-connection-keys": {
+    "bigquery": {
+      "base_url": "not_in_sqlbuild_yet",
+      "credentials_path": "connection",
+      "impersonate_service_account": "not_in_sqlbuild_yet",
+      "location": "connection",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project": "connection",
+      "project_dir": "sqlbuild",
+      "service_account_key": "not_in_sqlbuild_yet",
+      "source": "sqlbuild",
+      "storage_url": "not_in_sqlbuild_yet",
+      "target": "sqlbuild"
+    },
+    "clickhouse": {
+      "connect_timeout": "connection",
+      "database": "connection",
+      "dsn": "not_in_sqlload_yet",
+      "host": "connection",
+      "password": "connection",
+      "port": "connection",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project_dir": "sqlbuild",
+      "secure": "connection",
+      "send_receive_timeout": "not_in_sqlload_yet",
+      "settings": "connection",
+      "source": "sqlbuild",
+      "target": "sqlbuild",
+      "user": "connection",
+      "username": "connection",
+      "verify": "not_in_sqlload_yet"
+    },
+    "databricks": {
+      "catalog": "connection",
+      "client_id": "not_in_sqlbuild_yet",
+      "client_secret": "not_in_sqlbuild_yet",
+      "http_path": "connection",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project_dir": "sqlbuild",
+      "schema": "sqlbuild",
+      "server_hostname": "connection",
+      "source": "sqlbuild",
+      "staging_allowed_local_path": "sqlbuild",
+      "target": "sqlbuild",
+      "token": "connection",
+      "volume": "connection"
+    },
+    "postgres": {
+      "application_name": "connection",
+      "channel_binding": "not_in_sqlload_yet",
+      "client_encoding": "not_in_sqlload_yet",
+      "connect_timeout": "connection",
+      "conninfo": "not_in_sqlload_yet",
+      "dbname": "connection",
+      "fallback_application_name": "not_in_sqlload_yet",
+      "gssdelegation": "not_in_sqlload_yet",
+      "gssencmode": "not_in_sqlload_yet",
+      "gsslib": "not_in_sqlload_yet",
+      "host": "connection",
+      "hostaddr": "not_in_sqlload_yet",
+      "keepalives": "connection",
+      "keepalives_count": "connection",
+      "keepalives_idle": "connection",
+      "keepalives_interval": "connection",
+      "krbsrvname": "not_in_sqlload_yet",
+      "load_balance_hosts": "not_in_sqlload_yet",
+      "max_protocol_version": "not_in_sqlload_yet",
+      "min_protocol_version": "not_in_sqlload_yet",
+      "oauth_ca_file": "not_in_sqlload_yet",
+      "oauth_client_id": "not_in_sqlload_yet",
+      "oauth_client_secret": "not_in_sqlload_yet",
+      "oauth_issuer": "not_in_sqlload_yet",
+      "oauth_scope": "not_in_sqlload_yet",
+      "options": "connection",
+      "passfile": "connection",
+      "password": "connection",
+      "port": "connection",
+      "prepare_threshold": "sqlbuild",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project_dir": "sqlbuild",
+      "replication": "not_in_sqlload_yet",
+      "require_auth": "not_in_sqlload_yet",
+      "requirepeer": "not_in_sqlload_yet",
+      "requiressl": "not_in_sqlload_yet",
+      "scram_client_key": "not_in_sqlload_yet",
+      "scram_server_key": "not_in_sqlload_yet",
+      "service": "connection",
+      "source": "sqlbuild",
+      "ssh": "not_in_sqlbuild_yet",
+      "ssl_max_protocol_version": "not_in_sqlload_yet",
+      "ssl_min_protocol_version": "not_in_sqlload_yet",
+      "sslcert": "connection",
+      "sslcertmode": "not_in_sqlload_yet",
+      "sslcompression": "not_in_sqlload_yet",
+      "sslcrl": "not_in_sqlload_yet",
+      "sslcrldir": "not_in_sqlload_yet",
+      "sslkey": "connection",
+      "sslkeylogfile": "not_in_sqlload_yet",
+      "sslmode": "connection",
+      "sslnegotiation": "not_in_sqlload_yet",
+      "sslpassword": "not_in_sqlload_yet",
+      "sslrootcert": "connection",
+      "sslsni": "not_in_sqlload_yet",
+      "target": "sqlbuild",
+      "target_session_attrs": "not_in_sqlload_yet",
+      "tcp_user_timeout": "connection",
+      "temporary_test_functions": "sqlbuild",
+      "user": "connection"
+    },
+    "snowflake": {
+      "account": "connection",
+      "allow_certificates_without_crl_url": "not_in_sqlload_yet",
+      "application": "not_in_sqlload_yet",
+      "arrow_number_to_decimal": "not_in_sqlload_yet",
+      "authenticator": "connection",
+      "autocommit": "not_in_sqlload_yet",
+      "base_url": "not_in_sqlbuild_yet",
+      "cert_revocation_check_mode": "not_in_sqlload_yet",
+      "check_arrow_conversion_error_on_every_column": "not_in_sqlload_yet",
+      "client_fetch_threads": "not_in_sqlload_yet",
+      "client_fetch_use_mp": "not_in_sqlload_yet",
+      "client_prefetch_threads": "not_in_sqlload_yet",
+      "client_request_mfa_token": "connection",
+      "client_session_keep_alive": "not_in_sqlload_yet",
+      "client_session_keep_alive_heartbeat_frequency": "not_in_sqlload_yet",
+      "client_store_temporary_credential": "connection",
+      "connection_diag_allowlist_path": "not_in_sqlload_yet",
+      "connection_diag_log_path": "not_in_sqlload_yet",
+      "connection_diag_whitelist_path": "not_in_sqlload_yet",
+      "consent_cache_id_token": "not_in_sqlload_yet",
+      "crl_cache_cleanup_interval_hours": "not_in_sqlload_yet",
+      "crl_cache_dir": "not_in_sqlload_yet",
+      "crl_cache_removal_delay_days": "not_in_sqlload_yet",
+      "crl_cache_start_cleanup": "not_in_sqlload_yet",
+      "crl_cache_validity_hours": "not_in_sqlload_yet",
+      "crl_connection_timeout_ms": "not_in_sqlload_yet",
+      "crl_download_max_size": "not_in_sqlload_yet",
+      "crl_read_timeout_ms": "not_in_sqlload_yet",
+      "database": "connection",
+      "debug_arrow_chunk": "not_in_sqlload_yet",
+      "disable_console_login": "not_in_sqlload_yet",
+      "disable_ocsp_checks": "not_in_sqlload_yet",
+      "disable_query_context_cache": "not_in_sqlload_yet",
+      "disable_request_pooling": "not_in_sqlload_yet",
+      "disable_saml_url_check": "not_in_sqlload_yet",
+      "dsn": "not_in_sqlload_yet",
+      "enable_connection_diag": "not_in_sqlload_yet",
+      "enable_crl_cache": "not_in_sqlload_yet",
+      "enable_crl_file_cache": "not_in_sqlload_yet",
+      "enable_retry_reason_in_query_response": "not_in_sqlload_yet",
+      "enable_stage_s3_privatelink_for_us_east_1": "not_in_sqlload_yet",
+      "external_browser_timeout": "not_in_sqlload_yet",
+      "external_session_id": "not_in_sqlload_yet",
+      "host": "not_in_sqlload_yet",
+      "inject_client_pause": "not_in_sqlload_yet",
+      "internal_application_name": "not_in_sqlload_yet",
+      "internal_application_version": "not_in_sqlload_yet",
+      "interpolate_empty_sequences": "not_in_sqlload_yet",
+      "iobound_tpe_limit": "not_in_sqlload_yet",
+      "json_result_force_utf8_decoding": "not_in_sqlload_yet",
+      "load_method": "connection",
+      "log_imported_packages_in_telemetry": "not_in_sqlload_yet",
+      "log_max_query_length": "not_in_sqlload_yet",
+      "login_timeout": "connection",
+      "master_token": "not_in_sqlload_yet",
+      "master_validity_in_seconds": "not_in_sqlload_yet",
+      "network_timeout": "connection",
+      "no_proxy": "not_in_sqlload_yet",
+      "numpy": "not_in_sqlload_yet",
+      "oauth_authorization_url": "not_in_sqlload_yet",
+      "oauth_client_id": "connection",
+      "oauth_client_secret": "connection",
+      "oauth_credentials_in_body": "not_in_sqlload_yet",
+      "oauth_disable_pkce": "not_in_sqlload_yet",
+      "oauth_enable_refresh_tokens": "not_in_sqlload_yet",
+      "oauth_enable_single_use_refresh_tokens": "not_in_sqlload_yet",
+      "oauth_redirect_uri": "connection",
+      "oauth_scope": "connection",
+      "oauth_socket_uri": "not_in_sqlload_yet",
+      "oauth_token_request_url": "connection",
+      "ocsp_fail_open": "not_in_sqlload_yet",
+      "ocsp_response_cache_filename": "not_in_sqlload_yet",
+      "ocsp_root_certs_dict_lock_timeout": "not_in_sqlload_yet",
+      "paramstyle": "not_in_sqlload_yet",
+      "passcode": "connection",
+      "passcode_in_password": "connection",
+      "password": "connection",
+      "platform_detection_timeout_seconds": "not_in_sqlload_yet",
+      "port": "not_in_sqlload_yet",
+      "private_key": "connection",
+      "private_key_file": "connection",
+      "private_key_file_pwd": "connection",
+      "private_key_passphrase": "connection",
+      "probe_connection": "not_in_sqlload_yet",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project_dir": "sqlbuild",
+      "protocol": "not_in_sqlload_yet",
+      "proxy_host": "not_in_sqlload_yet",
+      "proxy_password": "not_in_sqlload_yet",
+      "proxy_port": "not_in_sqlload_yet",
+      "proxy_user": "not_in_sqlload_yet",
+      "region": "not_in_sqlload_yet",
+      "reraise_error_in_file_transfer_work_function": "not_in_sqlload_yet",
+      "reuse_results": "not_in_sqlload_yet",
+      "role": "connection",
+      "schema": "not_in_sqlload_yet",
+      "secondary_roles": "sqlbuild",
+      "server_session_keep_alive": "not_in_sqlload_yet",
+      "service_name": "not_in_sqlload_yet",
+      "session_id": "not_in_sqlload_yet",
+      "session_parameters": "connection",
+      "session_token": "not_in_sqlload_yet",
+      "snowflake_server_dop_cap_for_file_transfer": "not_in_sqlload_yet",
+      "socket_timeout": "not_in_sqlload_yet",
+      "source": "sqlbuild",
+      "support_negative_year": "not_in_sqlload_yet",
+      "target": "sqlbuild",
+      "timezone": "not_in_sqlload_yet",
+      "token": "connection",
+      "token_file_path": "not_in_sqlload_yet",
+      "unsafe_file_write": "not_in_sqlload_yet",
+      "unsafe_skip_file_permissions_check": "not_in_sqlload_yet",
+      "use_openssl_only": "not_in_sqlload_yet",
+      "user": "connection",
+      "validate_default_parameters": "not_in_sqlload_yet",
+      "warehouse": "connection",
+      "workload_identity_aws_use_outbound_token": "not_in_sqlload_yet",
+      "workload_identity_entra_resource": "not_in_sqlload_yet",
+      "workload_identity_impersonation_path": "not_in_sqlload_yet",
+      "workload_identity_provider": "not_in_sqlload_yet"
+    }
+  }
 }

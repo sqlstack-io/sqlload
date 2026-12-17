@@ -5,5 +5,6 @@ pub(crate) mod copy_stream;
 pub(crate) mod rustls_connect;
 pub(crate) mod server_reason;
 pub(crate) mod split_read;
+pub(crate) mod tcp;
 pub(crate) mod type_map;
 pub(crate) mod values;

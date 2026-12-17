@@ -505,6 +505,7 @@ pub(crate) fn snowflake_config(
         database: "RAW".to_owned(),
         schema: "PUBLIC".to_owned(),
         base_url: Some(base.to_owned()),
+        session: Default::default(),
     }
 }
 

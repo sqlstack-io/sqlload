@@ -122,6 +122,7 @@ pub(crate) fn run_in_driver_outcome(statement: &str, script: &[&str]) -> DriverO
                 database: "RAW".to_owned(),
                 schema: "PUBLIC".to_owned(),
                 base_url: Some(base),
+                session: Default::default(),
             };
             let http = build_http_client(&ConnectionCounter::default()).expect("client");
             let auth = Arc::new(Authenticator::from_config(&config).expect("authenticator"));

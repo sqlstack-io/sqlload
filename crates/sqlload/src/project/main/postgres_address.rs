@@ -1,6 +1,6 @@
 //! Where and how a Postgres connection connects.
 
-use crate::postgres_source::models::PostgresAddress;
+use crate::postgres_source::models::{PostgresAddress, PostgresSession};
 use crate::project::models::{ConnectionConfig, ProjectConfig};
 use sqlload_auth::postgres_tls::models::PostgresTls;
 
@@ -20,6 +20,16 @@ pub fn postgres_address<'a>(
         sslcert,
         sslkey,
         ssh,
+        connect_timeout,
+        application_name,
+        options,
+        keepalives,
+        keepalives_idle,
+        keepalives_interval,
+        keepalives_count,
+        tcp_user_timeout,
+        passfile,
+        ..
     }) = project.connections.get(name)
     else {
         return Err(format!("connection {name:?} is not a Postgres connection"));
@@ -34,6 +44,7 @@ pub fn postgres_address<'a>(
         port: *port,
         user,
         password: password.as_ref().map(|secret| secret.expose()),
+        passfile: passfile.as_deref(),
         database: dbname.as_deref().unwrap_or(user),
         tls: PostgresTls {
             mode: *sslmode,
@@ -42,5 +53,15 @@ pub fn postgres_address<'a>(
             key: sslkey.as_deref(),
         },
         ssh: ssh.as_ref(),
+        session: PostgresSession {
+            connect_timeout: *connect_timeout,
+            application_name: application_name.clone(),
+            options: options.clone(),
+            keepalives: *keepalives,
+            keepalives_idle: *keepalives_idle,
+            keepalives_interval: *keepalives_interval,
+            keepalives_count: *keepalives_count,
+            tcp_user_timeout: *tcp_user_timeout,
+        },
     })
 }

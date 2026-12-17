@@ -57,9 +57,9 @@ use crate::postgres_source::main::relay_tls::relay_tls;
 use crate::postgres_source::models::{CopyRequest, PostgresAddress, ReadColumn, SourceTable};
 use crate::project::constants::DEFAULT_DESTINATION_PATH;
 use crate::project::main::postgres_address::postgres_address;
+use crate::project::main::postgres_password::postgres_password;
 use crate::project::models::{SourceConfig, TargetConfig};
 use crate::schema_plan::constants::{CDC_LSN_COLUMN, CDC_PREFIX, CDC_UNCHANGED_COLUMN};
-use crate::session_relay::constants::APPLICATION_NAME;
 use crate::ssh_tunnel::main::tunnel_closed::tunnel_closed;
 
 /// How often the replication session reports the confirmed position.
@@ -157,12 +157,16 @@ impl CdcSource<'_> {
                 relay.port,
                 relay.application_name.expose(),
             ),
-            None => (address.host, address.port, APPLICATION_NAME),
+            None => (
+                address.host,
+                address.port,
+                address.session.application_name(),
+            ),
         };
         Ok(ReplicationConfig::new(
             host,
             address.user,
-            address.password.unwrap_or_default(),
+            postgres_password(&address).unwrap_or_default(),
             address.database,
             self.cdc.slot.clone(),
             self.cdc.publication.clone(),
@@ -170,7 +174,7 @@ impl CdcSource<'_> {
         .with_port(port)
         .with_tls(TlsConfig::disabled())
         .with_status_interval(STATUS_INTERVAL)
-        .with_options(REPLICATION_OPTIONS)
+        .with_options(address.session.options_before(REPLICATION_OPTIONS))
         .with_application_name(application_name))
     }
 

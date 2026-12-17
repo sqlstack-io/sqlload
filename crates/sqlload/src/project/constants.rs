@@ -49,6 +49,23 @@ pub const TABLE_SETTING_KEYS: &[&str] = &[
     "test_loader_route",
 ];
 
+/// The connection kinds whose keys SQLBuild shares, listed under the exported schema's `x-connection-keys`.
+pub const SHARED_CONNECTION_KINDS: &[&str] = &[
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "clickhouse",
+    "postgres",
+];
+/// The exported tag of a key SQLBuild hands to SQLLoad.
+pub const CONNECTION_OWNER: &str = "connection";
+/// The exported tag of a key only SQLBuild reads.
+pub const SQLBUILD_OWNER: &str = "sqlbuild";
+/// The exported tag of a driver's key SQLBuild's models use and SQLLoad can't use yet.
+pub const NOT_YET_IN_SQLLOAD_OWNER: &str = "not_in_sqlload_yet";
+/// The exported tag of a key SQLLoad uses and SQLBuild's models can't use yet.
+pub const NOT_YET_IN_SQLBUILD_OWNER: &str = "not_in_sqlbuild_yet";
+
 /// Connection keys that were renamed, by connection kind: `(kind, old key, new key)`. A connection setting an old key is refused, naming the new one.
 pub const RENAMED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[
     ("postgres", "database", "dbname"),
@@ -248,3 +265,63 @@ pub const DEFAULT_MAX_DEPTH: u32 = 1000;
 
 /// The most `batch_size` windows a table may read at once (`batch_concurrency`), each over its own source connection.
 pub const MAX_BATCH_CONCURRENCY: usize = 16;
+
+/// The connection kind of a Postgres connection.
+pub const POSTGRES_KIND: &str = "postgres";
+/// libpq's numeric connection keys, which a service file gives as text.
+pub const POSTGRES_INTEGER_KEYS: &[&str] = &[
+    "port",
+    "connect_timeout",
+    "keepalives",
+    "keepalives_idle",
+    "keepalives_interval",
+    "keepalives_count",
+    "tcp_user_timeout",
+];
+/// A person's libpq service file, in their home folder.
+pub const PG_SERVICE_FILE_NAME: &str = ".pg_service.conf";
+/// The system's libpq service file, in `PGSYSCONFDIR`.
+pub const PG_SYSTEM_SERVICE_FILE_NAME: &str = "pg_service.conf";
+/// A person's libpq password file: `.pgpass` in the home folder, `pgpass.conf` on Windows.
+pub const PG_PASSFILE_NAME: &str = if cfg!(windows) {
+    "pgpass.conf"
+} else {
+    ".pgpass"
+};
+/// The folder under `%APPDATA%` libpq keeps a person's files in on Windows.
+pub const WINDOWS_PG_FOLDER: &str = "postgresql";
+/// A password file field that matches any value.
+pub const PASSFILE_ANY: &str = "*";
+/// The host a password file names for a Unix socket connection.
+pub const PASSFILE_LOCAL_HOST: &str = "localhost";
+
+/// The fields of a password file line matched before its password: host, port, database and user.
+pub const PASSFILE_MATCHED_FIELDS: usize = 4;
+
+/// Snowflake session parameters SQLLoad sets itself, or that change how its statements behave: the form results come back in, which SQLLoad reads; how loaded text becomes values, and how names resolve; and whether its statements commit.
+pub const SQLLOAD_SNOWFLAKE_PARAMETERS: &[&str] = &[
+    "TIMEZONE",
+    "MULTI_STATEMENT_COUNT",
+    "STATEMENT_TIMEOUT_IN_SECONDS",
+    "PYTHON_CONNECTOR_QUERY_RESULT_FORMAT",
+    "AUTOCOMMIT",
+    "DATE_INPUT_FORMAT",
+    "TIME_INPUT_FORMAT",
+    "TIMESTAMP_INPUT_FORMAT",
+    "BINARY_INPUT_FORMAT",
+    "TIMESTAMP_TYPE_MAPPING",
+    "QUOTED_IDENTIFIERS_IGNORE_CASE",
+    "GEOGRAPHY_OUTPUT_FORMAT",
+    "GEOMETRY_OUTPUT_FORMAT",
+    "ROWS_PER_RESULTSET",
+    "DATE_OUTPUT_FORMAT",
+    "TIME_OUTPUT_FORMAT",
+    "TIMESTAMP_OUTPUT_FORMAT",
+    "TIMESTAMP_LTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_NTZ_OUTPUT_FORMAT",
+    "TIMESTAMP_TZ_OUTPUT_FORMAT",
+    "BINARY_OUTPUT_FORMAT",
+];
+/// The session parameters Snowflake's SQL API takes that leave results in SQLLoad's form; it refuses others with error 391917.
+pub const SQL_API_SESSION_PARAMETERS: &[&str] =
+    &["QUERY_TAG", "USE_CACHED_RESULT", "CLIENT_RESULT_CHUNK_SIZE"];

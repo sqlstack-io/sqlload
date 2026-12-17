@@ -46,6 +46,7 @@ pub(crate) fn password_config(
         database: "RAW".to_owned(),
         schema: "PUBLIC".to_owned(),
         base_url: base,
+        session: Default::default(),
     }
 }
 
@@ -493,6 +494,7 @@ pub(crate) fn sso_login_outcome(
                 database: "RAW".to_owned(),
                 schema: "PUBLIC".to_owned(),
                 base_url: Some(base.clone()),
+                session: Default::default(),
             };
             let mut outcome = Ok(());
             for _ in 0..test_case.runs {
