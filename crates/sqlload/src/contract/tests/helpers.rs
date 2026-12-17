@@ -40,7 +40,7 @@ fn first_spec(
         serde_json::from_str(python).map_err(|error| error.to_string())?;
     let project = parse_python_project(
         text,
-        &|_| None,
+        &crate::project::tests::helpers::no_libpq_environment,
         (&python, std::collections::BTreeMap::new()),
     )
     .map_err(|error| error.to_string())?;

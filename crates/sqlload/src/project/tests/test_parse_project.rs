@@ -1,5 +1,6 @@
 use crate::project::main::motherduck_stage::motherduck_stage;
 use crate::project::main::parse_project::parse_project;
+use crate::project::tests::helpers::no_libpq_environment;
 use crate::project::tests::helpers::{
     CONNECTIONS, FILES_PROJECT, PROJECT, SNOWFLAKE_SOURCE, environment,
 };
@@ -252,14 +253,14 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         ),
     ];
     for (description, text, expected_message) in stage_cases {
-        let error = parse_project(&text, &|_| None)
+        let error = parse_project(&text, &no_libpq_environment)
             .map(|_| String::new())
             .unwrap_or_else(|error| error.to_string());
         assert!(error.contains(expected_message), "{description}: {error}");
     }
     let clickhouse = parse_project(
         "[connections.ch]\nkind = \"clickhouse\"\nhost = \"h\"\nusername = \"loader\"\n",
-        &|_| None,
+        &no_libpq_environment,
     )
     .map(|project| format!("{:?}", project.connections["ch"]));
     assert!(
@@ -275,7 +276,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             "loader_schema = \"RAW\"\ndatabase = \"D\"\n",
         );
     assert!(
-        parse_project(&target_database, &|_| None).is_ok(),
+        parse_project(&target_database, &no_libpq_environment).is_ok(),
         "a Snowflake connection without a database parses when its target names one"
     );
     let test_cases = [
@@ -1122,7 +1123,7 @@ fn given_a_motherduck_external_stage_when_parsing_then_it_stages_in_a_bucket_mot
         },
     ];
     for test_case in test_cases {
-        let found = parse_project(&test_case.text, &|_| None)
+        let found = parse_project(&test_case.text, &no_libpq_environment)
             .map_err(|error| error.to_string())
             .and_then(|project| motherduck_stage(&project, "md"));
         assert_eq!(
@@ -1215,7 +1216,7 @@ fn given_a_snowflake_external_stage_naming_an_s3_connection_when_parsing_then_th
         },
     ];
     for test_case in test_cases {
-        let found = parse_project(&test_case.text, &|_| None)
+        let found = parse_project(&test_case.text, &no_libpq_environment)
             .map_err(|error| error.to_string())
             .and_then(|project| sf_stage_location(&project));
         assert_eq!(
