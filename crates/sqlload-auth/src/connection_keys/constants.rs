@@ -112,6 +112,21 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "snowflake",
+        key: "session_parameters",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "login_timeout",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "snowflake",
+        key: "network_timeout",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "snowflake",
         key: "secondary_roles",
         owner: SqlBuild,
     },
@@ -207,16 +222,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "snowflake",
-        key: "login_timeout",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "snowflake",
-        key: "network_timeout",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "snowflake",
         key: "socket_timeout",
         owner: NotYetInSqlLoad,
     },
@@ -288,11 +293,6 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "inject_client_pause",
-        owner: NotYetInSqlLoad,
-    },
-    ConnectionKey {
-        kind: "snowflake",
-        key: "session_parameters",
         owner: NotYetInSqlLoad,
     },
     ConnectionKey {

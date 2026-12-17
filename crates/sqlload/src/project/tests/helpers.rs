@@ -271,3 +271,34 @@ pub(crate) fn libpq_files_outcome(
         })
         .unwrap_or_else(|problem| problem)
 }
+
+/// Snowflake connection `sf` of `connection`'s session settings as `NAME=value,... login network`, or the problem parsing reports.
+pub(crate) fn snowflake_settings_outcome(connection: &str) -> String {
+    let parsed = crate::project::main::parse_project::parse_project(connection, &|_| None)
+        .map_err(|error| error.to_string());
+    let settings = parsed.and_then(|project| {
+        project
+            .connections
+            .get("sf")
+            .map(crate::project::main::snowflake_settings::snowflake_settings)
+            .unwrap_or_else(|| Err("no connection sf".to_owned()))
+    });
+    let seconds = |limit: Option<std::time::Duration>| {
+        limit.map_or_else(|| "-".to_owned(), |limit| limit.as_secs().to_string())
+    };
+    settings
+        .map(|settings| {
+            let parameters: Vec<String> = settings
+                .session_parameters
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            format!(
+                "{} {} {}",
+                parameters.join(","),
+                seconds(settings.login_timeout),
+                seconds(settings.network_timeout)
+            )
+        })
+        .unwrap_or_else(|problem| problem)
+}
