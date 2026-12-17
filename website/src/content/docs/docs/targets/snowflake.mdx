@@ -61,8 +61,7 @@ When the user has Duo MFA, give `passcode`, or end `password` with the passcode 
 for you to approve it. A run signs in once per connection, however many tables it reads, and
 renews that session itself, so a long run asks again only if Snowflake ends the session. With `authenticator = "username_password_mfa"`, SQLLoad caches the MFA token
 Snowflake returns in the token cache file below for up to four hours, so later runs skip the push.
-`client_request_mfa_token` turns that cache on or off. As in the connector, it is off by default on
-Linux and on elsewhere.
+Set `client_request_mfa_token = false` to turn that cache off; it is on by default, as in SQLBuild.
 
 `oauth_authorization_code` uses Snowflake's built-in `SNOWFLAKE$LOCAL_APPLICATION` integration, so
 nobody has to create one. The first command that connects opens a sign-in address in your browser,

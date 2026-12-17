@@ -94,6 +94,11 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             expected: Ok("password pw123456 None true true"),
         },
         SnowflakeAuthTestCase {
+            description: "MFA caches its token by default on every system, as SQLBuild does",
+            keys: "authenticator = \"username_password_mfa\"\npassword = \"pw\"",
+            expected: Ok("password pw None false true"),
+        },
+        SnowflakeAuthTestCase {
             description: "MFA token caching turned off",
             keys: "authenticator = \"username_password_mfa\"\npassword = \"pw\"\nclient_request_mfa_token = false",
             expected: Ok("password pw None false false"),

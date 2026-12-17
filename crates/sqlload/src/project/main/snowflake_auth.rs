@@ -100,7 +100,7 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
             &format!("authenticator = \"{SNOWFLAKE_PASSWORD_AUTHENTICATOR}\""),
         ),
         Some(SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR) => with_password(
-            client_request_mfa_token.unwrap_or(std::env::consts::OS != "linux"),
+            client_request_mfa_token.unwrap_or(true),
             &format!("authenticator = \"{SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR}\""),
         ),
         Some(other) => Err(format!(

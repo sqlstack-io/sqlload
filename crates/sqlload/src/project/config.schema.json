@@ -202,7 +202,7 @@
             },
             "client_request_mfa_token": {
               "default": null,
-              "description": "With `authenticator = \"username_password_mfa\"`, cache the MFA token Snowflake returns so later runs skip the push; the Snowflake connector's default, off on Linux and on elsewhere.",
+              "description": "With `authenticator = \"username_password_mfa\"`, cache the MFA token Snowflake returns so later runs skip the push; on unless set to false, as in SQLBuild.",
               "type": [
                 "boolean",
                 "null"
