@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.103.0](https://github.com/sqlstack-io/sqlload/compare/v0.102.0...v0.103.0) (2026-12-17)
+
+
+### Features
+
+* **postgres:** wait at most 30 seconds for a connection when connect_timeout is unset ([#446](https://github.com/sqlstack-io/sqlload/issues/446)) ([2b13032](https://github.com/sqlstack-io/sqlload/commit/2b13032c0a664b75d9ae833859f6f1693b1fea42))
+
+
+### Bug Fixes
+
+* **postgres:** accept database as another name for dbname ([#448](https://github.com/sqlstack-io/sqlload/issues/448)) ([aca4177](https://github.com/sqlstack-io/sqlload/commit/aca417794ebeb6cf3afe23e01efd0e7baf4c148d))
+
 ## [0.102.0](https://github.com/sqlstack-io/sqlload/compare/v0.101.0...v0.102.0) (2026-12-17)
 
 
