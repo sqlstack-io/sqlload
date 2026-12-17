@@ -1,4 +1,5 @@
 pub mod bigquery_key;
+pub mod clickhouse_settings;
 pub mod config_at;
 pub mod config_lines;
 pub mod config_schema;

@@ -858,6 +858,8 @@ fn warehouse_routes(warehouse: Warehouse) -> Result<Vec<Route>, String> {
                     url: "http://localhost:8123/".to_owned(),
                     user: "default".to_owned(),
                     password: None,
+                    database: None,
+                    settings: Vec::new(),
                 }),
                 ddl: Arc::default(),
             };

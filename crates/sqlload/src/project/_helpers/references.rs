@@ -18,6 +18,7 @@ use crate::project::constants::{
     MAX_BATCH_CONCURRENCY, MAX_POSTGRES_NAME_BYTES, MIN_BATCH_INTERVAL, SHAREABLE_CONNECTION_KINDS,
     STAGE_NAME_PARTS, TABLE_PLACEHOLDER,
 };
+use crate::project::main::clickhouse_settings::clickhouse_settings;
 use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::main::motherduck_stage::motherduck_stage;
 use crate::project::main::snowflake_auth::snowflake_auth;
@@ -52,6 +53,11 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .values()
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
+        problems.extend(
+            clickhouse_settings(connection)
+                .err()
+                .map(|problem| format!("[connections.{name}] {problem}")),
+        );
         if let ConnectionConfig::Snowflake { .. } = connection {
             match snowflake_auth(connection) {
                 Err(problem) => problems.push(format!("[connections.{name}] {problem}")),
