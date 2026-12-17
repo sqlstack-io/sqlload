@@ -242,6 +242,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             snowflake("{ type = \"internal_user_stage\" }").replace("database = \"D\"\n", ""),
             "[targets.dev] loads into Snowflake: name the database, in the target or its connection",
         ),
+        (
+            "with no variables to look up, as a caller that resolves ${ENV:} itself passes, libpq's service file still comes from the process environment's HOME",
+            "[connections.pg]\nkind = \"postgres\"\nservice = \"sqlload_test_no_such_service\"\nhost = \"db\"\nuser = \"loader\"\n".to_owned(),
+            ".pg_service.conf",
+        ),
     ];
     for (description, text, expected_message) in stage_cases {
         let error = parse_project(&text, &|_| None)

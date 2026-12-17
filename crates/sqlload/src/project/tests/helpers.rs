@@ -225,7 +225,7 @@ pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
     (untagged, unlisted)
 }
 
-/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`: its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions; run as a user other than root, who can open a file of mode 000.
+/// `test_case`'s connection `app` parsed with its service file at `PGSERVICEFILE` and its password file as `.pgpass` in `HOME`, and no libpq variable from the process environment (`PGSYSCONFDIR` names an empty folder, an empty `PGPASSFILE` is unset): its address as `host port user database password`, or the problem. Unix only, as it sets the password file's permissions; run as a user other than root, who can open a file of mode 000.
 #[cfg(unix)]
 pub(crate) fn libpq_files_outcome(
     test_case: &crate::project::tests::test_types::LibpqFilesTestCase,
@@ -243,12 +243,20 @@ pub(crate) fn libpq_files_outcome(
     .expect("password file permissions");
     let home = folder.path().display().to_string();
     let services = service_file.display().to_string();
-    let mut variables = vec![("HOME", home.clone()), ("PGSERVICEFILE", services)];
-    variables.extend(
-        test_case
-            .pgpassfile
-            .map(|path| ("PGPASSFILE", path.replace("{folder}", &home))),
-    );
+    let variables = [
+        ("HOME", home.clone()),
+        ("PGSERVICEFILE", services),
+        (
+            "PGSYSCONFDIR",
+            folder.path().join("system").display().to_string(),
+        ),
+        (
+            "PGPASSFILE",
+            test_case
+                .pgpassfile
+                .map_or_else(String::new, |path| path.replace("{folder}", &home)),
+        ),
+    ];
     let lookup = |name: &str| {
         variables
             .iter()
