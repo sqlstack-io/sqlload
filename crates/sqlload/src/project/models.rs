@@ -167,7 +167,7 @@ pub enum ConnectionConfig {
         /// The Duo passcode is the end of `password`.
         #[serde(default)]
         passcode_in_password: bool,
-        /// With `authenticator = "username_password_mfa"`, cache the MFA token Snowflake returns so later runs skip the push; the Snowflake connector's default, off on Linux and on elsewhere.
+        /// With `authenticator = "username_password_mfa"`, cache the MFA token Snowflake returns so later runs skip the push; on unless set to false, as in SQLBuild.
         #[serde(default)]
         client_request_mfa_token: Option<bool>,
         /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
