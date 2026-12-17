@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::auth::models::Secret;
 use crate::clock::main::now_ms::now_ms;
 use crate::databricks_token::main::databricks_access_token::databricks_access_token;
-use crate::databricks_token::models::DatabricksOauth;
+use crate::databricks_token::models::{DatabricksOauth, DatabricksSignIn};
 use crate::databricks_token::tests::test_types::{AccessTokenTestCase, Issuer};
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
@@ -66,19 +66,33 @@ pub(crate) fn run_case(test_case: &AccessTokenTestCase) -> Result<(String, usize
             tokio::spawn(async move { axum::serve(listener, router).await });
             let http = build_http_client(&ConnectionCounter::default())
                 .map_err(|error| error.to_string())?;
-            let oauth = DatabricksOauth {
-                client_id: "id".to_owned(),
-                client_secret: Secret(test_case.client_secret.to_owned()),
-            };
             let kept = tokio::sync::Mutex::new(
                 test_case
                     .kept
                     .map(|(token, secs)| (Secret(token.to_owned()), now_ms() + secs * 1000)),
             );
             let refused = test_case.refused.map(|token| Secret(token.to_owned()));
-            let outcome = databricks_access_token(&http, (&host, &oauth), &kept, refused.as_ref())
-                .await
-                .map_or_else(|error| error.to_string(), |token| token.expose().to_owned());
+            let outcome = databricks_access_token(
+                &http,
+                (&host, &test_case.sign_in),
+                &kept,
+                refused.as_ref(),
+            )
+            .await
+            .map_or_else(|error| error.to_string(), |token| token.expose().to_owned());
             Ok((outcome, issuer.issued.load(Ordering::SeqCst)))
         })
+}
+
+/// Signing in as OAuth client `id` with `secret`.
+pub(crate) fn oauth(secret: &str) -> DatabricksSignIn {
+    DatabricksSignIn::Oauth(DatabricksOauth {
+        client_id: "id".to_owned(),
+        client_secret: Secret(secret.to_owned()),
+    })
+}
+
+/// Signing in with `token` as is.
+pub(crate) fn given_token(token: &str) -> DatabricksSignIn {
+    DatabricksSignIn::Token(Secret(token.to_owned()))
 }

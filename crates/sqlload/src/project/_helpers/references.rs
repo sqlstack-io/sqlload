@@ -19,6 +19,7 @@ use crate::project::constants::{
     STAGE_NAME_PARTS, TABLE_PLACEHOLDER,
 };
 use crate::project::main::clickhouse_settings::clickhouse_settings;
+use crate::project::main::databricks_sign_in::databricks_sign_in;
 use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::main::motherduck_stage::motherduck_stage;
 use crate::project::main::snowflake_auth::snowflake_auth;
@@ -85,6 +86,11 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
         if let ConnectionConfig::Databricks { http_path, .. } = connection {
             problems.extend(
                 databricks_warehouse_id(http_path)
+                    .err()
+                    .map(|problem| format!("[connections.{name}] {problem}")),
+            );
+            problems.extend(
+                databricks_sign_in(connection)
                     .err()
                     .map(|problem| format!("[connections.{name}] {problem}")),
             );
