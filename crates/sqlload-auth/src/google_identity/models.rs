@@ -166,7 +166,7 @@ impl GoogleCredentials {
             }
         };
         let origin = match &self.origin {
-            CredentialOrigin::Connection => " (the connection's service_account_key)".to_owned(),
+            CredentialOrigin::Connection => " (the connection's key)".to_owned(),
             CredentialOrigin::Named { path } => {
                 format!(" (GOOGLE_APPLICATION_CREDENTIALS, {path})")
             }
