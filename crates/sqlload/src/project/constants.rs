@@ -49,6 +49,23 @@ pub const TABLE_SETTING_KEYS: &[&str] = &[
     "test_loader_route",
 ];
 
+/// The connection kinds whose keys SQLBuild shares, listed under the exported schema's `x-connection-keys`.
+pub const SHARED_CONNECTION_KINDS: &[&str] = &[
+    "snowflake",
+    "databricks",
+    "bigquery",
+    "clickhouse",
+    "postgres",
+];
+/// The exported tag of a key SQLBuild hands to SQLLoad.
+pub const CONNECTION_OWNER: &str = "connection";
+/// The exported tag of a key only SQLBuild reads.
+pub const SQLBUILD_OWNER: &str = "sqlbuild";
+/// The exported tag of a driver's key SQLBuild's models use and SQLLoad can't use yet.
+pub const NOT_YET_IN_SQLLOAD_OWNER: &str = "not_in_sqlload_yet";
+/// The exported tag of a key SQLLoad uses and SQLBuild's models can't use yet.
+pub const NOT_YET_IN_SQLBUILD_OWNER: &str = "not_in_sqlbuild_yet";
+
 /// Connection keys that were renamed, by connection kind: `(kind, old key, new key)`. A connection setting an old key is refused, naming the new one.
 pub const RENAMED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[
     ("postgres", "database", "dbname"),

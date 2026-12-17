@@ -1,5 +1,6 @@
 use crate::project::main::config_schema::config_schema;
-use crate::project::tests::test_types::ConfigSchemaTestCase;
+use crate::project::tests::helpers::connection_key_drift;
+use crate::project::tests::test_types::{ConfigSchemaTestCase, ConnectionKeyDriftTestCase};
 
 /// The committed schema, which callers read for the SQLLoad version they pin.
 const SCHEMA_FILE: &str = concat!(
@@ -83,6 +84,52 @@ fn given_the_exported_schema_when_reading_its_routes_then_every_load_method_is_l
             schema.contains(test_case.text),
             test_case.expected_present,
             "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_the_shared_key_registry_when_comparing_it_with_each_connection_type_then_both_name_the_same_keys()
+ {
+    let test_cases = [
+        ConnectionKeyDriftTestCase {
+            description: "Snowflake",
+            kind: "snowflake",
+            expected_unlisted: &[],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "Databricks",
+            kind: "databricks",
+            expected_unlisted: &[],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "BigQuery",
+            kind: "bigquery",
+            expected_unlisted: &[],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "ClickHouse, whose username is an alias of user",
+            kind: "clickhouse",
+            expected_unlisted: &["username"],
+        },
+        ConnectionKeyDriftTestCase {
+            description: "Postgres",
+            kind: "postgres",
+            expected_unlisted: &[],
+        },
+    ];
+    for test_case in &test_cases {
+        let (untagged, unlisted) = connection_key_drift(test_case.kind);
+        assert_eq!(
+            untagged,
+            Vec::<String>::new(),
+            "{}: keys the registry doesn't tag",
+            test_case.description
+        );
+        assert_eq!(
+            unlisted, test_case.expected_unlisted,
+            "{}: keys the connection type doesn't take",
             test_case.description
         );
     }

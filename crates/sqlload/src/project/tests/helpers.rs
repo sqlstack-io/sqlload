@@ -179,3 +179,48 @@ pub(crate) fn snowflake_auth_outcome(keys: &str) -> String {
         .and_then(|connection| snowflake_auth(&connection))
         .map_or_else(|problem| problem, |auth| format!("{auth:?}"))
 }
+
+/// For a `kind` connection: the keys its schema names that the shared registry doesn't tag as keys SQLLoad uses, and the registry's keys SQLLoad uses that its schema doesn't name.
+pub(crate) fn connection_key_drift(kind: &str) -> (Vec<String>, Vec<String>) {
+    let schema = crate::project::main::config_schema::config_schema();
+    let variants = schema["$defs"]["ConnectionConfig"]["oneOf"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let properties: Vec<String> = variants
+        .iter()
+        .filter(|variant| variant["properties"]["kind"]["const"] == kind)
+        .flat_map(|variant| {
+            variant["properties"]
+                .as_object()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+        })
+        .map(|(key, _)| key)
+        .filter(|key| key != "kind")
+        .collect();
+    let tagged: Vec<String> =
+        sqlload_auth::connection_keys::main::connection_keys::connection_keys(kind)
+            .into_iter()
+            .filter(|key| {
+                [
+                    sqlload_auth::connection_keys::models::KeyOwner::Connection,
+                    sqlload_auth::connection_keys::models::KeyOwner::NotYetInSqlBuild,
+                ]
+                .contains(&key.owner)
+            })
+            .map(|key| key.key.to_owned())
+            .collect();
+    let untagged = properties
+        .iter()
+        .filter(|key| !tagged.contains(key))
+        .cloned()
+        .collect();
+    let unlisted = tagged
+        .iter()
+        .filter(|key| !properties.contains(key))
+        .cloned()
+        .collect();
+    (untagged, unlisted)
+}
