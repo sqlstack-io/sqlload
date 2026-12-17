@@ -91,3 +91,11 @@ pub(crate) struct BigQueryKeyTestCase {
     pub(crate) credentials_file: Option<&'static str>,
     pub(crate) expected: Result<Option<&'static str>, &'static str>,
 }
+
+pub(crate) struct SnowflakeAuthTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's sign-in keys, after `kind`, `account` and `user`.
+    pub(crate) keys: &'static str,
+    /// The sign-in it reads as, summarised, or text the refusal contains.
+    pub(crate) expected: Result<&'static str, &'static str>,
+}

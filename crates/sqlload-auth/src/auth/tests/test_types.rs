@@ -134,3 +134,39 @@ pub(crate) struct UserTokenOutcome {
     /// What asking again gave, and how many token requests had been made by then.
     pub(crate) repeated: (String, usize),
 }
+
+/// A key pair's private key, read from a fixture as a file or inline.
+pub(crate) struct KeyPairTestCase {
+    pub(crate) description: &'static str,
+    /// A fixture file read as `private_key_file`, or `None` for `inline`.
+    pub(crate) file: Option<&'static str>,
+    /// A fixture whose text is the inline `private_key`.
+    pub(crate) inline: Option<&'static str>,
+    pub(crate) passphrase: Option<&'static str>,
+    /// `Ok` when the key loads (its fingerprint is the fixture's), else text the error contains.
+    pub(crate) expected: Result<(), &'static str>,
+}
+
+/// What a fake OAuth token endpoint saw of client-credentials requests, and how long the tokens it issues last.
+#[derive(Debug, Default)]
+pub(crate) struct FakeClientCredentials {
+    pub(crate) expires_in: u64,
+    /// Each request's path, `Authorization` header and form, in order.
+    pub(crate) requests: Vec<(String, String, String)>,
+}
+
+/// A Snowflake connection signing in with OAuth client credentials against the fake.
+pub(crate) struct ClientCredentialsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) client_secret: &'static str,
+    pub(crate) role: Option<&'static str>,
+    /// The token endpoint's path on the fake, or `None` for Snowflake's own.
+    pub(crate) token_path: Option<&'static str>,
+    pub(crate) scope: Option<&'static str>,
+    /// How long each token lasts, in seconds.
+    pub(crate) expires_in: u64,
+    /// The token of each of two calls, or text the error contains.
+    pub(crate) expected_tokens: Result<[&'static str; 2], &'static str>,
+    /// The path and form of each request the fake saw.
+    pub(crate) expected_requests: &'static [(&'static str, &'static str)],
+}

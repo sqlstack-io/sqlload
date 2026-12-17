@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use base64::Engine;
 use serde_json::json;
 
 use crate::auth::_helpers::google_oauth::{cache_key, google_access_token};
@@ -15,8 +16,8 @@ use crate::auth::_helpers::sign_in::SignInIo;
 use crate::auth::_helpers::token_cache::{read_cached, read_entry, write_cached, write_entry};
 use crate::auth::models::{GoogleUser, OauthClient, OauthState, OauthTokens, Secret};
 use crate::auth::tests::test_types::{
-    FakeGoogle, FakeOauth, LifecycleOutcome, TokenLifecycleTestCase, UserTokenOutcome,
-    UserTokenTestCase,
+    FakeClientCredentials, FakeGoogle, FakeOauth, LifecycleOutcome, TokenLifecycleTestCase,
+    UserTokenOutcome, UserTokenTestCase,
 };
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
@@ -429,4 +430,54 @@ async fn google_token(State(state): State<SharedGoogle>, body: String) -> Respon
             || StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             |(_, status, body)| (status, body).into_response(),
         )
+}
+
+type SharedClientCredentials = Arc<Mutex<FakeClientCredentials>>;
+
+/// Serve a client-credentials token endpoint on every path of a free local port: it takes client `client` with secret `secret` in Basic auth and issues `cc-1`, `cc-2`, …
+pub(crate) async fn start_fake_client_credentials(
+    state: SharedClientCredentials,
+) -> Result<String, String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let router = Router::new()
+        .fallback(post(client_credentials_token))
+        .with_state(state);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok(format!("http://{address}"))
+}
+
+async fn client_credentials_token(
+    State(state): State<SharedClientCredentials>,
+    uri: Uri,
+    headers: axum::http::HeaderMap,
+    body: String,
+) -> Response {
+    let authorization = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let Ok(mut fake) = state.lock() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    fake.requests
+        .push((uri.path().to_owned(), authorization.clone(), body));
+    let expected = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("client:secret")
+    );
+    if authorization != expected {
+        return (
+            StatusCode::UNAUTHORIZED,
+            json!({"error": "invalid_client", "error_description": "bad secret"}).to_string(),
+        )
+            .into_response();
+    }
+    let token = format!("cc-{}", fake.requests.len());
+    json!({"access_token": token, "token_type": "Bearer", "expires_in": fake.expires_in})
+        .to_string()
+        .into_response()
 }

@@ -67,6 +67,10 @@ pub const REPLACED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[(
 pub const SNOWFLAKE_KEY_PAIR_AUTHENTICATOR: &str = "snowflake_jwt";
 /// The Snowflake connector's `authenticator` for a programmatic access token.
 pub const SNOWFLAKE_PAT_AUTHENTICATOR: &str = "programmatic_access_token";
+/// The Snowflake connector's `authenticator` for an OAuth access token obtained elsewhere, in `token`.
+pub const SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR: &str = "oauth";
+/// The Snowflake connector's `authenticator` for OAuth client credentials.
+pub const SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR: &str = "oauth_client_credentials";
 /// The Snowflake connector's `authenticator` for OAuth in the browser.
 pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
 
