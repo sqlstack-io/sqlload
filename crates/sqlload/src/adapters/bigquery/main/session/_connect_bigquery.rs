@@ -34,7 +34,7 @@ pub(in crate::adapters) fn connect_bigquery(
         .map_err(ApiError::Protocol)?;
     let api = signed_in_client(
         build_http_client(&ConnectionCounter::default())?,
-        (own_project.as_deref(), location),
+        (own_project.as_deref(), location.as_deref()),
         (key.as_ref(), impersonate_service_account.as_deref()),
         (base_url.as_deref(), storage_url.as_deref()),
     )?;

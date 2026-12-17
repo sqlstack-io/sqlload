@@ -30,7 +30,7 @@ loader_schema = "raw"
 
 | Key | Meaning |
 |-----|---------|
-| `location` | Where query jobs run and datasets are created, such as `EU` or `europe-west2`. Required. |
+| `location` | Where query jobs run and datasets are created, such as `EU` or `europe-west2`. Without it, BigQuery runs each job where its tables are, and creates new datasets in `US`. |
 | `service_account_key` | A service-account key file's JSON text, not its path. Without it, SQLLoad signs in as [Authentication](#authentication) describes. |
 | `credentials_path` | A service-account key file's path, read when the connection opens, in place of `service_account_key`. |
 | `impersonate_service_account` | A service account's email to act as, such as `loader@my-project.iam.gserviceaccount.com`, whichever identity signs in. |

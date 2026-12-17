@@ -96,8 +96,8 @@ pub(crate) async fn sign_in(client: &OauthClient, io: &SignInIo) -> Result<Oauth
     let pinned = client
         .signed_in_as
         .lock()
-        .ok()
-        .and_then(|name| name.clone());
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     say(&format!(
         "Signed in to Snowflake as {}.",
         pinned.as_deref().unwrap_or(&client.user)

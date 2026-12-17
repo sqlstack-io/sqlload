@@ -52,7 +52,7 @@ fn given_a_full_project_when_parsing_then_sources_and_table_settings_are_read() 
         ParseProjectTestCase {
             description: "a bigquery connection reads its location and key, the key redacted, and no project or impersonated account until set",
             read: |project| format!("{:?}", project.connections["bq"]),
-            expected_value: "BigQuery { project: None, location: \"europe-west2\", service_account_key: Some(<redacted>), credentials_path: None, impersonate_service_account: None, base_url: None, storage_url: None }",
+            expected_value: "BigQuery { project: None, location: Some(\"europe-west2\"), service_account_key: Some(<redacted>), credentials_path: None, impersonate_service_account: None, base_url: None, storage_url: None }",
         },
         ParseProjectTestCase {
             description: "new_tables is read",

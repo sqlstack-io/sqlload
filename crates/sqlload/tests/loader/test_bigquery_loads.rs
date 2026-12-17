@@ -1,14 +1,16 @@
 use sqlload::bigquery_api::main::run_query::run_query;
 
 use crate::bigquery_helpers::{
-    append_refused, commit_refused, live_bigquery, live_bigquery_client, nothing_in_bigquery,
-    orders_filtered, orders_partitioned, orders_unpartitioned, orders_without_score,
-    own_bigquery_project, reset_live_bigquery, run_bigquery, run_live_bigquery, stale_staging,
-    stream_into_live_table, token_expired,
+    append_refused, bigquery_project_without_location, commit_refused, live_bigquery,
+    live_bigquery_client, nothing_in_bigquery, orders_filtered, orders_partitioned,
+    orders_unpartitioned, orders_without_score, own_bigquery_project, reset_live_bigquery,
+    run_bigquery, run_live_bigquery, stale_staging, stream_into_live_table, token_expired,
 };
 use crate::helpers::{found, not_found, past_and_recent_days, run_async, two_batches, two_days};
 use crate::session_helpers::caller_bigquery_project;
-use crate::test_types::{BigQueryLoadTestCase, LiveBigQueryLoadTestCase, LiveWriteApiTestCase};
+use crate::test_types::{
+    BigQueryLoadTestCase, BigQueryLocationTestCase, LiveBigQueryLoadTestCase, LiveWriteApiTestCase,
+};
 
 const LIVE_APPEND: LiveBigQueryLoadTestCase = LiveBigQueryLoadTestCase {
     description: "",
@@ -279,6 +281,45 @@ fn given_a_bigquery_target_when_loading_files_then_rows_stream_into_staging_and_
                 "{}: not sent, sent anyway, rows, commits, staging left, unrouted calls, layout\n{:#?}",
                 test_case.description,
                 outcome.sent
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_bigquery_connection_with_or_without_a_location_when_loading_then_every_query_job_asks_for_it_or_for_none()
+-> Result<(), String> {
+    let test_cases = [
+        BigQueryLocationTestCase {
+            description: "a connection's location is sent with every query job",
+            project: own_bigquery_project,
+            expected_location: Some("EU"),
+        },
+        BigQueryLocationTestCase {
+            description: "a connection without a location loads every row, its query jobs naming none so BigQuery picks each one's",
+            project: bigquery_project_without_location,
+            expected_location: None,
+        },
+    ];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            let load = BigQueryLoadTestCase {
+                project: test_case.project,
+                ..BASE
+            };
+            let outcome = run_bigquery(directory.path(), &load).await?;
+            let asked: std::collections::BTreeSet<Option<&str>> = outcome
+                .query_locations
+                .iter()
+                .map(Option::as_deref)
+                .collect();
+            assert_eq!(
+                (outcome.error.as_str(), outcome.rows, asked),
+                ("", 6, [test_case.expected_location].into()),
+                "{}: error, rows, the locations query jobs asked for",
+                test_case.description
             );
         }
         Ok(())

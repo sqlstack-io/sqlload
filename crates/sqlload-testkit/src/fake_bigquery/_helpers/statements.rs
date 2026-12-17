@@ -272,6 +272,9 @@ pub(crate) fn run_query(state: &SharedState, body: &[u8]) -> Outcome {
     let statement = request["query"].as_str().unwrap_or_default().to_owned();
     let mut state = state.lock();
     state.statements.push(statement.clone());
+    state
+        .query_locations
+        .push(request["location"].as_str().map(str::to_owned));
     let (columns, rows) = state.answer(&statement).map_err(|message| {
         (
             StatusCode::BAD_REQUEST,
