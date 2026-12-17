@@ -13,5 +13,6 @@ pub mod postgres_password;
 pub mod reader_flatten;
 pub mod snowflake_auth;
 pub mod snowflake_session;
+pub mod snowflake_settings;
 pub mod snowflake_stage_location;
 pub mod table_flatten;

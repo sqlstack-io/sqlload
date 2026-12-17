@@ -436,6 +436,34 @@ pub struct SnowflakeConfig {
     pub schema: String,
     #[serde(default)]
     pub base_url: Option<String>,
+    /// The connection's own session parameters and timeouts; a project connection's only.
+    #[serde(skip)]
+    pub session: SnowflakeSessionSettings,
+}
+
+impl AuthConfig {
+    /// Whether this sign-in works only over a driver session, which takes any session parameter, rather than Snowflake's SQL API.
+    pub fn driver_only(&self) -> bool {
+        match self {
+            Self::Password { .. } => true,
+            Self::Pat { .. }
+            | Self::KeyPair { .. }
+            | Self::Oauth { .. }
+            | Self::OauthClientCredentials { .. }
+            | Self::OauthAuthorizationCode { .. } => false,
+        }
+    }
+}
+
+/// A Snowflake connection's session settings, as the Snowflake connector names them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SnowflakeSessionSettings {
+    /// Session parameters every session starts with, by upper-case name; SQLLoad's own come after them and win.
+    pub session_parameters: std::collections::BTreeMap<String, String>,
+    /// Seconds each login request may take.
+    pub login_timeout: Option<std::time::Duration>,
+    /// Seconds each other request to Snowflake may take.
+    pub network_timeout: Option<std::time::Duration>,
 }
 
 /// How sqlload authenticates to the warehouse.
