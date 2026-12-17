@@ -49,6 +49,9 @@ pub const TABLE_SETTING_KEYS: &[&str] = &[
     "test_loader_route",
 ];
 
+/// Connection keys that were renamed, by connection kind: `(kind, old key, new key)`. A connection setting an old key is refused, naming the new one.
+pub const RENAMED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[("postgres", "database", "dbname")];
+
 /// The source key `destination_schema` replaced; `plan` refuses it, naming the new key.
 pub const RENAMED_SCHEMA_KEY: &str = "schema";
 

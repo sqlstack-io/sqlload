@@ -29,7 +29,7 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
             description: "an unreachable source fails without hiding the other checks",
             extra: |port, _| {
                 format!(
-                    "[connections.down]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"x\"\ndatabase = \"x\"\n\n[sources.down]\nkind = \"postgres\"\nconnection = \"down\"\ninclude = [\"public.*\"]\n",
+                    "[connections.down]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"x\"\ndbname = \"x\"\n\n[sources.down]\nkind = \"postgres\"\nconnection = \"down\"\ninclude = [\"public.*\"]\n",
                     port + 1
                 )
             },

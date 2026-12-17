@@ -541,6 +541,11 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "unknown variant `digest`",
         },
         ParseProjectErrorTestCase {
+            description: "a Postgres connection's database key was renamed dbname, and the old key says so",
+            text: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
+            expected_message: "[connections.app]: database was renamed dbname; write dbname = ...",
+        },
+        ParseProjectErrorTestCase {
             description: "a rate limit on a connection that sends no HTTP request is refused",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nrate_limit = \"10/s\"\n",
             expected_message: "unknown field `rate_limit`",

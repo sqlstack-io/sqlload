@@ -477,8 +477,13 @@
         {
           "additionalProperties": false,
           "properties": {
-            "database": {
-              "type": "string"
+            "dbname": {
+              "default": null,
+              "description": "The database to connect to; libpq's default, the user's name, when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "host": {
               "type": "string"
@@ -550,8 +555,7 @@
           "required": [
             "kind",
             "host",
-            "user",
-            "database"
+            "user"
           ],
           "type": "object"
         },

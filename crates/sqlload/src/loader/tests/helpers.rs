@@ -508,7 +508,7 @@ pub(crate) fn not_null_keys(
     use crate::project::main::parse_project::parse_project;
     let project = parse_project(
         &format!(
-            "[connections.erp]\nkind = \"postgres\"\nhost = \"localhost\"\nuser = \"u\"\ndatabase = \"erp\"\n[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n[sources.erp]\nkind = \"postgres\"\nconnection = \"erp\"\ndescription = \"ERP.\"\ninclude = [\"erp.stock\"]\n[sources.erp.tables.\"erp.stock\"]\ndescription = \"Stock.\"\n{}\n",
+            "[connections.erp]\nkind = \"postgres\"\nhost = \"localhost\"\nuser = \"u\"\ndbname = \"erp\"\n[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n[sources.erp]\nkind = \"postgres\"\nconnection = \"erp\"\ndescription = \"ERP.\"\ninclude = [\"erp.stock\"]\n[sources.erp.tables.\"erp.stock\"]\ndescription = \"Stock.\"\n{}\n",
             test_case.settings
         ),
         &|_| None,

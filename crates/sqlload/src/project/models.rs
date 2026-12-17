@@ -226,7 +226,9 @@ pub enum ConnectionConfig {
         user: String,
         #[serde(default)]
         password: Option<sqlload_auth::auth::models::Secret>,
-        database: String,
+        /// The database to connect to; libpq's default, the user's name, when unset.
+        #[serde(default)]
+        dbname: Option<String>,
         /// Whether to use TLS and what to check, as libpq's `sslmode`; `prefer` by default.
         #[serde(default)]
         sslmode: sqlload_auth::postgres_tls::models::SslMode,

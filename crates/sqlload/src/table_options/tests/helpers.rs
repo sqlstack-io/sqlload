@@ -5,7 +5,7 @@ use crate::project::main::parse_python_project::parse_python_project;
 use crate::python_sources::models::PythonSource;
 
 /// The connections every test project reads and writes through.
-const CONNECTIONS: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"localhost\"\nuser = \"reader\"\ndatabase = \"app\"\n[connections.files]\nkind = \"filesystem\"\nroot = \"in\"\n[connections.lake]\nkind = \"filesystem\"\nroot = \"lake\"\n";
+const CONNECTIONS: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"localhost\"\nuser = \"reader\"\ndbname = \"app\"\n[connections.files]\nkind = \"filesystem\"\nroot = \"in\"\n[connections.lake]\nkind = \"filesystem\"\nroot = \"lake\"\n";
 
 /// A DuckDB target.
 pub(crate) const DUCKDB: &str = "[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n";

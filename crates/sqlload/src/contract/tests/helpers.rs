@@ -15,7 +15,7 @@ use crate::project::main::parse_python_project::parse_python_project;
 use crate::python_sources::models::PythonSource;
 use crate::schema_plan::models::LiveColumn;
 
-const TARGET: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"h\"\nuser = \"u\"\ndatabase = \"d\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n";
+const TARGET: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"h\"\nuser = \"u\"\ndbname = \"d\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n";
 
 fn text_column(name: &str) -> SourceColumn {
     SourceColumn {

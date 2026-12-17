@@ -145,7 +145,7 @@ host = "127.0.0.1"
 port = 1
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 "#;
 
 const TENANT_VALUES_QUERY: &str = "SELECT string_agg(tenant_id || ':' || id || ':' || label, ',' ORDER BY tenant_id, id) FROM raw.orders";

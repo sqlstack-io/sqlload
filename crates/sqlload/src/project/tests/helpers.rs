@@ -15,7 +15,7 @@ kind = "postgres"
 host = "localhost"
 user = "reader"
 password = "${ENV:PG_PASSWORD}"
-database = "app"
+dbname = "app"
 
 [connections.bq]
 kind = "bigquery"
@@ -55,7 +55,7 @@ pub(crate) const FILES_PROJECT: &str = r#"
 kind = "postgres"
 host = "localhost"
 user = "reader"
-database = "app"
+dbname = "app"
 
 [connections.lake]
 kind = "filesystem"
@@ -84,7 +84,7 @@ csv = { delimiter = ";", null_values = ["NA", ""] }
 "#;
 
 /// Connections and a target that the error cases' sources can refer to.
-pub(crate) const CONNECTIONS: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"h\"\nuser = \"u\"\ndatabase = \"d\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n";
+pub(crate) const CONNECTIONS: &str = "[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"h\"\nuser = \"u\"\ndbname = \"d\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n";
 
 /// A Snowflake connection no target uses, and a source on it with one query table read in a window around now.
 pub(crate) const SNOWFLAKE_SOURCE: &str = r#"

@@ -72,3 +72,9 @@ pub(crate) struct ConfigSchemaTestCase {
     pub(crate) text: &'static str,
     pub(crate) expected_present: bool,
 }
+
+pub(crate) struct PostgresAddressTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    pub(crate) expected_database: &'static str,
+}

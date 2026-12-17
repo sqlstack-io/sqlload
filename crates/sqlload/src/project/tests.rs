@@ -10,5 +10,7 @@ mod is_project;
 mod parse_project;
 #[path = "tests/test_parse_python_project.rs"]
 mod parse_python_project;
+#[path = "tests/test_postgres_address.rs"]
+mod postgres_address;
 #[path = "tests/test_types.rs"]
 mod test_types;
