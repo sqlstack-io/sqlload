@@ -1,5 +1,6 @@
 //! Snowflake single sign-on over the driver login, as the Snowflake connector runs it: SAML in the browser (`externalbrowser`), or a password sent to the Okta the account trusts (native Okta).
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -30,6 +31,7 @@ pub(crate) async fn sso_fields(
             json!(okta_saml(login, url, password, base).await?),
         )])),
         SsoKind::Browser => {
+            login.cache_declined.store(false, Ordering::Relaxed);
             let mut fields = Map::new();
             if let Some((file, key)) = &login.id_token_cache {
                 fields.extend([field(
@@ -46,7 +48,8 @@ pub(crate) async fn sso_fields(
                     return Ok(fields);
                 }
             }
-            let (token, proof_key) = browser_token(login, base).await?;
+            let (token, proof_key, consent) = browser_token(login, base).await?;
+            login.cache_declined.store(!consent, Ordering::Relaxed);
             fields.extend([
                 field("AUTHENTICATOR", json!(EXTERNAL_BROWSER)),
                 field("TOKEN", json!(token)),
@@ -57,11 +60,11 @@ pub(crate) async fn sso_fields(
     }
 }
 
-/// Have the person sign in in the browser at the address Snowflake names for a loopback port, and return the SAML token the browser hands back there (or that the person pastes) with Snowflake's proof key.
+/// Have the person sign in in the browser at the address Snowflake names for a loopback port, and return the SAML token the browser hands back there (or that the person pastes), Snowflake's proof key, and whether the person agreed in the browser to keep the ID token.
 async fn browser_token(
     login: &SsoLogin,
     base: &Map<String, Value>,
-) -> Result<(String, String), ApiError> {
+) -> Result<(String, String, bool), ApiError> {
     if !(login.io.terminal)() {
         return Err(ApiError::Auth(format!(
             "no usable Snowflake single sign-on is cached for {}, and signing in in the browser needs a terminal; sign in once from a terminal, or sign in with a key pair or a programmatic access token for unattended runs",
@@ -88,11 +91,16 @@ async fn browser_token(
     let answer = authenticator_request(login, data).await?;
     let sso_url = answer["ssoUrl"].as_str().unwrap_or_default().to_owned();
     let proof_key = answer["proofKey"].as_str().unwrap_or_default().to_owned();
+    if !browser_address(&sso_url) {
+        return Err(ApiError::Auth(format!(
+            "Snowflake named {sso_url:?} to sign in at, which is not a web address; SQLLoad opens only http and https addresses"
+        )));
+    }
     say(&format!(
         "Sign in to Snowflake as {} in your browser:\n  {sso_url}",
         login.user
     ));
-    let token = match (login.io.open_browser)(&sso_url) {
+    let (token, consent) = match (login.io.open_browser)(&sso_url) {
         true => {
             say("Waiting for the browser to finish signing in...");
             tokio::time::timeout(
@@ -114,13 +122,21 @@ async fn browser_token(
             let pasted = (login.io.read_line)().map_err(|error| {
                 ApiError::Auth(format!("cannot read the pasted address: {error}"))
             })?;
-            url_token(&pasted).ok_or_else(|| {
+            let token = url_token(&pasted).ok_or_else(|| {
                 ApiError::Auth("the pasted address carries no sign-in token".to_owned())
-            })?
+            })?;
+            (token, true)
         }
     };
     say(&format!("Signed in to Snowflake as {}.", login.user));
-    Ok((token, proof_key))
+    Ok((token, proof_key, consent))
+}
+
+/// Whether `address` is an http or https address with a host and no spaces or control characters, as the connector checks before opening it.
+fn browser_address(address: &str) -> bool {
+    !address.chars().any(|character| character <= ' ')
+        && reqwest::Url::parse(address)
+            .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
 }
 
 /// Native Okta: the SAML response Okta gives for the user's password, which goes only to the Okta at `url`, and only for a response addressed to this Snowflake account.
@@ -213,9 +229,12 @@ async fn authenticator_request(
     Ok(response["data"].take())
 }
 
-/// The first token a request to `listener` carries for the account at `account_url`. Each connection is read on its own task with a time limit; one with no token, or from another site, gets a 400.
-async fn receive_token(listener: &TcpListener, account_url: &str) -> Result<String, ApiError> {
-    let (found, mut received) = mpsc::channel::<String>(1);
+/// The first token a request to `listener` carries for the account at `account_url`, and whether the person agreed to keep the ID token. Each connection is read on its own task with a time limit; one with no token, or from another site, gets a 400.
+async fn receive_token(
+    listener: &TcpListener,
+    account_url: &str,
+) -> Result<(String, bool), ApiError> {
+    let (found, mut received) = mpsc::channel::<(String, bool)>(1);
     loop {
         tokio::select! {
             accepted = listener.accept() => match accepted {
@@ -232,7 +251,7 @@ async fn receive_token(listener: &TcpListener, account_url: &str) -> Result<Stri
     }
 }
 
-async fn answer(mut stream: TcpStream, account_url: String, found: mpsc::Sender<String>) {
+async fn answer(mut stream: TcpStream, account_url: String, found: mpsc::Sender<(String, bool)>) {
     let read = tokio::time::timeout(
         Duration::from_secs(REDIRECT_READ_TIMEOUT_SECS),
         read_request(&mut stream),
@@ -277,8 +296,8 @@ async fn read_request(stream: &mut TcpStream) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&request).into_owned())
 }
 
-/// The response to one request to the sign-in listener, and the token it carries, as the connector answers: a `GET` with `?token=` from no site or the account's, a CORS preflight from the account's site, or a `POST` of the token from it.
-pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<String>) {
+/// The response to one request to the sign-in listener, and the token it carries with whether the person agreed to keep the ID token, as the connector answers: a `GET` with `?token=` from no site or the account's, a CORS preflight from the account's site, or a `POST` of the token, and the person's `consent`, from it.
+pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<(String, bool)>) {
     let (head, body) = request.split_once("\r\n\r\n").unwrap_or((request, ""));
     let mut first = head.lines().next().unwrap_or_default().split_whitespace();
     let method = first.next().unwrap_or_default().to_ascii_uppercase();
@@ -338,14 +357,19 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<St
                         "text/html; charset=utf-8",
                         &page(SIGNED_IN_PAGE),
                     ),
-                    Some(token),
+                    Some((token, true)),
                 ),
                 None => ignored,
             }
         }
         "POST" if from_account => {
-            let token = serde_json::from_str::<Value>(body)
-                .ok()
+            let json = serde_json::from_str::<Value>(body).ok();
+            let consent = json
+                .as_ref()
+                .and_then(|value| value["consent"].as_bool())
+                .unwrap_or(true);
+            let token = json
+                .as_ref()
                 .and_then(|value| value["token"].as_str().map(str::to_owned))
                 .or_else(|| url_token(&format!("/?{body}")))
                 .filter(|token| !token.is_empty());
@@ -355,9 +379,9 @@ pub(crate) fn sso_answer(request: &str, account_url: &str) -> (String, Option<St
                         "200 OK",
                         &cors(origin.as_deref().unwrap_or_default()),
                         "application/json",
-                        &json!({ "consent": true }).to_string(),
+                        &json!({ "consent": consent }).to_string(),
                     ),
-                    Some(token),
+                    Some((token, consent)),
                 ),
                 None => ignored,
             }

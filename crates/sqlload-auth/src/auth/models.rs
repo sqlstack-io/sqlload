@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::auth::_helpers::client_credentials::client_credentials_token;
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
@@ -18,6 +19,7 @@ use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
+use crate::snowflake_session::constants::ID_TOKEN_INVALID;
 use serde_json::{Map, Value, json};
 
 /// A credential that never appears in logs or debug output.
@@ -154,6 +156,8 @@ pub(crate) struct SsoLogin {
     pub(crate) user: String,
     /// The cache file and key a browser sign-in's ID token is kept under, so later runs skip the browser.
     pub(crate) id_token_cache: Option<(PathBuf, String)>,
+    /// Set when the person declined, in the browser, to keep the ID token; that sign-in's token is then not cached.
+    pub(crate) cache_declined: AtomicBool,
     pub(crate) http: reqwest::Client,
     pub(crate) io: SignInIo,
 }
@@ -278,6 +282,7 @@ impl Authenticator {
                         ),
                     )),
                 },
+                cache_declined: AtomicBool::new(false),
                 http: build_http_client(&ConnectionCounter::default())?,
                 io: terminal_io(),
             })),
@@ -289,6 +294,7 @@ impl Authenticator {
                 account_url: account_url(destination),
                 user: destination.user.clone(),
                 id_token_cache: None,
+                cache_declined: AtomicBool::new(false),
                 http: build_http_client(&ConnectionCounter::default())?,
                 io: terminal_io(),
             })),
@@ -397,6 +403,7 @@ impl Authenticator {
             Method::Sso(login) => login
                 .id_token_cache
                 .as_ref()
+                .filter(|_| !login.cache_declined.load(Ordering::Relaxed))
                 .map(|(file, key)| (file, key, ID_TOKEN_FIELD)),
             _ => None,
         }
@@ -422,9 +429,14 @@ impl Authenticator {
         }
     }
 
-    /// Forget what `remember_login` kept, after a login that may have sent it failed: Snowflake refused it, or it no longer helps.
-    pub fn forget_login(&self) {
-        if let Some((file, key, _)) = self.login_cache()
+    /// Forget what `remember_login` kept, after a login that may have sent it failed with Snowflake's error `code`: any failure for a password's MFA token, and only Snowflake refusing it (`390195`) for an ID token, as the connector does.
+    pub fn forget_login(&self, code: &str) {
+        let refused = match &self.method {
+            Method::Sso(_) => code == ID_TOKEN_INVALID,
+            _ => true,
+        };
+        if refused
+            && let Some((file, key, _)) = self.login_cache()
             && read_entry(file, key).is_some()
         {
             let expired = OauthTokens {

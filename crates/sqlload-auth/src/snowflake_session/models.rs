@@ -219,17 +219,31 @@ impl DriverSession {
 
     /// Log in; once more when Snowflake refused a cached ID token, which the failed attempt forgot, so the second signs in in the browser.
     async fn login(&self) -> Result<Tokens, ApiError> {
-        match self.login_attempt().await {
-            Err(ApiError::Auth(message))
-                if message.starts_with(&format!("login failed: \"{ID_TOKEN_INVALID}\"")) =>
-            {
-                self.login_attempt().await
+        let mut retried = false;
+        loop {
+            let refused = match self.login_attempt().await? {
+                Ok(tokens) => return Ok(tokens),
+                Err(refused) => refused,
+            };
+            let code = match &refused["code"] {
+                Value::String(code) => code.clone(),
+                code => code.to_string(),
+            };
+            self.auth.forget_login(&code);
+            if code == ID_TOKEN_INVALID && !retried {
+                retried = true;
+                continue;
             }
-            outcome => outcome,
+            return Err(ApiError::Auth(format!(
+                "login failed: {} {}",
+                refused["code"],
+                refused["message"].as_str().unwrap_or_default()
+            )));
         }
     }
 
-    async fn login_attempt(&self) -> Result<Tokens, ApiError> {
+    /// One login: its tokens, or the response in which Snowflake refused it.
+    async fn login_attempt(&self) -> Result<Result<Tokens, Value>, ApiError> {
         let base = json!({
             "CLIENT_APP_ID": "sqlload",
             "CLIENT_APP_VERSION": env!("CARGO_PKG_VERSION"),
@@ -266,21 +280,16 @@ impl DriverSession {
             )));
         }
         if !response["success"].as_bool().unwrap_or(false) {
-            self.auth.forget_login();
-            return Err(ApiError::Auth(format!(
-                "login failed: {} {}",
-                response["code"],
-                response["message"].as_str().unwrap_or_default()
-            )));
+            return Ok(Err(response));
         }
         let data = &response["data"];
         self.auth.remember_login(data);
-        Ok(Tokens {
+        Ok(Ok(Tokens {
             session: data["token"].as_str().unwrap_or_default().to_owned(),
             master: data["masterToken"].as_str().unwrap_or_default().to_owned(),
             validity: Duration::from_secs(data["validityInSeconds"].as_u64().unwrap_or_default()),
             issued: Instant::now(),
-        })
+        }))
     }
 
     /// Send `body` to the login endpoint, in this session's database, schema, warehouse and role.
