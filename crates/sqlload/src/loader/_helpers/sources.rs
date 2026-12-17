@@ -90,6 +90,7 @@ use crate::postgres_source::models::{
 };
 use crate::project::main::postgres_address::postgres_address;
 use crate::project::main::reader_flatten::reader_flatten;
+use crate::project::main::snowflake_auth::snowflake_auth;
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::{
     BatchStep, ConnectionConfig, OnDuplicateKeys, ProjectConfig, SourceConfig, SourceKind,
@@ -903,16 +904,17 @@ fn snowflake_session(
     project: &ProjectConfig,
     source: &SourceConfig,
 ) -> Result<SnowflakeConfig, LoaderError> {
-    let Some(ConnectionConfig::Snowflake {
-        account,
-        user,
-        auth,
-        role,
-        warehouse,
-        database,
-        base_url,
-        ..
-    }) = project.connections.get(&source.connection)
+    let Some(
+        connection @ ConnectionConfig::Snowflake {
+            account,
+            user,
+            role,
+            warehouse,
+            database,
+            base_url,
+            ..
+        },
+    ) = project.connections.get(&source.connection)
     else {
         return Err(LoaderError::Invalid(format!(
             "connection {:?} is not a snowflake connection",
@@ -922,7 +924,9 @@ fn snowflake_session(
     Ok(SnowflakeConfig {
         account: account.clone(),
         user: user.clone(),
-        auth: auth.clone(),
+        auth: snowflake_auth(connection).map_err(|problem| {
+            LoaderError::Invalid(format!("connection {:?} {problem}", source.connection))
+        })?,
         role: role.clone(),
         warehouse: source.warehouse.clone().or_else(|| warehouse.clone()),
         database: database.clone().ok_or_else(|| {

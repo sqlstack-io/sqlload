@@ -2,7 +2,7 @@ use toml::Value;
 
 use crate::project::constants::{
     PYTHON_SETTING_KEYS, PYTHON_SOURCE_KEYS, RENAMED_CONNECTION_KEYS, RENAMED_SCHEMA_KEY,
-    SOURCE_ONLY_KEYS, TABLE_ONLY_KEYS, TABLE_SETTING_KEYS,
+    REPLACED_CONNECTION_KEYS, SOURCE_ONLY_KEYS, TABLE_ONLY_KEYS, TABLE_SETTING_KEYS,
 };
 use crate::similar_names::main::nearest_name::nearest_name;
 
@@ -29,14 +29,22 @@ pub(crate) fn renamed_connection_keys(value: &Value) -> Vec<String> {
         .filter_map(|(name, connection)| Some((name, connection.as_table()?)))
         .flat_map(|(name, connection)| {
             let kind = connection.get("kind").and_then(Value::as_str);
-            RENAMED_CONNECTION_KEYS
+            let set = move |(changed_kind, old, _): &&(&str, &str, &str)| {
+                kind == Some(*changed_kind) && connection.contains_key(*old)
+            };
+            let renamed = RENAMED_CONNECTION_KEYS
                 .iter()
-                .filter(move |(renamed_kind, old, _)| {
-                    kind == Some(*renamed_kind) && connection.contains_key(*old)
-                })
+                .filter(set)
                 .map(move |(_, old, new)| {
                     format!("[connections.{name}]: {old} was renamed {new}; write {new} = ...")
-                })
+                });
+            let replaced = REPLACED_CONNECTION_KEYS
+                .iter()
+                .filter(set)
+                .map(move |(_, old, by)| {
+                    format!("[connections.{name}]: {old} was replaced by {by}")
+                });
+            renamed.chain(replaced)
         })
         .collect()
 }

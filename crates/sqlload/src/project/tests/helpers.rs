@@ -6,7 +6,7 @@ default_target = "dev"
 kind = "snowflake"
 account = "acct"
 user = "LOADER"
-auth = { method = "key_pair", private_key_file = "${ENV:KEY_FILE}" }
+private_key_file = "${ENV:KEY_FILE}"
 database = "ANALYTICS"
 load_method = { type = "internal_user_stage" }
 
@@ -92,7 +92,8 @@ pub(crate) const SNOWFLAKE_SOURCE: &str = r#"
 kind = "snowflake"
 account = "a"
 user = "u"
-auth = { method = "pat", token = "t" }
+authenticator = "programmatic_access_token"
+token = "t"
 database = "D"
 
 [sources.marts]
@@ -138,7 +139,7 @@ pub(crate) const LAKE: &str =
 /// A project loading into Snowflake connection `wh` with `load_method`, and the connections in `more`.
 pub(crate) fn sf_stage(load_method: &str, more: &str) -> String {
     format!(
-        "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"D\"\nload_method = {load_method}\n{more}[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
+        "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = {load_method}\n{more}[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
     )
 }
 

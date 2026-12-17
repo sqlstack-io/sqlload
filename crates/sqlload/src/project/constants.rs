@@ -56,6 +56,20 @@ pub const RENAMED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[
     ("databricks", "warehouse_id", "http_path"),
 ];
 
+/// Connection keys replaced by several others, by connection kind: `(kind, old key, what replaces it)`.
+pub const REPLACED_CONNECTION_KEYS: &[(&str, &str, &str)] = &[(
+    "snowflake",
+    "auth",
+    "the Snowflake connector's keys: private_key_file for a key pair, authenticator = \"programmatic_access_token\" with token, or authenticator = \"oauth_authorization_code\" with oauth_client_id, oauth_client_secret and oauth_redirect_uri",
+)];
+
+/// The Snowflake connector's `authenticator` for a key pair.
+pub const SNOWFLAKE_KEY_PAIR_AUTHENTICATOR: &str = "snowflake_jwt";
+/// The Snowflake connector's `authenticator` for a programmatic access token.
+pub const SNOWFLAKE_PAT_AUTHENTICATOR: &str = "programmatic_access_token";
+/// The Snowflake connector's `authenticator` for OAuth in the browser.
+pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
+
 /// The `http_path` prefixes of a Databricks SQL warehouse, before its ID.
 pub const DATABRICKS_WAREHOUSE_PATHS: &[&str] = &["sql/1.0/warehouses/", "sql/1.0/endpoints/"];
 

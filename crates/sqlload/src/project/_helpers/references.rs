@@ -20,6 +20,7 @@ use crate::project::constants::{
 };
 use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::main::motherduck_stage::motherduck_stage;
+use crate::project::main::snowflake_auth::snowflake_auth;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{
     CdcMode, ConnectionConfig, ConstantColumns, Deletes, ProjectConfig, RenameSetting,
@@ -50,6 +51,13 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
             .values()
             .any(|target| target.connection == *name);
         problems.extend(stage_problems(name, connection, targeted));
+        if let ConnectionConfig::Snowflake { .. } = connection {
+            problems.extend(
+                snowflake_auth(connection)
+                    .err()
+                    .map(|problem| format!("[connections.{name}] {problem}")),
+            );
+        }
         if let ConnectionConfig::BigQuery {
             service_account_key: Some(_),
             credentials_path: Some(_),

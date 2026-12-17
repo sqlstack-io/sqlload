@@ -194,7 +194,7 @@ fn given_a_files_target_when_parsing_then_paths_and_defaults_are_read() -> Resul
 fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
     let snowflake = |stage: &str| {
         format!(
-            "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = {{ method = \"pat\", token = \"t\" }}\ndatabase = \"D\"\nload_method = {stage}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
+            "[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = {stage}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n"
         )
     };
     let stage_cases = [
@@ -566,6 +566,31 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.dbx]: warehouse_id was renamed http_path; write http_path = ...",
         },
         ParseProjectErrorTestCase {
+            description: "password is not a key SQLLoad takes yet: it signs in with no password",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\n",
+            expected_message: "unknown field `password`",
+        },
+        ParseProjectErrorTestCase {
+            description: "a Snowflake connection naming no way to sign in is refused, with the ways it can",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n",
+            expected_message: "[connections.sf] it names no authenticator, so it signs in with a password, which SQLLoad can't do yet; sign in with private_key_file",
+        },
+        ParseProjectErrorTestCase {
+            description: "a programmatic access token needs its token",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\n",
+            expected_message: "[connections.sf] authenticator = \"programmatic_access_token\" needs token",
+        },
+        ParseProjectErrorTestCase {
+            description: "browser single sign-on isn't one SQLLoad signs in with yet",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"externalbrowser\"\n",
+            expected_message: "[connections.sf] authenticator \"externalbrowser\" is not one SQLLoad signs in with yet",
+        },
+        ParseProjectErrorTestCase {
+            description: "auth was replaced by the connector's keys, and the old key says which",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\n",
+            expected_message: "[connections.sf]: auth was replaced by the Snowflake connector's keys",
+        },
+        ParseProjectErrorTestCase {
             description: "a BigQuery connection takes its key as text or as a file, not both",
             text: "[connections.bq]\nkind = \"bigquery\"\nlocation = \"EU\"\nservice_account_key = \"{}\"\ncredentials_path = \"key.json\"\n",
             expected_message: "[connections.bq] sets both service_account_key and credentials_path",
@@ -622,22 +647,22 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         },
         ParseProjectErrorTestCase {
             description: "a snowflake source selects tables or has a query table",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\n",
             expected_message: "[sources.marts] include is empty, so it selects no tables; list tables in include, or give a table a sql query",
         },
         ParseProjectErrorTestCase {
             description: "an unload url needs the storage integration Snowflake writes with",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/unload/\" }\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/unload/\" }\n",
             expected_message: "[sources.marts] stage url needs the storage_integration Snowflake writes to it with",
         },
         ParseProjectErrorTestCase {
             description: "an unload stage is a url or a name, not both",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/u/\", storage_integration = \"I\", name = \"D.S.X\" }\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[sources.marts]\nkind = \"snowflake\"\nconnection = \"sf\"\ninclude = [\"MARTS.*\"]\nstage = { url = \"s3://b/u/\", storage_integration = \"I\", name = \"D.S.X\" }\n",
             expected_message: "[sources.marts] stage takes either url and storage_integration (an S3 folder) or name (an existing stage)",
         },
         ParseProjectErrorTestCase {
             description: "a snowflake connection a target loads into still needs a load_method",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
             expected_message: "connection sf: load_method is required",
         },
         ParseProjectErrorTestCase {

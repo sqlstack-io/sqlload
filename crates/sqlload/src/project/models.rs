@@ -22,7 +22,6 @@ use crate::project::constants::{
     DEFAULT_TABLE_NAME,
 };
 use crate::row_batches::models::Flatten;
-use sqlload_auth::auth::models::AuthConfig;
 
 /// A loader project: `sqlload.toml` with `[connections]`, `[targets]` and `[sources]`.
 #[derive(Debug, Clone, Deserialize)]
@@ -156,7 +155,23 @@ pub enum ConnectionConfig {
     Snowflake {
         account: String,
         user: String,
-        auth: AuthConfig,
+        /// How to sign in, as the Snowflake connector names it: `snowflake_jwt` (a key pair, which `private_key_file` alone implies), `programmatic_access_token` or `oauth_authorization_code`.
+        #[serde(default)]
+        authenticator: Option<String>,
+        /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
+        #[serde(default)]
+        token: Option<sqlload_auth::auth::models::Secret>,
+        /// The key pair's unencrypted private key (PEM).
+        #[serde(default)]
+        private_key_file: Option<PathBuf>,
+        /// A custom OAuth security integration's client, with `authenticator = "oauth_authorization_code"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.
+        #[serde(default)]
+        oauth_client_id: Option<String>,
+        #[serde(default)]
+        oauth_client_secret: Option<sqlload_auth::auth::models::Secret>,
+        /// The redirect URI a custom integration registered, on 127.0.0.1; a free local port when unset.
+        #[serde(default)]
+        oauth_redirect_uri: Option<String>,
         #[serde(default)]
         role: Option<String>,
         #[serde(default)]

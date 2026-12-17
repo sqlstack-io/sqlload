@@ -93,7 +93,8 @@ The `ssh` table:
 |-----|---------|---------|
 | `account` | required | Such as `myorg-myaccount`. |
 | `user` | required | |
-| [`auth`](/docs/targets/snowflake/#signing-in) | required | `{ method = "key_pair", private_key_file = "..." }`, `{ method = "pat", token = "${ENV:...}" }` or `{ method = "oauth_authorization_code" }` (browser). |
+| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with `private_key_file` | `programmatic_access_token` with `token`, or `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`. |
+| `private_key_file` | none | A key pair's unencrypted private key (PEM). |
 | `role` | none | |
 | `warehouse` | none | |
 | `database` | required, here or in the target | A target's `database` overrides it. A Snowflake source reads through this one. |

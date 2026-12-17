@@ -13,6 +13,7 @@ use crate::adapters::snowflake::main::session::_connect_snowflake::connect_snowf
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::SnowflakeAccount;
 use crate::loader::errors::LoaderError;
+use crate::project::main::snowflake_auth::snowflake_auth;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{ConnectionConfig, ProjectConfig, TargetConfig};
 use crate::store_paths::main::connection_store::connection_store;
@@ -97,12 +98,12 @@ fn snowflake(
     let ConnectionConfig::Snowflake {
         account,
         user,
-        auth,
         role,
         warehouse,
         database,
         base_url,
         load_method,
+        ..
     } = connection
     else {
         return Err(LoaderError::Invalid(format!(
@@ -126,7 +127,8 @@ fn snowflake(
     Ok(connect_snowflake(SnowflakeAccount {
         account: account.clone(),
         user: user.clone(),
-        auth: auth.clone(),
+        auth: snowflake_auth(connection)
+            .map_err(|problem| LoaderError::Invalid(format!("target {name:?}: {problem}")))?,
         role: role.clone(),
         warehouse: warehouse.clone(),
         database: database.clone(),
