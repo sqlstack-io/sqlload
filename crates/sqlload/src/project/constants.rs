@@ -95,6 +95,17 @@ pub const SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR: &str = "oauth_client_crede
 /// The Snowflake connector's `authenticator` for OAuth in the browser.
 pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
 
+/// Every Snowflake `authenticator` SQLLoad signs in with, listed under the exported schema's `x-connection-values`; it refuses any other by name.
+pub const SNOWFLAKE_AUTHENTICATORS: &[&str] = &[
+    SNOWFLAKE_PASSWORD_AUTHENTICATOR,
+    SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,
+    SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
+    SNOWFLAKE_PAT_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
+    SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR,
+    SNOWFLAKE_OAUTH_AUTHENTICATOR,
+];
+
 /// The `http_path` prefixes of a Databricks SQL warehouse, before its ID.
 pub const DATABRICKS_WAREHOUSE_PATHS: &[&str] = &["sql/1.0/warehouses/", "sql/1.0/endpoints/"];
 
