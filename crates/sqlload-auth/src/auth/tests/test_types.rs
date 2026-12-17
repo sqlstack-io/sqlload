@@ -172,6 +172,14 @@ pub(crate) struct FakeClientCredentials {
     pub(crate) requests: Vec<(String, String, String)>,
 }
 
+/// A token endpoint address and whether a client secret may be sent to it.
+pub(crate) struct TokenUrlTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) url: &'static str,
+    /// The address taken, or text the refusal contains.
+    pub(crate) expected_outcome: &'static str,
+}
+
 /// A Snowflake connection signing in with OAuth client credentials against the fake.
 pub(crate) struct ClientCredentialsTestCase {
     pub(crate) description: &'static str,

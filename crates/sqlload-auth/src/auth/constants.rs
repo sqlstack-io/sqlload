@@ -29,6 +29,10 @@ pub const SIGN_IN_FAILED_PAGE: &str = "<!doctype html><title>SQLLoad</title><p>T
 /// Where the browser sign-in redirects to: SQLLoad listens there.
 pub const LOOPBACK_HOST: &str = "127.0.0.1";
 pub const LOOPBACK_SCHEME: &str = "http";
+/// The scheme a token endpoint off this machine must use, so the client secret never crosses the network in clear text.
+pub const SECURE_SCHEME: &str = "https";
+/// The host name of this machine.
+pub const LOCALHOST: &str = "localhost";
 /// How long the browser sign-in may take before SQLLoad stops waiting.
 pub const SIGN_IN_TIMEOUT_SECS: u64 = 300;
 /// How long one connection to the sign-in listener may take to send its request.

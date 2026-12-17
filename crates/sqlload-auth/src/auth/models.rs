@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::auth::_helpers::client_credentials::client_credentials_token;
+use crate::auth::_helpers::client_credentials::{checked_token_url, client_credentials_token};
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::fresh_access_token;
 use crate::auth::_helpers::sign_in::terminal_io;
@@ -182,12 +182,12 @@ impl Authenticator {
                 scope,
             } => Method::ClientCredentials {
                 client: Box::new(ClientCredentials {
-                    token_url: token_request_url
-                        .clone()
-                        .unwrap_or_else(|| format!("{}/oauth/token-request", account_url(destination))),
+                    token_url: checked_token_url(token_request_url.clone().unwrap_or_else(
+                        || format!("{}/oauth/token-request", account_url(destination)),
+                    ))?,
                     client_id: client_id.clone(),
                     client_secret: client_secret.clone(),
-                    scope: scope.clone().or_else(|| {
+                    scope: scope.clone().filter(|scope| !scope.is_empty()).or_else(|| {
                         destination
                             .role
                             .as_ref()
