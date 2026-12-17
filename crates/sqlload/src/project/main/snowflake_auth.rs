@@ -3,15 +3,20 @@
 use crate::project::constants::{
     SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR, SNOWFLAKE_KEY_PAIR_AUTHENTICATOR,
     SNOWFLAKE_OAUTH_AUTHENTICATOR, SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
+    SNOWFLAKE_PASSWORD_AUTHENTICATOR, SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR,
     SNOWFLAKE_PAT_AUTHENTICATOR,
 };
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::auth::models::AuthConfig;
 
-/// The sign-in `connection` (a Snowflake one) asks for, as the Snowflake connector reads its keys, or why SQLLoad can't sign in that way. As in the connector, a private key means a key pair whatever `authenticator` says, and `private_key_file` wins over `private_key`.
+/// The sign-in `connection` (a Snowflake one) asks for, as the Snowflake connector reads its keys, or why SQLLoad can't sign in that way. As in the connector, a private key means a key pair whatever `authenticator` says, `private_key_file` wins over `private_key`, and with no `authenticator` it signs in with `password`.
 pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, String> {
     let ConnectionConfig::Snowflake {
         authenticator,
+        password,
+        passcode,
+        passcode_in_password,
+        client_request_mfa_token,
         token,
         private_key_file,
         private_key_file_pwd,
@@ -45,8 +50,19 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
         });
     }
     let ways = format!(
-        "sign in with private_key_file or private_key, or authenticator = \"{SNOWFLAKE_PAT_AUTHENTICATOR}\", \"{SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR}\", \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" or \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
+        "sign in with password, private_key_file or private_key, or authenticator = \"{SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR}\", \"{SNOWFLAKE_PAT_AUTHENTICATOR}\", \"{SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR}\", \"{SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR}\" or \"{SNOWFLAKE_OAUTH_AUTHENTICATOR}\""
     );
+    let with_password = |cache_mfa_token: bool, name: &str| {
+        password
+            .clone()
+            .map(|password| AuthConfig::Password {
+                password,
+                passcode: passcode.clone(),
+                passcode_in_password: *passcode_in_password,
+                cache_mfa_token,
+            })
+            .ok_or_else(|| format!("{name} needs password; {ways}"))
+    };
     let needs_token = |name: &str| format!("authenticator = \"{name}\" needs token");
     match authenticator.as_deref().map(str::to_lowercase).as_deref() {
         Some(SNOWFLAKE_KEY_PAIR_AUTHENTICATOR) => Err(format!(
@@ -78,9 +94,15 @@ pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, Strin
             client_secret: oauth_client_secret.clone(),
             redirect_uri: oauth_redirect_uri.clone(),
         }),
-        None => Err(format!(
-            "it names no authenticator, so it signs in with a password, which SQLLoad can't do yet; {ways}"
-        )),
+        None => with_password(false, "a connection naming no authenticator"),
+        Some(SNOWFLAKE_PASSWORD_AUTHENTICATOR) => with_password(
+            false,
+            &format!("authenticator = \"{SNOWFLAKE_PASSWORD_AUTHENTICATOR}\""),
+        ),
+        Some(SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR) => with_password(
+            client_request_mfa_token.unwrap_or(true),
+            &format!("authenticator = \"{SNOWFLAKE_PASSWORD_MFA_AUTHENTICATOR}\""),
+        ),
         Some(other) => Err(format!(
             "authenticator {other:?} is not one SQLLoad signs in with yet; {ways}"
         )),
