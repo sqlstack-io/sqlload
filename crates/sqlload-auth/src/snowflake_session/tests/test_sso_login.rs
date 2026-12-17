@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::auth::_helpers::sign_in::SignInIo;
 use crate::auth::_helpers::sso::sso_answer;
-use crate::auth::_helpers::token_cache::write_entry;
+use crate::auth::_helpers::token_cache::{read_entry, write_entry};
 use crate::auth::models::{AuthConfig, Authenticator, OauthTokens, Secret, SnowflakeConfig};
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
@@ -22,6 +22,8 @@ struct Fake {
     requests: Vec<String>,
     foreign_okta: bool,
     foreign_post_back: bool,
+    refuses_role: bool,
+    bad_sso_url: bool,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -69,7 +71,10 @@ async fn fake(
         "/session/authenticator-request" if authenticator == "EXTERNALBROWSER" => json!({
             "success": true,
             "data": {
-                "ssoUrl": format!("http://127.0.0.1:{}/?token=saml-1", field("BROWSER_MODE_REDIRECT_PORT")),
+                "ssoUrl": match fake.bad_sso_url {
+                    true => "file:///etc/passwd".to_owned(),
+                    false => format!("http://127.0.0.1:{}/?token=saml-1", field("BROWSER_MODE_REDIRECT_PORT")),
+                },
                 "proofKey": "proof-1",
             },
         }),
@@ -109,6 +114,9 @@ async fn fake(
                 _ => saml,
             };
             match signed_in {
+                true if fake.refuses_role => {
+                    json!({"success": false, "code": "390189", "message": "Role is not granted."})
+                }
                 true => json!({"success": true, "data": {
                     "token": "session", "masterToken": "master", "validityInSeconds": 3600,
                     "idToken": caches.then_some("id-1"),
@@ -127,8 +135,8 @@ async fn fake(
     answer.to_string().into_response()
 }
 
-/// A browser that follows the address it is given to the sign-in listener, or none.
-fn sign_in_io(terminal: bool, opens_browser: bool) -> SignInIo {
+/// A browser that follows the address it is given to the sign-in listener, or none; when `declines_from` names the account's site, its page posts the token there with the person declining to keep the ID token.
+fn sign_in_io(terminal: bool, opens_browser: bool, declines_from: Option<String>) -> SignInIo {
     SignInIo {
         terminal: Box::new(move || terminal),
         open_browser: Box::new(move |url: &str| {
@@ -136,17 +144,28 @@ fn sign_in_io(terminal: bool, opens_browser: bool) -> SignInIo {
                 return false;
             };
             if opens_browser {
+                let declines_from = declines_from.clone();
                 std::thread::spawn(move || {
                     let address = (
                         url.host_str().unwrap_or_default().to_owned(),
                         url.port().unwrap_or(80),
                     );
                     if let Ok(mut stream) = std::net::TcpStream::connect(address) {
-                        let _ = write!(
-                            stream,
-                            "GET /?{} HTTP/1.1\r\nHost: localhost\r\n\r\n",
-                            url.query().unwrap_or_default()
-                        );
+                        let _ = match &declines_from {
+                            Some(origin) => {
+                                let body = r#"{"token":"saml-1","consent":false}"#;
+                                write!(
+                                    stream,
+                                    "POST / HTTP/1.1\r\nHost: localhost\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                                    body.len()
+                                )
+                            }
+                            None => write!(
+                                stream,
+                                "GET /?{} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                                url.query().unwrap_or_default()
+                            ),
+                        };
                         let _ = stream.read_to_string(&mut String::new());
                     }
                 });
@@ -168,13 +187,18 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
         opens_browser: true,
         foreign_okta: false,
         foreign_post_back: false,
+        declines_cache: false,
+        refuses_role: false,
+        bad_sso_url: false,
         runs: 1,
         expected_error: None,
         expected_requests: &[],
+        expected_cached: Some("id-1"),
     };
     let okta = |description| SsoLoginTestCase {
         okta_password: Some("pw"),
         cache_id_token: false,
+        expected_cached: None,
         ..browser(description)
     };
     let fresh_browser: &[&str] = &[
@@ -215,7 +239,36 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
                 "login EXTERNALBROWSER saml-1 proof-1 -",
                 "POST /queries/v1/query-request",
             ],
+            expected_cached: None,
             ..browser("without the cache every run uses the browser")
+        },
+        SsoLoginTestCase {
+            declines_cache: true,
+            runs: 2,
+            expected_requests: &[
+                "authenticator-request EXTERNALBROWSER",
+                "login EXTERNALBROWSER saml-1 proof-1 -",
+                "POST /queries/v1/query-request",
+                "authenticator-request EXTERNALBROWSER",
+                "login EXTERNALBROWSER saml-1 proof-1 -",
+                "POST /queries/v1/query-request",
+            ],
+            expected_cached: None,
+            ..browser("declining in the browser to keep the ID token caches nothing")
+        },
+        SsoLoginTestCase {
+            cached_id_token: Some("id-1"),
+            refuses_role: true,
+            expected_error: Some("login failed: \"390189\""),
+            expected_requests: &["login ID_TOKEN id-1 - -"],
+            ..browser("a login refused for another reason keeps the good ID token")
+        },
+        SsoLoginTestCase {
+            bad_sso_url: true,
+            expected_error: Some("which is not a web address"),
+            expected_requests: &["authenticator-request EXTERNALBROWSER"],
+            expected_cached: None,
+            ..browser("a sign-in address that isn't a web address is never opened")
         },
         SsoLoginTestCase {
             opens_browser: false,
@@ -225,6 +278,7 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
         SsoLoginTestCase {
             terminal: false,
             expected_error: Some("signing in in the browser needs a terminal"),
+            expected_cached: None,
             ..browser("no terminal and nothing cached fails before asking Snowflake")
         },
         SsoLoginTestCase {
@@ -266,9 +320,11 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
         let fake_state: Shared = Arc::new(Mutex::new(Fake {
             foreign_okta: test_case.foreign_okta,
             foreign_post_back: test_case.foreign_post_back,
+            refuses_role: test_case.refuses_role,
+            bad_sso_url: test_case.bad_sso_url,
             ..Fake::default()
         }));
-        let outcome = tokio::runtime::Builder::new_current_thread()
+        let (outcome, cache_key) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("runtime")
@@ -288,6 +344,8 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
                     };
                     write_entry(&file, &format!("{base} LOADER ID_TOKEN"), &cached).expect("cache");
                 }
+                let cache_key = format!("{base} LOADER ID_TOKEN");
+                let declines_from = test_case.declines_cache.then(|| base.clone());
                 let auth = match test_case.okta_password {
                     Some(password) => AuthConfig::Okta {
                         url: base.clone(),
@@ -305,14 +363,18 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
                     warehouse: None,
                     database: "RAW".to_owned(),
                     schema: "PUBLIC".to_owned(),
-                    base_url: Some(base),
+                    base_url: Some(base.clone()),
                 };
                 let mut outcome = Ok(());
                 for _ in 0..test_case.runs {
                     let auth = Authenticator::from_config(&config)
                         .expect("authenticator")
                         .with_token_cache_file(file.clone())
-                        .with_sign_in_io(sign_in_io(test_case.terminal, test_case.opens_browser));
+                        .with_sign_in_io(sign_in_io(
+                            test_case.terminal,
+                            test_case.opens_browser,
+                            declines_from.clone(),
+                        ));
                     let http = build_http_client(&ConnectionCounter::default()).expect("client");
                     let session = DriverSession::new(http, Arc::new(auth), &config);
                     outcome = session
@@ -320,7 +382,7 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
                         .await
                         .map_err(|error| error.to_string());
                 }
-                outcome
+                (outcome, cache_key)
             });
         match (outcome, test_case.expected_error) {
             (Ok(()), None) => {}
@@ -339,6 +401,15 @@ fn given_single_sign_on_when_a_session_logs_in_then_it_signs_in_as_the_snowflake
             "{}",
             test_case.description
         );
+        let cached = read_entry(&file, &cache_key)
+            .filter(|cached| cached.renew_after > 0)
+            .map(|cached| cached.access_token.expose().to_owned());
+        assert_eq!(
+            cached.as_deref(),
+            test_case.expected_cached,
+            "{}",
+            test_case.description
+        );
     }
 }
 
@@ -349,7 +420,7 @@ fn given_a_request_to_the_sign_in_listener_when_answering_then_only_the_accounts
         SsoAnswerTestCase {
             description: "the browser's redirect, which has no origin",
             request: "GET /?token=t1 HTTP/1.1\r\nHost: localhost\r\n\r\n",
-            expected_token: Some("t1"),
+            expected_token: Some(("t1", true)),
             expected_status: "HTTP/1.1 200",
             expected_text: "Signed in to Snowflake",
         },
@@ -370,9 +441,16 @@ fn given_a_request_to_the_sign_in_listener_when_answering_then_only_the_accounts
         SsoAnswerTestCase {
             description: "the account's page posting the token",
             request: "POST / HTTP/1.1\r\nOrigin: https://acct.snowflakecomputing.com\r\nContent-Type: application/json\r\nContent-Length: 30\r\n\r\n{\"token\":\"t2\",\"consent\":true}",
-            expected_token: Some("t2"),
+            expected_token: Some(("t2", true)),
             expected_status: "HTTP/1.1 200",
             expected_text: "{\"consent\":true}",
+        },
+        SsoAnswerTestCase {
+            description: "the account's page posting the token with the person declining to keep it",
+            request: "POST / HTTP/1.1\r\nOrigin: https://acct.snowflakecomputing.com\r\nContent-Type: application/json\r\nContent-Length: 31\r\n\r\n{\"token\":\"t3\",\"consent\":false}",
+            expected_token: Some(("t3", false)),
+            expected_status: "HTTP/1.1 200",
+            expected_text: "{\"consent\":false}",
         },
         SsoAnswerTestCase {
             description: "another site posting a token",
@@ -392,7 +470,9 @@ fn given_a_request_to_the_sign_in_listener_when_answering_then_only_the_accounts
     for test_case in test_cases {
         let (response, token) = sso_answer(test_case.request, ACCOUNT);
         assert_eq!(
-            token.as_deref(),
+            token
+                .as_ref()
+                .map(|(token, consent)| (token.as_str(), *consent)),
             test_case.expected_token,
             "{}",
             test_case.description
