@@ -63,7 +63,7 @@ pub(crate) fn live_bigquery_client(live: &LiveBigQuery) -> Result<BigQueryClient
             &sqlload_auth::http::models::ConnectionCounter::default(),
         )
         .map_err(|error| error.to_string())?,
-        (&live.project, &live.location),
+        (&live.project, Some(&live.location)),
         google_credentials(Some(&Secret(live.key.clone())), None, &|_| None)?,
         (None, None),
     ))
@@ -434,6 +434,7 @@ pub(crate) async fn run_bigquery(
             .get("raw.orders")
             .map(|table| table.layout.clone())
             .unwrap_or_default(),
+        query_locations: state.query_locations.clone(),
     })
 }
 
@@ -443,6 +444,14 @@ pub(crate) fn own_bigquery_project(
     _fake: &FakeBigQuery,
 ) -> Result<ProjectConfig, String> {
     described(parse_project(text, &|_| None).map_err(|error| error.to_string())?)
+}
+
+/// The case's project with no `location` on its connection, so BigQuery picks each job's.
+pub(crate) fn bigquery_project_without_location(
+    text: &str,
+    fake: &FakeBigQuery,
+) -> Result<ProjectConfig, String> {
+    own_bigquery_project(&text.replacen("location = \"EU\"\n", "", 1), fake)
 }
 
 /// A project loading the fake's `marts` dataset into DuckDB at `database`, with `tables` (TOML table entries) appended to its source.

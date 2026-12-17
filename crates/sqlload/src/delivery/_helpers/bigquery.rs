@@ -272,10 +272,14 @@ impl BigQueryDelivery {
         if !uris.is_empty() {
             load["sourceUris"] = json!(uris);
         }
-        json!({
-            "jobReference": {"projectId": project, "jobId": job_id, "location": self.api.location()},
+        let mut job = json!({
+            "jobReference": {"projectId": project, "jobId": job_id},
             "configuration": {"load": load},
-        })
+        });
+        if let Some(location) = self.api.location() {
+            job["jobReference"]["location"] = Value::from(location);
+        }
+        job
     }
 }
 

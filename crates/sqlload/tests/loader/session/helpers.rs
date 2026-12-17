@@ -651,7 +651,7 @@ impl CallerConnection for BigQueryCaller {
             .map_err(SessionError::new)?;
         let client = BigQueryClient::new(
             reqwest::Client::new(),
-            (&self.project, "EU"),
+            (&self.project, Some("EU")),
             credentials,
             (Some(&self.urls.0), Some(&self.urls.1)),
         );

@@ -33,7 +33,7 @@ pub fn bigquery_reader(
         .map_err(BigQuerySourceError::Invalid)?;
     let client = signed_in_client(
         build_http_client(&ConnectionCounter::default())?,
-        (own_project.as_deref(), location),
+        (own_project.as_deref(), location.as_deref()),
         (key.as_ref(), impersonate_service_account.as_deref()),
         (base_url.as_deref(), storage_url.as_deref()),
     )?;

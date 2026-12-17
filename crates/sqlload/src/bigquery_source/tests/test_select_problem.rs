@@ -23,6 +23,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             ],
             pinned: Vec::new(),
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: None,
         },
         SelectProblemTestCase {
@@ -33,6 +34,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             ],
             pinned: Vec::new(),
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: Some(
                 "tags is BigQuery ARRAY<STRING>, which SQLLoad converts to json",
             ),
@@ -42,6 +44,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "address", "type": "RECORD"})],
             pinned: Vec::new(),
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: Some("address is BigQuery STRUCT, which SQLLoad converts to json"),
         },
         SelectProblemTestCase {
@@ -49,6 +52,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "place", "type": "GEOGRAPHY"})],
             pinned: Vec::new(),
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: Some("place is BigQuery GEOGRAPHY, which SQLLoad converts to text"),
         },
         SelectProblemTestCase {
@@ -56,6 +60,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "id", "type": "INT64"})],
             pinned: vec![("id", ColumnType::Text)],
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: Some(
                 "id is pinned as text, which SQLLoad converts from BigQuery INT64",
             ),
@@ -65,6 +70,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "id", "type": "INT64"})],
             pinned: vec![("id", ColumnType::Int)],
             location: "EU",
+            job_location: Some("EU"),
             expected_problem: None,
         },
         SelectProblemTestCase {
@@ -72,8 +78,19 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "id", "type": "INT64"})],
             pinned: Vec::new(),
             location: "US",
+            job_location: Some("EU"),
             expected_problem: Some(
-                "the table is in US, not the location query jobs on its connection run in",
+                "the table is in US, and only a connection set to that location selects it itself",
+            ),
+        },
+        SelectProblemTestCase {
+            description: "a connection naming no location keeps SQLLoad's reader, as one query job can't read the table's location and write the target dataset's",
+            fields: vec![json!({"name": "id", "type": "INT64"})],
+            pinned: Vec::new(),
+            location: "US",
+            job_location: None,
+            expected_problem: Some(
+                "the table is in US, and only a connection set to that location selects it itself",
             ),
         },
         SelectProblemTestCase {
@@ -81,6 +98,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
             fields: vec![json!({"name": "id", "type": "INT64"})],
             pinned: Vec::new(),
             location: "eu",
+            job_location: Some("EU"),
             expected_problem: None,
         },
     ];
@@ -88,7 +106,7 @@ fn given_a_bigquery_table_when_a_bigquery_target_could_select_it_itself_then_onl
         let table = listed_table(
             ("shop".to_owned(), "orders".to_owned()),
             &json!({"type": "TABLE", "location": test_case.location, "schema": {"fields": test_case.fields}}),
-            "EU",
+            test_case.job_location,
         );
         let pinned = test_case
             .pinned

@@ -43,6 +43,8 @@ pub struct FakeState {
     pub tables: BTreeMap<String, FakeTable>,
     /// Every query run, in order.
     pub statements: Vec<String>,
+    /// The `location` each query asked to run in, in order; `None` when it named none.
+    pub query_locations: Vec<Option<String>>,
     /// Open and finalized streams by name; a committed stream is removed.
     pub streams: BTreeMap<String, FakeStream>,
     /// Streams created so far.

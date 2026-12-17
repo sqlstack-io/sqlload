@@ -51,7 +51,9 @@ pub(crate) async fn run_job(
     match &destination.link {
         BigQueryLink::Api(api) => {
             job["jobReference"]["projectId"] = Value::from(api.project.clone());
-            job["jobReference"]["location"] = Value::from(api.location().to_owned());
+            if let Some(location) = api.location() {
+                job["jobReference"]["location"] = Value::from(location);
+            }
             load_job(api, &job, None).await
         }
         BigQueryLink::Caller(session) => bigquery_job(session, job).await.map_err(caller_error),

@@ -134,7 +134,7 @@ fn uri_endpoint(shown: &str, scheme: &str, rest: &str, role: Role) -> Result<End
             role.label()
         )),
         "bigquery" => Err(format!(
-            "the {} {shown}: a BigQuery connection needs a service-account key and a location, which a URI does not carry; declare it under [connections] in sqlload.toml and name it, as warehouse:dataset.table",
+            "the {} {shown}: a BigQuery connection needs a project and its sign-in, which a URI does not carry; declare it under [connections] in sqlload.toml and name it, as warehouse:dataset.table",
             role.label()
         )),
         other => Err(format!(
