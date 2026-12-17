@@ -68,7 +68,10 @@ pub(crate) async fn sign_in(client: &OauthClient, io: &SignInIo) -> Result<Oauth
     let unattended = "run `sqlload debug` from a terminal once, or sign in with a key pair or a programmatic access token for unattended runs";
     let consent = Consent {
         provider: SNOWFLAKE_PROVIDER,
-        who: &client.user,
+        who: match client.user.is_empty() {
+            true => "this connection's Snowflake user",
+            false => &client.user,
+        },
         redirect_uri: client.redirect_uri.as_deref(),
         unattended,
     };
@@ -90,7 +93,15 @@ pub(crate) async fn sign_in(client: &OauthClient, io: &SignInIo) -> Result<Oauth
             }
             TokenError::Failed(error) => error,
         })?;
-    say(&format!("Signed in to Snowflake as {}.", client.user));
+    let pinned = client
+        .signed_in_as
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    say(&format!(
+        "Signed in to Snowflake as {}.",
+        pinned.as_deref().unwrap_or(&client.user)
+    ));
     Ok(tokens)
 }
 

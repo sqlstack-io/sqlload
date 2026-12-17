@@ -9,8 +9,26 @@ use crate::project::constants::{
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::auth::models::AuthConfig;
 
-/// The sign-in `connection` (a Snowflake one) asks for, as the Snowflake connector reads its keys, or why SQLLoad can't sign in that way. As in the connector, a private key means a key pair whatever `authenticator` says, `private_key_file` wins over `private_key`, and with no `authenticator` it signs in with `password`.
+/// The sign-in `connection` (a Snowflake one) asks for, as the Snowflake connector reads its keys, or why SQLLoad can't sign in that way. As in the connector, a private key means a key pair whatever `authenticator` says, `private_key_file` wins over `private_key`, with no `authenticator` it signs in with `password`, and only a token or OAuth sign-in may leave out `user`.
 pub fn snowflake_auth(connection: &ConnectionConfig) -> Result<AuthConfig, String> {
+    let auth = connector_sign_in(connection)?;
+    let without_user = matches!(
+        auth,
+        AuthConfig::Pat { .. }
+            | AuthConfig::Oauth { .. }
+            | AuthConfig::OauthClientCredentials { .. }
+            | AuthConfig::OauthAuthorizationCode { .. }
+    );
+    match connection {
+        ConnectionConfig::Snowflake { user, .. } if user.is_empty() && !without_user => Err(
+            "this sign-in needs user; only a token or OAuth sign-in may leave it out".to_owned(),
+        ),
+        _ => Ok(auth),
+    }
+}
+
+/// The sign-in the Snowflake connector reads from `connection`'s keys.
+fn connector_sign_in(connection: &ConnectionConfig) -> Result<AuthConfig, String> {
     let ConnectionConfig::Snowflake {
         authenticator,
         password,
