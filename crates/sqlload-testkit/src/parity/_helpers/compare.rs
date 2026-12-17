@@ -34,10 +34,10 @@ fn no_variables(_: &str) -> Option<String> {
 fn project_text(live: &Live, folder: &str, test_case: &ParityCase, tables: (&str, &str)) -> String {
     let connection = |name: &str, stage: &str| {
         format!(
-            "[connections.{name}]\nkind = \"snowflake\"\naccount = \"{}\"\nuser = \"{}\"\nauth = {}\nrole = \"{}\"\nwarehouse = \"{}\"\ndatabase = \"{}\"\nload_method = {stage}\n\n[targets.{name}]\nconnection = \"{name}\"\nloader_schema = \"{}\"\n\n",
+            "[connections.{name}]\nkind = \"snowflake\"\naccount = \"{}\"\nuser = \"{}\"\n{}role = \"{}\"\nwarehouse = \"{}\"\ndatabase = \"{}\"\nload_method = {stage}\n\n[targets.{name}]\nconnection = \"{name}\"\nloader_schema = \"{}\"\n\n",
             live.account,
             live.user,
-            live.auth,
+            live.sign_in,
             live.role,
             live.warehouse,
             live.database,

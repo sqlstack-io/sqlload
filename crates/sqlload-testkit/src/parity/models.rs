@@ -3,8 +3,8 @@
 pub struct Live {
     pub account: String,
     pub user: String,
-    /// TOML for the connection's `auth`.
-    pub auth: String,
+    /// The TOML lines that sign the connection in, each ending in a newline.
+    pub sign_in: String,
     pub role: String,
     pub warehouse: String,
     pub database: String,
