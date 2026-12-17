@@ -31,6 +31,26 @@ fn given_a_clickhouse_connections_database_and_settings_when_sending_a_statement
             expected_outcome: "settings.async_insert = \"1\" overrides a setting SQLLoad runs with",
         },
         ConnectionRequestTestCase {
+            description: "the statement itself is a request parameter, not a setting",
+            connection: "[connections.ch]\nkind = \"clickhouse\"\nhost = \"127.0.0.1\"\nport = PORT\nsettings = { query = \"SELECT 2\" }\n",
+            expected_outcome: "settings.query is not a ClickHouse setting but a parameter of the HTTP request",
+        },
+        ConnectionRequestTestCase {
+            description: "a statement parameter could replace one SQLLoad sends, such as a pull's credentials",
+            connection: "[connections.ch]\nkind = \"clickhouse\"\nhost = \"127.0.0.1\"\nport = PORT\nsettings = { param_sqlload_key_id = \"k\" }\n",
+            expected_outcome: "settings.param_sqlload_key_id is not a ClickHouse setting",
+        },
+        ConnectionRequestTestCase {
+            description: "the HTTP interface's wait for a query's end would override SQLLoad's",
+            connection: "[connections.ch]\nkind = \"clickhouse\"\nhost = \"127.0.0.1\"\nport = PORT\nsettings = { http_wait_end_of_query = 0 }\n",
+            expected_outcome: "settings.http_wait_end_of_query is not a ClickHouse setting",
+        },
+        ConnectionRequestTestCase {
+            description: "a connect timeout of no seconds is refused",
+            connection: "[connections.ch]\nkind = \"clickhouse\"\nhost = \"127.0.0.1\"\nport = PORT\nconnect_timeout = 0\n",
+            expected_outcome: "connect_timeout = 0 would let no connection open",
+        },
+        ConnectionRequestTestCase {
             description: "a table is not a setting's value",
             connection: "[connections.ch]\nkind = \"clickhouse\"\nhost = \"127.0.0.1\"\nport = PORT\nsettings = { max_threads = { a = 1 } }\n",
             expected_outcome: "settings.max_threads must be text, a number or true or false",

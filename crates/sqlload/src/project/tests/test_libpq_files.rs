@@ -25,6 +25,22 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             expected_outcome: "db.internal 6543 loader reports s3cr:et",
         },
         LibpqFilesTestCase {
+            description: "an escaped \\* matches only a literal asterisk, so a later line gives the password",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\ndbname = \"reports\"\n",
+            service_file: "",
+            passfile: "db.internal:5432:reports:\\*:star\n*:*:*:*:fallback\n",
+            passfile_mode: 0o600,
+            expected_outcome: "db.internal 5432 loader reports fallback",
+        },
+        LibpqFilesTestCase {
+            description: "a password ends at its first unescaped colon, as libpq reads it, rather than skipping the line",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\ndbname = \"reports\"\n",
+            service_file: "",
+            passfile: "db.internal:5432:reports:loader:first:rest\n*:*:*:*:fallback\n",
+            passfile_mode: 0o600,
+            expected_outcome: "db.internal 5432 loader reports first",
+        },
+        LibpqFilesTestCase {
             description: "a password the connection sets wins over the password file",
             connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db.internal\"\nuser = \"loader\"\ndbname = \"reports\"\npassword = \"own\"\n",
             service_file: "",

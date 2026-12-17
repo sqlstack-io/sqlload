@@ -21,6 +21,16 @@ pub fn snowflake_settings(
     else {
         return Ok(SnowflakeSessionSettings::default());
     };
+    for (name, seconds) in [
+        ("login_timeout", login_timeout),
+        ("network_timeout", network_timeout),
+    ] {
+        if *seconds == Some(0) {
+            return Err(format!(
+                "{name} = 0 would let no request finish; set the seconds a request may take, or leave it unset"
+            ));
+        }
+    }
     let driver_only = snowflake_auth(connection).is_ok_and(|auth| auth.driver_only());
     let mut parameters: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
@@ -28,7 +38,7 @@ pub fn snowflake_settings(
         let upper = name.to_ascii_uppercase();
         if SQLLOAD_SNOWFLAKE_PARAMETERS.contains(&upper.as_str()) {
             return Err(format!(
-                "session_parameters.{name} is one SQLLoad sets itself, as it reads results in that form; remove it"
+                "session_parameters.{name} is one SQLLoad sets itself, as its statements depend on it: how results come back, how loaded values are read, how names resolve, or whether statements commit; remove it"
             ));
         }
         if !driver_only && !SQL_API_SESSION_PARAMETERS.contains(&upper.as_str()) {
@@ -48,7 +58,11 @@ pub fn snowflake_settings(
                 ));
             }
         };
-        parameters.insert(upper, text);
+        if parameters.insert(upper.clone(), text).is_some() {
+            return Err(format!(
+                "session_parameters sets {upper} more than once, in different cases; keep one"
+            ));
+        }
     }
     Ok(SnowflakeSessionSettings {
         session_parameters: parameters,

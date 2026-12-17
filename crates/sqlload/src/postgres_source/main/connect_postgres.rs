@@ -119,13 +119,14 @@ fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config
     if let Some(limit) = session.connect_timeout() {
         config.connect_timeout(limit);
     }
-    if let Some(seconds) = session.keepalives_idle {
+    let (idle, interval, count) = session.keepalive_tuning();
+    if let Some(seconds) = idle {
         config.keepalives_idle(Duration::from_secs(seconds));
     }
-    if let Some(seconds) = session.keepalives_interval {
+    if let Some(seconds) = interval {
         config.keepalives_interval(Duration::from_secs(seconds));
     }
-    if let Some(count) = session.keepalives_count {
+    if let Some(count) = count {
         config.keepalives_retries(count);
     }
     if let Some(millis) = session.tcp_user_timeout {

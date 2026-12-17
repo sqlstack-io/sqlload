@@ -156,8 +156,8 @@ pub struct ReadColumn {
 /// A Postgres connection's session settings, under libpq's names and in its units.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PostgresSession {
-    /// Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.
-    pub connect_timeout: Option<u64>,
+    /// Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.
+    pub connect_timeout: Option<i64>,
     /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.
     pub application_name: Option<String>,
     /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
@@ -182,15 +182,25 @@ impl PostgresSession {
             .unwrap_or(crate::session_relay::constants::APPLICATION_NAME)
     }
 
-    /// How long to wait for the connection to open, as libpq reads `connect_timeout`: none for 0 or unset, and at least 2 seconds.
+    /// How long to wait for the connection to open, as libpq reads `connect_timeout`: none for 0 or less or unset, and at least 2 seconds.
     pub fn connect_timeout(&self) -> Option<std::time::Duration> {
         self.connect_timeout
             .filter(|seconds| *seconds > 0)
+            .map(i64::unsigned_abs)
             .map(|seconds| {
                 std::time::Duration::from_secs(
                     seconds.max(crate::postgres_source::constants::MIN_CONNECT_TIMEOUT_SECS),
                 )
             })
+    }
+
+    /// The keepalive tuning a socket gets, as libpq reads it: idle and interval seconds and the count, each `None` when unset or 0, which leave the system's default.
+    pub fn keepalive_tuning(&self) -> (Option<u64>, Option<u64>, Option<u32>) {
+        (
+            self.keepalives_idle.filter(|seconds| *seconds > 0),
+            self.keepalives_interval.filter(|seconds| *seconds > 0),
+            self.keepalives_count.filter(|count| *count > 0),
+        )
     }
 
     /// The server options a session starts with: the connection's own `options`, then SQLLoad's `own`, which win.

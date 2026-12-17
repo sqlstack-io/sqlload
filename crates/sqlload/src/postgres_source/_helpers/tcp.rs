@@ -43,18 +43,17 @@ pub(crate) async fn open_tcp(address: &PostgresAddress<'_>) -> Result<TcpStream,
     let keepalives = session.keepalives != Some(0);
     socket.set_keepalive(keepalives).map_err(failed)?;
     let mut tuned = TcpKeepalive::new();
-    if let Some(seconds) = session.keepalives_idle {
+    let (idle, interval, count) = session.keepalive_tuning();
+    if let Some(seconds) = idle {
         tuned = tuned.with_time(Duration::from_secs(seconds));
     }
-    if let Some(seconds) = session.keepalives_interval {
+    if let Some(seconds) = interval {
         tuned = tuned.with_interval(Duration::from_secs(seconds));
     }
-    if let Some(count) = session.keepalives_count {
+    if let Some(count) = count {
         tuned = tuned.with_retries(count);
     }
-    let tunes_keepalives = session.keepalives_idle.is_some()
-        || session.keepalives_interval.is_some()
-        || session.keepalives_count.is_some();
+    let tunes_keepalives = idle.is_some() || interval.is_some() || count.is_some();
     if keepalives && tunes_keepalives {
         socket.set_tcp_keepalive(&tuned).map_err(failed)?;
     }

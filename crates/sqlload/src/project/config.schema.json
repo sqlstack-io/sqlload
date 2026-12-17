@@ -625,9 +625,8 @@
             },
             "connect_timeout": {
               "default": null,
-              "description": "Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.",
-              "format": "uint64",
-              "minimum": 0,
+              "description": "Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.",
+              "format": "int64",
               "type": [
                 "integer",
                 "null"
@@ -657,7 +656,7 @@
             },
             "keepalives_count": {
               "default": null,
-              "description": "Unanswered keepalives after which the connection counts as dropped.",
+              "description": "Unanswered keepalives after which the connection counts as dropped; the system's default when unset or 0.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -667,7 +666,7 @@
             },
             "keepalives_idle": {
               "default": null,
-              "description": "Idle seconds before a keepalive is sent.",
+              "description": "Idle seconds before a keepalive is sent; the system's default when unset or 0.",
               "format": "uint64",
               "minimum": 0,
               "type": [
@@ -677,7 +676,7 @@
             },
             "keepalives_interval": {
               "default": null,
-              "description": "Seconds between unanswered keepalives.",
+              "description": "Seconds between unanswered keepalives; the system's default when unset or 0.",
               "format": "uint64",
               "minimum": 0,
               "type": [

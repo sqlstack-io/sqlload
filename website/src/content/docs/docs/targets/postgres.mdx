@@ -34,6 +34,12 @@ loader_schema = "reporting"
 | `port` | Default: 5432. |
 | `password` | Use `${ENV:NAME}`. |
 | `sslmode`, `sslrootcert`, `sslcert`, `sslkey` | TLS, as libpq takes it. See [TLS](/docs/sources/postgres/#tls). |
+| `connect_timeout` | Seconds to wait for the connection to open. 0 or less waits for ever, and 1 counts as 2, as in libpq. Default: no limit. |
+| `application_name` | The name the server shows for SQLLoad's sessions. Default: `sqlload`. |
+| `options` | Command-line options for the server, such as `-c statement_timeout=0`. SQLLoad's own settings come after them and win. |
+| `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count`, `tcp_user_timeout` | TCP keepalives, as libpq takes them: `keepalives = 0` turns them off, and 0 for the others leaves the system's default. `tcp_user_timeout` is in milliseconds and applies on Linux. |
+| `service` | A section of libpq's service file (`PGSERVICEFILE`, else `~/.pg_service.conf`, else `pg_service.conf` in `PGSYSCONFDIR`) that fills in the keys the connection leaves out. |
+| `passfile` | libpq's password file, read for a password when the connection sets none. Default: `PGPASSFILE`, else `~/.pgpass`. A file others can read is ignored, as in libpq; a `passfile` you name must exist. |
 
 The target's `database` overrides the connection's `dbname`. `sqlload debug` shows the target's user,
 database, server version and what protects the connection.

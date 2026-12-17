@@ -322,9 +322,9 @@ pub enum ConnectionConfig {
         /// libpq's password file, read for a password when none is set; `PGPASSFILE`, else `~/.pgpass`, when unset.
         #[serde(default)]
         passfile: Option<PathBuf>,
-        /// Seconds to wait for the connection to open, through a bastion too; 0 waits for ever, and 1 counts as 2, as in libpq.
+        /// Seconds to wait for the connection to open, through a bastion too; 0 or less waits for ever, and 1 counts as 2, as in libpq.
         #[serde(default)]
-        connect_timeout: Option<u64>,
+        connect_timeout: Option<i64>,
         /// The name the server shows for SQLLoad's sessions; `sqlload` when unset.
         #[serde(default)]
         application_name: Option<String>,
@@ -334,13 +334,13 @@ pub enum ConnectionConfig {
         /// 1 (the default) sends TCP keepalives; 0 doesn't.
         #[serde(default)]
         keepalives: Option<u8>,
-        /// Idle seconds before a keepalive is sent.
+        /// Idle seconds before a keepalive is sent; the system's default when unset or 0.
         #[serde(default)]
         keepalives_idle: Option<u64>,
-        /// Seconds between unanswered keepalives.
+        /// Seconds between unanswered keepalives; the system's default when unset or 0.
         #[serde(default)]
         keepalives_interval: Option<u64>,
-        /// Unanswered keepalives after which the connection counts as dropped.
+        /// Unanswered keepalives after which the connection counts as dropped; the system's default when unset or 0.
         #[serde(default)]
         keepalives_count: Option<u32>,
         /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).

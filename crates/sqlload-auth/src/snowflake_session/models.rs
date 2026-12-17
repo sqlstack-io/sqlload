@@ -172,7 +172,12 @@ impl DriverSession {
         headers.retain(|(name, _)| !name.is_empty());
         for chunk in chunks {
             let url = chunk["url"].as_str().unwrap_or_default();
-            let mut request = self.http.get(url);
+            let mut request = self.http.get(url).timeout(
+                self.destination
+                    .session
+                    .network_timeout
+                    .unwrap_or(REQUEST_TIMEOUT),
+            );
             for (name, value) in &headers {
                 request = request.header(name, value);
             }
@@ -247,8 +252,10 @@ impl DriverSession {
             response = self.login_request(&body).await?;
             if response["data"]["nextAction"].as_str() == Some(MFA_APPROVED) {
                 let in_flight = response["data"]["inFlightCtx"].take();
+                let mut approved = base;
+                approved["SESSION_PARAMETERS"] = body["data"]["SESSION_PARAMETERS"].take();
                 response = self
-                    .login_request(&json!({ "data": base, "inFlightCtx": in_flight }))
+                    .login_request(&json!({ "data": approved, "inFlightCtx": in_flight }))
                     .await?;
             }
         } else if next == PASSWORD_CHANGE {

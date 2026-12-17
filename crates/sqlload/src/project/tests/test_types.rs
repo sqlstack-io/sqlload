@@ -118,6 +118,8 @@ pub(crate) struct PostgresSessionTestCase {
     pub(crate) expected_connect_timeout_secs: Option<u64>,
     pub(crate) expected_options: &'static str,
     pub(crate) expected_tunes_tcp: bool,
+    /// Keepalive idle and interval seconds and count, as the socket gets them.
+    pub(crate) expected_keepalive_tuning: (Option<u64>, Option<u64>, Option<u32>),
 }
 
 /// A Postgres connection read with libpq's service and password files beside it.

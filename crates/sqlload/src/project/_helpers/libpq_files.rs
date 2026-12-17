@@ -6,9 +6,9 @@ use sqlload_auth::connection_keys::main::connection_keys::connection_keys;
 use sqlload_auth::connection_keys::models::KeyOwner;
 
 use crate::project::constants::{
-    DEFAULT_POSTGRES_PORT, PASSFILE_ANY, PASSFILE_LOCAL_HOST, PG_PASSFILE_NAME,
-    PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
-    WINDOWS_PG_FOLDER,
+    DEFAULT_POSTGRES_PORT, PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS,
+    PG_PASSFILE_NAME, PG_SERVICE_FILE_NAME, PG_SYSTEM_SERVICE_FILE_NAME, POSTGRES_INTEGER_KEYS,
+    POSTGRES_KIND, WINDOWS_PG_FOLDER,
 };
 
 /// `value` with each Postgres connection's `service` filled in from libpq's service files, for the keys the connection doesn't set itself, and its password from libpq's password file when it sets none; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
@@ -194,9 +194,9 @@ fn with_passfile_password(
     let password = text
         .lines()
         .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
-        .map(passfile_line)
-        .find(|fields| fields.len() == wanted.len() + 1 && matches_fields(fields, &wanted))
-        .and_then(|mut fields| fields.pop());
+        .filter_map(passfile_line)
+        .find(|(fields, _)| matches_fields(fields, &wanted))
+        .map(|(_, password)| password);
     if let Some(password) = password {
         connection.insert("password".to_owned(), toml::Value::String(password));
     }
@@ -229,28 +229,37 @@ fn passfile_fields(connection: &toml::Table) -> Vec<String> {
     vec![host, port, database, user]
 }
 
-/// Whether each field of a password file line is `*` or the wanted value.
-fn matches_fields(fields: &[String], wanted: &[String]) -> bool {
+/// Whether each field of a password file line matches the wanted value: `None`, an unescaped `*`, matches any.
+fn matches_fields(fields: &[Option<String>], wanted: &[String]) -> bool {
     fields
         .iter()
         .zip(wanted)
-        .all(|(field, value)| field == PASSFILE_ANY || field == value)
+        .all(|(field, value)| field.as_ref().is_none_or(|field| field == value))
 }
 
-/// A password file line's `:`-separated fields, with `\:` and `\\` unescaped.
-fn passfile_line(line: &str) -> Vec<String> {
-    let mut fields: Vec<String> = Vec::new();
+/// A password file line's host, port, database and user, each `None` for an unescaped `*`, and its password, which ends at the next unescaped `:`, as libpq reads it; `None` for a line with fewer fields. A backslash escapes the character after it, so `\*` is a literal `*`.
+fn passfile_line(line: &str) -> Option<(Vec<Option<String>>, String)> {
+    let mut fields: Vec<Option<String>> = Vec::new();
     let mut field = String::new();
+    let mut escaped = false;
     let mut characters = line.chars();
     while let Some(character) = characters.next() {
         match character {
-            '\\' => field.extend(characters.next()),
-            ':' => fields.push(std::mem::take(&mut field)),
+            '\\' => {
+                field.extend(characters.next());
+                escaped = true;
+            }
+            ':' if fields.len() == PASSFILE_MATCHED_FIELDS => break,
+            ':' => {
+                let any = !escaped && field == PASSFILE_ANY;
+                let taken = std::mem::take(&mut field);
+                fields.push((!any).then_some(taken));
+                escaped = false;
+            }
             other => field.push(other),
         }
     }
-    fields.push(field);
-    fields
+    (fields.len() == PASSFILE_MATCHED_FIELDS).then_some((fields, field))
 }
 
 /// Whether only its owner can read `file`, which libpq requires of a password file on Unix.
