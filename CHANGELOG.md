@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.104.0](https://github.com/sqlstack-io/sqlload/compare/v0.103.0...v0.104.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **postgres:** take dbname only for a Postgres connection's database ([#452](https://github.com/sqlstack-io/sqlload/issues/452))
+
+### Features
+
+* **clickhouse:** take a connection's database, settings, timeouts and verify ([#450](https://github.com/sqlstack-io/sqlload/issues/450)) ([89257cb](https://github.com/sqlstack-io/sqlload/commit/89257cbbc8f5e3ec3f51203dd1683cda4c1127c5))
+* share the DuckDB, MotherDuck, ODBC and SQL Server connection keys ([#451](https://github.com/sqlstack-io/sqlload/issues/451)) ([9014ce4](https://github.com/sqlstack-io/sqlload/commit/9014ce40b640c1297175ef52891cd4476932a9ab))
+
+
+### Bug Fixes
+
+* **postgres:** take dbname only for a Postgres connection's database ([#452](https://github.com/sqlstack-io/sqlload/issues/452)) ([a396e95](https://github.com/sqlstack-io/sqlload/commit/a396e950b3b887b750c696a645c3f45b0553687d))
+
 ## [0.103.0](https://github.com/sqlstack-io/sqlload/compare/v0.102.0...v0.103.0) (2026-12-17)
 
 
