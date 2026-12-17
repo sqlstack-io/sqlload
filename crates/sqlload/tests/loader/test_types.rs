@@ -856,7 +856,7 @@ pub(crate) struct RelayTestCase {
     pub(crate) description: &'static str,
     pub(crate) server: TlsServer,
     pub(crate) host: &'static str,
-    pub(crate) mode: sqlload::postgres_source::models::SslMode,
+    pub(crate) mode: sqlload_auth::postgres_tls::models::SslMode,
     /// A file in the test certificates' folder.
     pub(crate) root_cert: Option<&'static str>,
     /// Whether it opens a relay rather than leaving the client to connect directly or failing.
@@ -869,7 +869,7 @@ pub(crate) struct RelaySessionTestCase {
     pub(crate) description: &'static str,
     pub(crate) server: TlsServer,
     pub(crate) host: &'static str,
-    pub(crate) mode: sqlload::postgres_source::models::SslMode,
+    pub(crate) mode: sqlload_auth::postgres_tls::models::SslMode,
     /// The socket folder's permissions.
     pub(crate) expected_folder_mode: u32,
     /// Whether the folder still exists, and a second session can connect, once the first is taken.

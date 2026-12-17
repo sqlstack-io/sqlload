@@ -17,6 +17,7 @@ use crate::sql_api::main::execute_script_rows::execute_script_rows;
 use crate::sql_api::main::execute_sql::execute_sql;
 use crate::sql_api::models::SqlRows;
 use crate::stage_api::main::put_stage_file::put_stage_file;
+use crate::stage_api::main::stage_info::stage_info;
 use crate::stage_api::models::{PutOutcome, StageInfo};
 use sqlload_auth::http::errors::ApiError;
 
@@ -95,7 +96,7 @@ pub(crate) async fn probe_stage(
     stage: &str,
 ) -> Result<(), ApiError> {
     let session = match &destination.link {
-        SnowflakeLink::Api(api) => return api.driver.stage_info(stage).await.map(|_| ()),
+        SnowflakeLink::Api(api) => return stage_info(&api.driver, stage).await.map(|_| ()),
         SnowflakeLink::Caller(session) => session,
     };
     let key = format!(
@@ -119,7 +120,7 @@ pub(crate) async fn stage_credentials(
     destination: &SnowflakeDestination,
     stage: &str,
 ) -> Result<StageInfo, ApiError> {
-    api(destination)?.driver.stage_info(stage).await
+    stage_info(&api(destination)?.driver, stage).await
 }
 
 /// Write `body` as `key` with the stage's credentials `stage`; SQLLoad's own connection only.

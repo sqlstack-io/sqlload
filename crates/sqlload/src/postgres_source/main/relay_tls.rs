@@ -4,13 +4,14 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
-use crate::postgres_source::_helpers::tls::client_config;
 use crate::postgres_source::constants::SSL_REQUEST;
 use crate::postgres_source::errors::PostgresError;
-use crate::postgres_source::models::{PostgresAddress, SslMode};
+use crate::postgres_source::models::PostgresAddress;
 use crate::session_relay::main::relay_session::relay_session;
 use crate::session_relay::models::RelayEndpoint;
 use crate::ssh_tunnel::main::open_channel::open_channel;
+use sqlload_auth::postgres_tls::main::client_config::client_config;
+use sqlload_auth::postgres_tls::models::SslMode;
 
 /// When `address` may use TLS or goes through a bastion: where the replication client connects (a private socket folder whose `.s.PGSQL.<port>` socket, or on Windows a loopback port, carries the next session opened on it to the server, encrypted, or in plain text when the server refuses TLS under `prefer` (one connection either way, so the server logs no abandoned one), and the application name it must send. `None` to connect directly: `sslmode = "disable"`, a Unix socket host, or a failed handshake under `prefer`, which libpq also retries in plain text. Through a bastion it never connects directly: that retry opens a fresh channel.
 pub async fn relay_tls(

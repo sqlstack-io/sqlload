@@ -39,13 +39,6 @@ pub(crate) struct LoadReportTestCase {
     pub(crate) expected_complete: bool,
 }
 
-pub(crate) struct SequenceIdsTestCase {
-    pub(crate) description: &'static str,
-    pub(crate) threads: usize,
-    pub(crate) each: usize,
-    pub(crate) expected_unique: usize,
-}
-
 pub(crate) struct StageDownloadsTestCase {
     pub(crate) description: &'static str,
     /// A `GET` response's `data`.

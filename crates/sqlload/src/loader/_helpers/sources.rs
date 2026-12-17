@@ -86,8 +86,7 @@ use crate::postgres_source::main::copy_table::copy_table;
 use crate::postgres_source::main::cursor_end::cursor_end;
 use crate::postgres_source::main::read_catalog::read_catalog;
 use crate::postgres_source::models::{
-    CopyRequest, Encryption, PgType, PostgresAddress, ReadColumn, SourceColumn, SourceTable,
-    SslMode,
+    CopyRequest, PgType, PostgresAddress, ReadColumn, SourceColumn, SourceTable,
 };
 use crate::project::main::postgres_address::postgres_address;
 use crate::project::main::reader_flatten::reader_flatten;
@@ -132,6 +131,7 @@ use sqlload_auth::auth::models::GoogleUser;
 use sqlload_auth::auth::models::SnowflakeConfig;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
+use sqlload_auth::postgres_tls::models::{Encryption, SslMode};
 
 /// The sources the plan running now has finished checking, which only the line `plan` shows on a terminal reads.
 pub(crate) static PLANNED_SOURCES: std::sync::atomic::AtomicUsize =
