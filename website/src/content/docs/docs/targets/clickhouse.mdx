@@ -30,9 +30,13 @@ loader_schema = "raw"
 | `user` | The user SQLLoad signs in as. Default: `default`. |
 | `password` | The user's password. Use `${ENV:NAME}`. |
 | `secure` | `true` for HTTPS. Default: `false`. |
+| `database` | The database names without one resolve in. SQLLoad names the database of every table it loads, so this matters only for your own SQL. Default: the user's default database. |
+| `settings` | ClickHouse settings every request runs with, by name, such as `{ max_threads = 8 }`. `true` and `false` are sent as `1` and `0`. A setting SQLLoad sends itself, such as `mutations_sync`, `session_timezone` or `async_insert`, may only repeat its value; another value is refused when the project is read. Request parameters such as `query`, `session_id`, `compress` or `param_*` are not settings, and are refused. |
+| `connect_timeout` | Seconds opening a connection may take, at least 1. Default: 15. |
 
 `loader_schema` is the ClickHouse database tables load into; a source's `destination_schema`
-overrides it. `plan` refuses a `database` key, as ClickHouse has no level above databases.
+overrides it. `plan` refuses a `database` key on the target, as ClickHouse has no level above
+databases.
 `sqlload apply` creates the database when it doesn't exist. `sqlload debug` checks the connection
 and prints the user, the server's version and its time zone.
 

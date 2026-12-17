@@ -522,6 +522,24 @@
           "additionalProperties": false,
           "description": "A ClickHouse server, reached over its HTTP interface.",
           "properties": {
+            "connect_timeout": {
+              "default": null,
+              "description": "Seconds opening a connection may take; 15 when unset.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "database": {
+              "default": null,
+              "description": "The database unqualified names resolve in, sent with every request; the user's default database when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "host": {
               "type": "string"
             },
@@ -554,6 +572,12 @@
               "default": false,
               "description": "HTTPS instead of HTTP.",
               "type": "boolean"
+            },
+            "settings": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.",
+              "type": "object"
             },
             "user": {
               "default": "default",
@@ -1837,8 +1861,8 @@
       "target": "sqlbuild"
     },
     "clickhouse": {
-      "connect_timeout": "not_in_sqlload_yet",
-      "database": "not_in_sqlload_yet",
+      "connect_timeout": "connection",
+      "database": "connection",
       "dsn": "not_in_sqlload_yet",
       "host": "connection",
       "password": "connection",
@@ -1848,7 +1872,7 @@
       "project_dir": "sqlbuild",
       "secure": "connection",
       "send_receive_timeout": "not_in_sqlload_yet",
-      "settings": "not_in_sqlload_yet",
+      "settings": "connection",
       "source": "sqlbuild",
       "target": "sqlbuild",
       "user": "connection",
