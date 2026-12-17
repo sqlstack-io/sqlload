@@ -8,6 +8,8 @@ pub enum PostgresError {
         address: String,
         source: tokio_postgres::Error,
     },
+    #[error("cannot connect to Postgres at {address}: {reason}")]
+    Open { address: String, reason: String },
     #[error(transparent)]
     Ssh(#[from] crate::ssh_tunnel::errors::SshError),
     #[error("cannot set up TLS for Postgres at {address}: {reason}")]

@@ -5,7 +5,7 @@ use sqlload::loader::main::debug_project::debug_project;
 use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::PlanOptions;
 use sqlload::postgres_source::main::relay_tls::relay_tls;
-use sqlload::postgres_source::models::PostgresAddress;
+use sqlload::postgres_source::models::{PostgresAddress, PostgresSession};
 use sqlload_auth::postgres_tls::models::{PostgresTls, SslMode};
 use sqlload_testkit::postgres::constants::{CERT_USER, DATABASE, PASSWORD, USER};
 use sqlload_testkit::postgres::main::connect::connect;
@@ -391,6 +391,7 @@ fn given_the_replication_relay_when_opening_it_then_it_checks_like_a_direct_conn
                     ..PostgresTls::default()
                 },
                 ssh: None,
+                session: PostgresSession::default(),
             };
             let relayed = relay_tls(&address).await;
             let error = relayed
@@ -450,6 +451,7 @@ fn given_a_relay_when_its_session_is_taken_then_its_socket_folder_is_gone() -> R
                     ..PostgresTls::default()
                 },
                 ssh: None,
+                session: PostgresSession::default(),
             };
             let folder = relay_tls(&address)
                 .await

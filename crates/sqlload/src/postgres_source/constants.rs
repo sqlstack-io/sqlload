@@ -119,6 +119,8 @@ pub const NATIVE_TYPE_NAMES: &[(&str, PgType)] = &[
 
 /// Session settings: UTC so timestamp text and filter literals ignore the server zone; standard strings so `\\` is literal.
 pub const SESSION_OPTIONS: &str = "-c TimeZone=UTC -c standard_conforming_strings=on";
+/// The shortest `connect_timeout` libpq honours, in seconds: it treats 1 as 2.
+pub const MIN_CONNECT_TIMEOUT_SECS: u64 = 2;
 /// Batches read ahead of the consumer, so Postgres keeps sending while one is written.
 pub const COPY_QUEUE_BATCHES: usize = 2;
 /// Bytes of `COPY` data the socket reader groups before passing them to the decoder.

@@ -6166,6 +6166,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shake",
+ "socket2",
  "sqlload-auth",
  "sqlload-testkit",
  "tempfile",
