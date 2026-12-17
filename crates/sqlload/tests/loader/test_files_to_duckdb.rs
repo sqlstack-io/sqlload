@@ -3,12 +3,12 @@ use sqlload_testkit::seaweedfs::main::start_seaweedfs::start_seaweedfs;
 
 use crate::after_load_helpers::{run_after_load_case, run_archived_reload};
 use crate::files_helpers::run_source_row_upgrade;
-use crate::helpers::{MEGABYTE, run_peak_memory};
+use crate::helpers::MEGABYTE;
 use crate::helpers::{
     int96_in_a_later_batch, local_store, run_async, run_file_set, run_files_scenario,
     run_large_partition, run_replaced_keys, seaweedfs_store,
 };
-use crate::memory_helpers::{missing_phrases, run_wide_merge};
+use crate::memory_helpers::{missing_phrases, run_peak_memory, run_wide_merge};
 use crate::merge_helpers::{CARRIED_CHECK, CARRIED_EMPTY_VALUE, CARRIED_LATER_LOAD};
 use crate::merge_helpers::{CARRIED_NEWEST_BY, CARRIED_ONE_LOAD, CARRIED_SHARED_LACK};
 use crate::merge_helpers::{load_step, run_merge_case};
@@ -1861,7 +1861,7 @@ fn given_a_load_when_it_reports_then_the_json_and_the_run_finished_event_carry_t
         expected_tables: &[false, false],
     }];
     for test_case in &test_cases {
-        let report = run_peak_memory(test_case)?;
+        let report = run_peak_memory(test_case, 0)?;
         assert!(
             report.run >= MEGABYTE && report.finished >= MEGABYTE,
             "{}: {report:?}",
@@ -1886,7 +1886,7 @@ fn given_memory_per_table_when_loading_then_each_table_reports_its_peak_in_the_j
         expected_tables: &[true, true],
     }];
     for test_case in &test_cases {
-        let report = run_peak_memory(test_case)?;
+        let report = run_peak_memory(test_case, 0)?;
         assert!(
             report.run >= MEGABYTE && report.finished >= MEGABYTE,
             "{}: {report:?}",

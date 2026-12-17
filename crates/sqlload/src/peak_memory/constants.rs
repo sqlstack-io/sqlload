@@ -1,4 +1,4 @@
-/// Linux's `ru_maxrss` counts kibibytes (macOS's counts bytes), as `/proc/self/status` does.
+/// The kibibytes `/proc/self/status` counts its memory lines in (Linux).
 pub const KIB: u64 = 1024;
 
 /// Writing `5` to this file resets the process's resident high-water mark (`VmHWM`) to what it holds now (Linux).
