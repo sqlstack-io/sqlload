@@ -36,16 +36,25 @@ pub(crate) struct SsoLoginTestCase {
     pub(crate) foreign_okta: bool,
     /// Okta's SAML response posts back to another site.
     pub(crate) foreign_post_back: bool,
+    /// The browser posts the token from the account's page with the person declining to keep the ID token.
+    pub(crate) declines_cache: bool,
+    /// Snowflake refuses every login for a reason other than the ID token (an ungranted role).
+    pub(crate) refuses_role: bool,
+    /// Snowflake names a sign-in address that is not a web address.
+    pub(crate) bad_sso_url: bool,
     pub(crate) runs: usize,
     pub(crate) expected_error: Option<&'static str>,
     pub(crate) expected_requests: &'static [&'static str],
+    /// The ID token cached after the last run, `None` for none.
+    pub(crate) expected_cached: Option<&'static str>,
 }
 
 /// One request to the browser sign-in listener and how it is answered.
 pub(crate) struct SsoAnswerTestCase {
     pub(crate) description: &'static str,
     pub(crate) request: &'static str,
-    pub(crate) expected_token: Option<&'static str>,
+    /// The token taken and whether the person agreed to keep the ID token.
+    pub(crate) expected_token: Option<(&'static str, bool)>,
     pub(crate) expected_status: &'static str,
     /// Text the response contains; empty for none.
     pub(crate) expected_text: &'static str,
