@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::auth::_helpers::client_credentials::client_credentials_token;
 use crate::auth::_helpers::jwt::{KeyPair, KeySource, read_key_pair, sign_jwt};
 use crate::auth::_helpers::oauth::{fresh_access_token, now_secs};
-use crate::auth::_helpers::sign_in::{SignInIo, say, terminal_io};
+use crate::auth::_helpers::password::password_fields;
+use crate::auth::_helpers::sign_in::{SignInIo, terminal_io};
 use crate::auth::_helpers::sso::sso_fields;
 use crate::auth::_helpers::token_cache::{read_entry, token_cache_file, write_entry};
 use crate::auth::constants::{
@@ -15,6 +16,7 @@ use crate::auth::constants::{
     TOKEN_CACHE_FILE,
 };
 use crate::auth::main::account_url::account_url;
+use crate::auth::main::say::say;
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
 use crate::http::main::http_client::build_http_client;
@@ -607,25 +609,4 @@ pub enum AuthConfig {
         #[serde(default)]
         redirect_uri: Option<String>,
     },
-}
-
-/// The login fields of `login` at `now`: the password, how Duo MFA is answered, and a cached MFA token still fresh.
-fn password_fields(login: &PasswordLogin, now: u64) -> Map<String, Value> {
-    let mut fields = Map::from_iter([("PASSWORD".to_owned(), json!(login.password.expose()))]);
-    if login.passcode_in_password || login.passcode.is_some() {
-        fields.insert("EXT_AUTHN_DUO_METHOD".to_owned(), json!("passcode"));
-    }
-    if let (false, Some(passcode)) = (login.passcode_in_password, &login.passcode) {
-        fields.insert("PASSCODE".to_owned(), json!(passcode.expose()));
-    }
-    if let Some((file, key)) = &login.mfa_cache {
-        fields.insert(
-            "SESSION_PARAMETERS".to_owned(),
-            json!({ "CLIENT_REQUEST_MFA_TOKEN": true }),
-        );
-        if let Some(cached) = read_entry(file, key).filter(|cached| cached.renew_after > now) {
-            fields.insert("TOKEN".to_owned(), json!(cached.access_token.expose()));
-        }
-    }
-    fields
 }

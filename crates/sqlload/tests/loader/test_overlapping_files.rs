@@ -184,7 +184,7 @@ fn given_files_holding_one_replace_key_value_when_loading_into_postgres_then_on_
         let postgres = start_postgres().await?;
         let client = connect(&postgres).await?;
         let target = format!(
-            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndatabase = \"app\"",
+            "kind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"sqlload\"\npassword = \"{PASSWORD}\"\ndbname = \"app\"",
             postgres.port
         );
         let test_cases = [

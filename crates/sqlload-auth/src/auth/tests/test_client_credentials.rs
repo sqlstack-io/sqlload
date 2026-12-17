@@ -1,22 +1,5 @@
-use std::sync::{Arc, Mutex};
-
-use crate::auth::constants::OAUTH;
-use crate::auth::models::{AuthConfig, Authenticator, Secret, SnowflakeConfig};
-use crate::auth::tests::helpers::{block_on, start_fake_client_credentials};
-use crate::auth::tests::test_types::{ClientCredentialsTestCase, FakeClientCredentials};
-
-fn config(base: &str, auth: AuthConfig, role: Option<&str>) -> SnowflakeConfig {
-    SnowflakeConfig {
-        account: "acct".to_owned(),
-        user: "loader".to_owned(),
-        auth,
-        role: role.map(str::to_owned),
-        warehouse: None,
-        database: "RAW".to_owned(),
-        schema: "PUBLIC".to_owned(),
-        base_url: Some(base.to_owned()),
-    }
-}
+use crate::auth::tests::helpers::{client_credentials_outcome, oauth_token_outcome};
+use crate::auth::tests::test_types::{ClientCredentialsTestCase, OauthTokenTestCase};
 
 #[test]
 fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kept_while_fresh_and_renewed()
@@ -29,7 +12,7 @@ fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kep
             token_path: None,
             scope: None,
             expires_in: 600,
-            expected_tokens: Ok(["cc-1", "cc-1"]),
+            expected_outcome: "cc-1 OAUTH, cc-1 OAUTH",
             expected_requests: &[(
                 "/oauth/token-request",
                 "grant_type=client_credentials&scope=session%3Arole%3ALOADER",
@@ -42,7 +25,7 @@ fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kep
             token_path: Some("/idp/v1/token"),
             scope: Some("api://snowflake/session:role-any"),
             expires_in: 600,
-            expected_tokens: Ok(["cc-1", "cc-1"]),
+            expected_outcome: "cc-1 OAUTH, cc-1 OAUTH",
             expected_requests: &[(
                 "/idp/v1/token",
                 "grant_type=client_credentials&scope=api%3A%2F%2Fsnowflake%2Fsession%3Arole-any",
@@ -55,7 +38,7 @@ fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kep
             token_path: None,
             scope: None,
             expires_in: 0,
-            expected_tokens: Ok(["cc-1", "cc-2"]),
+            expected_outcome: "cc-1 OAUTH, cc-2 OAUTH",
             expected_requests: &[
                 ("/oauth/token-request", "grant_type=client_credentials"),
                 ("/oauth/token-request", "grant_type=client_credentials"),
@@ -68,53 +51,17 @@ fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kep
             token_path: None,
             scope: None,
             expires_in: 600,
-            expected_tokens: Err("refused client client: invalid_client bad secret"),
+            expected_outcome: "refused client client: invalid_client bad secret",
             expected_requests: &[("/oauth/token-request", "grant_type=client_credentials")],
         },
     ];
-    for test_case in test_cases {
-        let fake = Arc::new(Mutex::new(FakeClientCredentials {
-            expires_in: test_case.expires_in,
-            ..FakeClientCredentials::default()
-        }));
-        let tokens: Result<Vec<String>, String> = block_on(async {
-            let base = start_fake_client_credentials(fake.clone()).await?;
-            let auth = AuthConfig::OauthClientCredentials {
-                client_id: "client".to_owned(),
-                client_secret: Secret(test_case.client_secret.to_owned()),
-                token_request_url: test_case.token_path.map(|path| format!("{base}{path}")),
-                scope: test_case.scope.map(str::to_owned),
-            };
-            let authenticator = Authenticator::from_config(&config(&base, auth, test_case.role))
-                .map_err(|error| error.to_string())?;
-            let mut tokens = Vec::new();
-            for _ in 0..2 {
-                match authenticator.bearer().await {
-                    Ok(bearer) => {
-                        assert_eq!(bearer.token_type, OAUTH, "{}", test_case.description);
-                        tokens.push(bearer.token);
-                    }
-                    Err(error) => return Ok(vec![format!("error: {error}")]),
-                }
-            }
-            Ok(tokens)
-        });
-        let tokens = tokens?;
-        match test_case.expected_tokens {
-            Ok(expected) => assert_eq!(tokens, expected, "{}", test_case.description),
-            Err(text) => assert!(
-                tokens.len() == 1 && tokens[0].contains(text),
-                "{}: {tokens:?}",
-                test_case.description
-            ),
-        }
-        let seen: Vec<(String, String)> = fake
-            .lock()
-            .map_err(|error| error.to_string())?
-            .requests
-            .iter()
-            .map(|(path, _, form)| (path.clone(), form.clone()))
-            .collect();
+    for test_case in &test_cases {
+        let (outcome, seen) = client_credentials_outcome(test_case)?;
+        assert!(
+            outcome.contains(test_case.expected_outcome),
+            "{}: {outcome}",
+            test_case.description
+        );
         let expected: Vec<(String, String)> = test_case
             .expected_requests
             .iter()
@@ -128,31 +75,18 @@ fn given_oauth_client_credentials_when_a_token_is_needed_then_one_is_fetched_kep
 #[test]
 fn given_an_oauth_token_obtained_elsewhere_when_signing_in_then_snowflake_gets_it_as_an_oauth_token()
 -> Result<(), String> {
-    let auth = AuthConfig::Oauth {
-        token: Secret("idp-token".to_owned()),
-    };
-    let authenticator = Authenticator::from_config(&config("http://127.0.0.1:1", auth, None))
-        .map_err(|error| error.to_string())?;
-    let (bearer, login) = block_on(async {
-        Ok((
-            authenticator
-                .bearer()
-                .await
-                .map_err(|error| error.to_string())?,
-            authenticator
-                .login_fields(&serde_json::Map::new())
-                .await
-                .map_err(|error| error.to_string())?,
-        ))
-    })?;
-    assert_eq!(
-        (bearer.token.as_str(), bearer.token_type),
-        ("idp-token", OAUTH)
-    );
-    assert_eq!(
-        serde_json::Value::Object(login),
-        serde_json::json!({"AUTHENTICATOR": OAUTH, "TOKEN": "idp-token"})
-    );
-    assert_eq!(authenticator.describe(), "an OAuth access token");
+    let test_cases = [OauthTokenTestCase {
+        description: "the token goes as is, as an OAuth bearer and login token",
+        token: "idp-token",
+        expected_outcome: "idp-token OAUTH / {\"AUTHENTICATOR\":\"OAUTH\",\"TOKEN\":\"idp-token\"} / an OAuth access token",
+    }];
+    for test_case in &test_cases {
+        let outcome = oauth_token_outcome(test_case.token)?;
+        assert_eq!(
+            outcome, test_case.expected_outcome,
+            "{}",
+            test_case.description
+        );
+    }
     Ok(())
 }

@@ -11,5 +11,6 @@ pub mod parse_python_project;
 pub mod postgres_address;
 pub mod reader_flatten;
 pub mod snowflake_auth;
+pub mod snowflake_session;
 pub mod snowflake_stage_location;
 pub mod table_flatten;

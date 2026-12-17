@@ -14,7 +14,7 @@ use sqlload_auth::auth::models::Authenticator;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::{ConnectionCounter, InFlight};
-use sqlload_auth::snowflake_session::models::DriverSession;
+use sqlload_auth::snowflake_session::main::driver_session::driver_session;
 
 /// Build every client on one counted HTTP pool.
 pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {
@@ -30,7 +30,7 @@ pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {
                     auth.clone(),
                     destination,
                 )),
-                driver: Arc::new(DriverSession::new(http.clone(), auth.clone(), destination)),
+                driver: Arc::new(driver_session(http.clone(), auth.clone(), destination)),
                 account_url: account_url(destination),
                 auth,
             })

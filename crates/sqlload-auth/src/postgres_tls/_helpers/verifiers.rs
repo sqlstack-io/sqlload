@@ -8,6 +8,10 @@ use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signat
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 
+use crate::postgres_tls::_helpers::pem::trusted_roots;
+use crate::postgres_tls::main::certificate_check::certificate_check;
+use crate::postgres_tls::models::{Encryption, PostgresTls};
+
 /// Accepts any certificate (`prefer`, `require`), as libpq does, while still checking the handshake's signatures.
 #[derive(Debug)]
 pub(crate) struct Unchecked(pub(crate) Arc<CryptoProvider>);
@@ -102,4 +106,23 @@ impl ServerCertVerifier for AnyHost {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.0.supported_verify_schemes()
     }
+}
+
+/// The server certificate check `tls` asks for: none, the chain only, or the chain and host.
+pub(crate) fn server_verifier(
+    tls: &PostgresTls<'_>,
+    provider: Arc<CryptoProvider>,
+) -> Result<Arc<dyn ServerCertVerifier>, String> {
+    let check = certificate_check(tls);
+    if matches!(check, Encryption::Unchecked | Encryption::None) {
+        return Ok(Arc::new(Unchecked(provider)));
+    }
+    let roots = Arc::new(trusted_roots(tls.root_cert)?);
+    let full = WebPkiServerVerifier::builder_with_provider(roots, provider)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(match check {
+        Encryption::HostChecked => full,
+        _ => Arc::new(AnyHost(full)),
+    })
 }

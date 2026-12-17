@@ -143,8 +143,25 @@ pub(crate) struct KeyPairTestCase {
     /// A fixture whose text is the inline `private_key`.
     pub(crate) inline: Option<&'static str>,
     pub(crate) passphrase: Option<&'static str>,
-    /// `Ok` when the key loads (its fingerprint is the fixture's), else text the error contains.
-    pub(crate) expected: Result<(), &'static str>,
+    /// `fingerprint matches: true, JWT verifies: true` when it loads as the fixture key pair, else text the error contains.
+    pub(crate) expected_outcome: &'static str,
+}
+
+/// A key-pair sign-in naming the fixture `file`, the inline fixture `inline`, both or neither.
+pub(crate) struct KeySourcesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) file: Option<&'static str>,
+    pub(crate) inline: Option<&'static str>,
+    /// `built`, or text the refusal contains.
+    pub(crate) expected_outcome: &'static str,
+}
+
+/// An authenticator for an OAuth token obtained elsewhere.
+pub(crate) struct OauthTokenTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) token: &'static str,
+    /// The bearer token as `token type`, the login fields as JSON, and the description, joined with ` / `.
+    pub(crate) expected_outcome: &'static str,
 }
 
 /// What a fake OAuth token endpoint saw of client-credentials requests, and how long the tokens it issues last.
@@ -165,8 +182,8 @@ pub(crate) struct ClientCredentialsTestCase {
     pub(crate) scope: Option<&'static str>,
     /// How long each token lasts, in seconds.
     pub(crate) expires_in: u64,
-    /// The token of each of two calls, or text the error contains.
-    pub(crate) expected_tokens: Result<[&'static str; 2], &'static str>,
+    /// Each of two calls' token as `token type`, joined with `, `, or text the error contains.
+    pub(crate) expected_outcome: &'static str,
     /// The path and form of each request the fake saw.
     pub(crate) expected_requests: &'static [(&'static str, &'static str)],
 }

@@ -1,6 +1,8 @@
 //! Sign a person in to Snowflake in the browser: by a redirect to a loopback port, or by pasting the address the browser ended on when it cannot reach this machine.
 
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
+
+use crate::auth::main::say::say;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -302,9 +304,4 @@ fn open_browser(url: &str) -> bool {
         }
     }
     true
-}
-
-/// Tell the person signing in what to do, on stderr so stdout stays the command's output.
-pub(crate) fn say(text: &str) {
-    let _ = writeln!(std::io::stderr(), "{text}");
 }

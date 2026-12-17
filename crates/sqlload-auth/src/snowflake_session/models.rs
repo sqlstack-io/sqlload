@@ -1,5 +1,5 @@
-use crate::auth::_helpers::sign_in::say;
 use crate::auth::main::account_url::account_url;
+use crate::auth::main::say::say;
 use crate::auth::models::{Authenticator, SnowflakeConfig};
 use crate::clock::main::now_ms::now_ms;
 use crate::http::errors::ApiError;
@@ -46,7 +46,7 @@ impl SequenceIds {
 }
 
 impl DriverSession {
-    pub fn new(
+    pub(crate) fn new(
         http: reqwest::Client,
         auth: Arc<Authenticator>,
         destination: &SnowflakeConfig,
@@ -203,13 +203,15 @@ impl DriverSession {
         let due = |tokens: &Tokens| {
             !tokens.validity.is_zero() && tokens.issued.elapsed() >= tokens.validity.mul_f64(0.9)
         };
-        let renewed = match guard.as_mut() {
-            None => false,
-            Some(tokens) if due(tokens) => self.renew_tokens(tokens).await?,
-            Some(_) => true,
-        };
-        if !renewed {
-            *guard = Some(self.login().await?);
+        if guard.as_ref().is_none_or(due) {
+            let renewed = match guard.as_ref() {
+                Some(tokens) => self.renewed_tokens(tokens).await?,
+                None => None,
+            };
+            *guard = Some(match renewed {
+                Some(tokens) => tokens,
+                None => self.login().await?,
+            });
         }
         Ok(guard
             .as_ref()
@@ -321,34 +323,37 @@ impl DriverSession {
 
     async fn renew(&self, rejected: &str) -> Result<(), ApiError> {
         let mut guard = self.tokens.lock().await;
-        let Some(tokens) = guard.as_mut().filter(|tokens| tokens.session == rejected) else {
+        let Some(tokens) = guard.as_ref().filter(|tokens| tokens.session == rejected) else {
             return Ok(());
         };
-        if !self.renew_tokens(tokens).await? {
-            *guard = Some(self.login().await?);
-        }
+        let renewed = self.renewed_tokens(tokens).await?;
+        *guard = Some(match renewed {
+            Some(tokens) => tokens,
+            None => self.login().await?,
+        });
         Ok(())
     }
 
-    /// Renew `tokens` with the master token: false when Snowflake refuses.
-    async fn renew_tokens(&self, tokens: &mut Tokens) -> Result<bool, ApiError> {
+    /// `tokens` renewed with their master token, or `None` when Snowflake refuses.
+    async fn renewed_tokens(&self, tokens: &Tokens) -> Result<Option<Tokens>, ApiError> {
         let body = json!({ "oldSessionToken": tokens.session, "requestType": "RENEW" });
         let response = self
             .post_json("/session/token-request", &tokens.master, &body)
             .await?;
         if !response["success"].as_bool().unwrap_or(false) {
-            return Ok(false);
+            return Ok(None);
         }
         let data = &response["data"];
-        tokens.session = data["sessionToken"].as_str().unwrap_or_default().to_owned();
-        if let Some(master) = data["masterToken"].as_str() {
-            tokens.master = master.to_owned();
-        }
-        if let Some(seconds) = data["validityInSecondsST"].as_u64() {
-            tokens.validity = Duration::from_secs(seconds);
-        }
-        tokens.issued = Instant::now();
-        Ok(true)
+        Ok(Some(Tokens {
+            session: data["sessionToken"].as_str().unwrap_or_default().to_owned(),
+            master: data["masterToken"]
+                .as_str()
+                .map_or_else(|| tokens.master.clone(), str::to_owned),
+            validity: data["validityInSecondsST"]
+                .as_u64()
+                .map_or(tokens.validity, Duration::from_secs),
+            issued: Instant::now(),
+        }))
     }
 
     async fn post_json(&self, path: &str, token: &str, body: &Value) -> Result<Value, ApiError> {
