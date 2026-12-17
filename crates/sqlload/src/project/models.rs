@@ -161,9 +161,18 @@ pub enum ConnectionConfig {
         /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
         #[serde(default)]
         token: Option<sqlload_auth::auth::models::Secret>,
-        /// The key pair's unencrypted private key (PEM).
+        /// The key pair's private key, a PEM file; `~/` is the home folder.
         #[serde(default)]
         private_key_file: Option<PathBuf>,
+        /// The passphrase of an encrypted `private_key_file` (PKCS#8).
+        #[serde(default)]
+        private_key_file_pwd: Option<sqlload_auth::auth::models::Secret>,
+        /// The key pair's private key itself, as base64-encoded DER, in place of `private_key_file`.
+        #[serde(default)]
+        private_key: Option<sqlload_auth::auth::models::Secret>,
+        /// The passphrase of an encrypted `private_key` (PKCS#8).
+        #[serde(default)]
+        private_key_passphrase: Option<sqlload_auth::auth::models::Secret>,
         /// A custom OAuth security integration's client, with `authenticator = "oauth_authorization_code"`; Snowflake's built-in `LOCAL_APPLICATION` when unset.
         #[serde(default)]
         oauth_client_id: Option<String>,
@@ -172,6 +181,12 @@ pub enum ConnectionConfig {
         /// The redirect URI a custom integration registered, on 127.0.0.1; a free local port when unset.
         #[serde(default)]
         oauth_redirect_uri: Option<String>,
+        /// The token endpoint of `oauth_client_credentials`, such as an identity provider's; Snowflake's own when unset.
+        #[serde(default)]
+        oauth_token_request_url: Option<String>,
+        /// The scope `oauth_client_credentials` asks for; `session:role:ROLE` when unset and the connection names a role.
+        #[serde(default)]
+        oauth_scope: Option<String>,
         #[serde(default)]
         role: Option<String>,
         #[serde(default)]
