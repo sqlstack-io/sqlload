@@ -177,6 +177,15 @@ Rows that can't be cut small enough fail only their table, while the others load
   failed  raw.documents  documents: its last row group would hold 366 MiB of strings, 366 MiB of them values over 85 KiB from this load (rows of about 1 MiB each), more than DuckDB rewrites at a checkpoint within its 244 MiB memory_limit; raise memory_limit to at least 2GiB (a row group fills at 122,880 rows, and rows this wide need a memory_limit of at least 640.1GiB by then)
   ```
 
+- A `merge` (or a Postgres CDC table's changes) updates rows in place, and DuckDB reads back every
+  string of the 2,048 rows around each row it updates, outside its `memory_limit`. The table stops
+  before its commit when that wouldn't fit. The count is an upper bound: it includes matched rows
+  that `newest_by` or a change's position then leave alone. Not on MotherDuck:
+
+  ```text
+  failed  raw.documents  documents: the merge updates rows in place, and DuckDB reads back the 300 MiB of strings in the 300 rows sharing their vectors (2,048 rows each), about 512 MiB as it holds them, outside its 244 MiB memory_limit and past the 488 MiB DuckDB may hold; raise memory_limit to at least 1.8GiB
+  ```
+
 Unnested child tables, Postgres CDC changes, the key scan of `--sync-deletes`, a `merge` with
 `on_duplicate_keys = "fail"` and a table with [checks](/docs/concepts/checks/) that isn't rebuilt
 always commit whole. When one commit is too large, they fail the same way and write nothing of it.

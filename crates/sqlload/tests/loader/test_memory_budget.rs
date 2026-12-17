@@ -9,6 +9,13 @@ use crate::memory_helpers::{
 };
 use crate::test_types::{RestatedPiecesTestCase, WideLoadTestCase};
 
+/// What a load refused for the strings its merge's updates would read back says.
+const REFUSED_UPDATE: &[&str] = &[
+    "the merge updates rows in place",
+    "about 512 MiB as it holds them",
+    "raise memory_limit to at least",
+];
+
 #[test]
 fn given_300_rows_of_1_mib_when_loading_them_with_a_256mb_duckdb_limit_then_every_strategy_loads_them_in_pieces()
 -> Result<(), String> {
@@ -55,48 +62,6 @@ fn given_300_rows_of_1_mib_when_loading_them_with_a_256mb_duckdb_limit_then_ever
             expected_output: &[],
         },
         WideLoadTestCase {
-            description: "merge creates the table, then updates every row of it in pieces",
-            table: "wide_merge",
-            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\ncursor_column = \"at\"",
-            rows: 300,
-            key_rows: 1,
-            beside: &["small"],
-            steps: &[LOAD, NEW_BODY_LATER],
-            expected_results: &[
-                (true, "300:300:0|2:2:0|none"),
-                (true, "300:300:300|2:2:0|none"),
-            ],
-            expected_output: &[],
-        },
-        WideLoadTestCase {
-            description: "merge by newest_by updates every row in pieces, each newer than the table's",
-            table: "wide_newest",
-            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnewest_by = \"at\"",
-            rows: 300,
-            key_rows: 1,
-            beside: &["small"],
-            steps: &[LOAD, NEW_BODY_LATER],
-            expected_results: &[
-                (true, "300:300:0|2:2:0|none"),
-                (true, "300:300:300|2:2:0|none"),
-            ],
-            expected_output: &[],
-        },
-        WideLoadTestCase {
-            description: "merge sending its rows at commit holds them and sends them a piece at a time",
-            table: "wide_held",
-            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nsend = \"at_commit\"",
-            rows: 300,
-            key_rows: 1,
-            beside: &["small"],
-            steps: &[LOAD, NEW_BODY],
-            expected_results: &[
-                (true, "300:300:0|2:2:0|none"),
-                (true, "300:300:300|2:2:0|none"),
-            ],
-            expected_output: &[],
-        },
-        WideLoadTestCase {
             description: "delete_insert by replace_key replaces keys of ten rows in pieces cut between keys",
             table: "wide_keyed",
             settings: "write_strategy = \"delete_insert\"\nreplace_key = [\"k\"]",
@@ -123,6 +88,76 @@ fn given_300_rows_of_1_mib_when_loading_them_with_a_256mb_duckdb_limit_then_ever
                 (true, "300:300:300|2:2:0|none"),
             ],
             expected_output: &[],
+        },
+    ];
+    run_async(|| async move {
+        let (postgres, client) = wide_postgres().await?;
+        let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+        for test_case in &test_cases {
+            let (loads, output) =
+                run_wide_load((&client, postgres.port), folder.path(), test_case).await?;
+            assert_eq!(
+                loads,
+                expected_loads(test_case.expected_results),
+                "{}:\n{output}",
+                test_case.description
+            );
+            assert_eq!(
+                missing_phrases(test_case.expected_output, (test_case.table, &output)),
+                Vec::<String>::new(),
+                "{}: phrases missing from:\n{output}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_300_rows_of_1_mib_when_a_merge_changes_every_row_with_a_256mb_duckdb_limit_then_it_is_refused_before_its_commit_naming_the_memory_limit_it_needs()
+-> Result<(), String> {
+    let test_cases = [
+        WideLoadTestCase {
+            description: "merge creates the table, then is refused before updating every row, as DuckDB would read back all 300 MiB of strings around them",
+            table: "wide_merge",
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\ncursor_column = \"at\"",
+            rows: 300,
+            key_rows: 1,
+            beside: &["small"],
+            steps: &[LOAD, NEW_BODY_LATER],
+            expected_results: &[
+                (true, "300:300:0|2:2:0|none"),
+                (false, "300:300:0|2:2:0|none"),
+            ],
+            expected_output: REFUSED_UPDATE,
+        },
+        WideLoadTestCase {
+            description: "merge by newest_by is refused before updating every row, each newer than the table's",
+            table: "wide_newest",
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnewest_by = \"at\"",
+            rows: 300,
+            key_rows: 1,
+            beside: &["small"],
+            steps: &[LOAD, NEW_BODY_LATER],
+            expected_results: &[
+                (true, "300:300:0|2:2:0|none"),
+                (false, "300:300:0|2:2:0|none"),
+            ],
+            expected_output: REFUSED_UPDATE,
+        },
+        WideLoadTestCase {
+            description: "merge sending its rows at commit is refused before its first piece commits",
+            table: "wide_held",
+            settings: "write_strategy = \"merge\"\nunique_key = [\"id\"]\nsend = \"at_commit\"",
+            rows: 300,
+            key_rows: 1,
+            beside: &["small"],
+            steps: &[LOAD, NEW_BODY],
+            expected_results: &[
+                (true, "300:300:0|2:2:0|none"),
+                (false, "300:300:0|2:2:0|none"),
+            ],
+            expected_output: REFUSED_UPDATE,
         },
     ];
     run_async(|| async move {

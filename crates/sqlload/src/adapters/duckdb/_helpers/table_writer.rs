@@ -13,6 +13,7 @@ use crate::adapters::duckdb::main::_append_batch::append_batch;
 use crate::adapters::duckdb::main::_execute_statements::execute_statements;
 use crate::adapters::duckdb::main::_open_bucket::open_bucket;
 use crate::adapters::duckdb::main::_pull_files::pull_files;
+use crate::adapters::duckdb::main::_query_text::query_text;
 use crate::adapters::duckdb::models::{DuckDbConnection, DuckDbSql, DuckDbWriter, ExternalStage};
 use crate::adapters::motherduck_bridge::main::_chunk_parquet::chunk_parquet;
 use crate::column_types::main::is_variant::is_variant;
@@ -20,6 +21,7 @@ use crate::file_store::main::delete_files::delete_files;
 use crate::file_store::main::write_file::write_file;
 use crate::loader::errors::LoaderError;
 use crate::memory_budget::main::large_values::large_values;
+use crate::memory_budget::main::read_back_problem::read_back_problem;
 use crate::memory_budget::models::DuckDbShare;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -111,6 +113,21 @@ impl TableWriter for DuckDbWriter {
 
     fn own_memory_limit(&self) -> Option<u64> {
         self.destination.own_limit
+    }
+
+    /// DuckDB updates a merge's matched rows by reading back, outside its `memory_limit`, the strings of every row of their vectors ([`read_back_problem`]).
+    async fn refuse_read_back(
+        &mut self,
+        query: Option<String>,
+        table: &str,
+    ) -> Result<(), LoaderError> {
+        let (Some(query), Some(share)) = (query, self.destination.memory) else {
+            return Ok(());
+        };
+        let text = query_text(&self.destination, query)
+            .await?
+            .unwrap_or_default();
+        read_back_problem(table, &text, &share).map_err(LoaderError::Invalid)
     }
 
     async fn checkpoint(&mut self, force: bool) -> Result<(), LoaderError> {

@@ -1,7 +1,9 @@
 //! DuckDB's SQL: the contract's shared rendering, with DuckDB's types.
 
 use crate::adapters::contract::main::_rebuilt_in_place::rebuilt_in_place;
-use crate::adapters::contract::models::TableName;
+use crate::adapters::contract::models::{
+    ChangeApply, TableName, WriteMode, WriteStatementsRequest,
+};
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::duckdb::_helpers::type_names::{logical_type, portable_type};
 use crate::adapters::duckdb::constants::DESCRIBE_TABLE_SQL;
@@ -10,6 +12,7 @@ use crate::column_types::constants::VARIANT_TYPE;
 use crate::column_types::main::is_variant::is_variant;
 use crate::column_types::models::{ColumnType, LiveColumnType, Warehouse, WarehouseType};
 use crate::loader::models::TableLayout;
+use crate::memory_budget::constants::DUCKDB_VECTOR_ROWS;
 use crate::schema_plan::models::{ColumnChange, LiveColumn};
 
 impl SqlAdapter for DuckDbSql {
@@ -106,6 +109,45 @@ impl SqlAdapter for DuckDbSql {
             "{head}{}{middle}{}{tail}",
             self.render_loader_value_literal(&table.schema),
             self.render_loader_value_literal(&table.table)
+        ))
+    }
+
+    /// DuckDB updates a matched row in place by reading back, outside its `memory_limit`, the strings of every row of its vector: an upper bound, as it counts every matched row, even those `newest_by` or a change's position leave alone; the table's rows in the vectors (by `rowid`) holding a row the staged keys match, with the table's rows and the bytes of its strings as its storage records them. None for a changelog, which only appends, or a merge of key columns alone, which updates nothing.
+    fn render_read_back_rows(
+        &self,
+        request: &WriteStatementsRequest<'_>,
+        staging: &TableName,
+    ) -> Option<String> {
+        let unique_key = match request.mode {
+            WriteMode::Merge { unique_key, .. } => unique_key,
+            WriteMode::Changes(change) if change.apply != ChangeApply::Changelog => {
+                &change.unique_key
+            }
+            _ => return None,
+        };
+        if (request.columns.iter()).all(|column| unique_key.contains(&column.name)) {
+            return None;
+        }
+        let matched = request.mode.matched_keys();
+        let join: Vec<String> = unique_key
+            .iter()
+            .map(|key| {
+                let nullable = !matched.contains(&(key.as_str(), false));
+                let name = self.render_identifier(key);
+                self.render_key_equality(
+                    (&format!("__target.{name}"), &format!("__source.{name}")),
+                    nullable,
+                )
+            })
+            .collect();
+        let (target, source) = (
+            self.render_qualified_name(request.table),
+            self.render_qualified_name(staging),
+        );
+        let name = target.replace('\'', "''");
+        Some(format!(
+            "SELECT (SELECT count(*) FROM {target} WHERE rowid // {DUCKDB_VECTOR_ROWS} IN (SELECT DISTINCT __target.rowid // {DUCKDB_VECTOR_ROWS} FROM {target} AS __target JOIN {source} AS __source ON {})) || ',' || (SELECT count(*) FROM {target}) || ',' || (SELECT coalesce(sum(TRY_CAST(stats.total_string_length AS UBIGINT)), 0) FROM pragma_storage_info('{name}'))",
+            join.join(" AND ")
         ))
     }
 }

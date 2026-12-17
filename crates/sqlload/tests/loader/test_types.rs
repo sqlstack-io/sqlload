@@ -1460,6 +1460,18 @@ pub(crate) struct PeakMemoryTestCase {
     pub(crate) expected_tables: &'static [bool],
 }
 
+/// A merge into a DuckDB table of 1 MiB strings under a memory budget, changing some of its rows.
+pub(crate) struct WideMergeTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) rows: usize,
+    pub(crate) changed: usize,
+    /// The changed rows carry another 1 MiB string, else one character.
+    pub(crate) wide: bool,
+    pub(crate) expected_status: &'static str,
+    /// Phrases the table's error must hold; none when it loads.
+    pub(crate) expected_error: &'static [&'static str],
+}
+
 /// What a load reported about memory.
 #[derive(Debug)]
 pub(crate) struct PeakMemoryReport {

@@ -60,6 +60,9 @@ pub const DUCKDB_ROW_GROUP_PERCENT: u64 = 125;
 /// The size from which DuckDB stores a value in blocks that stay in memory until a checkpoint: a third of its 256 KiB block (values of 87,000 bytes committed 1.6 GB in one transaction at 256MB; of 87,500 bytes, not 244 MiB), less a little.
 pub const LARGE_VALUE_BYTES: usize = 85 * 1024;
 
+/// The rows of a DuckDB vector: updating one of its rows reads back the strings of all of them.
+pub const DUCKDB_VECTOR_ROWS: u64 = 2048;
+
 /// The rows of a DuckDB row group.
 pub const DUCKDB_ROW_GROUP_ROWS: u64 = 122_880;
 
