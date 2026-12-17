@@ -275,6 +275,23 @@ pub enum ConnectionConfig {
         /// HTTPS instead of HTTP.
         #[serde(default)]
         secure: bool,
+        /// The database unqualified names resolve in, sent with every request; the user's default database when unset.
+        #[serde(default)]
+        database: Option<String>,
+        /// ClickHouse settings every request runs with, by name; none may differ from a setting SQLLoad sends itself.
+        #[serde(default)]
+        settings: std::collections::BTreeMap<String, serde_json::Value>,
+        /// Seconds opening a connection may take; 15 when unset.
+        #[serde(default)]
+        #[schemars(range(min = 1))]
+        connect_timeout: Option<u64>,
+        /// Seconds a request may take to send its statement and read its answer; when unset, 6 hours, as a statement can copy whole partitions.
+        #[serde(default)]
+        #[schemars(range(min = 1))]
+        send_receive_timeout: Option<u64>,
+        /// Whether HTTPS checks the server's certificate and name; `false` accepts any certificate, such as a self-signed one.
+        #[serde(default = "defaults::yes")]
+        verify: bool,
     },
     Postgres {
         /// The server's name or address, or a Unix socket folder (starting with `/`); when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh`.

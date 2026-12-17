@@ -27,6 +27,12 @@ pub struct ClickHouseHttp {
     pub url: String,
     pub user: String,
     pub password: Option<sqlload_auth::auth::models::Secret>,
+    /// How long one request may take, from sending it to the end of its answer: the connection's `send_receive_timeout`, else [`REQUEST_TIMEOUT`](crate::adapters::clickhouse::constants::REQUEST_TIMEOUT).
+    pub request_timeout: std::time::Duration,
+    /// The database unqualified names resolve in; the user's default when `None`.
+    pub database: Option<String>,
+    /// The connection's own settings, sent with every request before SQLLoad's.
+    pub settings: Vec<(String, String)>,
 }
 
 /// A table's ClickHouse write session: Arrow rows gathered into inserts of a few dozen megabytes, each sent while the next fills.

@@ -777,53 +777,28 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "clickhouse",
-        key: "source",
-        owner: SqlBuild,
-    },
-    ConnectionKey {
-        kind: "clickhouse",
-        key: "profile",
-        owner: SqlBuild,
-    },
-    ConnectionKey {
-        kind: "clickhouse",
-        key: "target",
-        owner: SqlBuild,
-    },
-    ConnectionKey {
-        kind: "clickhouse",
-        key: "project_dir",
-        owner: SqlBuild,
-    },
-    ConnectionKey {
-        kind: "clickhouse",
-        key: "profiles_dir",
-        owner: SqlBuild,
-    },
-    ConnectionKey {
-        kind: "clickhouse",
         key: "database",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "clickhouse",
         key: "settings",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "clickhouse",
         key: "connect_timeout",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "clickhouse",
         key: "send_receive_timeout",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "clickhouse",
         key: "verify",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "clickhouse",

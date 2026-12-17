@@ -6151,6 +6151,7 @@ dependencies = [
  "prometheus-client",
  "prost",
  "quick-xml 0.42.0",
+ "rcgen",
  "rdkafka",
  "regex",
  "reqwest 0.13.5",
