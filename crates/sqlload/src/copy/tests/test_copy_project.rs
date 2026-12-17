@@ -11,7 +11,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             project: "",
             expected_lines: &[
                 "database = \"wh.duckdb\"",
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"db\"",
                 "password = \"${ENV:SQLLOAD_COPY_SOURCE_PASSWORD}\"",
                 "port = 6543",
@@ -35,7 +35,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             project: "",
             expected_lines: &[
                 "root = \"./out\"",
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"${ENV:PGHOST}\"",
                 "password = \"${ENV:PG}\"",
                 "port = 5432",
@@ -57,7 +57,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             project: "",
             expected_lines: &[
                 "root = \"./out\"",
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"::1\"",
                 "password = \"${ENV:SQLLOAD_COPY_SOURCE_PASSWORD}\"",
                 "port = 5433",
@@ -81,7 +81,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             project: "",
             expected_lines: &[
                 "root = \"./out\"",
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"db\"",
                 "password = \"${ENV:SQLLOAD_COPY_SOURCE_PASSWORD}\"",
                 "port = 5432",
@@ -115,7 +115,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             destination: "s3://lake/raw/?region=eu-west-2",
             project: PROJECT,
             expected_lines: &[
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"db\"",
                 "password = \"${ENV:APP_PASSWORD}\"",
                 "user = \"loader\"",
@@ -189,7 +189,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             project: "",
             expected_lines: &[
                 "root = \"C:/data/out\"",
-                "database = \"db\"",
+                "dbname = \"db\"",
                 "host = \"h\"",
                 "port = 5432",
                 "user = \"u\"",
@@ -207,9 +207,9 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             description: "names sqlload.toml already has get a suffix, so a second printed copy can be appended too",
             source: "app:public.orders",
             destination: "./out",
-            project: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n[targets.copy_orders]\nconnection = \"app\"\n",
+            project: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndbname = \"shop\"\n[targets.copy_orders]\nconnection = \"app\"\n",
             expected_lines: &[
-                "database = \"shop\"",
+                "dbname = \"shop\"",
                 "host = \"db\"",
                 "user = \"u\"",
                 "root = \"./out\"",
@@ -235,7 +235,7 @@ fn given_copy_endpoints_when_building_the_project_then_secrets_stay_out_of_its_t
             description: "a one-slash URI is refused even when sqlload.toml has a connection named like its scheme",
             source: "postgres:/u:hunter2@db/shop#a.b",
             destination: "./out",
-            project: "[connections.postgres]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndatabase = \"shop\"\n",
+            project: "[connections.postgres]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\ndbname = \"shop\"\n",
             expected_lines: &[
                 "the source postgres:***@db/shop#a.b looks like a URI with one slash; write postgres://...",
             ],

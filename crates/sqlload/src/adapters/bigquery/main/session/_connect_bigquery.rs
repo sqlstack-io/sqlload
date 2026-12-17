@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::bigquery_api::main::signed_in_client::signed_in_client;
+use crate::project::main::bigquery_key::bigquery_key;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::http::errors::ApiError;
 use sqlload_auth::http::main::http_client::build_http_client;
@@ -18,6 +19,7 @@ pub(in crate::adapters) fn connect_bigquery(
         project: own_project,
         location,
         service_account_key,
+        credentials_path,
         impersonate_service_account,
         base_url,
         storage_url,
@@ -28,13 +30,12 @@ pub(in crate::adapters) fn connect_bigquery(
             connection.kind()
         )));
     };
+    let key = bigquery_key(service_account_key.as_ref(), credentials_path.as_deref())
+        .map_err(ApiError::Protocol)?;
     let api = signed_in_client(
         build_http_client(&ConnectionCounter::default())?,
         (own_project.as_deref(), location),
-        (
-            service_account_key.as_ref(),
-            impersonate_service_account.as_deref(),
-        ),
+        (key.as_ref(), impersonate_service_account.as_deref()),
         (base_url.as_deref(), storage_url.as_deref()),
     )?;
     Ok(BigQueryDestination {

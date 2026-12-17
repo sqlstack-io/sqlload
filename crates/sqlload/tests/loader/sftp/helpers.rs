@@ -101,7 +101,8 @@ known_hosts = "{keys}/known_hosts"
 kind = "snowflake"
 account = "acct"
 user = "loader"
-auth = {{ method = "pat", token = "t" }}
+authenticator = "programmatic_access_token"
+token = "t"
 database = "DB"
 base_url = "{base_url}"
 load_method = {{ type = "external_stage", url = "s3://fake-bucket/", storage_integration = "LAKE_INT", region = "us-east-1", endpoint = "{base_url}" }}

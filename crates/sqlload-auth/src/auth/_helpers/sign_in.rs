@@ -63,7 +63,7 @@ pub(crate) struct SignedCode {
 
 /// Sign in through the browser and exchange the code for tokens. Without a terminal this fails at once, as nobody is there to sign in.
 pub(crate) async fn sign_in(client: &OauthClient, io: &SignInIo) -> Result<OauthTokens, ApiError> {
-    let unattended = "run `sqlload debug` from a terminal once, or use auth = { method = \"key_pair\" } or { method = \"pat\" } for unattended runs";
+    let unattended = "run `sqlload debug` from a terminal once, or sign in with a key pair or a programmatic access token for unattended runs";
     let consent = Consent {
         provider: SNOWFLAKE_PROVIDER,
         who: &client.user,

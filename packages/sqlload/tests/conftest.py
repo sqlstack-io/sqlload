@@ -13,7 +13,7 @@ database = ":memory:"
 kind = "postgres"
 host = "localhost"
 user = "loader"
-database = "app"
+dbname = "app"
 
 [targets.dev]
 connection = "wh"

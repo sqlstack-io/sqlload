@@ -14,7 +14,7 @@ pub fn postgres_address<'a>(
         port,
         user,
         password,
-        database,
+        dbname,
         sslmode,
         sslrootcert,
         sslcert,
@@ -34,7 +34,7 @@ pub fn postgres_address<'a>(
         port: *port,
         user,
         password: password.as_ref().map(|secret| secret.expose()),
-        database,
+        database: dbname.as_deref().unwrap_or(user),
         tls: PostgresTls {
             mode: *sslmode,
             root_cert: sslrootcert.as_deref(),

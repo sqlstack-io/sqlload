@@ -39,7 +39,7 @@ host = "127.0.0.1"
 port = {postgres_port}
 user = "sqlload"
 password = "sqlload"
-database = "app"
+dbname = "app"
 
 [connections.serving]
 kind = "clickhouse"

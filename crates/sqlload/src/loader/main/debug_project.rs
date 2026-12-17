@@ -6,6 +6,7 @@ use crate::file_store::main::gcs_key_source::gcs_key_source;
 use crate::file_store::main::s3_key_source::s3_key_source;
 use crate::http_source::main::http_credential_source::http_credential_source;
 use crate::loader::main::_check_source::check_source;
+use crate::project::main::bigquery_key::bigquery_key;
 use crate::project::models::{ConnectionConfig, LoadMethod, ProjectConfig};
 use crate::store_paths::main::connection_store::connection_store;
 use crate::store_paths::models::StoreKind;
@@ -105,13 +106,15 @@ fn connection_lines(project: &ProjectConfig) -> (Vec<String>, bool) {
                 .map(|source| format!("GCS signs in with {source}")),
             ConnectionConfig::BigQuery {
                 service_account_key,
+                credentials_path,
                 impersonate_service_account,
                 ..
-            } => environment_credentials(
-                service_account_key.as_ref(),
-                impersonate_service_account.as_deref(),
-            )
-            .map(|credentials| format!("BigQuery signs in with {}", credentials.describe())),
+            } => bigquery_key(service_account_key.as_ref(), credentials_path.as_deref())
+                .and_then(|key| {
+                    environment_credentials(key.as_ref(), impersonate_service_account.as_deref())
+                        .map_err(|error| error.to_string())
+                })
+                .map(|credentials| format!("BigQuery signs in with {}", credentials.describe())),
             ConnectionConfig::Http {
                 auth,
                 token,

@@ -29,7 +29,7 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
             description: "an unreachable source fails without hiding the other checks",
             extra: |port, _| {
                 format!(
-                    "[connections.down]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"x\"\ndatabase = \"x\"\n\n[sources.down]\nkind = \"postgres\"\nconnection = \"down\"\ninclude = [\"public.*\"]\n",
+                    "[connections.down]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {}\nuser = \"x\"\ndbname = \"x\"\n\n[sources.down]\nkind = \"postgres\"\nconnection = \"down\"\ninclude = [\"public.*\"]\n",
                     port + 1
                 )
             },
@@ -52,8 +52,8 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
                 "ok    config  4 connections, 1 targets, 1 sources",
                 "warn  connection warehouse  not used by any target or source",
                 "warn  connection wrong  not used by any target or source",
-                "ok    connection warehouse  BigQuery signs in with the service-account key of loader@demo.iam.gserviceaccount.com (the connection's service_account_key), impersonating reader@other.iam.gserviceaccount.com",
-                "fail  connection wrong  the connection's service_account_key is a \"authorized_user\" credentials file; it takes a service-account key",
+                "ok    connection warehouse  BigQuery signs in with the service-account key of loader@demo.iam.gserviceaccount.com (the connection's key), impersonating reader@other.iam.gserviceaccount.com",
+                "fail  connection wrong  the connection's key is a \"authorized_user\" credentials file; it takes a service-account key",
                 "ok    target dev  DuckDB v",
                 "ok    source app  ",
             ],
@@ -74,7 +74,7 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
         DebugProjectTestCase {
             description: "an s3 connection a used Snowflake external stage takes its keys from is in use",
             extra: |_, _| {
-                "destination = \"dev\"\n\n[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\n\n[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\nload_method = { type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\", connection = \"lake\" }\n\n[targets.sf]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n".to_owned()
+                "destination = \"dev\"\n\n[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\n\n[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = { type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\", connection = \"lake\" }\n\n[targets.sf]\nconnection = \"wh\"\nloader_schema = \"RAW\"\n".to_owned()
             },
             connect: false,
             expected_lines: &["ok    config  4 connections, 2 targets, 1 sources"],
@@ -83,7 +83,7 @@ fn given_a_loader_project_when_debugging_then_every_connection_is_checked_and_re
         DebugProjectTestCase {
             description: "an unused Snowflake connection's stage leaves its s3 connection unused too",
             extra: |_, _| {
-                "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\n\n[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauth = { method = \"pat\", token = \"t\" }\ndatabase = \"D\"\nload_method = { type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\", connection = \"lake\" }\n".to_owned()
+                "[connections.lake]\nkind = \"s3\"\nbucket = \"lake\"\n\n[connections.wh]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"programmatic_access_token\"\ntoken = \"t\"\ndatabase = \"D\"\nload_method = { type = \"external_stage\", url = \"s3://lake/stage/\", name = \"D.RAW.LAKE\", connection = \"lake\" }\n".to_owned()
             },
             connect: false,
             expected_lines: &[

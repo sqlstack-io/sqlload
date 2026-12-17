@@ -7,7 +7,7 @@ use crate::project::models::ConnectionConfig;
 pub fn connection_warehouse(connection: &ConnectionConfig) -> Option<(Warehouse, Option<String>)> {
     match connection {
         ConnectionConfig::Snowflake { database, .. } => {
-            Some((Warehouse::Snowflake, Some(database.clone())))
+            Some((Warehouse::Snowflake, database.clone()))
         }
         ConnectionConfig::Databricks { catalog, .. } => {
             Some((Warehouse::Databricks, Some(catalog.clone())))
@@ -20,9 +20,10 @@ pub fn connection_warehouse(connection: &ConnectionConfig) -> Option<(Warehouse,
         ConnectionConfig::S3 { .. }
         | ConnectionConfig::Gcs { .. }
         | ConnectionConfig::Filesystem { .. } => Some((Warehouse::Parquet, None)),
-        ConnectionConfig::Postgres { database, .. } => {
-            Some((Warehouse::Postgres, Some(database.clone())))
-        }
+        ConnectionConfig::Postgres { dbname, user, .. } => Some((
+            Warehouse::Postgres,
+            Some(dbname.clone().unwrap_or_else(|| user.clone())),
+        )),
         ConnectionConfig::Session(session) => Some((session.warehouse, session.database.clone())),
         ConnectionConfig::Odbc { .. }
         | ConnectionConfig::GoogleSheets { .. }

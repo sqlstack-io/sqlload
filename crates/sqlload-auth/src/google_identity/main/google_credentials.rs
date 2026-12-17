@@ -15,7 +15,7 @@ pub fn google_credentials(
 ) -> Result<GoogleCredentials, String> {
     let (origin, signer, from_file) = match key {
         Some(key) => {
-            let what = "the connection's service_account_key";
+            let what = "the connection's key";
             let parsed: serde_json::Value = serde_json::from_str(key.expose())
                 .map_err(|error| format!("{what} is not a key file's JSON: {error}"))?;
             match parsed["type"].as_str() {

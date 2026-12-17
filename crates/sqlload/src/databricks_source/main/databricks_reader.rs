@@ -3,6 +3,7 @@
 use crate::databricks_api::models::DatabricksClient;
 use crate::databricks_source::errors::DatabricksSourceError;
 use crate::databricks_source::models::DatabricksReader;
+use crate::project::main::databricks_warehouse_id::databricks_warehouse_id;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
 use sqlload_auth::http::main::http_client::build_http_client;
 use sqlload_auth::http::models::ConnectionCounter;
@@ -13,10 +14,10 @@ pub fn databricks_reader(
     source: &SourceConfig,
 ) -> Result<DatabricksReader, DatabricksSourceError> {
     let Some(ConnectionConfig::Databricks {
-        host,
+        server_hostname,
         client_id,
         client_secret,
-        warehouse_id,
+        http_path,
         catalog,
         ..
     }) = project.connections.get(&source.connection)
@@ -26,9 +27,16 @@ pub fn databricks_reader(
             source.connection
         )));
     };
+    let warehouse_id =
+        databricks_warehouse_id(http_path).map_err(DatabricksSourceError::Invalid)?;
     let http = build_http_client(&ConnectionCounter::default())?;
     Ok(DatabricksReader {
-        client: DatabricksClient::new(http, host, warehouse_id, (client_id, client_secret.clone())),
+        client: DatabricksClient::new(
+            http,
+            server_hostname,
+            warehouse_id,
+            (client_id, client_secret.clone()),
+        ),
         catalog: catalog.clone(),
     })
 }

@@ -177,7 +177,7 @@ host = "127.0.0.1"
 port = {port}
 user = "{USER}"
 password = "{PASSWORD}"
-database = "{DATABASE}"
+dbname = "{DATABASE}"
 
 [targets.raw]
 connection = "caller"
@@ -409,7 +409,7 @@ host = "127.0.0.1"
 port = {postgres_port}
 user = "{USER}"
 password = "{PASSWORD}"
-database = "{DATABASE}"
+dbname = "{DATABASE}"
 
 [targets.raw]
 connection = "caller"

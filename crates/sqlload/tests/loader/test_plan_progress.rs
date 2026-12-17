@@ -23,7 +23,7 @@ fn given_plan_piped_when_connecting_and_discovering_then_timed_phase_lines_and_r
     let files = "[sources.orders]\nkind = \"files\"\nconnection = \"files\"\npath = \"drop/orders/\"\nformat = \"csv\"\nwrite_strategy = \"append\"\n";
     let windowed = "[sources.days]\nkind = \"files\"\nconnection = \"files\"\npath = \"drop/days/\"\nformat = \"csv\"\ndescription = \"Orders by day.\"\npartition_columns = { day = \"date\" }\nwrite_strategy = \"delete_insert\"\ncursor_column = \"day\"\n";
     let slow = format!(
-        "[connections.pg]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {port}\nuser = \"sqlload\"\npassword = \"secret\"\ndatabase = \"app\"\n\n[sources.erp]\nkind = \"postgres\"\nconnection = \"pg\"\ninclude = [\"public.*\"]\nwrite_strategy = \"replace\"\n"
+        "[connections.pg]\nkind = \"postgres\"\nhost = \"127.0.0.1\"\nport = {port}\nuser = \"sqlload\"\npassword = \"secret\"\ndbname = \"app\"\n\n[sources.erp]\nkind = \"postgres\"\nconnection = \"pg\"\ninclude = [\"public.*\"]\nwrite_strategy = \"replace\"\n"
     );
     let test_cases = [
         PlanProgressTestCase {

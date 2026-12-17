@@ -21,7 +21,7 @@ kind = "postgres"
 host = "db.example.com"
 user = "loader"
 password = "${ENV:APP_DB_PASSWORD}"
-database = "shop"
+dbname = "shop"
 
 [connections.warehouse]
 kind = "duckdb"
@@ -163,7 +163,7 @@ host = "db.example.com"
 port = 5432
 user = "loader"
 password = "${ENV:APP_DB_PASSWORD}"
-database = "shop"
+dbname = "shop"
 sslmode = "verify-full"
 sslrootcert = "certs/db-ca.pem"
 # sslcert = "certs/loader.pem"   # a client certificate, with sslkey
@@ -207,7 +207,7 @@ host = "db.internal"
 port = 5432
 user = "loader"
 password = "${ENV:APP_DB_PASSWORD}"
-database = "shop"
+dbname = "shop"
 ssh.host = "bastion.example.com"
 ssh.user = "deploy"
 ssh.private_key_file = "~/.ssh/id_ed25519"

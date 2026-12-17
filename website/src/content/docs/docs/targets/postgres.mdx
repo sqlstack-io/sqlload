@@ -19,7 +19,7 @@ kind = "postgres"
 host = "db.example.com"
 user = "loader"
 password = "${ENV:PGPASSWORD}"
-database = "shop"
+dbname = "shop"
 sslmode = "verify-full"
 
 [targets.app]
@@ -29,12 +29,13 @@ loader_schema = "reporting"
 
 | Key | Meaning |
 |-----|---------|
-| `host`, `user`, `database` | Required. |
+| `host`, `user` | Required. |
+| `dbname` | The database; the user's name by default, as in libpq. |
 | `port` | Default: 5432. |
 | `password` | Use `${ENV:NAME}`. |
 | `sslmode`, `sslrootcert`, `sslcert`, `sslkey` | TLS, as libpq takes it. See [TLS](/docs/sources/postgres/#tls). |
 
-The target's `database` overrides the connection's. `sqlload debug` shows the target's user,
+The target's `database` overrides the connection's `dbname`. `sqlload debug` shows the target's user,
 database, server version and what protects the connection.
 
 The role needs `TEMPORARY` on the database (every role has it by default), the rights to write the

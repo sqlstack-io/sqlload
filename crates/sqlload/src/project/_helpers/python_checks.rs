@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::project::_helpers::unknown_keys::{unknown_keys, unknown_python_keys};
+use crate::project::_helpers::unknown_keys::{
+    renamed_connection_keys, unknown_keys, unknown_python_keys,
+};
 use crate::python_sources::main::declared_sources::declared_sources;
 use crate::python_sources::main::name_problems::name_problems;
 use crate::python_sources::main::toml_python_problems::toml_python_problems;
@@ -18,6 +20,7 @@ pub(crate) fn checked_python_sources(
         .map(|sources| sources.keys().cloned().collect())
         .unwrap_or_default();
     let mut problems = unknown_keys(value);
+    problems.extend(renamed_connection_keys(value));
     problems.extend(toml_python_problems(value));
     problems.extend(name_problems(python, &toml_sources));
     let declared = match declared_sources(python) {
