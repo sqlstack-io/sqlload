@@ -123,6 +123,7 @@ pub(crate) struct PostgresSessionTestCase {
 }
 
 /// A Postgres connection read with libpq's service and password files beside it.
+#[cfg(unix)]
 pub(crate) struct LibpqFilesTestCase {
     pub(crate) description: &'static str,
     pub(crate) connection: &'static str,
