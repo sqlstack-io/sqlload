@@ -40,7 +40,7 @@ impl SequenceIds {
 }
 
 impl DriverSession {
-    pub fn new(
+    pub(crate) fn new(
         http: reqwest::Client,
         auth: Arc<Authenticator>,
         destination: &SnowflakeConfig,

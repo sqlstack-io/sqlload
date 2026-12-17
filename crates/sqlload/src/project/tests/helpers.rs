@@ -1,3 +1,6 @@
+use crate::project::main::snowflake_auth::snowflake_auth;
+use crate::project::models::ConnectionConfig;
+
 /// A project using every section, with `${...}` references.
 pub(crate) const PROJECT: &str = r#"
 default_target = "dev"
@@ -166,4 +169,13 @@ pub(crate) fn sf_stage_location(
         "",
         load_method,
     )
+}
+
+/// The sign-in a Snowflake connection with sign-in `keys` reads as, in its debug form (secrets redacted), or why it is refused.
+pub(crate) fn snowflake_auth_outcome(keys: &str) -> String {
+    let text = format!("kind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\n{keys}\n");
+    toml::from_str::<ConnectionConfig>(&text)
+        .map_err(|error| error.to_string())
+        .and_then(|connection| snowflake_auth(&connection))
+        .map_or_else(|problem| problem, |auth| format!("{auth:?}"))
 }
