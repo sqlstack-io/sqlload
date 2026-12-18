@@ -44,6 +44,25 @@ impl SqlAdapter for SnowflakeSql {
         Some(255)
     }
 
+    /// `CREATE SCHEMA IF NOT EXISTS` needs CREATE SCHEMA on the database even when the schema exists, so a role that owns its schema but can't create schemas would fail. A Snowflake Scripting block creates the schema only when `DESCRIBE SCHEMA` can't see it; a role that may neither see nor create it still gets Snowflake's error naming the grant.
+    fn render_create_schema(&self, table: &TableName) -> String {
+        let schema = match &table.database {
+            Some(database) => format!(
+                "{}.{}",
+                self.render_identifier(database),
+                self.render_identifier(&table.schema)
+            ),
+            None => self.render_identifier(&table.schema),
+        };
+        let block = format!(
+            "BEGIN\nDESCRIBE SCHEMA {schema};\nEXCEPTION\nWHEN STATEMENT_ERROR THEN\nCREATE SCHEMA IF NOT EXISTS {schema};\nEND;"
+        );
+        format!(
+            "EXECUTE IMMEDIATE {}",
+            self.render_loader_value_literal(&block)
+        )
+    }
+
     /// The table's database's `INFORMATION_SCHEMA`, which need not be the session's.
     fn render_schema_columns(&self, table: &TableName) -> String {
         let catalog = table
