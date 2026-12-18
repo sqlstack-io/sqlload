@@ -31,6 +31,9 @@ load_method.storage_integration = "LAKE_INT"
 
 A method the role can't use fails at `plan`. SQLLoad never falls back to another one.
 
+The role needs `CREATE SCHEMA` on the database only when the schema a table loads into doesn't
+exist yet. A role that owns an existing schema loads into it without that grant.
+
 ## Signing in
 
 A connection signs in with the Snowflake connector's keys, as SQLBuild's Snowflake connections do.

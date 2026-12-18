@@ -1,5 +1,6 @@
 use crate::adapters::snowflake::tests::helpers::{
-    existing_create, existing_lookup, managed_create, managed_lookup, managed_reference,
+    existing_create, existing_lookup, managed_apply, managed_create, managed_lookup,
+    managed_reference,
 };
 use crate::adapters::snowflake::tests::test_types::StageStatementTestCase;
 
@@ -10,6 +11,11 @@ fn given_an_external_stage_when_writing_its_sql_then_each_statement_names_it_exa
             description: "SQLLoad creates _SQLLOAD_STAGE in the table's schema on the stage url with the integration",
             build: managed_create,
             expected_sql: "CREATE STAGE IF NOT EXISTS \"ANALYTICS\".\"RAW\".\"_SQLLOAD_STAGE\" URL = 's3://lake/raw/' STORAGE_INTEGRATION = \"LAKE_INT\"",
+        },
+        StageStatementTestCase {
+            description: "apply creates the stage's schema only when DESCRIBE SCHEMA can't see it, so a role that owns the schema needs no CREATE SCHEMA on the database",
+            build: managed_apply,
+            expected_sql: "EXECUTE IMMEDIATE 'BEGIN\nDESCRIBE SCHEMA \"ANALYTICS\".\"RAW\";\nEXCEPTION\nWHEN STATEMENT_ERROR THEN\nCREATE SCHEMA IF NOT EXISTS \"ANALYTICS\".\"RAW\";\nEND;';\nCREATE STAGE IF NOT EXISTS \"ANALYTICS\".\"RAW\".\"_SQLLOAD_STAGE\" URL = 's3://lake/raw/' STORAGE_INTEGRATION = \"LAKE_INT\"",
         },
         StageStatementTestCase {
             description: "an existing stage is never created",

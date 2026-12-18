@@ -1,6 +1,7 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::route::unload_blocked::unload_blocked;
 use crate::adapters::snowflake::_helpers::stage::create_stage::create_stage;
+use crate::adapters::snowflake::_helpers::stage::probes::planned_stage;
 use crate::adapters::snowflake::_helpers::stage::stale_folders::stale_folders;
 use crate::adapters::snowflake::main::copy::_copy_staged::copy_staged;
 use crate::adapters::snowflake::main::stage::_stage_lookup::stage_lookup;
@@ -215,6 +216,12 @@ pub(crate) fn order_columns() -> Vec<CopyColumn> {
 
 pub(crate) fn managed_create() -> String {
     create_stage(&stage()).unwrap_or_default()
+}
+
+pub(crate) fn managed_apply() -> String {
+    planned_stage(&stage())
+        .map(|planned| planned.statements.join(";\n"))
+        .unwrap_or_default()
 }
 
 pub(crate) fn existing_create() -> String {
