@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.107.0](https://github.com/sqlstack-io/sqlload/compare/v0.106.0...v0.107.0) (2026-12-18)
+
+
+### Features
+
+* **bigquery:** let a connection leave out location ([#470](https://github.com/sqlstack-io/sqlload/issues/470)) ([40abe44](https://github.com/sqlstack-io/sqlload/commit/40abe442c9ab33216bd99985c8b99517e591fb57))
+* **databricks:** sign in with a token, such as a personal access token ([#473](https://github.com/sqlstack-io/sqlload/issues/473)) ([9c795a3](https://github.com/sqlstack-io/sqlload/commit/9c795a3ca76c9bda2f2069d1d30b7e5fd8cf5b94))
+* **snowflake:** sign in with a token, OAuth or workload identity without naming a user ([#472](https://github.com/sqlstack-io/sqlload/issues/472)) ([2e08f4e](https://github.com/sqlstack-io/sqlload/commit/2e08f4e9c3909f00cf3dfc66591c089bc6c8bc2d))
+
+
+### Bug Fixes
+
+* tag the connection keys SQLBuild already reads ([#469](https://github.com/sqlstack-io/sqlload/issues/469)) ([5c100ab](https://github.com/sqlstack-io/sqlload/commit/5c100ab42f6277fd9ecdb038c76388a2a1a85b8f))
+
 ## [0.106.0](https://github.com/sqlstack-io/sqlload/compare/v0.105.0...v0.106.0) (2026-12-18)
 
 
