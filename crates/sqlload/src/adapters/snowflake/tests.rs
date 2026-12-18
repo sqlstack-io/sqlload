@@ -10,6 +10,8 @@ mod forced_stage;
 mod hash_parity;
 #[path = "tests/helpers.rs"]
 mod helpers;
+#[path = "tests/test_list_failure.rs"]
+mod list_failure;
 #[path = "tests/test_lists_as_json.rs"]
 mod lists_as_json;
 #[path = "tests/test_stage_problem.rs"]

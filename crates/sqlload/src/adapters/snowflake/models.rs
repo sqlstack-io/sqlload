@@ -71,6 +71,8 @@ pub struct ExternalStage {
     pub home: TableName,
     /// Keep staged files after their batch commits, and leave the stage out of the cleanup of old ones.
     pub keep_staged_files: bool,
+    /// `load_method` names the s3 connection whose credentials SQLLoad uses on the stage; otherwise it uses this process's own AWS credentials.
+    pub connection_named: bool,
 }
 
 /// Which Snowflake stage object reads the URL.
