@@ -1,9 +1,13 @@
+#[cfg(feature = "duckdb")]
 use crate::adapters::motherduck_bridge::models::BridgeConnection;
+#[cfg(feature = "duckdb")]
 use crate::memory_budget::models::{MemoryGuard, WatchedChild};
 use crate::postgres_source::models::{ReadColumn, SourceTable};
+#[cfg(feature = "duckdb")]
 use crate::project::models::ConnectionConfig;
 
 /// A DuckDB or MotherDuck source: the database it reads, opened for each read (a file read-only, a MotherDuck database on the MotherDuck bridge), and the `memory_limit` each connection to a file gets (half of a table's share of the memory budget; DuckDB's own default without a budget).
+#[cfg(feature = "duckdb")]
 #[derive(Debug, Clone)]
 pub struct DuckDbReader {
     /// The database file, or a MotherDuck database's `md:` path as written.
@@ -18,6 +22,7 @@ pub struct DuckDbReader {
 }
 
 /// A `motherduck` source's open bridge, its memory counted by the load's watchdog while it is open.
+#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub(crate) struct SourceBridge {
     pub(crate) connection: BridgeConnection,
@@ -36,6 +41,7 @@ pub struct DuckDbReadRequest<'a> {
 }
 
 /// A read-only connection to a source's database file, on the one DuckDB instance this process holds on the file while any read of it is open.
+#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub(crate) struct ReadOnlyFile {
     /// Declared first, so it closes before `_hold` lets the instance go.
@@ -44,12 +50,14 @@ pub(crate) struct ReadOnlyFile {
 }
 
 /// One open read's share of the instance on a database file, by the file's canonical path; the last share to end closes the instance.
+#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub(crate) struct FileHold {
     pub(crate) path: std::path::PathBuf,
 }
 
 /// The instance this process holds on a database file: the reads sharing it, its own connection (closed last), and the folder its queries spill into.
+#[cfg(feature = "duckdb")]
 #[derive(Debug)]
 pub(crate) struct OpenFile {
     pub(crate) reads: usize,

@@ -836,7 +836,7 @@ impl SourceConfig {
             .unwrap_or_default()
     }
 
-    /// Whether the source finds its tables in a database's catalog with `include` patterns (every database source kind).
+    /// Whether the source finds its tables in a database's catalog with `include` patterns (every database source kind, and a caller's session).
     pub fn discovers_tables(&self) -> bool {
         matches!(
             self.kind,
@@ -848,6 +848,7 @@ impl SourceConfig {
                 | SourceKind::Databricks
                 | SourceKind::DuckDb
                 | SourceKind::MotherDuck
+                | SourceKind::Session
         )
     }
 
@@ -908,6 +909,7 @@ impl SourceConfig {
                 | SourceKind::Databricks
                 | SourceKind::DuckDb
                 | SourceKind::MotherDuck
+                | SourceKind::Session
                 | SourceKind::Python,
             ) => DEFAULT_TABLE_NAME,
             (None, SourceKind::Files) => DEFAULT_FILES_TABLE_NAME,
@@ -940,6 +942,8 @@ pub enum SourceKind {
     /// Tables, views and queries of a MotherDuck database, read as Arrow through the MotherDuck bridge.
     #[serde(rename = "motherduck")]
     MotherDuck,
+    /// Tables, views and queries read through a connection the caller attaches as a session (DuckDB or MotherDuck so far), which unloads each read to Parquet files on this machine; SQLLoad signs in to nothing for it.
+    Session,
     /// Declared in Python with `sl.source` or `@sl.table`; never written in `sqlload.toml`.
     Python,
     /// Tabs or ranges of a Google Sheets spreadsheet, one table each.
@@ -959,6 +963,7 @@ impl SourceKind {
             Self::Databricks => "databricks",
             Self::DuckDb => "duckdb",
             Self::MotherDuck => "motherduck",
+            Self::Session => "session",
             Self::Python => "python",
             Self::GoogleSheets => "google_sheets",
         }

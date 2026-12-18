@@ -408,7 +408,6 @@ pub(crate) fn read_columns(spec: &TableSpec) -> Result<Vec<ReadColumn>, Vec<Stri
                 &spec.pinned,
             )
         }
-        #[cfg(feature = "duckdb")]
         (None, None)
             if system(crate::duckdb_source::constants::DUCKDB_SOURCE)
                 || system(crate::duckdb_source::constants::MOTHERDUCK_SOURCE) =>

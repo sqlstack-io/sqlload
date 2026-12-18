@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tokio_postgres::Client;
 
 use crate::adapters::contract::models::TableName;
+use crate::adapters::dispatch::main::session::open_source_session::open_source_session;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
 use crate::batch_plan::main::source_readers::source_readers;
@@ -21,6 +22,8 @@ use crate::databricks_source::main::databricks_reader::databricks_reader;
 use crate::databricks_source::main::read_catalog::read_catalog as read_databricks_catalog;
 use crate::databricks_source::main::read_rows::read_rows as read_databricks_rows;
 use crate::databricks_source::models::DatabricksReadRequest;
+use crate::duckdb_source::main::session_catalog::session_catalog;
+use crate::duckdb_source::main::unloaded_read::unloaded_read;
 #[cfg(feature = "duckdb")]
 use crate::duckdb_source::main::{
     duckdb_reader::duckdb_reader, read_catalog::read_catalog as read_duckdb_catalog,
@@ -223,6 +226,9 @@ pub(crate) async fn open_source(
             let (client, spreadsheet_id) = sheets_reader(project, source)?;
             Ok(SourceReader::Sheets(client, spreadsheet_id))
         }
+        SourceKind::Session => Ok(SourceReader::Session(Box::new(
+            open_source_session(project, &source.connection).await?,
+        ))),
     }
 }
 
@@ -378,6 +384,10 @@ pub(crate) async fn source_tables(
         SourceKind::DuckDb | SourceKind::MotherDuck => {
             Ok(Err(LoaderError::Invalid(NO_DUCKDB_SOURCE.to_owned()).into()))
         }
+        SourceKind::Session => Ok(session_catalog(project, source)
+            .await
+            .map(|tables| (tables, None, Vec::new()))
+            .map_err(SourceProblem::from)),
         SourceKind::Python => Ok(Ok((python_tables(source), None, Vec::new()))),
         SourceKind::GoogleSheets => Ok(match sheets_tables(project, source).await {
             Ok((tables, warnings)) => Ok((tables, None, warnings)),
@@ -1569,6 +1579,17 @@ async fn read_each(
                 on_batch(batch).await.map_err(LoaderError::Invalid)?;
             }
             Ok(rows)
+        }
+        (SourceReader::Session(session), _) => {
+            let filter = table
+                .spec
+                .read_filter(part.filter.or_else(|| table.source_filter.clone()));
+            let (_folder, opened, read) = unloaded_read(session, table, filter.as_deref()).await?;
+            let mut on_batch = on_batch;
+            let loaded = async |batch: RecordBatch| {
+                on_batch(loaded_batch(&batch, &table.spec.source_table)?).await
+            };
+            Ok(read_files(&opened, &read, &BatchFooters::default(), loaded).await?)
         }
         (SourceReader::Files(_), None) => Err(LoaderError::Invalid(format!(
             "{}: a files source has no files planned",

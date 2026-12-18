@@ -78,6 +78,14 @@ pub(in crate::loader) async fn check_source(
                 tabs.len()
             ))
         }
+        SourceKind::Session => {
+            let SourceReader::Session(session) = open_source(project, source, 1).await? else {
+                return Err(LoaderError::Invalid(
+                    "a session source opens as the caller's session".to_owned(),
+                ));
+            };
+            crate::duckdb_source::main::describe_session::describe_session(&session).await
+        }
         SourceKind::Files => {
             let folder = open_folder(&files_location(project, source)?)?;
             let entries = probe_folder(&folder).await?;

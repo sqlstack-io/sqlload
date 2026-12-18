@@ -1212,3 +1212,113 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
         )
     })
 }
+
+/// A project loading source `shop`, a `session` source with `source` after its kind, into SQLLoad's own DuckDB file at `target`, in schema `raw`.
+fn session_source_project(target: &Path, source: &str) -> String {
+    format!(
+        "default_target = \"dev\"
+
+[connections.warehouse_file]
+kind = \"duckdb\"
+database = {target:?}
+
+[targets.dev]
+connection = \"warehouse_file\"
+loader_schema = \"raw\"
+
+[sources.shop]
+kind = \"session\"
+{source}
+",
+        target = target.display().to_string()
+    )
+}
+
+/// After a load of `source` read through a caller's session on the source database, `change` to it, and a second load: the rows the second load moved into `loaded`, and `loaded`'s rows as `id:name` by id.
+pub(crate) fn session_source_twice(
+    source: &str,
+    change: &str,
+    loaded: &str,
+) -> Result<(u64, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (shop, target) = orders_files(folder.path())?;
+    let project = session_source_project(&target, source);
+    loaded_all(load_through(&project, &shop, None)?.0)
+        .map_err(|error| format!("load 1, {error}"))?;
+    run_sql(&shop, change)?;
+    let moved = loaded_all(load_through(&project, &shop, None)?.0)
+        .map_err(|error| format!("load 2, {error}"))?
+        .get(loaded)
+        .copied()
+        .ok_or_else(|| format!("load 2 loaded no table {loaded}"))?;
+    let rows = rows_at(
+        &target,
+        &format!("SELECT id, name FROM {loaded} ORDER BY id"),
+    )?;
+    Ok((moved, rows))
+}
+
+/// The rows each table loaded, by its name; fails naming the first table that did not load.
+fn loaded_all(outcomes: Outcomes) -> Result<BTreeMap<String, u64>, String> {
+    outcomes
+        .into_iter()
+        .map(|(table, outcome)| {
+            let rows = outcome.map_err(|error| format!("{table}: {error}"))?;
+            Ok((table, rows))
+        })
+        .collect()
+}
+
+/// After `change` to the source and one load of its `main.orders` with `settings` through a caller's session: whether the table loaded, and whether the folder the session unloaded into is still there. Fails when the session unloaded nothing.
+pub(crate) fn session_source_folder(change: &str, settings: &str) -> Result<(bool, bool), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (shop, target) = orders_files(folder.path())?;
+    run_sql(&shop, change)?;
+    let source = format!(
+        "connection = \"caller\"\ninclude = [\"main.orders\"]\n\n[sources.shop.tables.\"main.orders\"]\n{settings}"
+    );
+    let (outcomes, calls) = load_through(&session_source_project(&target, &source), &shop, None)?;
+    let unloaded = calls
+        .iter()
+        .find_map(|call| {
+            let (_, path) = call.strip_prefix("COPY (")?.rsplit_once(") TO '")?;
+            let (path, _) = path.split_once("' (FORMAT parquet)")?;
+            Some(std::path::PathBuf::from(path.replace("''", "'")))
+        })
+        .ok_or_else(|| format!("the session unloaded nothing: {calls:?}"))?;
+    let left = unloaded.parent().is_some_and(Path::exists);
+    Ok((loaded(outcomes).is_ok(), left))
+}
+
+/// Why the project with a `session` source on `connection` does not parse, with a recording caller's connection on `warehouse` (MotherDuck's when `motherduck`) attached as `caller`, and a `duckdb` connection `shop_file` in `[connections]`; `None` when it parses.
+pub(crate) fn session_source_problem(
+    (warehouse, motherduck): (Warehouse, bool),
+    connection: &str,
+) -> Option<String> {
+    let project = format!(
+        "{}\n[connections.shop_file]\nkind = \"duckdb\"\ndatabase = \"shop.duckdb\"\n",
+        session_source_project(
+            Path::new("warehouse.duckdb"),
+            &format!(
+                "connection = {connection:?}\ninclude = [\"main.orders\"]\nwrite_strategy = \"replace\""
+            ),
+        )
+    );
+    let sessions = BTreeMap::from([(
+        "caller".to_owned(),
+        SessionConnection {
+            options: serde_json::Map::new(),
+            warehouse,
+            motherduck,
+            database: None,
+            caller: Arc::new(RecordingCaller::default()),
+        },
+    )]);
+    parse_python_project(
+        &project,
+        &crate::project::tests::helpers::no_libpq_environment,
+        (&[], sessions),
+    )
+    .err()
+    .map(|error| error.to_string())
+}
