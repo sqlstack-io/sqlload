@@ -140,9 +140,9 @@ fn servers<'a>(
             .as_ref()
             .map(|addresses| addresses[index])
             .filter(|address| !address.is_empty());
-        if host.starts_with('/') && hostaddr.is_some() {
+        if let Some(address) = hostaddr.filter(|_| host.starts_with('/')) {
             return Err(format!(
-                "hostaddr reaches the server over TCP, so host {host} can't be a Unix socket folder; name the server in host, or leave its hostaddr entry empty"
+                "host {host} is a Unix socket folder, but hostaddr {address} reaches the server over TCP, so the two can't go together; to use the socket, leave its hostaddr entry empty, or to use TCP, set host to the server's name"
             ));
         }
         servers.push(PostgresServer {

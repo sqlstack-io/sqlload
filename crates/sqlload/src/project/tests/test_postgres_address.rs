@@ -262,7 +262,7 @@ fn given_mismatched_server_lists_when_reading_a_postgres_address_then_the_proble
             description: "a socket folder with a hostaddr, which would need TCP",
             connection: "host = \"/var/run/postgresql\"\nhostaddr = \"10.0.0.1\"\n",
             environment: &[],
-            expected_servers: "host /var/run/postgresql can't be a Unix socket folder",
+            expected_servers: "host /var/run/postgresql is a Unix socket folder, but hostaddr 10.0.0.1 reaches the server over TCP, so the two can't go together; to use the socket, leave its hostaddr entry empty, or to use TCP, set host to the server's name",
         },
         PostgresServersTestCase {
             description: "a port list entry that is no port",
