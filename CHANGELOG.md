@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.104.2](https://github.com/sqlstack-io/sqlload/compare/v0.104.1...v0.104.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* rebuild a DuckDB merge's table beside itself when updating in place won't fit ([#458](https://github.com/sqlstack-io/sqlload/issues/458)) ([467b7d6](https://github.com/sqlstack-io/sqlload/commit/467b7d63c79171c6ff5157cbccb783a1884fb658))
+
 ## [0.104.1](https://github.com/sqlstack-io/sqlload/compare/v0.104.0...v0.104.1) (2026-12-17)
 
 
