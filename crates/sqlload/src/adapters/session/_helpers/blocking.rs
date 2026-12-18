@@ -59,6 +59,20 @@ pub(crate) async fn on_session<T: Send + 'static>(
         .map_err(LoaderError::from)
 }
 
+/// Run `work` on the destination's session from a blocking thread, which holds `held` and drops it only once `work` returns, so it outlives a caller that stops waiting, such as a temporary folder the session writes into.
+pub(crate) async fn on_session_holding<T: Send + 'static>(
+    destination: &SessionDestination,
+    held: impl Send + 'static,
+    work: impl FnOnce(&dyn CallerSession) -> Result<T, SessionError> + Send + 'static,
+) -> Result<T, LoaderError> {
+    on_session(destination, move |session| {
+        let done = work(session);
+        drop(held);
+        done
+    })
+    .await
+}
+
 fn joined(error: tokio::task::JoinError) -> LoaderError {
     LoaderError::Invalid(format!("the caller's session thread failed: {error}"))
 }

@@ -1,6 +1,6 @@
 //! Run one statement on the caller's session, holding a value until it returns.
 
-use crate::adapters::session::_helpers::blocking::on_session;
+use crate::adapters::session::_helpers::blocking::on_session_holding;
 use crate::adapters::session::models::SessionDestination;
 use crate::loader::errors::LoaderError;
 
@@ -11,10 +11,8 @@ pub(in crate::adapters) async fn execute_holding(
     held: impl Send + 'static,
 ) -> Result<(), LoaderError> {
     tracing::debug!(%statement, "running on the caller's session");
-    on_session(destination, move |session| {
-        let ran = session.execute(&statement);
-        drop(held);
-        ran
+    on_session_holding(destination, held, move |session| {
+        session.execute(&statement)
     })
     .await
 }

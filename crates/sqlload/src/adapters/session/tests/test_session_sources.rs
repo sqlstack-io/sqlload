@@ -1,10 +1,13 @@
+use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
     owned, session_source_folder, session_source_problem, session_source_twice,
-    session_source_types,
+    session_source_types, snowflake_source_failure, snowflake_source_loads,
+    snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
     SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
-    SessionSourceTypesTestCase,
+    SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase, SnowflakeSessionFailureTestCase,
+    SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -141,16 +144,22 @@ fn given_a_session_source_on_another_warehouse_or_an_unattached_connection_when_
             expected_problem: None,
         },
         SessionSourceRefusalTestCase {
-            description: "a Snowflake session is refused, naming its kind",
+            description: "a Snowflake session is read",
             warehouse: (Warehouse::Snowflake, false),
             connection: "caller",
-            expected_problem: Some("a snowflake session can't be read as a source yet"),
+            expected_problem: None,
         },
         SessionSourceRefusalTestCase {
             description: "a BigQuery session is refused, naming its kind",
             warehouse: (Warehouse::BigQuery, false),
             connection: "caller",
             expected_problem: Some("a bigquery session can't be read as a source yet"),
+        },
+        SessionSourceRefusalTestCase {
+            description: "a Databricks session is refused, naming its kind",
+            warehouse: (Warehouse::Databricks, false),
+            connection: "caller",
+            expected_problem: Some("a databricks session can't be read as a source yet"),
         },
         SessionSourceRefusalTestCase {
             description: "a Postgres session is refused, naming its kind",
@@ -222,6 +231,177 @@ fn given_a_session_source_load_when_it_succeeds_or_fails_then_the_folder_its_ses
             "{}",
             test_case.description
         );
+    }
+}
+
+#[test]
+fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_stage_downloads_through_the_session_and_removes_the_stage_folder()
+ {
+    let test_cases = [
+        SnowflakeSessionSourceTestCase {
+            description: "a full read unloads the whole table, downloads it with GET and removes it",
+            settings: "write_strategy = \"replace\"",
+            served: &[&[
+                (1, "first", "2026-01-01 00:00:00"),
+                (2, "second", "2026-01-02 00:00:00"),
+            ]],
+            expected_statements: &[&[
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ]],
+            expected_rows: &[
+                "1:first:2026-01-01 00:00:00",
+                "2:second:2026-01-02 00:00:00",
+            ],
+        },
+        SnowflakeSessionSourceTestCase {
+            description: "a cursor window's second read unloads only rows past the destination's maximum cursor",
+            settings: "write_strategy = \"append\"\ncursor_column = \"updated_at\"",
+            served: &[
+                &[
+                    (1, "first", "2026-01-01 00:00:00"),
+                    (2, "second", "2026-01-02 00:00:00"),
+                ],
+                &[(3, "third", "2026-01-03 00:00:00")],
+            ],
+            expected_statements: &[
+                &[
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                    "REMOVE @~/sqlload_unload/<run>/",
+                ],
+                &[
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" > '2026-01-02 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                    "REMOVE @~/sqlload_unload/<run>/",
+                ],
+            ],
+            expected_rows: &[
+                "1:first:2026-01-01 00:00:00",
+                "2:second:2026-01-02 00:00:00",
+                "3:third:2026-01-03 00:00:00",
+            ],
+        },
+        SnowflakeSessionSourceTestCase {
+            description: "a merge's lookback starts its window that far before the maximum",
+            settings: "write_strategy = \"merge\"\nunique_key = \"id\"\ncursor_column = \"updated_at\"\nlookback = \"1d\"",
+            served: &[
+                &[
+                    (1, "first", "2026-01-01 00:00:00"),
+                    (2, "second", "2026-01-02 00:00:00"),
+                ],
+                &[
+                    (2, "second again", "2026-01-02 00:00:00"),
+                    (3, "third", "2026-01-03 00:00:00"),
+                ],
+            ],
+            expected_statements: &[
+                &[
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                    "REMOVE @~/sqlload_unload/<run>/",
+                ],
+                &[
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" >= '2026-01-01 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                    "REMOVE @~/sqlload_unload/<run>/",
+                ],
+            ],
+            expected_rows: &[
+                "1:first:2026-01-01 00:00:00",
+                "2:second again:2026-01-02 00:00:00",
+                "3:third:2026-01-03 00:00:00",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let (statements, rows) = snowflake_source_loads(test_case.settings, test_case.served)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let expected: Vec<Vec<String>> = test_case
+            .expected_statements
+            .iter()
+            .map(|load| owned(load))
+            .collect();
+        assert_eq!(
+            (statements, rows),
+            (expected, owned(test_case.expected_rows)),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_snowflake_session_source_read_that_fails_when_loading_then_the_stage_folder_and_the_local_folder_are_removed()
+ {
+    let test_cases = [
+        SnowflakeSessionFailureTestCase {
+            description: "a COPY INTO the session refuses still removes the stage folder",
+            fail_on: "COPY INTO",
+            expected_statements: &[
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ],
+        },
+        SnowflakeSessionFailureTestCase {
+            description: "a GET that fails after the rows are unloaded removes the stage folder and the local folder",
+            fail_on: "GET ",
+            expected_statements: &[
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let statements = snowflake_source_failure(test_case.fail_on)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            statements,
+            owned(test_case.expected_statements),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_snowflake_session_without_stage_files_when_checking_or_planning_a_session_source_then_it_is_refused_naming_the_call()
+ {
+    let test_cases = [
+        SnowflakeSessionCallsTestCase {
+            description: "a session with query_named and stage_files is checked and planned",
+            supports: &[Primitive::NamedRows, Primitive::StageFiles],
+            expected_problem: None,
+        },
+        SnowflakeSessionCallsTestCase {
+            description: "a session without stage_files is refused by debug and the plan, naming the call",
+            supports: &[Primitive::NamedRows],
+            expected_problem: Some(
+                "a snowflake session is read as a source only when it implements stage_files",
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        let (checked, planned) = snowflake_source_refusal(test_case.supports)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        for (step, problem) in [("debug", checked), ("plan", planned)] {
+            assert_eq!(
+                problem.is_some(),
+                test_case.expected_problem.is_some(),
+                "{} ({step}): {problem:?}",
+                test_case.description
+            );
+            assert!(
+                problem
+                    .clone()
+                    .unwrap_or_default()
+                    .contains(test_case.expected_problem.unwrap_or_default()),
+                "{} ({step}): {problem:?}",
+                test_case.description
+            );
+        }
     }
 }
 

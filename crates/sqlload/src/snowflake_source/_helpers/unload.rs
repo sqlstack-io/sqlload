@@ -2,6 +2,7 @@
 
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use bytes::Bytes;
 use futures_util::StreamExt;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
@@ -58,21 +59,34 @@ pub(crate) async fn read_unloaded(
         .buffered(PARALLEL_DOWNLOADS);
     let mut rows: u64 = 0;
     while let Some((index, bytes)) = fetched.next().await {
-        let failed = |reason: String| SnowflakeSourceError::File {
-            file: files.name(index),
-            reason,
-        };
-        let batches = ParquetRecordBatchReaderBuilder::try_new(bytes?)
-            .and_then(|builder| builder.with_batch_size(batch_rows).build())
-            .map_err(|error| failed(error.to_string()))?;
-        for batch in batches {
-            let batch = batch.map_err(|error| failed(error.to_string()))?;
-            let converted = convert_batch(&batch, schema).map_err(failed)?;
-            rows += converted.num_rows() as u64;
-            on_batch(converted)
+        for batch in unloaded_batches((&files.name(index), bytes?), (schema, batch_rows))? {
+            let batch = batch?;
+            rows += batch.num_rows() as u64;
+            on_batch(batch)
                 .await
                 .map_err(SnowflakeSourceError::Consumer)?;
         }
     }
     Ok(rows)
+}
+
+/// The rows of the unloaded Parquet file `name`, whose content is `bytes`, in `schema`, in batches of at most `batch_rows`: times and timestamps from whole microseconds, every other column cast to its type.
+pub(crate) fn unloaded_batches(
+    (name, bytes): (&str, Bytes),
+    (schema, batch_rows): (&SchemaRef, usize),
+) -> Result<impl Iterator<Item = Result<RecordBatch, SnowflakeSourceError>>, SnowflakeSourceError> {
+    let name = name.to_owned();
+    let failed = move |reason: String| SnowflakeSourceError::File {
+        file: name.clone(),
+        reason,
+    };
+    let batches = ParquetRecordBatchReaderBuilder::try_new(bytes)
+        .and_then(|builder| builder.with_batch_size(batch_rows).build())
+        .map_err(|error| failed(error.to_string()))?;
+    let schema = schema.clone();
+    Ok(batches.map(move |batch| {
+        batch
+            .map_err(|error| failed(error.to_string()))
+            .and_then(|batch| convert_batch(&batch, &schema).map_err(&failed))
+    }))
 }

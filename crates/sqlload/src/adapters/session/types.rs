@@ -60,6 +60,14 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         ))
     }
 
+    /// Download every file of Snowflake stage folder `stage_path`, such as `@~/sqlload_unload/<run>/`, into the existing local folder `into`, each under its own name (Snowflake sessions, for a `session` source's unload); SQLLoad removes the stage folder itself afterwards. With snowflake-connector-python: `cursor.execute("GET @~/sqlload_unload/<run>/ file://<into>/")`.
+    fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
+        let _ = (stage_path, into);
+        Err(SessionError::new(
+            "this session cannot download a stage's files",
+        ))
+    }
+
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
         let _ = (table, file);
