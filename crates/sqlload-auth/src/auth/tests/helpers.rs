@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use base64::Engine;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde_json::json;
@@ -18,12 +18,12 @@ use crate::auth::_helpers::sign_in::SignInIo;
 use crate::auth::_helpers::token_cache::{read_cached, read_entry, write_cached, write_entry};
 use crate::auth::models::{
     AuthConfig, Authenticator, GoogleUser, OauthClient, OauthState, OauthTokens, Secret,
-    SnowflakeConfig,
+    SnowflakeConfig, WorkloadSources,
 };
 use crate::auth::tests::test_types::{
     ClientCredentialsTestCase, FakeClientCredentials, FakeGoogle, FakeOauth, KeyPairTestCase,
     KeySourcesTestCase, LifecycleOutcome, TokenLifecycleTestCase, UserTokenOutcome,
-    UserTokenTestCase,
+    UserTokenTestCase, WorkloadIdentityTestCase,
 };
 use crate::http::main::http_client::build_http_client;
 use crate::http::models::ConnectionCounter;
@@ -630,4 +630,182 @@ pub(crate) fn key_sources_outcome(test_case: &KeySourcesTestCase) -> String {
     };
     Authenticator::from_config(&snowflake_config("http://127.0.0.1:1", auth, None))
         .map_or_else(|error| error.to_string(), |_| "built".to_owned())
+}
+
+type SharedRequests = Arc<Mutex<Vec<String>>>;
+
+/// Where a test's metadata services are when none answers: nothing listens on port 1.
+const NO_METADATA: &str = "http://127.0.0.1:1";
+
+/// The login fields of a workload identity sign-in as `test_case` sets it up against a fresh fake, an AWS attestation decoded, with how it describes itself and why it has no bearer, joined with ` / `, or the error; and each request the fake saw.
+pub(crate) fn workload_identity_outcome(
+    test_case: &WorkloadIdentityTestCase,
+) -> Result<(String, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let token_file = folder.path().join("web-identity-token");
+    std::fs::write(&token_file, "web-identity-jwt\n").map_err(|error| error.to_string())?;
+    let auth_token_file = folder.path().join("container-authorization-token");
+    std::fs::write(&auth_token_file, "ecs-auth \r\n").map_err(|error| error.to_string())?;
+    let requests: SharedRequests = Arc::default();
+    let outcome = block_on(async {
+        let live = start_fake_metadata(requests.clone()).await?;
+        let base = Some(live)
+            .filter(|_| test_case.metadata_up)
+            .unwrap_or_else(|| NO_METADATA.to_owned());
+        let environment = test_case
+            .environment
+            .iter()
+            .map(|(name, value)| {
+                (
+                    (*name).to_owned(),
+                    value
+                        .replace("{base}", &base)
+                        .replace("{token_file}", &token_file.display().to_string())
+                        .replace("{auth_token_file}", &auth_token_file.display().to_string()),
+                )
+            })
+            .collect();
+        let sources = WorkloadSources {
+            gcp_metadata_url: base.clone(),
+            instance_metadata_url: base.clone(),
+            ecs_credentials_url: base.clone(),
+            sts_url: Some(base.clone()),
+            environment: Some(environment),
+        };
+        let auth = AuthConfig::WorkloadIdentity {
+            provider: test_case.provider,
+            token: test_case.token.map(|token| Secret(token.to_owned())),
+            entra_resource: test_case.entra_resource.map(str::to_owned),
+            host: test_case.host.map(str::to_owned),
+        };
+        let (account, base_url) = test_case.login;
+        let config = SnowflakeConfig {
+            account: account.to_owned(),
+            base_url: base_url.map(str::to_owned),
+            ..snowflake_config(NO_METADATA, auth, None)
+        };
+        let authenticator = Authenticator::from_config(&config)
+            .map_err(|error| error.to_string())?
+            .with_workload_sources(sources);
+        let mut fields = authenticator
+            .login_fields()
+            .await
+            .map_err(|error| error.to_string())?;
+        let attestation = fields
+            .get("TOKEN")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|token| base64::engine::general_purpose::STANDARD.decode(token).ok())
+            .and_then(|json| serde_json::from_slice::<serde_json::Value>(&json).ok());
+        attestation.into_iter().for_each(|request| {
+            fields.insert("TOKEN".to_owned(), request);
+        });
+        let bearer = authenticator
+            .bearer()
+            .await
+            .map(|bearer| bearer.token)
+            .unwrap_or_else(|error| error.to_string());
+        Ok(format!(
+            "{} / {} / {bearer}",
+            serde_json::Value::Object(fields),
+            authenticator.describe()
+        ))
+    })
+    .unwrap_or_else(|error| error);
+    let seen = requests.lock().map_err(|error| error.to_string())?.clone();
+    Ok((outcome, seen))
+}
+
+/// Serve fakes of GCP's metadata server, Azure's instance metadata service and App Service identity endpoint, AWS's IMDSv2, ECS container credentials and STS on a free local port, recording each request.
+async fn start_fake_metadata(state: SharedRequests) -> Result<String, String> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|error| error.to_string())?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    let router = Router::new()
+        .fallback(any(metadata_answer))
+        .with_state(state);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok(format!("http://{address}"))
+}
+
+/// Answer one request to the fake metadata services as the real ones do when the headers they need are there, else 404.
+async fn metadata_answer(
+    State(state): State<SharedRequests>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    state
+        .lock()
+        .into_iter()
+        .for_each(|mut seen| seen.push(format!("{method} {uri}")));
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let keys = |id: &str| {
+        json!({"AccessKeyId": id, "SecretAccessKey": "secret", "Token": format!("{id}-session")})
+            .to_string()
+    };
+    let (get, put, post) = (
+        method == Method::GET,
+        method == Method::PUT,
+        method == Method::POST,
+    );
+    let imds = get && header("X-aws-ec2-metadata-token") == "imds-session";
+    let path = uri.path();
+    let answers: [(bool, String); 10] = [
+        (
+            get && path == "/computeMetadata/v1/instance/service-accounts/default/identity"
+                && header("Metadata-Flavor") == "Google",
+            "gcp-jwt\n".to_owned(),
+        ),
+        (
+            get && path == "/metadata/identity/oauth2/token" && header("Metadata") == "true",
+            json!({"access_token": "azure-imds-jwt"}).to_string(),
+        ),
+        (
+            get && path == "/msi/token" && header("X-IDENTITY-HEADER") == "app-header",
+            json!({"access_token": "azure-app-jwt"}).to_string(),
+        ),
+        (
+            put && path == "/latest/api/token"
+                && header("X-aws-ec2-metadata-token-ttl-seconds") == "300",
+            "imds-session".to_owned(),
+        ),
+        (
+            imds && path == "/latest/meta-data/placement/region",
+            "eu-west-3".to_owned(),
+        ),
+        (
+            imds && path == "/latest/meta-data/iam/security-credentials/",
+            "loader-role\n".to_owned(),
+        ),
+        (
+            imds && path == "/latest/meta-data/iam/security-credentials/loader-role",
+            keys("AKIDEC2"),
+        ),
+        (get && path == "/v2/credentials/task", keys("AKIDECS")),
+        (
+            get && path == "/full/creds" && header("Authorization") == "ecs-auth",
+            keys("AKIDFULL"),
+        ),
+        (
+            post && path == "/"
+                && body.contains("Action=AssumeRoleWithWebIdentity")
+                && body.contains("WebIdentityToken=web-identity-jwt"),
+            "<AssumeRoleWithWebIdentityResponse><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>AKIDWEB</AccessKeyId><SecretAccessKey>web-secret</SecretAccessKey><SessionToken>web-session</SessionToken></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>".to_owned(),
+        ),
+    ];
+    answers
+        .into_iter()
+        .find(|(applies, _)| *applies)
+        .map_or_else(
+            || (StatusCode::NOT_FOUND, "no such metadata").into_response(),
+            |(_, body)| body.into_response(),
+        )
 }

@@ -82,6 +82,46 @@ fn given_a_snowflake_connections_keys_when_reading_its_sign_in_then_it_follows_t
             expected_outcome: "needs oauth_client_id and oauth_client_secret",
         },
         SnowflakeAuthTestCase {
+            description: "workload identity on AWS, the provider in any case",
+            keys: "authenticator = \"WORKLOAD_IDENTITY\"\nworkload_identity_provider = \"aws\"\nworkload_identity_host = \"sts.example.test:8443\"",
+            expected_outcome: "WorkloadIdentity { provider: Aws, token: None, entra_resource: None, host: Some(\"sts.example.test:8443\") }",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity on Azure, with its Entra resource",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"AZURE\"\nworkload_identity_entra_resource = \"api://custom\"",
+            expected_outcome: "WorkloadIdentity { provider: Azure, token: None, entra_resource: Some(\"api://custom\"), host: None }",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity on GCP",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"GCP\"",
+            expected_outcome: "WorkloadIdentity { provider: Gcp, token: None, entra_resource: None, host: None }",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity with an OIDC token",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"OIDC\"\ntoken = \"jwt\"",
+            expected_outcome: "WorkloadIdentity { provider: Oidc, token: Some(<redacted>), entra_resource: None, host: None }",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity naming no provider",
+            keys: "authenticator = \"workload_identity\"",
+            expected_outcome: "authenticator = \"workload_identity\" needs workload_identity_provider = \"AWS\", \"GCP\", \"AZURE\" or \"OIDC\", not None",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity naming a provider there is none of",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"IBM\"",
+            expected_outcome: "needs workload_identity_provider = \"AWS\", \"GCP\", \"AZURE\" or \"OIDC\", not Some(\"IBM\")",
+        },
+        SnowflakeAuthTestCase {
+            description: "OIDC workload identity without a token",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"OIDC\"\ntoken = \"\"",
+            expected_outcome: "workload_identity_provider = \"OIDC\" needs token",
+        },
+        SnowflakeAuthTestCase {
+            description: "an impersonation path, which SQLLoad doesn't take yet, is refused by name",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"AWS\"\nworkload_identity_impersonation_path = [\"arn:aws:iam::1:role/r\"]",
+            expected_outcome: "workload_identity_impersonation_path",
+        },
+        SnowflakeAuthTestCase {
             description: "the key-pair authenticator without a key",
             keys: "authenticator = \"snowflake_jwt\"",
             expected_outcome: "needs private_key_file or private_key",
@@ -128,7 +168,7 @@ fn given_the_authenticators_the_schema_exports_when_signing_in_with_each_then_sq
         let refused: Vec<String> = (test_case.authenticators.iter())
             .map(|authenticator| {
                 snowflake_auth_outcome(&format!(
-                    "authenticator = \"{authenticator}\"\npassword = \"p\"\ntoken = \"t\"\noauth_client_id = \"i\"\noauth_client_secret = \"s\"\noauth_redirect_uri = \"http://localhost:8001\""
+                    "authenticator = \"{authenticator}\"\npassword = \"p\"\ntoken = \"t\"\noauth_client_id = \"i\"\noauth_client_secret = \"s\"\noauth_redirect_uri = \"http://localhost:8001\"\nworkload_identity_provider = \"OIDC\""
                 ))
             })
             .filter(|outcome| outcome.contains("is not one SQLLoad signs in with yet"))
@@ -146,7 +186,7 @@ fn given_the_authenticators_the_schema_exports_when_signing_in_with_each_then_sq
     }
     assert_eq!(
         exported.len(),
-        7,
-        "the seven sign-ins SQLLoad has: {exported:?}"
+        8,
+        "the eight sign-ins SQLLoad has: {exported:?}"
     );
 }

@@ -195,3 +195,43 @@ pub(crate) struct ClientCredentialsTestCase {
     /// The path and form of each request the fake saw.
     pub(crate) expected_requests: &'static [(&'static str, &'static str)],
 }
+
+/// A workload identity sign-in against the fake metadata services, with an environment whose `{base}` is the fake's address, `{token_file}` a web identity token file and `{auth_token_file}` a container authorization token file.
+pub(crate) struct WorkloadIdentityTestCase {
+    pub(crate) description: &'static str,
+    /// `AWS`, `GCP`, `AZURE` or `OIDC`.
+    pub(crate) provider: crate::auth::models::WorkloadProvider,
+    pub(crate) token: Option<&'static str>,
+    pub(crate) entra_resource: Option<&'static str>,
+    pub(crate) host: Option<&'static str>,
+    /// The connection's account, and the `base_url` that overrides the login host when set.
+    pub(crate) login: (&'static str, Option<&'static str>),
+    pub(crate) environment: &'static [(&'static str, &'static str)],
+    /// Whether the metadata services answer, else nothing listens where they should be.
+    pub(crate) metadata_up: bool,
+    /// Text the outcome contains: the login fields (an AWS attestation decoded to its URL, method, audience, host, key and session token), how the sign-in describes itself and why it has no bearer, or the error.
+    pub(crate) expected_outcome: &'static [&'static str],
+    /// Each request the fake saw, as `METHOD path?query`.
+    pub(crate) expected_requests: &'static [&'static str],
+}
+
+/// An STS `GetCallerIdentity` request signed at a fixed time.
+pub(crate) struct CallerIdentityTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) session_token: Option<&'static str>,
+    pub(crate) region: &'static str,
+    /// `workload_identity_host`.
+    pub(crate) host: &'static str,
+    pub(crate) now_ms: i64,
+    pub(crate) expected_url: &'static str,
+    pub(crate) expected_date: &'static str,
+    pub(crate) expected_authorization: &'static str,
+}
+
+/// A `workload_identity_host` as the connection gives it.
+pub(crate) struct StsHostTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) host: &'static str,
+    /// The base URL and authority signed, joined with a space, or how the refusal starts after `refused: `.
+    pub(crate) expected_outcome: &'static str,
+}

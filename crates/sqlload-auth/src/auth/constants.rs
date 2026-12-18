@@ -66,3 +66,42 @@ pub const MFA_TOKEN_CACHE_KEY: &str = "MFA";
 pub const MFA_TOKEN_LIFETIME_SECS: u64 = 4 * 60 * 60;
 /// Why a password sign-in can't call Snowflake's REST APIs.
 pub const PASSWORD_HAS_NO_BEARER: &str = "a password sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+/// The driver-protocol `AUTHENTICATOR` of a workload identity login.
+pub const WORKLOAD_IDENTITY: &str = "WORKLOAD_IDENTITY";
+/// Why a workload identity sign-in can't call Snowflake's REST APIs.
+pub const WORKLOAD_IDENTITY_HAS_NO_BEARER: &str = "a workload identity sign-in works only over a driver session, not Snowflake's SQL API, Snowpipe or Snowpipe Streaming";
+/// The audience workload identity attestations are made out to.
+pub const SNOWFLAKE_AUDIENCE: &str = "snowflakecomputing.com";
+/// The Entra ID resource an Azure token is asked for when `workload_identity_entra_resource` is unset: Snowflake's own application.
+pub const DEFAULT_ENTRA_RESOURCE: &str = "api://fd3f753b-eed3-462c-b6a7-a4b5bb650aad";
+/// GCP's metadata server.
+pub const GCP_METADATA_URL: &str = "http://metadata.google.internal";
+/// Azure's and AWS's instance metadata service.
+pub const INSTANCE_METADATA_URL: &str = "http://169.254.169.254";
+/// The ECS container credentials endpoint a relative URI is under.
+pub const ECS_CREDENTIALS_URL: &str = "http://169.254.170.2";
+/// How long one request to a metadata service may take.
+pub const METADATA_TIMEOUT_SECS: u64 = 10;
+/// How long an IMDSv2 session asked for lasts, in seconds.
+pub const IMDS_SESSION_SECS: &str = "300";
+/// The STS action and version of the request an AWS attestation signs.
+pub const GET_CALLER_IDENTITY_QUERY: &str = "Action=GetCallerIdentity&Version=2011-06-15";
+/// The session name of a web identity's assumed role when `AWS_ROLE_SESSION_NAME` is unset.
+pub const WEB_IDENTITY_SESSION_NAME: &str = "sqlload";
+/// Why an OIDC workload identity sign-in can't sign in without a token.
+pub const OIDC_NEEDS_TOKEN: &str = "workload_identity_provider = \"OIDC\" needs token";
+/// The most of a metadata service's or STS's error text an error shows.
+pub const METADATA_ERROR_CHARS: usize = 300;
+/// The host suffixes of Snowflake's own login hosts, the only ones a workload identity attestation is sent to besides this machine.
+pub const SNOWFLAKE_HOST_SUFFIXES: &[&str] = &[
+    ".snowflakecomputing.com",
+    ".snowflakecomputing.cn",
+    ".snowflakecomputing.mil",
+];
+/// The hosts besides this machine's a plain-http `AWS_CONTAINER_CREDENTIALS_FULL_URI` may name: ECS's and EKS Pod Identity's credentials addresses.
+pub const CONTAINER_CREDENTIALS_HOSTS: &[&str] =
+    &["169.254.170.2", "169.254.170.23", "fd00:ec2::23"];
+/// AWS region prefixes of partitions whose STS host is not `sts.{region}.amazonaws.com`: China, the isolated regions and the European Sovereign Cloud.
+pub const OTHER_PARTITION_REGION_PREFIXES: &[&str] = &["cn-", "us-iso", "eu-iso", "eusc-"];
+/// The scheme of a plain-http address.
+pub const PLAIN_SCHEME: &str = "http";

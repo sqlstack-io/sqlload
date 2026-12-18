@@ -93,11 +93,14 @@ The `ssh` table:
 |-----|---------|---------|
 | `account` | required | Such as `myorg-myaccount`. |
 | `user` | required | |
-| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with a private key, else `password` | `snowflake` or `username_password_mfa` with `password` (sources only); `programmatic_access_token` or `oauth` with `token`; `oauth_client_credentials` with `oauth_client_id`, `oauth_client_secret` and optional `oauth_token_request_url` and `oauth_scope`; or `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`. |
+| [`authenticator`](/docs/targets/snowflake/#signing-in) | a key pair with a private key, else `password` | `snowflake` or `username_password_mfa` with `password` (sources only); `programmatic_access_token` or `oauth` with `token`; `oauth_client_credentials` with `oauth_client_id`, `oauth_client_secret` and optional `oauth_token_request_url` and `oauth_scope`; `oauth_authorization_code` (browser) with optional `oauth_client_id`, `oauth_client_secret` and `oauth_redirect_uri`; or `workload_identity` with `workload_identity_provider` (sources only). |
 | `private_key_file` | none | A key pair's private key file (PEM, PKCS#8 or PKCS#1). |
 | `private_key_file_pwd` | none | The passphrase of an encrypted `private_key_file`. |
 | `private_key` | none | A key pair's private key as base64-encoded DER, when there is no file. |
 | `private_key_passphrase` | none | The passphrase of an encrypted `private_key`. |
+| `workload_identity_provider` | none | With `authenticator = "workload_identity"`: `AWS`, `GCP`, `AZURE`, or `OIDC` with `token`. |
+| `workload_identity_entra_resource` | Snowflake's application | The Entra ID resource an Azure token is asked for. |
+| `workload_identity_host` | the region's STS | The STS host an AWS attestation names: `host`, `host:port` (https) or an http or https URL with no path. |
 | `password` | none | Signs in to read a Snowflake source; a target can't use it. |
 | `passcode`, `passcode_in_password` | none, `false` | A Duo MFA passcode, or one at the end of `password`. Without either, MFA sends a push to approve. |
 | `client_request_mfa_token` | `true` | With `username_password_mfa`, cache the MFA token so later runs skip the push. |
