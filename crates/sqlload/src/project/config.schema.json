@@ -1995,13 +1995,13 @@
     "bigquery": {
       "base_url": "not_in_sqlbuild_yet",
       "credentials_path": "connection",
-      "impersonate_service_account": "not_in_sqlbuild_yet",
+      "impersonate_service_account": "connection",
       "location": "connection",
       "profile": "sqlbuild",
       "profiles_dir": "sqlbuild",
       "project": "connection",
       "project_dir": "sqlbuild",
-      "service_account_key": "not_in_sqlbuild_yet",
+      "service_account_key": "connection",
       "source": "sqlbuild",
       "storage_url": "not_in_sqlbuild_yet",
       "target": "sqlbuild"
@@ -2022,8 +2022,8 @@
     },
     "databricks": {
       "catalog": "connection",
-      "client_id": "not_in_sqlbuild_yet",
-      "client_secret": "not_in_sqlbuild_yet",
+      "client_id": "connection",
+      "client_secret": "connection",
       "http_path": "connection",
       "profile": "sqlbuild",
       "profiles_dir": "sqlbuild",
@@ -2040,14 +2040,20 @@
       "attach": "not_in_sqlload_yet",
       "database": "connection",
       "extensions": "not_in_sqlload_yet",
+      "profile": "sqlbuild",
+      "profiles_dir": "sqlbuild",
+      "project_dir": "sqlbuild",
       "read_only": "sqlbuild",
-      "settings": "not_in_sqlload_yet"
+      "settings": "not_in_sqlload_yet",
+      "source": "sqlbuild",
+      "target": "sqlbuild"
     },
     "motherduck": {
       "attach": "not_in_sqlload_yet",
       "database": "connection",
       "extensions": "not_in_sqlload_yet",
       "load_method": "connection",
+      "read_only": "sqlbuild",
       "settings": "not_in_sqlload_yet",
       "token": "connection"
     },
