@@ -170,6 +170,7 @@ pub(crate) struct GcsAccessTestCase {
     pub(crate) expected_access: Option<(&'static str, &'static str, &'static [&'static str])>,
 }
 
+#[cfg(not(windows))]
 pub(crate) struct WrittenFileTestCase {
     pub(crate) description: &'static str,
     /// The second load's path, relative to the directory holding the first load's `shop.duckdb`.
