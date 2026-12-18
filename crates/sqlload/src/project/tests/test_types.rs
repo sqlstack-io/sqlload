@@ -86,6 +86,15 @@ pub(crate) struct PostgresAddressTestCase {
     pub(crate) expected_database: &'static str,
 }
 
+pub(crate) struct PostgresServersTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    /// libpq's `PG*` variables set.
+    pub(crate) environment: &'static [(&'static str, &'static str)],
+    /// Each server as `host[@hostaddr]:port`, comma-separated (`{default}` for libpq's default host), or text the problem contains.
+    pub(crate) expected_servers: &'static str,
+}
+
 pub(crate) struct DatabricksWarehouseIdTestCase {
     pub(crate) description: &'static str,
     pub(crate) http_path: &'static str,

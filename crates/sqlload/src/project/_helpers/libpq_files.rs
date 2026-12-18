@@ -9,7 +9,8 @@ use crate::postgres_source::models::PostgresAddress;
 use crate::project::constants::{
     PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_DEFAULT_HOST, PG_PASSFILE_NAME,
     PG_SERVICE_FILE_NAME, PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME,
-    POSTGRES_ENVIRONMENT_KEYS, POSTGRES_INTEGER_KEYS, POSTGRES_KIND, WINDOWS_PG_FOLDER,
+    POSTGRES_ENVIRONMENT_KEYS, POSTGRES_HOSTADDR_KEY, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
+    POSTGRES_PORT_KEY, WINDOWS_PG_FOLDER,
 };
 
 /// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, and the password file libpq would read for it when it has no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
@@ -151,13 +152,15 @@ fn service_section(file: &Path, service: &str) -> Option<Vec<(String, String)>> 
     Some(section)
 }
 
-/// `connection` with the keys it doesn't set from libpq's `PG*` environment variables, then libpq's default `host` and `user`.
+/// `connection` with the keys it doesn't set from libpq's `PG*` environment variables (not `PGHOSTADDR` through an `ssh` bastion, which looks the host up), then libpq's default `host` (none beside `hostaddr`, which then names the servers) and `user`.
 fn with_environment(
     mut connection: toml::Table,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<toml::Table, String> {
     for (variable, key) in POSTGRES_ENVIRONMENT_KEYS {
-        if connection.contains_key(*key) {
+        if connection.contains_key(*key)
+            || (*key == POSTGRES_HOSTADDR_KEY && connection.contains_key("ssh"))
+        {
             continue;
         }
         if let Some(text) = lookup(variable).filter(|text| !text.is_empty()) {
@@ -166,7 +169,11 @@ fn with_environment(
             connection.insert((*key).to_owned(), typed);
         }
     }
-    let default_host = Some(PG_DEFAULT_HOST.to_owned()).filter(|_| !connection.contains_key("ssh"));
+    let default_host = match connection.contains_key(POSTGRES_HOSTADDR_KEY) {
+        true => String::new(),
+        false => PG_DEFAULT_HOST.to_owned(),
+    };
+    let default_host = Some(default_host).filter(|_| !connection.contains_key("ssh"));
     let defaults = [("host", default_host), ("user", signed_in_user(lookup))];
     for (key, default) in defaults {
         if let Some(default) = default.filter(|_| !connection.contains_key(key)) {
@@ -192,7 +199,7 @@ fn signed_in_user(lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {
 
 /// A service file's `text` for `key` as the connection table holds it: a number for libpq's numeric keys, else text.
 fn typed_value(key: &str, text: String) -> Result<toml::Value, String> {
-    if !POSTGRES_INTEGER_KEYS.contains(&key) {
+    if !POSTGRES_INTEGER_KEYS.contains(&key) || (key == POSTGRES_PORT_KEY && text.contains(',')) {
         return Ok(toml::Value::String(text));
     }
     match text.parse::<i64>() {
@@ -280,7 +287,7 @@ pub(crate) fn passfile_password(file: &Path, address: &PostgresAddress<'_>) -> O
         tracing::warn!(file = %file.display(), "the password file is readable by other users, so it is ignored, as libpq ignores it; make it readable only by you (chmod 0600)");
         return None;
     }
-    let host = match address.host {
+    let host = match address.server_name() {
         host if host.is_empty() || host.starts_with('/') => PASSFILE_LOCAL_HOST,
         host => host,
     };

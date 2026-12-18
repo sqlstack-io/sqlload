@@ -81,6 +81,7 @@ use crate::loader::models::{
 };
 #[cfg(feature = "odbc")]
 use crate::odbc_source::main::source_reader::source_reader;
+use crate::postgres_hosts::main::pinned_server::pinned_server;
 use crate::postgres_source::constants::DEFAULT_BATCH_BYTES;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::postgres_source::main::copy_table::copy_table;
@@ -257,8 +258,12 @@ pub(crate) async fn source_tables(
                     return Ok(Err(LoaderError::from(error).into()));
                 }
             };
+            let server = match pinned_server(&address).await {
+                Ok(server) => server,
+                Err(error) => return Ok(Err(LoaderError::from(error).into())),
+            };
             let warnings: Vec<String> =
-                plain_text_warning((source_name, &source.connection), &address, encryption)
+                plain_text_warning((source_name, &source.connection), &server, encryption)
                     .into_iter()
                     .collect();
             Ok(
@@ -885,16 +890,16 @@ fn plain_text_warning(
     address: &PostgresAddress<'_>,
     encryption: Encryption,
 ) -> Option<String> {
-    let local = address.host == LOCALHOST
-        || address.host.starts_with('/')
-        || address
-            .host
+    let reached = address.hostaddr.unwrap_or(address.host);
+    let local = reached == LOCALHOST
+        || address.socket()
+        || reached
             .parse::<std::net::IpAddr>()
             .is_ok_and(|ip| ip.is_loopback());
     (encryption == Encryption::None && address.tls.mode == SslMode::Prefer && !local).then(|| {
         format!(
             "[sources.{source_name}] reads {}:{} in plain text: the server does not offer TLS, so sslmode = \"prefer\" fell back; set sslmode = \"require\" (or \"verify-full\") on connection {connection} to refuse plain text, or \"disable\" to accept it",
-            address.host, address.port
+            address.server_name(), address.port
         )
     })
 }

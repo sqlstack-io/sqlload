@@ -805,3 +805,21 @@ pub(crate) fn unload_store(url: &str) -> Result<String, String> {
         .unwrap_or_default()
         .replace("Unload { store: ", ""))
 }
+
+/// Two listed Postgres servers that took no session: one answered but was the wrong kind when `mismatched`, and every other one timed out opening, a failure SQLLoad doesn't retry.
+pub(crate) fn no_postgres_server(mismatched: bool) -> LoaderError {
+    let timed_out = || crate::postgres_source::errors::PostgresError::Open {
+        address: "a:5432/app".to_owned(),
+        reason: "no connection within 30 s (connect_timeout)".to_owned(),
+    };
+    let failures: Vec<crate::postgres_source::errors::PostgresError> =
+        std::iter::repeat_with(timed_out)
+            .take(2 - usize::from(mismatched))
+            .collect();
+    LoaderError::Postgres(crate::postgres_source::errors::PostgresError::NoServer {
+        address: "a:5432/app, b:5432/app".to_owned(),
+        reason: "no read-write server accepted a session".to_owned(),
+        failures,
+        mismatched,
+    })
+}

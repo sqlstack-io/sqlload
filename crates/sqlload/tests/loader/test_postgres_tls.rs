@@ -381,6 +381,11 @@ fn given_the_replication_relay_when_opening_it_then_it_checks_like_a_direct_conn
             let root = test_case.root_cert.map(|name| tls.files.path().join(name));
             let address = PostgresAddress {
                 host: test_case.host,
+                hostaddr: None,
+                servers: Vec::new(),
+                target_session_attrs: Default::default(),
+                load_balance_hosts: Default::default(),
+                pins: None,
                 port: ports[test_case.server as usize],
                 user: USER,
                 password: Some(PASSWORD),
@@ -442,6 +447,11 @@ fn given_a_relay_when_its_session_is_taken_then_its_socket_folder_is_gone() -> R
             let port = ports[test_case.server as usize];
             let address = PostgresAddress {
                 host: test_case.host,
+                hostaddr: None,
+                servers: Vec::new(),
+                target_session_attrs: Default::default(),
+                load_balance_hosts: Default::default(),
+                pins: None,
                 port,
                 user: USER,
                 password: Some(PASSWORD),

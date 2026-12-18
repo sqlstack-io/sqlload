@@ -635,7 +635,15 @@
               ]
             },
             "host": {
-              "description": "The server's name or address, or a Unix socket folder (starting with `/`); when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh`.",
+              "description": "The server's name or address, or a Unix socket folder (starting with `/`), or several, comma-separated, tried in turn as libpq tries them; when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh` or with `hostaddr`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "hostaddr": {
+              "default": null,
+              "description": "The numeric IP address to reach each host at instead of looking its name up, comma-separated like `host`; `host` still names the server for TLS checks and the password file.",
               "type": [
                 "string",
                 "null"
@@ -686,6 +694,10 @@
               "const": "postgres",
               "type": "string"
             },
+            "load_balance_hosts": {
+              "$ref": "#/$defs/LoadBalanceHosts",
+              "description": "`random` tries the listed servers in a random order drawn for each load, as libpq's `load_balance_hosts`; `disable` (the default) in their order."
+            },
             "options": {
               "default": null,
               "description": "Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.",
@@ -713,11 +725,8 @@
               ]
             },
             "port": {
-              "default": 5432,
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
+              "$ref": "#/$defs/PostgresPort",
+              "description": "5432 when unset; one port for every host, or one per host, comma-separated."
             },
             "service": {
               "default": null,
@@ -765,6 +774,10 @@
                 "string",
                 "null"
               ]
+            },
+            "target_session_attrs": {
+              "$ref": "#/$defs/TargetSessionAttrs",
+              "description": "Which kind of server a load must reach among the listed ones, as libpq's `target_session_attrs`; `any` by default."
             },
             "tcp_user_timeout": {
               "default": null,
@@ -1376,6 +1389,21 @@
         }
       ]
     },
+    "LoadBalanceHosts": {
+      "description": "libpq's `load_balance_hosts`: the order the listed servers are tried in.",
+      "oneOf": [
+        {
+          "const": "disable",
+          "description": "The order they are listed in.",
+          "type": "string"
+        },
+        {
+          "const": "random",
+          "description": "A random order, drawn again for each load.",
+          "type": "string"
+        }
+      ]
+    },
     "LoadMethod": {
       "description": "How a Snowflake connection's loads get into Snowflake: required, with no default; one it cannot use fails at plan, never falling back.",
       "oneOf": [
@@ -1593,6 +1621,20 @@
         "zstd"
       ],
       "type": "string"
+    },
+    "PostgresPort": {
+      "anyOf": [
+        {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "libpq's `port`: one port for every listed host, or text listing one per host, comma-separated, where an empty entry is 5432."
     },
     "Secret": {
       "description": "A credential that never appears in logs or debug output.",
@@ -1847,6 +1889,41 @@
         "connection"
       ],
       "type": "object"
+    },
+    "TargetSessionAttrs": {
+      "description": "libpq's `target_session_attrs`: which kind of server among the listed ones a session must reach.",
+      "oneOf": [
+        {
+          "const": "any",
+          "description": "The first server that accepts the session.",
+          "type": "string"
+        },
+        {
+          "const": "read-write",
+          "description": "One that allows writes (`transaction_read_only` is off).",
+          "type": "string"
+        },
+        {
+          "const": "read-only",
+          "description": "One that allows no writes (`transaction_read_only` is on).",
+          "type": "string"
+        },
+        {
+          "const": "primary",
+          "description": "One that is not in recovery.",
+          "type": "string"
+        },
+        {
+          "const": "standby",
+          "description": "One in recovery, a hot standby.",
+          "type": "string"
+        },
+        {
+          "const": "prefer-standby",
+          "description": "A standby when one is reachable, else any server.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1938,13 +2015,13 @@
       "gssencmode": "not_in_sqlload_yet",
       "gsslib": "not_in_sqlload_yet",
       "host": "connection",
-      "hostaddr": "not_in_sqlload_yet",
+      "hostaddr": "connection",
       "keepalives": "connection",
       "keepalives_count": "connection",
       "keepalives_idle": "connection",
       "keepalives_interval": "connection",
       "krbsrvname": "not_in_sqlload_yet",
-      "load_balance_hosts": "not_in_sqlload_yet",
+      "load_balance_hosts": "connection",
       "max_protocol_version": "not_in_sqlload_yet",
       "min_protocol_version": "not_in_sqlload_yet",
       "oauth_ca_file": "not_in_sqlload_yet",
@@ -1984,7 +2061,7 @@
       "sslrootcert": "connection",
       "sslsni": "not_in_sqlload_yet",
       "target": "sqlbuild",
-      "target_session_attrs": "not_in_sqlload_yet",
+      "target_session_attrs": "connection",
       "tcp_user_timeout": "connection",
       "temporary_test_functions": "sqlbuild",
       "user": "connection"

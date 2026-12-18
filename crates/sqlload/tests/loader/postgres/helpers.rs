@@ -342,3 +342,101 @@ pub(crate) fn silent_server(held: std::time::Duration) -> Result<u16, String> {
     });
     Ok(port)
 }
+
+/// Three tables on each of [`two_servers`], every row naming its server.
+const HOST_TABLES: &str = "
+CREATE TABLE public.items (id int8 PRIMARY KEY, server text);
+INSERT INTO public.items SELECT i, '{server}' FROM generate_series(1, 3) AS s(i);
+CREATE TABLE public.extras (id int8 PRIMARY KEY, server text);
+INSERT INTO public.extras SELECT * FROM public.items;
+CREATE TABLE public.more (id int8 PRIMARY KEY, server text);
+INSERT INTO public.more SELECT * FROM public.items;
+";
+
+/// The servers a [`hosts_project`] load read its three tables from, comma-separated.
+const SERVERS_LOADED: &str = "SELECT string_agg(DISTINCT server, ',' ORDER BY server) FROM (SELECT server FROM raw.app__items UNION ALL SELECT server FROM raw.app__extras UNION ALL SELECT server FROM raw.app__more)";
+
+/// Two servers, `a` and `b`, each holding [`HOST_TABLES`] with its own name.
+pub(crate) async fn two_servers() -> Result<[sqlload_testkit::postgres::models::Postgres; 2], String>
+{
+    let servers = [
+        sqlload_testkit::postgres::main::start_postgres::start_postgres().await?,
+        sqlload_testkit::postgres::main::start_postgres::start_postgres().await?,
+    ];
+    for (postgres, name) in servers.iter().zip(["a", "b"]) {
+        connect(postgres)
+            .await?
+            .batch_execute(&HOST_TABLES.replace("{server}", name))
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(servers)
+}
+
+/// A project reading `kind` source `app` with `source_settings` from both `servers` as `host = "a,b"`, with the connection's `settings`, into the DuckDB file `database`, three tables at once.
+pub(crate) fn hosts_project(
+    servers: &[sqlload_testkit::postgres::models::Postgres; 2],
+    (kind, source_settings): (&str, &str),
+    settings: &str,
+    database: &std::path::Path,
+) -> String {
+    format!(
+        r#"
+concurrency = 3
+
+[connections.app_pg]
+kind = "postgres"
+host = "a,b"
+hostaddr = "127.0.0.1,127.0.0.1"
+port = "{a},{b}"
+{settings}
+user = "sqlload"
+password = "{password}"
+dbname = "app"
+
+[connections.local]
+kind = "duckdb"
+database = "{database}"
+
+[targets.dev]
+connection = "local"
+loader_schema = "raw"
+
+[sources.app]
+kind = "{kind}"
+connection = "app_pg"
+include = ["public.*"]
+{source_settings}
+"#,
+        a = servers[0].port,
+        b = servers[1].port,
+        password = sqlload_testkit::postgres::constants::PASSWORD,
+        database = database.display(),
+    )
+}
+
+/// The servers a [`hosts_project`] load into `database` read from, comma-separated; empty when it loaded nothing.
+pub(crate) fn servers_loaded(database: &std::path::Path) -> String {
+    duckdb_text(database, SERVERS_LOADED).unwrap_or_default()
+}
+
+/// Which of [`two_servers`] hold a replication slot, by name, comma-separated.
+pub(crate) async fn slot_servers(clients: &[Client]) -> Result<String, String> {
+    let mut named: Vec<String> = Vec::new();
+    for (client, name) in clients.iter().zip(["a", "b"]) {
+        let count = text(client, "SELECT count(*)::text FROM pg_replication_slots").await?;
+        named.extend((count != "0").then(|| name.to_owned()));
+    }
+    Ok(named.join(","))
+}
+
+/// Drop every replication slot on the servers `clients` are on.
+pub(crate) async fn drop_slots(clients: &[Client]) -> Result<(), String> {
+    for client in clients {
+        client
+            .batch_execute("SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots")
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}

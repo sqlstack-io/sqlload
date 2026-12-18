@@ -49,6 +49,7 @@ use crate::loader::models::{
     CdcSpec, CommitRule, LoadRun, PlanOptions, ProjectPlan, Publisher, TableLoaded, TableOutcome,
     TablePlan, WholeReason,
 };
+use crate::postgres_hosts::main::pinned_server::pinned_server;
 use crate::postgres_source::constants::DEFAULT_BATCH_BYTES;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
@@ -149,7 +150,7 @@ impl CdcSource<'_> {
 
     /// The replication session's settings, starting where the slot confirmed; over TLS through a local relay, since the replication client speaks plain text only.
     async fn replication_config(&self) -> Result<ReplicationConfig, LoaderError> {
-        let address = self.address()?;
+        let address = pinned_server(&self.address()?).await?;
         let relay = relay_tls(&address).await?;
         let (host, port, application_name) = match &relay {
             Some(relay) => (
@@ -158,7 +159,7 @@ impl CdcSource<'_> {
                 relay.application_name.expose(),
             ),
             None => (
-                address.host,
+                address.hostaddr.unwrap_or(address.host),
                 address.port,
                 address.session.application_name(),
             ),

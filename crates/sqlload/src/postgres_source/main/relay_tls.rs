@@ -38,7 +38,7 @@ pub async fn relay_tls(
         ));
     }
     let plain = address.tls.mode == SslMode::Disable;
-    if address.host.starts_with('/') || (plain && !address.session.tunes_tcp()) {
+    if address.socket() || (plain && !address.session.tunes_tcp()) {
         return Ok(None);
     }
     let server = open_tcp(address).await?;
@@ -84,7 +84,7 @@ where
             _ => Err(failed("the server does not offer TLS".to_owned())),
         };
     }
-    let name = rustls::pki_types::ServerName::try_from(address.host.to_owned())
+    let name = rustls::pki_types::ServerName::try_from(address.server_name().to_owned())
         .map_err(|error| failed(error.to_string()))?;
     let session = match TlsConnector::from(config).connect(name, server).await {
         Ok(session) => session,

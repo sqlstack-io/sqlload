@@ -14,7 +14,12 @@ pub async fn connect(postgres: &Postgres) -> Result<Client, String> {
     for _ in 0..CONNECT_ATTEMPTS {
         let address = PostgresAddress {
             host: &postgres.host,
+            hostaddr: None,
             port: postgres.port,
+            servers: Vec::new(),
+            target_session_attrs: Default::default(),
+            load_balance_hosts: Default::default(),
+            pins: None,
             user: USER,
             password: Some(PASSWORD),
             passfile: None,

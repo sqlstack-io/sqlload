@@ -10,6 +10,14 @@ pub enum PostgresError {
     },
     #[error("cannot connect to Postgres at {address}: {reason}")]
     Open { address: String, reason: String },
+    /// None of a connection's servers took a session of the kind it asks for: each server's error, and whether some answered but were the wrong kind, as during a failover.
+    #[error("cannot connect to Postgres at {address}: {reason}")]
+    NoServer {
+        address: String,
+        reason: String,
+        failures: Vec<PostgresError>,
+        mismatched: bool,
+    },
     #[error(transparent)]
     Ssh(#[from] crate::ssh_tunnel::errors::SshError),
     #[error("cannot set up TLS for Postgres at {address}: {reason}")]

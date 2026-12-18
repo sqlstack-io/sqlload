@@ -10,6 +10,7 @@ use tokio_postgres::config::SslMode as ClientSslMode;
 use tokio_postgres::tls::MakeTlsConnect;
 use tokio_postgres::{Client, Config};
 
+use crate::postgres_hosts::main::connect_listed::connect_listed;
 use crate::postgres_source::_helpers::rustls_connect::RustlsConnect;
 use crate::postgres_source::_helpers::server_reason::server_reason;
 use crate::postgres_source::_helpers::tcp::{
@@ -24,10 +25,14 @@ use sqlload_auth::postgres_tls::main::certificate_check::certificate_check;
 use sqlload_auth::postgres_tls::main::client_config::client_config;
 use sqlload_auth::postgres_tls::models::{Encryption, SslMode};
 
-/// An open client, and what protects it; the connection runs on its own task until the client is dropped. As in libpq, `prefer` connects in plain text when the server refuses TLS or the handshake fails, and a Unix socket never uses TLS. Through a bastion, TLS still runs end to end with the database and `verify-full` checks the database's own host name.
+/// An open client, and what protects it; the connection runs on its own task until the client is dropped. As in libpq, `prefer` connects in plain text when the server refuses TLS or the handshake fails, and a Unix socket never uses TLS. Through a bastion, TLS still runs end to end with the database and `verify-full` checks the database's own host name. A connection listing several servers, or asking for a kind of server, reaches the one its load's first session picked, so a load never spreads over several.
 pub async fn connect_postgres(
     address: PostgresAddress<'_>,
 ) -> Result<(Client, Encryption), PostgresError> {
+    if address.picks() {
+        return Box::pin(connect_listed(&address)).await;
+    }
+    let address = &address;
     let tls = RustlsConnect {
         config: client_config(&address.tls).map_err(|reason| PostgresError::Tls {
             address: address.shown(),
@@ -36,17 +41,17 @@ pub async fn connect_postgres(
         encrypted: Arc::new(AtomicBool::new(false)),
         refused: Arc::new(AtomicBool::new(false)),
     };
-    let mode = match (address.tls.mode, address.host.starts_with('/')) {
+    let mode = match (address.tls.mode, address.socket()) {
         (SslMode::Disable, _) | (_, true) => ClientSslMode::Disable,
         (SslMode::Prefer, false) => ClientSslMode::Prefer,
         (SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull, false) => {
             ClientSslMode::Require
         }
     };
-    let connected = attempt(&address, mode, tls.clone()).await;
+    let connected = attempt(address, mode, tls.clone()).await;
     let fall_back = mode == ClientSslMode::Prefer && tls.refused.load(Ordering::Relaxed);
     let client = match (connected, fall_back) {
-        (Err(_), true) => attempt(&address, ClientSslMode::Disable, tls.clone()).await,
+        (Err(_), true) => attempt(address, ClientSslMode::Disable, tls.clone()).await,
         (connected, _) => connected,
     }?;
     let encryption = match tls.encrypted.load(Ordering::Relaxed) {
@@ -108,9 +113,8 @@ async fn attempt(
 /// The client's settings for `address`, with TLS mode `mode`.
 fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config {
     let session = &address.session;
-    let mut config = Config::new();
+    let mut config = address.addressed_config();
     config
-        .host(address.host)
         .port(address.port)
         .user(address.user)
         .dbname(address.database)

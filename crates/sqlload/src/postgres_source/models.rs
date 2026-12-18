@@ -230,11 +230,88 @@ impl PostgresSession {
     }
 }
 
+/// libpq's `port`: one port for every listed host, or text listing one per host, comma-separated, where an empty entry is 5432.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(
+    untagged,
+    expecting = "a port number, or text listing one port per host such as \"5432,5433\""
+)]
+pub enum PostgresPort {
+    Number(u16),
+    List(String),
+}
+
+/// One server a connection lists: its host name or socket folder, the numeric address to reach it at instead of looking the name up, and its port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostgresServer<'a> {
+    pub host: &'a str,
+    pub hostaddr: Option<&'a str>,
+    pub port: u16,
+}
+
+/// libpq's `target_session_attrs`: which kind of server among the listed ones a session must reach.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetSessionAttrs {
+    /// The first server that accepts the session.
+    #[default]
+    Any,
+    /// One that allows writes (`transaction_read_only` is off).
+    ReadWrite,
+    /// One that allows no writes (`transaction_read_only` is on).
+    ReadOnly,
+    /// One that is not in recovery.
+    Primary,
+    /// One in recovery, a hot standby.
+    Standby,
+    /// A standby when one is reachable, else any server.
+    PreferStandby,
+}
+
+/// libpq's `load_balance_hosts`: the order the listed servers are tried in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LoadBalanceHosts {
+    /// The order they are listed in.
+    #[default]
+    Disable,
+    /// A random order, drawn again for each load.
+    Random,
+}
+
+/// The server each multi-server Postgres connection settled on in one load, by connection name, so every session of the load (sources, targets, the replication session and its relay) reaches the same server.
+#[derive(Debug, Default)]
+pub struct ServerPins(
+    std::sync::Mutex<
+        std::collections::HashMap<String, std::sync::Arc<tokio::sync::OnceCell<usize>>>,
+    >,
+);
+
+impl ServerPins {
+    /// Connection `name`'s pin, empty until its first session picks a server.
+    pub fn cell(&self, name: &str) -> std::sync::Arc<tokio::sync::OnceCell<usize>> {
+        let mut pins = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        pins.entry(name.to_owned()).or_default().clone()
+    }
+}
+
 /// Where and as whom to connect.
 #[derive(Debug, Clone)]
 pub struct PostgresAddress<'a> {
+    /// The server a session connects to: the only one listed, or the one its load settled on.
     pub host: &'a str,
+    /// The numeric address to reach `host` at instead of looking its name up.
+    pub hostaddr: Option<&'a str>,
     pub port: u16,
+    /// Every server the connection lists, in its order; a session picks one as libpq does when there are several or `target_session_attrs` asks for a kind. Empty for just `host`.
+    pub servers: Vec<PostgresServer<'a>>,
+    pub target_session_attrs: TargetSessionAttrs,
+    pub load_balance_hosts: LoadBalanceHosts,
+    /// The run's pins and the connection's name, so all of a load's sessions reach the server its first one picked; `None` picks again each time.
+    pub pins: Option<(&'a ServerPins, &'a str)>,
     pub user: &'a str,
     /// The password the connection sets; without one, the password `passfile` gives for `database`.
     pub password: Option<&'a str>,
@@ -247,14 +324,70 @@ pub struct PostgresAddress<'a> {
     pub session: PostgresSession,
 }
 
-impl PostgresAddress<'_> {
+impl<'a> PostgresAddress<'a> {
     /// The address as errors show it: `host:port/database`, and the bastion it goes through.
     pub fn shown(&self) -> String {
         let route = self
             .ssh
             .map(|tunnel| format!(" via {}", tunnel.route()))
             .unwrap_or_default();
-        format!("{}:{}/{}{route}", self.host, self.port, self.database)
+        format!(
+            "{}:{}/{}{route}",
+            self.server_name(),
+            self.port,
+            self.database
+        )
+    }
+
+    /// Client settings naming the server, which TLS checks the certificate against, and the numeric address it is reached at, when `hostaddr` gives one.
+    pub fn addressed_config(&self) -> tokio_postgres::Config {
+        let mut config = tokio_postgres::Config::new();
+        config.host(self.server_name());
+        if let Some(Ok(ip)) = self.hostaddr.map(str::parse::<std::net::IpAddr>) {
+            config.hostaddr(ip);
+        }
+        config
+    }
+
+    /// Every server the connection lists, as errors show them.
+    pub fn listed(&self) -> String {
+        let servers: Vec<String> = self
+            .servers
+            .iter()
+            .map(|server| self.at(*server).shown())
+            .collect();
+        servers.join(", ")
+    }
+
+    /// Whether the session goes over a Unix socket: a socket folder `host` with no `hostaddr`, which libpq reaches over TCP instead.
+    pub fn socket(&self) -> bool {
+        self.host.starts_with('/') && self.hostaddr.is_none()
+    }
+
+    /// The name TLS checks the server's certificate against and errors show: `host`, else `hostaddr` when only it is set, as in libpq.
+    pub fn server_name(&self) -> &'a str {
+        match (self.host, self.hostaddr) {
+            ("", Some(hostaddr)) => hostaddr,
+            (host, _) => host,
+        }
+    }
+
+    /// The address narrowed to `server`, which a session then reaches without picking again.
+    pub fn at(&self, server: PostgresServer<'a>) -> PostgresAddress<'a> {
+        PostgresAddress {
+            host: server.host,
+            hostaddr: server.hostaddr,
+            port: server.port,
+            servers: Vec::new(),
+            target_session_attrs: TargetSessionAttrs::Any,
+            pins: None,
+            ..self.clone()
+        }
+    }
+
+    /// Whether a session must pick among servers, or check the kind of the one it reaches, before it is used.
+    pub fn picks(&self) -> bool {
+        self.servers.len() > 1 || self.target_session_attrs != TargetSessionAttrs::Any
     }
 }
 

@@ -279,6 +279,7 @@ pub const POSTGRES_KIND: &str = "postgres";
 /// The environment variables libpq fills a connection's unset keys from, after its service: `(variable, key)`.
 pub const POSTGRES_ENVIRONMENT_KEYS: &[(&str, &str)] = &[
     ("PGHOST", "host"),
+    ("PGHOSTADDR", "hostaddr"),
     ("PGPORT", "port"),
     ("PGDATABASE", "dbname"),
     ("PGUSER", "user"),
@@ -290,7 +291,13 @@ pub const POSTGRES_ENVIRONMENT_KEYS: &[(&str, &str)] = &[
     ("PGSSLCERT", "sslcert"),
     ("PGSSLKEY", "sslkey"),
     ("PGCONNECT_TIMEOUT", "connect_timeout"),
+    ("PGTARGETSESSIONATTRS", "target_session_attrs"),
+    ("PGLOADBALANCEHOSTS", "load_balance_hosts"),
 ];
+/// The key naming each host's numeric address, which a bastion connection doesn't take from `PGHOSTADDR`.
+pub const POSTGRES_HOSTADDR_KEY: &str = "hostaddr";
+/// The port key, which takes text when it lists one port per host.
+pub const POSTGRES_PORT_KEY: &str = "port";
 /// The environment variable naming a service when the connection names none.
 pub const PG_SERVICE_VARIABLE: &str = "PGSERVICE";
 /// The host when neither the connection, its service nor `PGHOST` names one: the Unix socket folder SQLBuild's Postgres driver defaults to (the distribution packages' folder on Linux, libpq's own `/tmp` elsewhere), or `localhost` on Windows, which has no socket.

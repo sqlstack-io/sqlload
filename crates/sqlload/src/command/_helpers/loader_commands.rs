@@ -143,7 +143,7 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
     })
 }
 
-/// `project` with its run's memory budget: `--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets.
+/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets) and no Postgres server picked yet, so each load picks again.
 fn with_memory(project: &ProjectConfig, options: &PlanOptions) -> ProjectConfig {
     let set = match (options.memory_limit, project.memory_limit) {
         (Some(bytes), _) => Some((bytes, BudgetOrigin::Flag)),
@@ -166,6 +166,7 @@ fn with_memory(project: &ProjectConfig, options: &PlanOptions) -> ProjectConfig 
         .unwrap_or(DEFAULT_THREADS);
     ProjectConfig {
         memory: run_memory(set, duckdb, concurrency),
+        postgres_servers: Default::default(),
         ..project.clone()
     }
 }

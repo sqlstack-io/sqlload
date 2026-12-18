@@ -115,6 +115,8 @@ mod test_plan_progress;
 mod test_postgres_cdc;
 #[path = "loader/test_postgres_cdc_files.rs"]
 mod test_postgres_cdc_files;
+#[path = "loader/test_postgres_hosts.rs"]
+mod test_postgres_hosts;
 #[path = "loader/test_postgres_reader.rs"]
 mod test_postgres_reader;
 #[path = "loader/test_postgres_session.rs"]

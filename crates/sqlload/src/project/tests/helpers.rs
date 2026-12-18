@@ -357,3 +357,40 @@ pub(crate) fn process_service_file() -> String {
         .map(|file| file.display().to_string())
         .unwrap_or_default()
 }
+
+/// The project holding `test_case`'s Postgres connection `app`, read with its environment.
+pub(crate) fn listed_project(
+    test_case: &crate::project::tests::test_types::PostgresServersTestCase,
+) -> crate::project::models::ProjectConfig {
+    let text = format!(
+        "[connections.app]\nkind = \"postgres\"\nuser = \"u\"\n{}",
+        test_case.connection
+    );
+    let lookup = |name: &str| {
+        test_case
+            .environment
+            .iter()
+            .find(|(variable, _)| *variable == name)
+            .map(|(_, value)| (*value).to_owned())
+    };
+    crate::project::main::parse_project::parse_project(&text, &lookup)
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description))
+}
+
+/// `address`'s servers as `host[@hostaddr]:port`, comma-separated.
+pub(crate) fn shown_servers(
+    address: &crate::postgres_source::models::PostgresAddress<'_>,
+) -> String {
+    let shown: Vec<String> = address
+        .servers
+        .iter()
+        .map(|server| {
+            let hostaddr = server
+                .hostaddr
+                .map(|ip| format!("@{ip}"))
+                .unwrap_or_default();
+            format!("{}{hostaddr}:{}", server.host, server.port)
+        })
+        .collect();
+    shown.join(",")
+}

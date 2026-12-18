@@ -92,6 +92,39 @@ certificate and its private key; set both or neither. Where SQLLoad differs from
 On Windows, a `postgres_cdc` source's replication rows cross the loopback interface in plain text
 on their way to SQLLoad's TLS relay, readable by an administrator who captures loopback traffic.
 
+## Several servers
+
+A connection can list several servers, as libpq takes them: `host` (and `hostaddr`) comma-separated,
+with one `port` for all or one per host.
+
+```toml
+[connections.app]
+kind = "postgres"
+host = "db-1.internal,db-2.internal"
+port = "5432,5433"
+target_session_attrs = "read-write"
+load_balance_hosts = "random"
+user = "loader"
+dbname = "shop"
+```
+
+SQLLoad tries the servers in turn and uses the first that accepts a session and is the kind
+`target_session_attrs` asks for. It checks each server as libpq does: `read-write` and `read-only`
+by `transaction_read_only`, `primary` and `standby` by `pg_is_in_recovery()`. `prefer-standby` takes
+a standby when one is reachable, else any server. When none fits, the error gives each server's
+reason.
+
+Each load stays on the server it picks first. Every session it opens on the connection, for its
+sources, its Postgres target and a CDC source's replication session, goes to that server.
+`load_balance_hosts = "random"` draws a new order for each load, so loads spread over the servers but
+one load never does. A [`postgres_cdc`](/docs/sources/postgres-cdc/) source's replication slot
+lives on one server, so give it `target_session_attrs = "primary"` rather than random balancing.
+A load doesn't pick again while it runs: after a failover, the next load picks the new server.
+
+`hostaddr` can't be combined with `ssh`, since the bastion looks the host up, and `PGHOSTADDR` is
+ignored for such a connection. A host entry left empty is the default host, as in libpq, and a
+Unix socket folder can't have a `hostaddr`, which reaches the server over TCP.
+
 ## SSH tunnels
 
 A connection with an `ssh` table reaches the database through a bastion host, and `host` and

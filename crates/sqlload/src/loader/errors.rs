@@ -65,9 +65,7 @@ impl LoaderError {
     /// True when running the load again unchanged may succeed: a dropped, refused or timed-out connection, throttling or a server error that outlasted its retries, a table another run is loading, or a column that appeared mid-load. Problems with the configuration, the data, credentials or permissions are not.
     pub fn is_retryable(&self) -> bool {
         match self {
-            Self::Postgres(
-                PostgresError::Connect { source, .. } | PostgresError::Query(source),
-            ) => Self::postgres_transient(source),
+            Self::Postgres(error) => Self::postgres_retryable(error),
             Self::Snowflake(error)
             | Self::WarehouseSource(SnowflakeSourceError::Api(error))
             | Self::BigQuerySource(crate::bigquery_source::errors::BigQuerySourceError::Api(
@@ -129,6 +127,21 @@ impl LoaderError {
             cause = current.source();
         }
         false
+    }
+
+    /// Whether a rerun may pass a Postgres failure: a dropped, refused or timed-out connection, or no listed server of the asked-for kind (a failover may be under way) or none that took a session for such a reason.
+    fn postgres_retryable(error: &PostgresError) -> bool {
+        match error {
+            PostgresError::Connect { source, .. } | PostgresError::Query(source) => {
+                Self::postgres_transient(source)
+            }
+            PostgresError::NoServer {
+                failures,
+                mismatched,
+                ..
+            } => *mismatched || failures.iter().any(Self::postgres_retryable),
+            other => Self::transient_cause(other),
+        }
     }
 
     /// Whether a Postgres error may pass on a retry: the connection dropped or timed out, or the server answered with one of `TRANSIENT_SQLSTATES`; a server that refused the login or the SQL is not.
