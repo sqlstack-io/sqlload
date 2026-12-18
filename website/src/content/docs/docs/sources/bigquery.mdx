@@ -84,7 +84,7 @@ SQLLoad reads the rows itself, and `plan -v` says why, for a table that:
 
 - has a `STRUCT`, `RANGE`, `GEOGRAPHY` or repeated column, which SQLLoad converts to JSON or text;
 - pins a column to another type than its own;
-- is in another location than the connection's `location`, which a query job can't reach;
+- is in another location than the connection's `location`, which a query job can't reach, or its connection names no `location`;
 - has a `mask`, `parse`, `transform` or checks;
 - loads into a target on another `bigquery` connection, even with the same key.
 
