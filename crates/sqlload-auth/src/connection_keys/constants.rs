@@ -803,7 +803,7 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "clickhouse",
         key: "dsn",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "postgres",
