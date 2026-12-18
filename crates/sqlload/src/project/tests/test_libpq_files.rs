@@ -1,6 +1,6 @@
 use crate::project::constants::PG_DEFAULT_HOST;
-use crate::project::tests::helpers::libpq_files_outcome;
-use crate::project::tests::test_types::LibpqFilesTestCase;
+use crate::project::tests::helpers::{libpq_files_outcome, tls_defaults_outcome};
+use crate::project::tests::test_types::{LibpqFilesTestCase, TlsDefaultsTestCase};
 
 const SERVICES: &str = "# shared services\n[reporting]\nhost=db.internal\nport=6543\ndbname=reports\nuser=svc\n\n[kerberos]\nhost=db.internal\nkrbsrvname=pg\n\n[badport]\nhost=db.internal\nport=high\n\n[profiled]\nhost=db.internal\nprofile=dev\n";
 const PASSWORDS: &str = "# host:port:database:user:password\nother:5432:*:loader:wrong\ndb.internal:*:reports:loader:s3cr\\:et\n*:*:*:*:fallback\n";
@@ -350,6 +350,85 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
                     .replace("{default_host}", PG_DEFAULT_HOST)
                     .replace("{default_user}", &account)
             ),
+            "{}: {outcome}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_libpq_certificate_files_when_reading_a_postgres_connection_then_its_tls_settings_default_as_in_libpq()
+ {
+    const APP: &str = "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\n";
+    let test_cases = [
+        TlsDefaultsTestCase {
+            description: "no files and no settings: prefer, and the built-in public roots",
+            connection: APP,
+            files: &[],
+            environment: &[],
+            expected_outcome: "Prefer - - -",
+        },
+        TlsDefaultsTestCase {
+            description: "~/.postgresql's root.crt, postgresql.crt and postgresql.key, when they exist",
+            connection: APP,
+            files: &["root.crt", "postgresql.crt", "postgresql.key"],
+            environment: &[],
+            expected_outcome: "Prefer ~/.postgresql/root.crt ~/.postgresql/postgresql.crt ~/.postgresql/postgresql.key",
+        },
+        TlsDefaultsTestCase {
+            description: "a client certificate the connection names takes ~/.postgresql's key",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslcert = \"me.crt\"\n",
+            files: &[],
+            environment: &[],
+            expected_outcome: "Prefer - me.crt ~/.postgresql/postgresql.key",
+        },
+        TlsDefaultsTestCase {
+            description: "a root file the connection names wins over root.crt",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslrootcert = \"ca.pem\"\nsslmode = \"verify-full\"\n",
+            files: &["root.crt"],
+            environment: &[],
+            expected_outcome: "VerifyFull ca.pem - -",
+        },
+        TlsDefaultsTestCase {
+            description: "a root file the connection names that doesn't exist is ignored under prefer, as in libpq, without falling back to root.crt",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslrootcert = \"ca.pem\"\n",
+            files: &["root.crt"],
+            environment: &[],
+            expected_outcome: "Prefer - - -",
+        },
+        TlsDefaultsTestCase {
+            description: "sslrootcert = system makes the mode verify-full",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslrootcert = \"system\"\n",
+            files: &[],
+            environment: &[],
+            expected_outcome: "VerifyFull system - -",
+        },
+        TlsDefaultsTestCase {
+            description: "sslrootcert = system with a weaker mode is refused, as in libpq",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslrootcert = \"system\"\nsslmode = \"require\"\n",
+            files: &[],
+            environment: &[],
+            expected_outcome: "sslmode \"require\" is too weak for sslrootcert = \"system\"",
+        },
+        TlsDefaultsTestCase {
+            description: "allow, from the connection",
+            connection: "[connections.app]\nkind = \"postgres\"\nhost = \"db\"\nuser = \"u\"\nsslmode = \"allow\"\n",
+            files: &[],
+            environment: &[],
+            expected_outcome: "Allow - - -",
+        },
+        TlsDefaultsTestCase {
+            description: "allow, from PGSSLMODE",
+            connection: APP,
+            files: &[],
+            environment: &[("PGSSLMODE", "allow")],
+            expected_outcome: "Allow - - -",
+        },
+    ];
+    for test_case in test_cases {
+        let outcome = tls_defaults_outcome(&test_case);
+        assert!(
+            outcome == test_case.expected_outcome || outcome.contains(test_case.expected_outcome),
             "{}: {outcome}",
             test_case.description
         );

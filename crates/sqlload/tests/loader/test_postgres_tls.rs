@@ -6,6 +6,7 @@ use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::models::PlanOptions;
 use sqlload::postgres_source::main::relay_tls::relay_tls;
 use sqlload::postgres_source::models::{PostgresAddress, PostgresSession};
+use sqlload::project::main::parse_project::parse_project;
 use sqlload_auth::postgres_tls::models::{PostgresTls, SslMode};
 use sqlload_testkit::postgres::constants::{CERT_USER, DATABASE, PASSWORD, USER};
 use sqlload_testkit::postgres::main::connect::connect;
@@ -13,13 +14,13 @@ use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 use sqlload_testkit::postgres::main::start_postgres_tls::start_postgres_tls;
 
 use crate::helpers::{
-    CDC_CHANGES, bridge_address, cdc_project, described_project, duckdb_text, run_async,
+    CDC_CHANGES, bridge_address, cdc_project, described, described_project, duckdb_text, run_async,
     run_sqlload, tls_project,
 };
 use crate::test_postgres_cdc::{MERGED_QUERY, MERGED_RESULT, SETUP};
 use crate::test_types::{
     CdcTlsTestCase, PlanAddress, PlanWarningTestCase, RelaySessionTestCase, RelayTestCase,
-    TlsDebugTestCase, TlsServer,
+    RootPrecedenceTestCase, TlsDebugTestCase, TlsServer,
 };
 
 /// Where a case's settings name the test certificates.
@@ -42,6 +43,42 @@ fn given_each_sslmode_when_debugging_a_tls_only_and_a_plain_server_then_it_conne
             settings: "sslmode = \"disable\"",
             expected_status: FAIL,
             expected_text: "no encryption",
+        },
+        TlsDebugTestCase {
+            description: "allow retries in TLS when a TLS-only server refuses plain text",
+            server: TlsServer::TlsOnly,
+            host: "localhost",
+            user: USER,
+            settings: "sslmode = \"allow\"",
+            expected_status: OK,
+            expected_text: ", TLS, certificate not checked",
+        },
+        TlsDebugTestCase {
+            description: "allow stays in plain text on a server that takes it",
+            server: TlsServer::Plain,
+            host: "localhost",
+            user: USER,
+            settings: "sslmode = \"allow\"",
+            expected_status: OK,
+            expected_text: ", not encrypted",
+        },
+        TlsDebugTestCase {
+            description: "prefer with a root certificate checks the chain, as libpq does",
+            server: TlsServer::TlsOnly,
+            host: "localhost",
+            user: USER,
+            settings: "sslrootcert = \"FILES/ca.pem\"",
+            expected_status: OK,
+            expected_text: ", TLS, CA checked",
+        },
+        TlsDebugTestCase {
+            description: "a root certificate file that doesn't exist is refused, naming it",
+            server: TlsServer::TlsOnly,
+            host: "localhost",
+            user: USER,
+            settings: "sslmode = \"verify-full\"\nsslrootcert = \"FILES/missing.pem\"",
+            expected_status: FAIL,
+            expected_text: "missing.pem\" does not exist",
         },
         TlsDebugTestCase {
             description: "prefer takes TLS when offered, unchecked",
@@ -152,13 +189,49 @@ fn given_each_sslmode_when_debugging_a_tls_only_and_a_plain_server_then_it_conne
             expected_text: "certificate",
         },
         TlsDebugTestCase {
-            description: "sslcert without sslkey is refused before connecting",
+            description: "sslcert without sslkey takes libpq's default key, and is refused when it doesn't exist",
             server: TlsServer::TlsOnly,
             host: "localhost",
             user: CERT_USER,
             settings: "sslmode = \"require\"\nsslcert = \"FILES/client.pem\"",
             expected_status: FAIL,
-            expected_text: "sslcert and sslkey must be set together",
+            expected_text: "postgresql.key\" does not exist; set sslkey",
+        },
+        TlsDebugTestCase {
+            description: "prefer with a root file that doesn't exist encrypts unchecked, as libpq does",
+            server: TlsServer::TlsOnly,
+            host: "localhost",
+            user: USER,
+            settings: "sslrootcert = \"FILES/missing.pem\"",
+            expected_status: OK,
+            expected_text: ", TLS, certificate not checked",
+        },
+        TlsDebugTestCase {
+            description: "prefer with a client certificate TLS can't use reads a plain server in plain text",
+            server: TlsServer::Plain,
+            host: "127.0.0.1",
+            user: USER,
+            settings: "sslcert = \"FILES/client.pem\"",
+            expected_status: OK,
+            expected_text: ", not encrypted",
+        },
+        TlsDebugTestCase {
+            description: "allow with a client certificate TLS can't use reads a plain server in plain text",
+            server: TlsServer::Plain,
+            host: "127.0.0.1",
+            user: USER,
+            settings: "sslmode = \"allow\"\nsslcert = \"FILES/client.pem\"",
+            expected_status: OK,
+            expected_text: ", not encrypted",
+        },
+        TlsDebugTestCase {
+            description: "allow reports both tries when a TLS-only server needs the TLS it can't set up",
+            server: TlsServer::TlsOnly,
+            host: "localhost",
+            user: USER,
+            settings: "sslmode = \"allow\"\nsslcert = \"FILES/client.pem\"",
+            expected_status: FAIL,
+            expected_text: "; in TLS, the client certificate's private key file",
         },
         TlsDebugTestCase {
             description: "disable reads a plain server in plain text",
@@ -216,6 +289,81 @@ fn given_each_sslmode_when_debugging_a_tls_only_and_a_plain_server_then_it_conne
             let port = ports[test_case.server as usize];
             let text = tls_project((test_case.host, port, test_case.user), &settings);
             let project = described_project(&text).await?;
+            let (lines, _) = debug_project(&project, true).await;
+            let source = lines
+                .iter()
+                .find(|line| line.contains("source app  "))
+                .cloned()
+                .unwrap_or_default();
+            assert!(
+                source.starts_with(test_case.expected_status)
+                    && source.contains(test_case.expected_text),
+                "{}: {lines:?}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+/// Which roots `verify-full` trusts: the connection's `sslrootcert`, else `~/.postgresql/root.crt`, else the built-in public roots.
+#[test]
+fn given_root_certificates_in_several_places_when_verifying_the_server_then_the_nearest_one_wins()
+-> Result<(), String> {
+    let test_cases = [
+        RootPrecedenceTestCase {
+            description: "root.crt is trusted in place of the built-in public roots",
+            home_root: &["ca.pem"],
+            settings: "sslmode = \"verify-full\"",
+            expected_status: OK,
+            expected_text: ", TLS, CA and host name checked",
+        },
+        RootPrecedenceTestCase {
+            description: "a wrong root.crt fails, with no fallback to the built-in roots",
+            home_root: &["other_ca.pem"],
+            settings: "sslmode = \"verify-full\"",
+            expected_status: FAIL,
+            expected_text: "UnknownIssuer",
+        },
+        RootPrecedenceTestCase {
+            description: "the connection's sslrootcert wins over a wrong root.crt",
+            home_root: &["other_ca.pem"],
+            settings: "sslmode = \"verify-full\"\nsslrootcert = \"FILES/ca.pem\"",
+            expected_status: OK,
+            expected_text: ", TLS, CA and host name checked",
+        },
+        RootPrecedenceTestCase {
+            description: "a wrong sslrootcert fails even when root.crt would pass",
+            home_root: &["ca.pem"],
+            settings: "sslmode = \"verify-full\"\nsslrootcert = \"FILES/other_ca.pem\"",
+            expected_status: FAIL,
+            expected_text: "UnknownIssuer",
+        },
+        RootPrecedenceTestCase {
+            description: "with neither, only the built-in public roots are trusted",
+            home_root: &[],
+            settings: "sslmode = \"verify-full\"",
+            expected_status: FAIL,
+            expected_text: "UnknownIssuer",
+        },
+    ];
+    run_async(|| async move {
+        let tls = start_postgres_tls().await?;
+        let files = tls.files.path().display().to_string();
+        for test_case in test_cases {
+            let home = tempfile::tempdir().map_err(|error| error.to_string())?;
+            let folder = home.path().join(".postgresql");
+            std::fs::create_dir(&folder).map_err(|error| error.to_string())?;
+            for name in test_case.home_root {
+                std::fs::copy(tls.files.path().join(name), folder.join("root.crt"))
+                    .map_err(|error| error.to_string())?;
+            }
+            let home_path = home.path().display().to_string();
+            let settings = test_case.settings.replace(FILES, &files);
+            let text = tls_project(("localhost", tls.postgres.port, USER), &settings);
+            let lookup = |name: &str| (name == "HOME").then(|| home_path.clone());
+            let project =
+                described(parse_project(&text, &lookup).map_err(|error| error.to_string())?)?;
             let (lines, _) = debug_project(&project, true).await;
             let source = lines
                 .iter()

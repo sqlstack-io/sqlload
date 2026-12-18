@@ -62,6 +62,7 @@ use crate::project::main::postgres_password::postgres_password;
 use crate::project::models::{SourceConfig, TargetConfig};
 use crate::schema_plan::constants::{CDC_LSN_COLUMN, CDC_PREFIX, CDC_UNCHANGED_COLUMN};
 use crate::ssh_tunnel::main::tunnel_closed::tunnel_closed;
+use sqlload_auth::postgres_tls::models::{Encryption, SslMode};
 
 /// How often the replication session reports the confirmed position.
 const STATUS_INTERVAL: Duration = Duration::from_millis(100);
@@ -148,9 +149,16 @@ impl CdcSource<'_> {
         Ok(connect_postgres(self.address()?).await?.0)
     }
 
-    /// The replication session's settings, starting where the slot confirmed; over TLS through a local relay, since the replication client speaks plain text only.
+    /// The replication session's settings, starting where the slot confirmed; over TLS through a local relay, since the replication client speaks plain text only. Under `allow`, a first session tells whether the server takes plain text, which the relay can't retry.
     async fn replication_config(&self) -> Result<ReplicationConfig, LoaderError> {
-        let address = pinned_server(&self.address()?).await?;
+        let mut address = pinned_server(&self.address()?).await?;
+        if address.tls.mode == SslMode::Allow {
+            let (_, encryption) = connect_postgres(address.clone()).await?;
+            address.tls.mode = match encryption {
+                Encryption::None => SslMode::Disable,
+                _ => SslMode::Require,
+            };
+        }
         let relay = relay_tls(&address).await?;
         let (host, port, application_name) = match &relay {
             Some(relay) => (

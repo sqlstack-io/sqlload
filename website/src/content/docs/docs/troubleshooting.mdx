@@ -56,7 +56,10 @@ See [TLS](/docs/sources/postgres/#tls).
 | `error performing TLS handshake: invalid peer certificate: UnknownIssuer` | Set `sslrootcert` to the CA that signed the server's certificate. |
 | `invalid peer certificate: certificate not valid for name "..."` | Connect with a host name the certificate lists. |
 | `error performing TLS handshake: server does not support TLS` | `sslmode` requires TLS, which the server lacks. Enable it on the server, or lower `sslmode`. |
-| `sslcert and sslkey must be set together` | Set both, or neither. |
+| `sslcert and sslkey must be set together` | `sslkey` is set without `sslcert`. Set both, or neither. |
+| `the client certificate's private key file "~/.postgresql/postgresql.key" does not exist; set sslkey ...` | `sslcert` is set, or `~/.postgresql/postgresql.crt` exists, but its key isn't where libpq looks. Set `sslkey`. |
+| `root certificate file "..." does not exist ...` | Fix `sslrootcert`'s path, or use `sslrootcert = "system"` for the operating system's roots. |
+| `sslmode "require" is too weak for sslrootcert = "system" ...` | `system` checks the server's host name, so use `sslmode = "verify-full"` or leave `sslmode` unset. |
 
 ## Postgres changes
 
