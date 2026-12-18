@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.104.3](https://github.com/sqlstack-io/sqlload/compare/v0.104.2...v0.104.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **snowflake:** load into a schema the role owns without CREATE SCHEMA on the database ([#460](https://github.com/sqlstack-io/sqlload/issues/460)) ([87b24d9](https://github.com/sqlstack-io/sqlload/commit/87b24d9eb9cc6681f67c92a09e80a69c00b0c887))
+
 ## [0.104.2](https://github.com/sqlstack-io/sqlload/compare/v0.104.1...v0.104.2) (2026-12-18)
 
 
