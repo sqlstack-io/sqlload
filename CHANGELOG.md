@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.106.0](https://github.com/sqlstack-io/sqlload/compare/v0.105.0...v0.106.0) (2026-12-18)
+
+
+### Features
+
+* **snowflake:** sign in with workload identity ([#467](https://github.com/sqlstack-io/sqlload/issues/467)) ([7bc4d9e](https://github.com/sqlstack-io/sqlload/commit/7bc4d9e34bee9802841afaa6e51d406493929397))
+
 ## [0.105.0](https://github.com/sqlstack-io/sqlload/compare/v0.104.3...v0.105.0) (2026-12-18)
 
 
