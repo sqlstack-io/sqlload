@@ -78,14 +78,15 @@ fn given_an_external_stage_in_a_named_connections_bucket_when_choosing_the_route
         table: String::new(),
     };
     for test_case in test_cases {
+        let named = test_case.connected.is_some();
         let ForcedStage::External(stage) =
             forced_stage(&test_case.method, home.clone(), test_case.connected)?
         else {
             return Err(format!("{}: not an external stage", test_case.description));
         };
         assert_eq!(
-            stage.location,
-            connected(test_case.expected_store),
+            (stage.location, stage.connection_named),
+            (connected(test_case.expected_store), named),
             "{}",
             test_case.description
         );

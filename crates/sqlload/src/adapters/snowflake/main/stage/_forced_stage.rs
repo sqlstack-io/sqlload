@@ -29,6 +29,7 @@ pub(in crate::adapters) fn forced_stage(
             ..
         } => (url, storage_integration, name, (region, endpoint)),
     };
+    let connection_named = connected.is_some();
     let location = match connected {
         Some(location) => location,
         None => resolve_location(None, url).map_err(|error| error.to_string())?,
@@ -71,5 +72,6 @@ pub(in crate::adapters) fn forced_stage(
         object,
         home,
         keep_staged_files,
+        connection_named,
     })))
 }

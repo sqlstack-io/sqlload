@@ -162,3 +162,9 @@ pub(crate) struct ForcedStageTestCase {
     /// The store the stage is checked, written and cleaned up in.
     pub(crate) expected_store: crate::store_paths::models::StoreKind,
 }
+
+pub(crate) struct ListFailureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection_named: bool,
+    pub(crate) expected_message: &'static str,
+}

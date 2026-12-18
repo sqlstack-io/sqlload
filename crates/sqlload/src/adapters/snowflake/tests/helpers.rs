@@ -128,6 +128,7 @@ pub(crate) fn stage() -> ExternalStage {
             ..orders()
         },
         keep_staged_files: false,
+        connection_named: false,
     }
 }
 
@@ -143,6 +144,7 @@ pub(crate) fn existing_stage() -> ExternalStage {
             ..orders()
         },
         keep_staged_files: false,
+        connection_named: false,
     }
 }
 

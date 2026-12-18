@@ -5,6 +5,7 @@ use std::future::Future;
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::snowflake::_helpers::stage::create_stage::create_stage;
+use crate::adapters::snowflake::_helpers::stage::list_failure::list_failure;
 use crate::adapters::snowflake::_helpers::stage::step_failure::step_failure;
 use crate::adapters::snowflake::_helpers::stage::table_stage::table_stage;
 use crate::adapters::snowflake::constants::{EXTERNAL_STAGE_FOLDER, STAGE_PROBE_TABLE, USER_STAGE};
@@ -163,9 +164,9 @@ async fn external_state(
     let failed =
         |error: &dyn std::fmt::Display| StepFailure::Failed(format!("{reference}: {error}"));
     let folder = open_folder(&stage.location).map_err(|error| failed(&error))?;
-    probe_folder(&folder).await.map_err(|error| {
-        StepFailure::Failed(format!("SQLLoad cannot list {}: {error}", stage.location))
-    })?;
+    probe_folder(&folder)
+        .await
+        .map_err(|error| StepFailure::Failed(list_failure(stage, &error)))?;
     let lookup = stage_lookup(stage);
     let shown = match show_stages(snowflake, &lookup.query).await {
         Ok(shown) => shown,

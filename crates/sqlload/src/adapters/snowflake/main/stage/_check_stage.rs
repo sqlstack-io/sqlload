@@ -1,6 +1,7 @@
 //! Whether a Snowflake external stage works, behind `debug`.
 
 use crate::adapters::snowflake::_helpers::session::link::sql_rows;
+use crate::adapters::snowflake::_helpers::stage::list_failure::list_failure;
 use crate::adapters::snowflake::constants::EXTERNAL_STAGE_FOLDER;
 use crate::adapters::snowflake::main::session::_is_not_found::is_not_found;
 use crate::adapters::snowflake::main::stage::_show_stages::show_stages;
@@ -18,7 +19,9 @@ pub(in crate::adapters) async fn check_stage(
     stage: &ExternalStage,
 ) -> Result<String, LoaderError> {
     let folder = open_folder(&stage.location)?;
-    probe_folder(&folder).await?;
+    probe_folder(&folder)
+        .await
+        .map_err(|error| LoaderError::Invalid(list_failure(stage, &error)))?;
     let lookup = stage_lookup(stage);
     let shown = match show_stages(snowflake, &lookup.query).await {
         Ok(shown) => shown,
