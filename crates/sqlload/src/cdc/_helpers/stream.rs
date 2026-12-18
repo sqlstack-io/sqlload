@@ -561,7 +561,7 @@ impl CdcSource<'_> {
         Ok(Ok(unrecorded))
     }
 
-    /// Load the source: rows written per destination table name, and, when following, why it stopped to re-plan, if it did.
+    /// Load the source: rows written per destination table name, and, when following, why it stopped to re-plan, if it did. `--resnapshot` drops the slot as the login user, since a connection's `role` needn't have REPLICATION.
     pub(crate) async fn load(
         &self,
     ) -> Result<(BTreeMap<String, u64>, Option<String>), LoaderError> {
@@ -573,9 +573,17 @@ impl CdcSource<'_> {
         let mut slot = self.slot_state(&control).await?;
         if self.run.options.resnapshot && slot.is_some() {
             control
-                .execute("SELECT pg_drop_replication_slot($1)", &[&self.cdc.slot])
+                .batch_execute("SET ROLE NONE")
                 .await
                 .map_err(postgres)?;
+            let dropped = control
+                .execute("SELECT pg_drop_replication_slot($1)", &[&self.cdc.slot])
+                .await;
+            control
+                .batch_execute("RESET ROLE")
+                .await
+                .map_err(postgres)?;
+            dropped.map_err(postgres)?;
             slot = None;
         }
         let (mut stream, mut rows) = match slot {

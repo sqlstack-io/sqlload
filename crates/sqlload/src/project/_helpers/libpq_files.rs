@@ -12,7 +12,7 @@ use crate::project::constants::{
     PG_CLIENT_KEY_NAME, PG_DEFAULT_HOST, PG_PASSFILE_NAME, PG_ROOT_CERT_NAME, PG_SERVICE_FILE_NAME,
     PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME, PG_TLS_FOLDER, POSTGRES_ENVIRONMENT_KEYS,
     POSTGRES_HOSTADDR_KEY, POSTGRES_INTEGER_KEYS, POSTGRES_KIND, POSTGRES_PORT_KEY,
-    SYSTEM_ROOTS_MODE, WINDOWS_PG_FOLDER,
+    POSTGRES_ROLE_KEY, SYSTEM_ROOTS_MODE, WINDOWS_PG_FOLDER,
 };
 
 /// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, the password file libpq would read for it when it has no password, and libpq's default certificate files; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
@@ -107,6 +107,12 @@ fn with_service(
             .find(|known| known.key == key)
             .map(|known| known.owner);
         match owner {
+            Some(KeyOwner::Connection) if key == POSTGRES_ROLE_KEY => {
+                return Err(format!(
+                    "service {service:?} in {} sets role, which libpq doesn't take in a service file; set role on the connection",
+                    file.display()
+                ));
+            }
             Some(KeyOwner::Connection | KeyOwner::NotYetInSqlBuild) => {}
             Some(KeyOwner::NotYetInSqlLoad) => {
                 return Err(format!(

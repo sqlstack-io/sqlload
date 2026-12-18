@@ -739,6 +739,14 @@
               "$ref": "#/$defs/PostgresPort",
               "description": "5432 when unset; one port for every host, or one per host, comma-separated."
             },
+            "role": {
+              "default": null,
+              "description": "A role to act as once signed in, as `SET ROLE` would: sent to the server with the session's options, so every session, replication too, runs as it; the user must be a member of it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "service": {
               "default": null,
               "description": "A section of libpq's service file whose keys fill in the ones this connection doesn't set.",
@@ -2057,6 +2065,7 @@
       "require_auth": "not_in_sqlload_yet",
       "requirepeer": "not_in_sqlload_yet",
       "requiressl": "not_in_sqlload_yet",
+      "role": "connection",
       "scram_client_key": "not_in_sqlload_yet",
       "scram_server_key": "not_in_sqlload_yet",
       "service": "connection",

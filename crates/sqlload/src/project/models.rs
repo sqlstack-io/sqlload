@@ -344,6 +344,9 @@ pub enum ConnectionConfig {
         /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
         #[serde(default)]
         options: Option<String>,
+        /// A role to act as once signed in, as `SET ROLE` would: sent to the server with the session's options, so every session, replication too, runs as it; the user must be a member of it.
+        #[serde(default)]
+        role: Option<String>,
         /// 1 (the default) sends TCP keepalives; 0 doesn't.
         #[serde(default)]
         keepalives: Option<u8>,

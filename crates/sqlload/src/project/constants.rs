@@ -298,6 +298,8 @@ pub const POSTGRES_ENVIRONMENT_KEYS: &[(&str, &str)] = &[
 pub const POSTGRES_HOSTADDR_KEY: &str = "hostaddr";
 /// The port key, which takes text when it lists one port per host.
 pub const POSTGRES_PORT_KEY: &str = "port";
+/// The key naming a role every session acts as, which libpq doesn't take, so a service file can't set it.
+pub const POSTGRES_ROLE_KEY: &str = "role";
 /// The environment variable naming a service when the connection names none.
 pub const PG_SERVICE_VARIABLE: &str = "PGSERVICE";
 /// The host when neither the connection, its service nor `PGHOST` names one: the Unix socket folder SQLBuild's Postgres driver defaults to (the distribution packages' folder on Linux, libpq's own `/tmp` elsewhere), or `localhost` on Windows, which has no socket.
