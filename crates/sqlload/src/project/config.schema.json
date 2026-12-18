@@ -186,7 +186,7 @@
             },
             "authenticator": {
               "default": null,
-              "description": "How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.",
+              "description": "How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials`, `oauth_authorization_code` or `workload_identity`.",
               "type": [
                 "string",
                 "null"
@@ -383,13 +383,37 @@
                   "type": "null"
                 }
               ],
-              "description": "The programmatic access token, with `authenticator = \"programmatic_access_token\"`."
+              "description": "The programmatic access token, with `authenticator = \"programmatic_access_token\"`; the OAuth token with `oauth`, or the OIDC token with `workload_identity`."
             },
             "user": {
               "type": "string"
             },
             "warehouse": {
               "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workload_identity_entra_resource": {
+              "default": null,
+              "description": "The Entra ID resource an Azure workload identity's token is asked for; Snowflake's own application when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workload_identity_host": {
+              "default": null,
+              "description": "The STS host an AWS workload identity's attestation is made out to: `host`, `host:port`, or an http or https URL with no path, query or fragment; a bare host means https. The region's own when unset.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "workload_identity_provider": {
+              "default": null,
+              "description": "The workload's cloud, with `authenticator = \"workload_identity\"`: `AWS`, `GCP`, `AZURE` or `OIDC` (with `token`), in any case.",
               "type": [
                 "string",
                 "null"
@@ -2210,10 +2234,10 @@
       "validate_default_parameters": "not_in_sqlload_yet",
       "warehouse": "connection",
       "workload_identity_aws_use_outbound_token": "not_in_sqlload_yet",
-      "workload_identity_entra_resource": "not_in_sqlload_yet",
-      "workload_identity_host": "not_in_sqlload_yet",
+      "workload_identity_entra_resource": "connection",
+      "workload_identity_host": "connection",
       "workload_identity_impersonation_path": "not_in_sqlload_yet",
-      "workload_identity_provider": "not_in_sqlload_yet"
+      "workload_identity_provider": "connection"
     }
   },
   "x-connection-values": {
@@ -2225,7 +2249,8 @@
         "programmatic_access_token",
         "oauth",
         "oauth_client_credentials",
-        "oauth_authorization_code"
+        "oauth_authorization_code",
+        "workload_identity"
       ],
       "session_parameters": {
         "sql_api_takes": [

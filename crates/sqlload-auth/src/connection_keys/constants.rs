@@ -248,12 +248,12 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "workload_identity_provider",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "snowflake",
         key: "workload_identity_entra_resource",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "snowflake",
@@ -268,7 +268,7 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "snowflake",
         key: "workload_identity_host",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "snowflake",

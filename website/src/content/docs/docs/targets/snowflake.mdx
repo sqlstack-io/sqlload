@@ -46,6 +46,7 @@ A connection signs in with the Snowflake connector's keys, as SQLBuild's Snowfla
 | `authenticator = "oauth"`, `token = "${ENV:SNOWFLAKE_OAUTH_TOKEN}"` | A token your identity provider issued. | Used as is and never renewed, so a long run can outlive it. |
 | `authenticator = "oauth_client_credentials"`, `oauth_client_id`, `oauth_client_secret` | Unattended runs signed in as an OAuth client. | Tokens come from `oauth_token_request_url` (default Snowflake's own `/oauth/token-request`) and are renewed before they expire. `oauth_scope` defaults to the connection's `role`. |
 | `authenticator = "oauth_authorization_code"` | A person at a terminal. | Signs in in the browser. |
+| `authenticator = "workload_identity"`, `workload_identity_provider = "AWS"`, `"GCP"`, `"AZURE"` or `"OIDC"` | Reading a Snowflake source from a workload on AWS, GCP or Azure with no stored secret. | Not for targets: see below. `token` is the OIDC token; optional `workload_identity_entra_resource` (Azure) and `workload_identity_host` (AWS STS host). |
 | `password = "${ENV:SNOWFLAKE_PASSWORD}"`, optional `authenticator = "username_password_mfa"` | Reading a [Snowflake source](/docs/sources/snowflake/) as a user who has only a password. | Not for targets: see below. |
 
 A private key file or encrypted key must be PKCS#8 (`-----BEGIN ENCRYPTED PRIVATE KEY-----`) or an
@@ -58,6 +59,25 @@ connector does. A password session can only run statements, so it reads Snowflak
 can't load a target: loads use Snowflake's SQL API and Snowpipe, which don't take it. A target on a
 password connection fails before anything runs, and so does an `authenticator` SQLLoad doesn't
 support, such as `externalbrowser`.
+
+Workload identity signs in as the cloud identity the workload runs as, which a Snowflake service
+user must name in its `WORKLOAD_IDENTITY`. For each login SQLLoad fetches a fresh proof of that
+identity: a GCP identity token from the metadata server, an Azure managed identity token for
+`workload_identity_entra_resource` (default Snowflake's own application), or for AWS a signed STS
+`GetCallerIdentity` request made with the credentials the AWS SDKs would find (environment keys, a
+web identity token file, ECS container credentials, or the EC2 instance role) in `AWS_REGION`,
+`AWS_DEFAULT_REGION` or the instance's region. `OIDC` sends `token` as it is. Like a password, it
+signs in only over a driver session, so it reads sources but can't load a target. The proof is
+sent only to Snowflake's own hosts (https, `*.snowflakecomputing.com`, `.cn` or `.mil`), so a
+`base_url` or `account` that points elsewhere is refused before any credential is fetched.
+
+Workload identity doesn't support yet:
+
+- `workload_identity_impersonation_path` and `workload_identity_aws_use_outbound_token`, which are refused.
+- AKS workload identity (`AZURE_FEDERATED_TOKEN_FILE`), which is refused rather than signing in as the node.
+- AWS credentials from a shared profile (`~/.aws/credentials`, `~/.aws/config`, `AWS_PROFILE`).
+- EC2's IMDSv1: the instance metadata service must answer IMDSv2.
+- The default STS host in China, isolated and European Sovereign Cloud regions: set `workload_identity_host`.
 
 When the user has Duo MFA, give `passcode`, or end `password` with the passcode and set
 `passcode_in_password = true`. With neither, SQLLoad asks Snowflake to send a Duo push and waits

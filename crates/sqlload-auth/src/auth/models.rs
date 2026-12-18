@@ -7,10 +7,14 @@ use crate::auth::_helpers::oauth::{fresh_access_token, now_secs};
 use crate::auth::_helpers::password::password_fields;
 use crate::auth::_helpers::sign_in::terminal_io;
 use crate::auth::_helpers::token_cache::{read_entry, token_cache_file, write_entry};
+use crate::auth::_helpers::workload_identity::{
+    checked_login_host, cloud_sources, sts_endpoint, workload_fields,
+};
 use crate::auth::constants::{
     JWT_LIFETIME_SECS, JWT_REFRESH_MARGIN_SECS, KEYPAIR_JWT, LOCAL_APPLICATION,
-    MFA_TOKEN_CACHE_KEY, MFA_TOKEN_LIFETIME_SECS, OAUTH, PASSWORD_HAS_NO_BEARER,
+    MFA_TOKEN_CACHE_KEY, MFA_TOKEN_LIFETIME_SECS, OAUTH, OIDC_NEEDS_TOKEN, PASSWORD_HAS_NO_BEARER,
     PROGRAMMATIC_ACCESS_TOKEN, ROLE_SCOPE_PREFIX, SNOWFLAKE_JWT, TOKEN_CACHE_FILE,
+    WORKLOAD_IDENTITY_HAS_NO_BEARER,
 };
 use crate::auth::main::account_url::account_url;
 use crate::auth::main::say::say;
@@ -99,6 +103,62 @@ pub struct GoogleUser {
     pub cache_file: std::path::PathBuf,
 }
 
+/// The cloud a workload identity attestation comes from, as `workload_identity_provider` names it: AWS, GCP or Azure, or an OIDC token the connection gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkloadProvider {
+    Aws,
+    Gcp,
+    Azure,
+    Oidc,
+}
+
+impl WorkloadProvider {
+    /// The provider as `workload_identity_provider` and the login request's `PROVIDER` name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Aws => "AWS",
+            Self::Gcp => "GCP",
+            Self::Azure => "AZURE",
+            Self::Oidc => "OIDC",
+        }
+    }
+}
+
+/// A workload identity sign-in: the provider whose attestation proves who the workload is, fetched afresh for each login, and where it comes from.
+#[derive(Debug, Clone)]
+pub struct WorkloadIdentity {
+    pub provider: WorkloadProvider,
+    /// The OIDC token, with provider OIDC.
+    pub token: Option<Secret>,
+    /// The Entra ID resource an Azure token is asked for; Snowflake's own application when unset.
+    pub entra_resource: Option<String>,
+    /// The STS endpoint an AWS attestation is made out to, from `workload_identity_host`; the region's own when unset.
+    pub sts: Option<StsEndpoint>,
+    pub sources: WorkloadSources,
+    pub http: reqwest::Client,
+}
+
+/// An STS endpoint an AWS attestation names: its scheme and authority with no trailing slash, and the authority (`host` or `host:port`) its `Host` header carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StsEndpoint {
+    pub base_url: String,
+    pub authority: String,
+}
+
+/// Where workload identity attestations are fetched: the metadata services' base URLs, the STS endpoint a web identity is exchanged at, and the environment.
+#[derive(Debug, Clone)]
+pub struct WorkloadSources {
+    pub gcp_metadata_url: String,
+    /// Azure's and AWS EC2's instance metadata service.
+    pub instance_metadata_url: String,
+    /// The ECS container credentials endpoint `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` is under.
+    pub ecs_credentials_url: String,
+    /// The STS endpoint of `AssumeRoleWithWebIdentity`; the region's own when unset.
+    pub sts_url: Option<String>,
+    /// The environment variables, or `None` for the process's own, read at each sign-in.
+    pub environment: Option<std::collections::BTreeMap<String, String>>,
+}
+
 /// A browser sign-in's tokens in one run, and why signing in failed, after which the run asks nobody again.
 #[derive(Debug, Default)]
 pub struct OauthState {
@@ -142,9 +202,11 @@ enum Method {
     },
     /// Signs in only over the driver protocol's login request, so it has no bearer token.
     Password(Box<PasswordLogin>),
+    /// Signs in only over the driver protocol's login request, with an attestation fetched for each login, so it has no bearer token.
+    WorkloadIdentity(Box<WorkloadIdentity>),
 }
 
-/// Produces bearer and login tokens from a programmatic access token, a key pair, a browser sign-in, an OAuth token, or OAuth client credentials.
+/// Produces bearer and login tokens from a programmatic access token, a key pair, a browser sign-in, an OAuth token, or OAuth client credentials, and login fields from a password or a workload identity.
 #[derive(Debug)]
 pub struct Authenticator {
     qualified_user: String,
@@ -258,6 +320,31 @@ impl Authenticator {
                 }),
                 tokens: tokio::sync::Mutex::new(OauthState::default()),
             },
+            AuthConfig::WorkloadIdentity {
+                provider,
+                token,
+                entra_resource,
+                host,
+            } => {
+                let token = token.clone().filter(|token| !token.expose().is_empty());
+                if *provider == WorkloadProvider::Oidc && token.is_none() {
+                    return Err(ApiError::Auth(OIDC_NEEDS_TOKEN.to_owned()));
+                }
+                checked_login_host(&account_url(destination))?;
+                let sts = host
+                    .as_deref()
+                    .filter(|host| !host.trim().is_empty())
+                    .map(sts_endpoint)
+                    .transpose()?;
+                Method::WorkloadIdentity(Box::new(WorkloadIdentity {
+                    provider: *provider,
+                    token,
+                    entra_resource: entra_resource.clone().filter(|resource| !resource.is_empty()),
+                    sts,
+                    sources: cloud_sources(),
+                    http: build_http_client(&ConnectionCounter::default())?,
+                }))
+            }
         };
         Ok(Self {
             qualified_user,
@@ -267,7 +354,10 @@ impl Authenticator {
 
     /// False for a sign-in that works only over a driver session, so Snowflake's REST APIs can't be used.
     pub fn has_bearer(&self) -> bool {
-        !matches!(self.method, Method::Password(_))
+        !matches!(
+            self.method,
+            Method::Password(_) | Method::WorkloadIdentity(_)
+        )
     }
 
     /// True when a key pair is configured; Snowpipe `insertFiles` accepts only key-pair JWTs.
@@ -295,6 +385,9 @@ impl Authenticator {
                 token_type: OAUTH,
             }),
             Method::Password(_) => Err(ApiError::Auth(PASSWORD_HAS_NO_BEARER.to_owned())),
+            Method::WorkloadIdentity(_) => {
+                Err(ApiError::Auth(WORKLOAD_IDENTITY_HAS_NO_BEARER.to_owned()))
+            }
         }
     }
 
@@ -320,6 +413,7 @@ impl Authenticator {
                 client_credentials_token(client, cached).await?,
             )),
             Method::Password(login) => Ok(password_fields(login, now_secs())),
+            Method::WorkloadIdentity(identity) => workload_fields(identity, now_ms()).await,
         }
     }
 
@@ -378,6 +472,15 @@ impl Authenticator {
         self
     }
 
+    /// The same authenticator fetching workload identity attestations from `sources`.
+    #[cfg(test)]
+    pub(crate) fn with_workload_sources(mut self, sources: WorkloadSources) -> Self {
+        if let Method::WorkloadIdentity(identity) = &mut self.method {
+            identity.sources = sources;
+        }
+        self
+    }
+
     /// How this authenticator signs in, for `sqlload debug`: a browser sign-in names its token cache.
     pub fn describe(&self) -> String {
         match &self.method {
@@ -392,6 +495,12 @@ impl Authenticator {
                 None => "a password".to_owned(),
                 Some((file, _)) => format!("a password, MFA tokens cached in {}", file.display()),
             },
+            Method::WorkloadIdentity(identity) => {
+                format!(
+                    "workload identity federation ({})",
+                    identity.provider.name()
+                )
+            }
             Method::Oauth { client, .. } => format!(
                 "browser sign-in (OAuth client {}), tokens cached in {}",
                 client.client_id,
@@ -445,7 +554,7 @@ impl AuthConfig {
     /// Whether this sign-in works only over a driver session, which takes any session parameter, rather than Snowflake's SQL API.
     pub fn driver_only(&self) -> bool {
         match self {
-            Self::Password { .. } => true,
+            Self::Password { .. } | Self::WorkloadIdentity { .. } => true,
             Self::Pat { .. }
             | Self::KeyPair { .. }
             | Self::Oauth { .. }
@@ -516,5 +625,15 @@ pub enum AuthConfig {
         /// The redirect URI registered on a custom integration, on 127.0.0.1; default a free local port.
         #[serde(default)]
         redirect_uri: Option<String>,
+    },
+    /// Workload identity federation: an attestation of the workload's cloud identity (AWS, GCP or Azure), or an OIDC `token`, fetched afresh for each login. Works only over the driver protocol: it has no bearer token.
+    #[serde(skip)]
+    WorkloadIdentity {
+        provider: WorkloadProvider,
+        token: Option<Secret>,
+        /// The Entra ID resource an Azure token is asked for; Snowflake's own application when unset.
+        entra_resource: Option<String>,
+        /// The STS host an AWS attestation is made out to: a host (`host` or `host:port`, https) or an http or https URL with no path; the region's own when unset.
+        host: Option<String>,
     },
 }

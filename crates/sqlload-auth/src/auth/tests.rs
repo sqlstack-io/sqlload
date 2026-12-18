@@ -14,3 +14,5 @@ mod test_types;
 mod token_cache;
 #[path = "tests/test_token_lifecycle.rs"]
 mod token_lifecycle;
+#[path = "tests/test_workload_identity.rs"]
+mod workload_identity;

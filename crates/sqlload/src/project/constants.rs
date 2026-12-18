@@ -95,6 +95,8 @@ pub const SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR: &str = "oauth";
 pub const SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR: &str = "oauth_client_credentials";
 /// The Snowflake connector's `authenticator` for OAuth in the browser.
 pub const SNOWFLAKE_OAUTH_AUTHENTICATOR: &str = "oauth_authorization_code";
+/// The Snowflake connector's `authenticator` for workload identity federation.
+pub const SNOWFLAKE_WORKLOAD_IDENTITY_AUTHENTICATOR: &str = "workload_identity";
 
 /// Every Snowflake `authenticator` SQLLoad signs in with, listed under the exported schema's `x-connection-values`; it refuses any other by name. Values are compared lowercased, as the connector ignores case, and a `private_key_file` or `private_key` signs in with the key pair whatever `authenticator` says.
 pub const SNOWFLAKE_AUTHENTICATORS: &[&str] = &[
@@ -105,6 +107,7 @@ pub const SNOWFLAKE_AUTHENTICATORS: &[&str] = &[
     SNOWFLAKE_OAUTH_TOKEN_AUTHENTICATOR,
     SNOWFLAKE_CLIENT_CREDENTIALS_AUTHENTICATOR,
     SNOWFLAKE_OAUTH_AUTHENTICATOR,
+    SNOWFLAKE_WORKLOAD_IDENTITY_AUTHENTICATOR,
 ];
 
 /// The `http_path` prefixes of a Databricks SQL warehouse, before its ID.

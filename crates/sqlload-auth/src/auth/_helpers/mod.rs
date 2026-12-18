@@ -5,3 +5,4 @@ pub(crate) mod oauth;
 pub(crate) mod password;
 pub(crate) mod sign_in;
 pub(crate) mod token_cache;
+pub(crate) mod workload_identity;

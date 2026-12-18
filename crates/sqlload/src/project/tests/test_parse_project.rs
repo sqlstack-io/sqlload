@@ -611,9 +611,9 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             expected_message: "[connections.sf]: configured_warehouse is a SQLBuild setting, which SQLLoad doesn't read",
         },
         ParseProjectErrorTestCase {
-            description: "a workload identity host the Snowflake connector reads is refused by name, not as an unknown field",
-            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nworkload_identity_host = \"h\"\n",
-            expected_message: "workload_identity_host is a snowflake connection key SQLLoad can't use yet",
+            description: "an AWS outbound-token switch the Snowflake connector reads is refused by name, not as an unknown field",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nprivate_key_file = \"k.p8\"\nworkload_identity_aws_use_outbound_token = true\n",
+            expected_message: "workload_identity_aws_use_outbound_token is a snowflake connection key SQLLoad can't use yet",
         },
         ParseProjectErrorTestCase {
             description: "a Postgres connection's SQLBuild test setting is refused by name, not as an unknown field",
@@ -629,6 +629,16 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             description: "a password reads sources but can't load a target, and says what can",
             text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\npassword = \"p\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
             expected_message: "[connections.sf] signs in with a password, which reads Snowflake sources but can't load a target",
+        },
+        ParseProjectErrorTestCase {
+            description: "workload identity reads sources but can't load a target, and says what can",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"workload_identity\"\nworkload_identity_provider = \"GCP\"\ndatabase = \"D\"\nload_method = { type = \"internal_user_stage\" }\n[targets.sf]\nconnection = \"sf\"\nloader_schema = \"RAW\"\n",
+            expected_message: "[connections.sf] signs in with workload identity, which reads Snowflake sources but can't load a target",
+        },
+        ParseProjectErrorTestCase {
+            description: "a workload identity impersonation path is refused by name, as SQLLoad can't use it yet",
+            text: "[connections.sf]\nkind = \"snowflake\"\naccount = \"a\"\nuser = \"u\"\nauthenticator = \"workload_identity\"\nworkload_identity_provider = \"AWS\"\nworkload_identity_impersonation_path = [\"arn:aws:iam::1:role/r\"]\n",
+            expected_message: "[connections.sf]: workload_identity_impersonation_path is a snowflake connection key SQLLoad can't use yet",
         },
         ParseProjectErrorTestCase {
             description: "a Snowflake connection naming no way to sign in is refused, with the ways it can",

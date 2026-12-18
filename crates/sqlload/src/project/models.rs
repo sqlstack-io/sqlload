@@ -158,7 +158,7 @@ pub enum ConnectionConfig {
     Snowflake {
         account: String,
         user: String,
-        /// How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials` or `oauth_authorization_code`.
+        /// How to sign in, as the Snowflake connector names it: `snowflake` (a password, the default), `username_password_mfa`, `snowflake_jwt` (a key pair, which a private key alone implies), `programmatic_access_token`, `oauth`, `oauth_client_credentials`, `oauth_authorization_code` or `workload_identity`.
         #[serde(default)]
         authenticator: Option<String>,
         /// The user's password, with `authenticator` unset, `snowflake` or `username_password_mfa`. It signs in to read a Snowflake source, not to load a target.
@@ -173,7 +173,7 @@ pub enum ConnectionConfig {
         /// With `authenticator = "username_password_mfa"`, cache the MFA token Snowflake returns so later runs skip the push; on unless set to false, as in SQLBuild.
         #[serde(default)]
         client_request_mfa_token: Option<bool>,
-        /// The programmatic access token, with `authenticator = "programmatic_access_token"`.
+        /// The programmatic access token, with `authenticator = "programmatic_access_token"`; the OAuth token with `oauth`, or the OIDC token with `workload_identity`.
         #[serde(default)]
         token: Option<sqlload_auth::auth::models::Secret>,
         /// The key pair's private key, a PEM file; `~/` is the home folder.
@@ -202,6 +202,15 @@ pub enum ConnectionConfig {
         /// The scope `oauth_client_credentials` asks for; `session:role:ROLE` when unset and the connection names a role.
         #[serde(default)]
         oauth_scope: Option<String>,
+        /// The workload's cloud, with `authenticator = "workload_identity"`: `AWS`, `GCP`, `AZURE` or `OIDC` (with `token`), in any case.
+        #[serde(default)]
+        workload_identity_provider: Option<String>,
+        /// The Entra ID resource an Azure workload identity's token is asked for; Snowflake's own application when unset.
+        #[serde(default)]
+        workload_identity_entra_resource: Option<String>,
+        /// The STS host an AWS workload identity's attestation is made out to: `host`, `host:port`, or an http or https URL with no path, query or fragment; a bare host means https. The region's own when unset.
+        #[serde(default)]
+        workload_identity_host: Option<String>,
         #[serde(default)]
         role: Option<String>,
         #[serde(default)]

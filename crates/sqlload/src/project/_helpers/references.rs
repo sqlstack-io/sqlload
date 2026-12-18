@@ -64,6 +64,9 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
                 Ok(AuthConfig::Password { .. }) if targeted => problems.push(format!(
                     "[connections.{name}] signs in with a password, which reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which take no password session; sign the target's connection in with a key pair, a programmatic access token or OAuth"
                 )),
+                Ok(AuthConfig::WorkloadIdentity { .. }) if targeted => problems.push(format!(
+                    "[connections.{name}] signs in with workload identity, which reads Snowflake sources but can't load a target: loads use Snowflake's SQL API and Snowpipe, which take no workload identity session; sign the target's connection in with a key pair, a programmatic access token or OAuth"
+                )),
                 Ok(_) => {}
             }
             problems.extend(
