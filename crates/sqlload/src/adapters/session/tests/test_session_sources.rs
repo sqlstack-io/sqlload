@@ -1,8 +1,10 @@
 use crate::adapters::session::tests::helpers::{
     owned, session_source_folder, session_source_problem, session_source_twice,
+    session_source_types,
 };
 use crate::adapters::session::tests::test_types::{
     SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
+    SessionSourceTypesTestCase,
 };
 use crate::column_types::models::Warehouse;
 
@@ -217,6 +219,62 @@ fn given_a_session_source_load_when_it_succeeds_or_fails_then_the_folder_its_ses
         assert_eq!(
             outcome,
             (test_case.expected_loaded, test_case.expected_folder_left),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_types_parquet_doesnt_carry_as_read_when_a_session_source_loads_them_then_they_load_exactly_as_a_duckdb_source_loads_them()
+ {
+    let test_cases = [
+        SessionSourceTypesTestCase {
+            description: "a UUID loads as its text, and an ENUM as its label",
+            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            select: "id, token, size",
+            expected_rows: &[
+                "1:6f9619ff-8b86-d011-b42d-00c04fc964ff:small",
+                "2:00000000-0000-0000-0000-000000000001:large",
+            ],
+        },
+        SessionSourceTypesTestCase {
+            description: "a HUGEINT pinned decimal(38,0), text or int keeps every digit past 2^53",
+            columns: "big = \"decimal(38,0)\", near = \"int\", span = \"text\"",
+            select: "id, big, near",
+            expected_rows: &[
+                "1:12345678901234567890123456789012345678:9007199254740993",
+                "2:-12345678901234567890123456789012345678:-9007199254740993",
+            ],
+        },
+        SessionSourceTypesTestCase {
+            description: "a HUGEINT pinned text loads as its digits",
+            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            select: "id, big, near",
+            expected_rows: &[
+                "1:12345678901234567890123456789012345678:9007199254740993",
+                "2:-12345678901234567890123456789012345678:-9007199254740993",
+            ],
+        },
+        SessionSourceTypesTestCase {
+            description: "an INTERVAL pinned text loads as a duckdb source writes it: its nonzero parts, seconds to nine digits, signed",
+            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            select: "id, span",
+            expected_rows: &[
+                "1:1 mons 2 days 3 hours 4 mins 5.000007000 secs",
+                "2:-36 hours -1.500000000 secs",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let (through_session, native) = session_source_types(test_case.columns, test_case.select)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (through_session, native),
+            (
+                owned(test_case.expected_rows),
+                owned(test_case.expected_rows)
+            ),
             "{}",
             test_case.description
         );

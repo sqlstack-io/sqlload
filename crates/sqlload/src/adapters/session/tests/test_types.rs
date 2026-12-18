@@ -231,3 +231,14 @@ pub(crate) struct SessionSourceFolderTestCase {
     pub(crate) expected_loaded: bool,
     pub(crate) expected_folder_left: bool,
 }
+
+/// A source table of types Parquet doesn't carry as SQLLoad reads them (UUID, HUGEINT, INTERVAL, ENUM), pinned with `columns`, loaded once by a `session` source and once by a `duckdb` source.
+pub(crate) struct SessionSourceTypesTestCase {
+    pub(crate) description: &'static str,
+    /// The table's `[columns]` pins.
+    pub(crate) columns: &'static str,
+    /// The loaded table's data columns to select, in order.
+    pub(crate) select: &'static str,
+    /// The loaded rows, each value as DuckDB writes it as text, joined by `:`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}

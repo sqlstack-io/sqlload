@@ -1,5 +1,7 @@
 //! Unload a `session` source table's read through the caller's session, for SQLLoad to read as files.
 
+use std::sync::Arc;
+
 use tempfile::TempDir;
 
 use crate::adapters::session::models::SessionDestination;
@@ -13,12 +15,12 @@ use crate::loader::constants::{SESSION_FILE, SESSION_FOLDER_PREFIX, SOURCE_BATCH
 use crate::loader::errors::LoaderError;
 use crate::loader::models::TablePlan;
 
-/// `table`'s read with `filter` unloaded by `session` into a temporary folder of its own on this machine: the folder, which is removed when it drops, so once the read ends and at once when this fails; and its Parquet files as a files source reads them, shaped to the read columns' types.
+/// `table`'s read with `filter` unloaded by `session` into a temporary folder of its own on this machine: the folder, removed when its last handle drops, once the read ends and the session's `COPY` has returned (a read dropped mid-`COPY` leaves the handle the blocking call holds); and its Parquet files as a files source reads them, shaped to the read columns' types.
 pub async fn unloaded_read(
     session: &SessionDestination,
     table: &TablePlan,
     filter: Option<&str>,
-) -> Result<(TempDir, OpenFolder, FilesRead), LoaderError> {
+) -> Result<(Arc<TempDir>, OpenFolder, FilesRead), LoaderError> {
     let folder = tempfile::Builder::new()
         .prefix(SESSION_FOLDER_PREFIX)
         .tempdir()
@@ -26,14 +28,15 @@ pub async fn unloaded_read(
             LoaderError::Invalid(format!(
                 "cannot make a folder for the caller's session to unload into: {error}"
             ))
-        })?;
+        })
+        .map(Arc::new)?;
     let request = DuckDbReadRequest {
         table: &table.spec.source_table,
         sql: table.spec.query_sql(),
         columns: &table.read_columns,
         filter,
     };
-    unload_session_rows(session, &request, &folder.path().join(SESSION_FILE)).await?;
+    unload_session_rows(session, &request, (&folder, SESSION_FILE)).await?;
     let (opened, files) = unloaded_files(folder.path()).await?;
     let read = FilesRead {
         files,

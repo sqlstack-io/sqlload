@@ -1322,3 +1322,45 @@ pub(crate) fn session_source_problem(
     .err()
     .map(|error| error.to_string())
 }
+
+/// The source's `kinds` table: a UUID, two HUGEINTs beyond 2^53, an INTERVAL and an ENUM.
+const KINDS: &str = "CREATE TYPE size AS ENUM ('small', 'large');
+CREATE TABLE kinds (id INTEGER, token UUID, big HUGEINT, near HUGEINT, span INTERVAL, size size);
+INSERT INTO kinds VALUES
+    (1, '6f9619ff-8b86-d011-b42d-00c04fc964ff', 12345678901234567890123456789012345678, 9007199254740993, INTERVAL '1 month 2 days 03:04:05.000007', 'small'),
+    (2, '00000000-0000-0000-0000-000000000001', -12345678901234567890123456789012345678, -9007199254740993, to_hours(-36) - to_microseconds(1500000), 'large');";
+
+/// The `kinds` table, pinned with `columns`, loaded into SQLLoad's own DuckDB file by a `session` source through a caller's session, then by a `duckdb` source: `select`'s rows of each load, joined by `:`, by id.
+pub(crate) fn session_source_types(
+    columns: &str,
+    select: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (shop, target) = (
+        folder.path().join("shop.duckdb"),
+        folder.path().join("warehouse.duckdb"),
+    );
+    run_sql(&shop, KINDS)?;
+    run_sql(&target, "SELECT 1")?;
+    let table = format!(
+        "include = [\"main.kinds\"]\nwrite_strategy = \"replace\"\n\n[sources.shop.tables.\"main.kinds\"]\ncolumns = {{ {columns} }}"
+    );
+    let session = session_source_project(&target, &format!("connection = \"caller\"\n{table}"));
+    loaded(load_through(&session, &shop, None)?.0).map_err(|error| format!("session, {error}"))?;
+    let query = format!("SELECT {select} FROM raw.shop__kinds ORDER BY id");
+    let through_session = rows_at(&target, &query)?;
+    let native = session_source_project(&target, &format!("connection = \"shop_file\"\n{table}"))
+        .replace("kind = \"session\"", "kind = \"duckdb\"")
+        + &format!(
+            "\n[connections.shop_file]\nkind = \"duckdb\"\ndatabase = {:?}\n",
+            shop.display().to_string()
+        );
+    let parsed = parse_project(
+        &native,
+        &crate::project::tests::helpers::no_libpq_environment,
+    )
+    .map_err(|error| error.to_string())?;
+    loaded(on_load_stack(move || runtime()?.block_on(load(&parsed)))?)
+        .map_err(|error| format!("duckdb source, {error}"))?;
+    Ok((through_session, rows_at(&target, &query)?))
+}

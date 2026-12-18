@@ -5,6 +5,7 @@ pub(in crate::adapters) mod _connect_session;
 pub(in crate::adapters) mod _copy_data;
 pub(in crate::adapters) mod _describe_table;
 pub(in crate::adapters) mod _execute_bound;
+pub(in crate::adapters) mod _execute_holding;
 pub(in crate::adapters) mod _execute_statement;
 pub(in crate::adapters) mod _load_parquet;
 pub(in crate::adapters) mod _query_named;
