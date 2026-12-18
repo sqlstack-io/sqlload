@@ -231,3 +231,53 @@ pub(crate) struct SessionSourceFolderTestCase {
     pub(crate) expected_loaded: bool,
     pub(crate) expected_folder_left: bool,
 }
+
+/// A row a fake Snowflake session unloads: its `ID`, `NAME` and `UPDATED_AT` (a timestamp without zone, as `YYYY-MM-DD HH:MM:SS`).
+pub(crate) type SnowflakeRow = (i64, &'static str, &'static str);
+
+/// A caller's connection to a fake Snowflake whose only table is `SHOP.ORDERS` (`ID NUMBER(18,0)`, `NAME VARCHAR`, `UPDATED_AT TIMESTAMP_NTZ`): `COPY INTO` reports unloading `served`, a `COUNT(*)` counts none, and `stage_files` writes `served` to the folder it is given as one Parquet file, as Snowflake unloads it. It records every call, `stage_files` as the `GET` a connector would run, and fails the first call containing `fail_on`.
+#[derive(Debug, Default)]
+pub(crate) struct SnowflakeSourceCaller {
+    pub(crate) calls: Calls,
+    pub(crate) served: Vec<SnowflakeRow>,
+    pub(crate) fail_on: Option<String>,
+    /// The calls its sessions implement; every call when `None`.
+    pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+}
+
+/// One session of a [`SnowflakeSourceCaller`].
+#[derive(Debug)]
+pub(crate) struct SnowflakeSourceSession {
+    pub(crate) calls: Calls,
+    pub(crate) served: Vec<SnowflakeRow>,
+    pub(crate) fail_on: Option<String>,
+}
+
+/// A `session` source on a caller's Snowflake session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
+pub(crate) struct SnowflakeSessionSourceTestCase {
+    pub(crate) description: &'static str,
+    /// The settings of `[sources.shop.tables."SHOP.ORDERS"]`.
+    pub(crate) settings: &'static str,
+    /// The rows the session unloads in each load, in order.
+    pub(crate) served: &'static [&'static [SnowflakeRow]],
+    /// The `COPY INTO`, `GET` and `REMOVE` statements of each load, the run's folder written `<run>` and the local folder `<folder>`.
+    pub(crate) expected_statements: &'static [&'static [&'static str]],
+    /// The destination table's rows after the last load, as `id:name:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// One load of a `session` source on a caller's Snowflake session whose call containing `fail_on` fails.
+pub(crate) struct SnowflakeSessionFailureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) fail_on: &'static str,
+    /// The `COPY INTO`, `GET` and `REMOVE` statements the load sent, as in [`SnowflakeSessionSourceTestCase`].
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source on a caller's Snowflake session implementing only some calls, checked by `debug` and planned.
+pub(crate) struct SnowflakeSessionCallsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) supports: &'static [crate::adapters::session::models::Primitive],
+    /// Text of why `debug` and the plan refuse the source; `None` when both pass.
+    pub(crate) expected_problem: Option<&'static str>,
+}

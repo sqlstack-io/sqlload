@@ -1396,7 +1396,7 @@ pub enum SourceReader {
     DuckDb(Box<crate::duckdb_source::models::DuckDbReader>),
     /// A Google Sheets client and the spreadsheet it reads.
     Sheets(crate::sheets_source::models::SheetsClient, String),
-    /// A session of the caller's own on a DuckDB or MotherDuck connection it attaches, which unloads each read to Parquet files on this machine.
+    /// A session of the caller's own on a DuckDB, MotherDuck or Snowflake connection it attaches, which unloads each read to Parquet files SQLLoad reads on this machine.
     Session(Box<crate::adapters::session::models::SessionDestination>),
 }
 

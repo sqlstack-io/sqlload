@@ -5,10 +5,9 @@ use globset::GlobSet;
 
 use crate::postgres_source::models::SourceTable;
 use crate::snowflake_source::_helpers::catalog::{
-    catalog_tables, described_columns, listed_tables, table_matcher,
+    catalog_tables, describe_statement, described_table, listed_tables, query_source_table,
+    query_table_statements, table_matcher,
 };
-use crate::snowflake_source::_helpers::type_map::quote_identifier;
-use crate::snowflake_source::_helpers::unload_query::subquery;
 use crate::snowflake_source::constants::{
     CATALOG_SQL, DESCRIBED_TABLES_MAX, PARALLEL_DESCRIBES, SHOW_TABLES_SQL, SHOW_VIEWS_SQL,
 };
@@ -58,20 +57,9 @@ async fn matching_tables(
         }
     };
     futures_util::stream::iter(listed)
-        .map(|mut table| async move {
-            let statement = format!(
-                "DESCRIBE TABLE {}.{}",
-                quote_identifier(&table.schema),
-                quote_identifier(&table.name)
-            );
-            table.columns = described_columns(&execute_sql(&reader.sql, &statement).await?);
-            match table.columns.is_empty() {
-                true => Err(SnowflakeSourceError::Invalid(format!(
-                    "{}.{} has no columns, as for a view whose underlying table was dropped",
-                    table.schema, table.name
-                ))),
-                false => Ok(table),
-            }
+        .map(|table| async move {
+            let described = execute_sql(&reader.sql, &describe_statement(&table)).await?;
+            described_table(table, &described)
         })
         .buffered(PARALLEL_DESCRIBES)
         .try_collect()
@@ -84,24 +72,11 @@ async fn query_table(
     name: &str,
     sql: &str,
 ) -> Result<SourceTable, SnowflakeSourceError> {
-    let statements = vec![
-        format!("SELECT * FROM {} LIMIT 0", subquery(sql)),
-        "DESCRIBE RESULT LAST_QUERY_ID()".to_owned(),
-    ];
-    let described = execute_script_rows(&reader.sql, &statements)
+    let described = execute_script_rows(&reader.sql, &query_table_statements(sql))
         .await
         .map_err(|error| SnowflakeSourceError::Invalid(format!("query table {name}: {error}")))?;
-    Ok(SourceTable {
-        split_pages: None,
-        schema: String::new(),
-        name: name.to_owned(),
-        columns: described_columns(&described.last().cloned().unwrap_or_default()),
-        primary_key: Vec::new(),
-        indexed_columns: Vec::new(),
-        estimated_rows: -1,
-        estimated_bytes: -1,
-        comment: None,
-        listed_keys: Vec::new(),
-        other_location: None,
-    })
+    Ok(query_source_table(
+        name,
+        &described.last().cloned().unwrap_or_default(),
+    ))
 }

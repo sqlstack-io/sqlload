@@ -82,16 +82,23 @@ sql = "SELECT * FROM analytics.orders WHERE status = 'open'"
 write_strategy = "replace"
 ```
 
-It finds and reads tables as a [`duckdb` source](/docs/sources/duckdb/) does: `include` patterns
-match tables and views of the session's current database, a table with `sql` reads that query, and
-cursors, `lookback` and every write strategy work the same. For each read, your session runs
-`COPY (<query>) TO '<file>' (FORMAT parquet)`, writing to a temporary folder on this machine. SQLLoad
-reads that file, then removes the folder, after a failed load too. Your session needs only
-`CallerSession::execute` and `query_text`.
+It finds and reads tables as a source of the session's warehouse does: `include` patterns match
+tables and views of the session's current database, a table with `sql` reads that query, and
+cursors, `lookback` and every write strategy work the same. Each read is unloaded in bulk to
+Parquet files on this machine, which SQLLoad reads and then removes, after a failed load too:
 
-Only DuckDB and MotherDuck connections can be read so far. A session source on any other
-warehouse fails `plan`: `a snowflake session can't be read as a source yet`. So does a `connection`
-that isn't one your program attaches.
+| Warehouse | Each read | Your session needs |
+|-----------|-----------|--------------------|
+| DuckDB, MotherDuck | `COPY (<query>) TO '<file>' (FORMAT parquet)`, writing to a temporary folder on this machine | `CallerSession::execute` and `query_text` |
+| Snowflake | `COPY INTO @~/sqlload_unload/<run>/ FROM (<query>) FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE`, then `CallerSession::stage_files` downloads the files into a temporary folder on this machine, then `REMOVE @~/sqlload_unload/<run>/` | `query_named`, and `stage_files`, declared with `supports` |
+
+With snowflake-connector-python, `stage_files` runs `GET @~/sqlload_unload/<run>/ file://<folder>/`.
+A Snowflake session that doesn't implement it can still be a target, but a session source on it
+fails `debug` and `plan`, naming `stage_files`.
+
+BigQuery, Databricks, ClickHouse and Postgres connections can't be read yet. A session source on one
+fails `plan`: `a bigquery session can't be read as a source yet`. So does a `connection` that isn't
+one your program attaches.
 
 ## Files Snowflake reads in place
 

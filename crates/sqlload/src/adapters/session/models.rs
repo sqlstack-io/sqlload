@@ -83,6 +83,8 @@ pub enum Primitive {
     NamedRows,
     /// [`CallerSession::execute`](crate::adapters::session::types::CallerSession::execute) runs Databricks' `PUT '<file>' INTO '/Volumes/...' OVERWRITE` of a file on this machine and `REMOVE '/Volumes/...'`, as a Databricks connector does once it allows local staging (`staging_allowed_local_path` in the Python connector) for SQLLoad's temporary folder.
     VolumeFiles,
+    /// [`CallerSession::stage_files`](crate::adapters::session::types::CallerSession::stage_files) downloads a Snowflake stage folder's files into a local folder, as a Snowflake connector's `GET` does, so a `session` source reads what `COPY INTO @~/...` unloaded.
+    StageFiles,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
     #[serde(rename = "bigquery_api")]
     BigQueryApi,

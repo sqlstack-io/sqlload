@@ -1929,7 +1929,7 @@ pub(crate) async fn count_rows(
             crate::duckdb_source::main::count_rows::count_rows(duckdb, (table, sql), filter).await?
         }
         SourceReader::Session(session) => {
-            crate::duckdb_source::main::count_session_rows::count_session_rows(
+            crate::session_source::main::count_session_rows::count_session_rows(
                 session,
                 (table, sql),
                 filter,
