@@ -68,7 +68,8 @@ alike. To set them up, see [Connect over TLS](/docs/guides/postgres/#connect-ove
 | `sslmode` | Encrypts | Checks the certificate |
 |-----------|----------|------------------------|
 | `disable` | Never | No |
-| `prefer` (default) | When the server offers it | No |
+| `allow` | Only when the server refuses plain text | No, unless `sslrootcert` is set: then as `verify-ca` |
+| `prefer` (default) | When the server offers it | No, unless `sslrootcert` is set: then as `verify-ca` |
 | `require` | Always | No, unless `sslrootcert` is set: then as `verify-ca` |
 | `verify-ca` | Always | Signed by a trusted CA |
 | `verify-full` | Always | Signed by a trusted CA, for the host connected to |
@@ -77,12 +78,30 @@ alike. To set them up, see [Connect over TLS](/docs/guides/postgres/#connect-ove
 when the server refuses TLS or the handshake fails, and a Unix socket host never uses TLS. Only
 `verify-full`, or `verify-ca` on a private network, keeps out a man in the middle.
 
-`sslrootcert` names CA certificates (PEM) to trust. `sslcert` and `sslkey` give a client
-certificate and its private key; set both or neither. Where SQLLoad differs from libpq:
+`sslrootcert` names CA certificates (PEM) to trust, or `system` for the operating system's trusted
+roots, which makes `sslmode` default to `verify-full` and refuses a weaker one, as in libpq. `sslcert`
+and `sslkey` give a client certificate and its private key. As in libpq, certificate files TLS can't
+use, such as a root file that doesn't exist, fail only a connection that must check or encrypt:
+`verify-ca` and `verify-full` refuse a missing root file, `require` refuses an unusable client
+certificate, `prefer` connects without the missing root file's check or in plain text, and `allow`
+fails only when the server refuses plain text.
 
-- Without `sslrootcert`, the `verify-*` modes trust the public CA roots built into SQLLoad, not the
-  operating system's store or `~/.postgresql/root.crt`. A private CA, such as Amazon RDS and
-  Aurora's or a company's, needs `sslrootcert`: for RDS, the region's certificate bundle from AWS.
+As in libpq, each of these the connection leaves out comes from `~/.postgresql`
+(`%APPDATA%\postgresql` on Windows): `root.crt` and `postgresql.crt` when they exist, and
+`postgresql.key` beside a client certificate. A Unix socket host reads none of them.
+
+To check a server's certificate, SQLLoad trusts exactly one set of roots, the first of:
+
+1. the connection's `sslrootcert` (a file, or `system`);
+2. `~/.postgresql/root.crt`;
+3. the public CA roots built into SQLLoad.
+
+A set that doesn't sign the server's certificate fails the connection, with no fallback to the next.
+Where SQLLoad differs from libpq:
+
+- Without `sslrootcert` or `~/.postgresql/root.crt`, the `verify-*` modes trust the public CA roots
+  built into SQLLoad, where libpq refuses to connect. A private CA, such as Amazon RDS and Aurora's
+  or a company's, needs `sslrootcert`: for RDS, the region's certificate bundle from AWS.
 - `verify-full` matches the host only against the certificate's subject alternative names, never
   its common name.
 - A self-signed server certificate marked as a CA, as `openssl req -x509` makes by default, can't

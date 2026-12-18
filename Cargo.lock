@@ -6205,6 +6205,7 @@ dependencies = [
  "reqwest 0.13.5",
  "rsa 0.9.10",
  "rustls",
+ "rustls-native-certs",
  "schemars 1.2.3",
  "serde",
  "serde_json",

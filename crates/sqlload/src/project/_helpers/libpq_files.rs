@@ -4,16 +4,18 @@ use std::path::{Path, PathBuf};
 
 use sqlload_auth::connection_keys::main::connection_keys::connection_keys;
 use sqlload_auth::connection_keys::models::KeyOwner;
+use sqlload_auth::postgres_tls::constants::SYSTEM_ROOTS;
 
 use crate::postgres_source::models::PostgresAddress;
 use crate::project::constants::{
-    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_DEFAULT_HOST, PG_PASSFILE_NAME,
-    PG_SERVICE_FILE_NAME, PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME,
-    POSTGRES_ENVIRONMENT_KEYS, POSTGRES_HOSTADDR_KEY, POSTGRES_INTEGER_KEYS, POSTGRES_KIND,
-    POSTGRES_PORT_KEY, WINDOWS_PG_FOLDER,
+    PASSFILE_ANY, PASSFILE_LOCAL_HOST, PASSFILE_MATCHED_FIELDS, PG_CLIENT_CERT_NAME,
+    PG_CLIENT_KEY_NAME, PG_DEFAULT_HOST, PG_PASSFILE_NAME, PG_ROOT_CERT_NAME, PG_SERVICE_FILE_NAME,
+    PG_SERVICE_VARIABLE, PG_SYSTEM_SERVICE_FILE_NAME, PG_TLS_FOLDER, POSTGRES_ENVIRONMENT_KEYS,
+    POSTGRES_HOSTADDR_KEY, POSTGRES_INTEGER_KEYS, POSTGRES_KIND, POSTGRES_PORT_KEY,
+    SYSTEM_ROOTS_MODE, WINDOWS_PG_FOLDER,
 };
 
-/// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, and the password file libpq would read for it when it has no password; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
+/// `value` with each Postgres connection completed as libpq completes it, each source only for keys still unset: its `service` (else `PGSERVICE`) from libpq's service files, then libpq's `PG*` environment variables, then libpq's defaults for `host` (its Unix socket folder, `localhost` on Windows) and `user` (the account this process runs as), with no default `host` through an `ssh` bastion, the password file libpq would read for it when it has no password, and libpq's default certificate files; `lookup` reads environment variables. Every problem, such as a service no file defines or one setting a key SQLLoad can't use, is returned.
 pub(crate) fn with_libpq_files(
     mut value: toml::Value,
     lookup: &dyn Fn(&str) -> Option<String>,
@@ -37,7 +39,8 @@ pub(crate) fn with_libpq_files(
         }
         let completed = with_service(named, lookup)
             .and_then(|table| with_environment(table, lookup))
-            .and_then(|table| with_passfile(table, lookup));
+            .and_then(|table| with_passfile(table, lookup))
+            .and_then(|table| with_tls_files(table, lookup));
         match completed {
             Ok(completed) => *table = completed,
             Err(problem) => problems.push(format!("[connections.{name}]: {problem}")),
@@ -349,4 +352,51 @@ fn private_file(file: &Path) -> bool {
         let _ = file;
         true
     }
+}
+
+/// `connection` with libpq's default certificate files in `~/.postgresql` (`%APPDATA%\\postgresql` on Windows) for the keys it doesn't set: `root.crt` and `postgresql.crt` when they exist (without `root.crt`, SQLLoad trusts its built-in public roots, where libpq would refuse a `verify-*` mode); and `postgresql.key` beside any client certificate. `sslrootcert = "system"` makes the mode `verify-full` and refuses a weaker one, as in libpq.
+fn with_tls_files(
+    mut connection: toml::Table,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<toml::Table, String> {
+    let mode: Option<String> = connection
+        .get("sslmode")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned);
+    if connection.get("sslrootcert").and_then(toml::Value::as_str) == Some(SYSTEM_ROOTS) {
+        match mode.as_deref() {
+            None => {
+                connection.insert(
+                    "sslmode".to_owned(),
+                    toml::Value::String(SYSTEM_ROOTS_MODE.to_owned()),
+                );
+            }
+            Some(SYSTEM_ROOTS_MODE) => {}
+            Some(weak) => {
+                return Err(format!(
+                    "sslmode {weak:?} is too weak for sslrootcert = \"{SYSTEM_ROOTS}\", which checks the server against the system's roots; use sslmode = \"{SYSTEM_ROOTS_MODE}\", or set sslrootcert to a CA file"
+                ));
+            }
+        }
+    }
+    let Some(folder) = user_folder(lookup).map(|folder| folder.join(PG_TLS_FOLDER)) else {
+        return Ok(connection);
+    };
+    for (key, name) in [
+        ("sslrootcert", PG_ROOT_CERT_NAME),
+        ("sslcert", PG_CLIENT_CERT_NAME),
+    ] {
+        let file = folder.join(name);
+        if !connection.contains_key(key) && file.exists() {
+            connection.insert(
+                key.to_owned(),
+                toml::Value::String(file.display().to_string()),
+            );
+        }
+    }
+    if connection.contains_key("sslcert") && !connection.contains_key("sslkey") {
+        let key = folder.join(PG_CLIENT_KEY_NAME).display().to_string();
+        connection.insert("sslkey".to_owned(), toml::Value::String(key));
+    }
+    Ok(connection)
 }

@@ -834,6 +834,18 @@ pub(crate) struct TlsDebugTestCase {
     pub(crate) expected_text: &'static str,
 }
 
+pub(crate) struct RootPrecedenceTestCase {
+    pub(crate) description: &'static str,
+    /// The test certificate copied to the home folder's `.postgresql/root.crt`: one, or none.
+    pub(crate) home_root: &'static [&'static str],
+    /// TLS settings for the connection, `FILES` standing for the test certificates' folder.
+    pub(crate) settings: &'static str,
+    /// How `debug`'s source line starts: connected or failed.
+    pub(crate) expected_status: &'static str,
+    /// Text that line holds.
+    pub(crate) expected_text: &'static str,
+}
+
 /// Where a plan-warning case reaches its server; its index in the case's list of addresses.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum PlanAddress {

@@ -6,7 +6,7 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PostgresTls<'a> {
     pub mode: SslMode,
-    /// The CA certificates (PEM) to trust instead of the public roots built into SQLLoad; with `require` it also turns on chain checks, as in libpq.
+    /// The CA certificates (PEM) to trust, or `system` for the operating system's trusted roots; as in libpq, setting one turns on chain checks under every `sslmode` that encrypts.
     pub root_cert: Option<&'a Path>,
     /// A client certificate chain (PEM), with `key`.
     pub cert: Option<&'a Path>,
@@ -20,10 +20,12 @@ pub struct PostgresTls<'a> {
 pub enum SslMode {
     /// Plain text only.
     Disable,
-    /// TLS when the server offers it, plain text otherwise; the certificate is not checked.
+    /// Plain text, or TLS when the server refuses plain text; the certificate is checked only against `sslrootcert`.
+    Allow,
+    /// TLS when the server offers it, plain text otherwise; the certificate is checked only against `sslrootcert`.
     #[default]
     Prefer,
-    /// TLS or no connection; the certificate is not checked (unless a root certificate is set).
+    /// TLS or no connection; the certificate is checked only against `sslrootcert`.
     Require,
     /// TLS, with a certificate signed by a trusted CA.
     VerifyCa,

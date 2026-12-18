@@ -24,3 +24,6 @@ pub(crate) const DER_LONG_FORM: u8 = 0x80;
 
 /// The most length bytes a DER element in a certificate takes here (lengths below 4 GiB).
 pub(crate) const DER_LENGTH_BYTES: usize = 4;
+
+/// The `sslrootcert` that trusts the operating system's roots, as in libpq.
+pub const SYSTEM_ROOTS: &str = "system";
