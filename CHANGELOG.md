@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.105.0](https://github.com/sqlstack-io/sqlload/compare/v0.104.3...v0.105.0) (2026-12-18)
+
+
+### Features
+
+* **clickhouse:** take a connection's settings from its dsn ([#465](https://github.com/sqlstack-io/sqlload/issues/465)) ([9f439fa](https://github.com/sqlstack-io/sqlload/commit/9f439fab78e21128498b6e1832f795d58db657c9))
+* **postgres:** act as a connection's role in every session ([#466](https://github.com/sqlstack-io/sqlload/issues/466)) ([80afc50](https://github.com/sqlstack-io/sqlload/commit/80afc506c6ffe004ace5c820ef316e538a6e8719))
+* **postgres:** connect through libpq's multi-host settings ([#462](https://github.com/sqlstack-io/sqlload/issues/462)) ([fd8813f](https://github.com/sqlstack-io/sqlload/commit/fd8813fde30600affd723810886d998ff31a7be2))
+* **postgres:** take libpq's TLS defaults, allow and system roots ([#464](https://github.com/sqlstack-io/sqlload/issues/464)) ([0ca46ac](https://github.com/sqlstack-io/sqlload/commit/0ca46ac6ea8589b525d613d07e81bc442f83da33))
+
 ## [0.104.3](https://github.com/sqlstack-io/sqlload/compare/v0.104.2...v0.104.3) (2026-12-18)
 
 
