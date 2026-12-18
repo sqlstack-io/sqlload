@@ -158,6 +158,13 @@ pub(crate) struct LibpqFilesTestCase {
 }
 
 /// A Snowflake connection's session settings and what its sessions use.
+pub(crate) struct ClickHouseDsnTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    /// The connection as `host port user password database secure verify`, `-` for unset, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}
+
 pub(crate) struct SnowflakeSettingsTestCase {
     pub(crate) description: &'static str,
     pub(crate) connection: &'static str,

@@ -295,6 +295,9 @@ pub enum ConnectionConfig {
         /// Whether HTTPS checks the server's certificate and name; `false` accepts any certificate, such as a self-signed one.
         #[serde(default = "defaults::yes")]
         verify: bool,
+        /// A URL, `clickhouse://user:password@host:port/database?secure=true`, giving every key above the connection doesn't set.
+        #[serde(default)]
+        dsn: Option<sqlload_auth::auth::models::Secret>,
     },
     Postgres {
         /// The server's name or address, or a Unix socket folder (starting with `/`), or several, comma-separated, tried in turn as libpq tries them; when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh` or with `hostaddr`.

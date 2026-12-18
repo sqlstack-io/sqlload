@@ -439,3 +439,37 @@ pub(crate) fn tls_defaults_outcome(
         })
         .unwrap_or_else(|problem| problem)
 }
+
+/// ClickHouse connection `ch` of `connection` as `host port user password database secure verify`, with `-` for unset, or the problem parsing reports.
+pub(crate) fn clickhouse_dsn_outcome(connection: &str) -> String {
+    let parsed = crate::project::main::parse_project::parse_project(connection, &|_| None)
+        .map_err(|error| error.to_string());
+    let shown = |text: Option<&str>| text.unwrap_or("-").to_owned();
+    parsed
+        .map(|project| {
+            let Some(crate::project::models::ConnectionConfig::ClickHouse {
+                host,
+                port,
+                user,
+                password,
+                database,
+                secure,
+                verify,
+                ..
+            }) = project.connections.get("ch")
+            else {
+                return "no ClickHouse connection ch".to_owned();
+            };
+            format!(
+                "{host} {} {user} {} {} {secure} {verify}",
+                shown(port.map(|port| port.to_string()).as_deref()),
+                shown(
+                    password
+                        .as_ref()
+                        .map(sqlload_auth::auth::models::Secret::expose)
+                ),
+                shown(database.as_deref()),
+            )
+        })
+        .unwrap_or_else(|problem| problem)
+}

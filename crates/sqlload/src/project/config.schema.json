@@ -540,6 +540,17 @@
                 "null"
               ]
             },
+            "dsn": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A URL, `clickhouse://user:password@host:port/database?secure=true`, giving every key above the connection doesn't set."
+            },
             "host": {
               "type": "string"
             },
@@ -1966,7 +1977,7 @@
     "clickhouse": {
       "connect_timeout": "connection",
       "database": "connection",
-      "dsn": "not_in_sqlload_yet",
+      "dsn": "connection",
       "host": "connection",
       "password": "connection",
       "port": "connection",

@@ -25,7 +25,7 @@ loader_schema = "raw"
 
 | Key | Meaning |
 |-----|---------|
-| `host` | The server's host name. Required. |
+| `host` | The server's host name. Required, unless `dsn` gives it. |
 | `port` | The HTTP port. Default: 8123, or 8443 with `secure = true`. |
 | `user` | The user SQLLoad signs in as. Default: `default`. |
 | `password` | The user's password. Use `${ENV:NAME}`. |
@@ -35,6 +35,7 @@ loader_schema = "raw"
 | `connect_timeout` | Seconds opening a connection may take, at least 1. Default: 15. |
 | `send_receive_timeout` | Seconds one request may take, from sending it to the end of its answer, at least 1. Default: 6 hours, longer than clickhouse-connect's 300 seconds, because one of SQLLoad's statements can copy whole partitions. A value you set wins. |
 | `verify` | `false` accepts any HTTPS certificate, such as a self-signed one, without checking it or the server's name. Default: `true`. |
+| `dsn` | A URL such as `clickhouses://loader@ch.example.com:8443/analytics` that gives every key above the connection leaves out: the host, port, user, password and database, percent-decoded, and `secure`, `verify`, `connect_timeout` and `send_receive_timeout` from its query. Keys the connection sets win, so keep the password in its own key, `password = "${ENV:CH_PASSWORD}"`; a password written inside the dsn must be percent-encoded. A dsn's password goes only with its own user. `clickhouses://`, or port 443 or 8443, means HTTPS unless the query sets `secure = false`; other schemes are refused. |
 
 `loader_schema` is the ClickHouse database tables load into; a source's `destination_schema`
 overrides it. `plan` refuses a `database` key on the target, as ClickHouse has no level above
