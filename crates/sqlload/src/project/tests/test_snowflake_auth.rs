@@ -1,5 +1,5 @@
 use crate::project::main::config_schema::config_schema;
-use crate::project::tests::helpers::snowflake_auth_outcome;
+use crate::project::tests::helpers::{snowflake_auth_outcome, snowflake_auth_outcome_without_user};
 use crate::project::tests::test_types::{ExportedAuthenticatorTestCase, SnowflakeAuthTestCase};
 
 #[test]
@@ -189,4 +189,54 @@ fn given_the_authenticators_the_schema_exports_when_signing_in_with_each_then_sq
         8,
         "the eight sign-ins SQLLoad has: {exported:?}"
     );
+}
+
+#[test]
+fn given_a_snowflake_connection_naming_no_user_when_reading_its_sign_in_then_only_token_oauth_and_workload_identity_sign_ins_take_it()
+ {
+    let test_cases = [
+        SnowflakeAuthTestCase {
+            description: "a programmatic access token",
+            keys: "authenticator = \"programmatic_access_token\"\ntoken = \"t\"",
+            expected_outcome: "Pat { token: <redacted> }",
+        },
+        SnowflakeAuthTestCase {
+            description: "an OAuth token",
+            keys: "authenticator = \"oauth\"\ntoken = \"t\"",
+            expected_outcome: "Oauth { token: <redacted> }",
+        },
+        SnowflakeAuthTestCase {
+            description: "OAuth client credentials",
+            keys: "authenticator = \"oauth_client_credentials\"\noauth_client_id = \"c\"\noauth_client_secret = \"s\"",
+            expected_outcome: "OauthClientCredentials {",
+        },
+        SnowflakeAuthTestCase {
+            description: "an OAuth authorization code",
+            keys: "authenticator = \"oauth_authorization_code\"",
+            expected_outcome: "OauthAuthorizationCode {",
+        },
+        SnowflakeAuthTestCase {
+            description: "workload identity, whose service user Snowflake finds from the attested identity",
+            keys: "authenticator = \"workload_identity\"\nworkload_identity_provider = \"AWS\"",
+            expected_outcome: "WorkloadIdentity {",
+        },
+        SnowflakeAuthTestCase {
+            description: "a password needs the user it belongs to",
+            keys: "password = \"p\"",
+            expected_outcome: "this sign-in needs user; only a token, OAuth or workload identity sign-in may leave it out",
+        },
+        SnowflakeAuthTestCase {
+            description: "a key pair needs the user its public key is registered on",
+            keys: "private_key_file = \"k.p8\"",
+            expected_outcome: "this sign-in needs user",
+        },
+    ];
+    for test_case in &test_cases {
+        let outcome = snowflake_auth_outcome_without_user(test_case.keys);
+        assert!(
+            outcome.contains(test_case.expected_outcome),
+            "{}: {outcome}",
+            test_case.description
+        );
+    }
 }

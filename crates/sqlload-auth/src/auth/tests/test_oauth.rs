@@ -1,6 +1,10 @@
 use crate::auth::_helpers::oauth::{challenge, redirect_code, renew_after, scope};
+use crate::auth::_helpers::shared_oauth::shared_oauth;
+use crate::auth::main::forget_sign_ins::forget_sign_ins;
+use crate::auth::models::{AuthConfig, Secret};
+use crate::auth::tests::helpers::snowflake_config;
 use crate::auth::tests::test_types::{
-    ChallengeTestCase, RedirectCodeTestCase, RenewAfterTestCase, ScopeTestCase,
+    ChallengeTestCase, RedirectCodeTestCase, RenewAfterTestCase, ScopeTestCase, SharedOauthTestCase,
 };
 
 #[test]
@@ -118,6 +122,85 @@ fn given_an_access_tokens_lifetime_when_planning_its_renewal_then_it_is_renewed_
         assert_eq!(
             renew_after(1000, test_case.lifetime),
             test_case.expected_renew_after,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_two_authenticators_of_one_oauth_client_when_signing_in_then_they_share_one_sign_in_until_the_next_command()
+ {
+    let connection = |user: &str, secret: Option<&str>, role: Option<&str>| {
+        let mut config = snowflake_config(
+            "https://acme.example.test",
+            AuthConfig::OauthAuthorizationCode {
+                client_id: Some("CUSTOM".to_owned()),
+                client_secret: secret.map(|secret| Secret(secret.to_owned())),
+                redirect_uri: None,
+            },
+            role,
+        );
+        config.user = user.to_owned();
+        config
+    };
+    let test_cases = [
+        SharedOauthTestCase {
+            description: "two tables read through a connection naming no user share its one browser sign-in",
+            connections: (
+                connection("", Some("s"), None),
+                connection("", Some("s"), None),
+            ),
+            between: || {},
+            expected_shared: true,
+        },
+        SharedOauthTestCase {
+            description: "a user and role written in another case are the same, as Snowflake compares them",
+            connections: (
+                connection("analyst", Some("s"), Some("loader")),
+                connection("ANALYST", Some("s"), Some("LOADER")),
+            ),
+            between: || {},
+            expected_shared: true,
+        },
+        SharedOauthTestCase {
+            description: "another user signs in on their own",
+            connections: (
+                connection("analyst", Some("s"), None),
+                connection("other", Some("s"), None),
+            ),
+            between: || {},
+            expected_shared: false,
+        },
+        SharedOauthTestCase {
+            description: "another client secret signs in on its own, so a wrong one can't ride on the right one's tokens",
+            connections: (
+                connection("analyst", Some("s"), None),
+                connection("analyst", Some("wrong"), None),
+            ),
+            between: || {},
+            expected_shared: false,
+        },
+        SharedOauthTestCase {
+            description: "a later command in the same process signs in afresh, reusing no earlier run's tokens, user or failed sign-in",
+            connections: (
+                connection("later", None, None),
+                connection("later", None, None),
+            ),
+            between: forget_sign_ins,
+            expected_shared: false,
+        },
+    ];
+    for test_case in test_cases {
+        let (first_tokens, first_user) = shared_oauth(&test_case.connections.0);
+        (test_case.between)();
+        let (second_tokens, second_user) = shared_oauth(&test_case.connections.1);
+        assert_eq!(
+            (
+                std::sync::Arc::ptr_eq(&first_tokens, &second_tokens),
+                std::sync::Arc::ptr_eq(&first_user, &second_user)
+            ),
+            (test_case.expected_shared, test_case.expected_shared),
             "{}",
             test_case.description
         );

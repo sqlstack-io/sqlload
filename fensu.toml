@@ -230,6 +230,11 @@ reason = "A password sign-in with MFA must sign in once per connection for the w
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSS130"
+path = "crates/sqlload-auth/src/auth/_helpers/shared_oauth.rs"
+reason = "A Snowflake browser sign-in must happen once per OAuth client for the whole process, also when nothing is cached because the connection names no user, so its tokens are kept in one in-memory, process-wide map that every authenticator takes them from; no call chain could carry them instead, because each table's reader and the target build their authenticators independently; each command starts with it emptied."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSS130"
 path = "crates/sqlload/src/memory_budget/_helpers/watch.rs"
 reason = "The memory watchdog's run stop ends the process: its thread sets the flag once, and the command and the Python entry point read it after the run returns to exit at once, which no call chain from the watchdog thread reaches."
 

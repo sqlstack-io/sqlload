@@ -19,6 +19,7 @@ use crate::memory_budget::main::run_stopped::run_stopped;
 use crate::playground::main::run_playground::run_playground;
 use crate::project::main::is_project::is_project;
 use crate::python_sources::types::PythonHost;
+use sqlload_auth::auth::main::forget_sign_ins::forget_sign_ins;
 
 /// Run the command line `args` (the program name first) and return its exit code; `host` runs Python sources (the standalone executable has none). With `captures`, what the command would write to stdout is returned instead, as text, for a caller that writes it itself.
 pub fn run_args_with_host<I, T>(
@@ -39,6 +40,7 @@ where
     };
     init_logging(cli.log_format);
     clear_run_stop();
+    forget_sign_ins();
     let no_color = cli.no_color;
     let (lines, code) = run_parsed(cli, host);
     match captures {
