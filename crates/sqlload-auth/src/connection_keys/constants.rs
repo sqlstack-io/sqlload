@@ -867,6 +867,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "postgres",
+        key: "role",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "postgres",
         key: "keepalives",
         owner: Connection,
     },

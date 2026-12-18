@@ -11,7 +11,7 @@ use crate::merge_helpers::{MERGE_FAIL_SETTINGS, MERGE_SETTINGS};
 use crate::postgres_helpers::{load_once, project_text, text};
 use crate::test_files_to_duckdb::{MERGE_CHECK, MERGE_SORT_SETTINGS, MONDAY};
 use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep};
-use crate::test_types::{PostgresTargetTestCase, TargetTlsTestCase};
+use crate::test_types::{PostgresTargetTestCase, TargetRoleTestCase, TargetTlsTestCase};
 
 const SETUP: &str = "
 CREATE TABLE public.accounts (id int8 PRIMARY KEY, name text, balance numeric(12,2), tags text[], updated_at timestamptz NOT NULL);
@@ -235,6 +235,67 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
         }
         Ok(())
     })
+}
+
+#[test]
+fn given_a_role_when_loading_into_a_postgres_target_then_the_role_owns_the_new_table()
+-> Result<(), String> {
+    let test_cases = [
+        TargetRoleTestCase {
+            description: "a role with a capital and a space owns what the load creates",
+            settings: "role = \"Loader Team\"\n",
+            expected_owner: "Loader Team:1",
+        },
+        TargetRoleTestCase {
+            description: "without a role the signed-in user owns it",
+            settings: "",
+            expected_owner: "sqlload:1",
+        },
+    ];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let postgres = start_postgres().await?;
+            let client = connect(&postgres).await?;
+            client
+                .batch_execute(SETUP)
+                .await
+                .map_err(|error| error.to_string())?;
+            client
+                .batch_execute(
+                    "CREATE ROLE \"Loader Team\"; GRANT \"Loader Team\" TO sqlload; \
+                     GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\"; \
+                     GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";",
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+            let config = folder.path().join("sqlload.toml");
+            let project = project_text(postgres.port).replacen(
+                "dbname = \"app\"\n",
+                &format!("dbname = \"app\"\n{}", test_case.settings),
+                1,
+            );
+            std::fs::write(&config, project).map_err(|error| error.to_string())?;
+            let loaded = run_sqlload(&config, &["load", "--select", "visits"], ("", ""))?;
+            assert_eq!(
+                (
+                    loaded.0,
+                    text(
+                        &client,
+                        "SELECT tableowner || ':' || (SELECT count(*) FROM mart.visits) FROM pg_tables \
+                         WHERE schemaname = 'mart' AND tablename = 'visits'"
+                    )
+                    .await?
+                ),
+                (true, test_case.expected_owner.to_owned()),
+                "{}:\n{}",
+                test_case.description,
+                loaded.1
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]

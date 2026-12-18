@@ -20,6 +20,14 @@ pub(crate) struct SplitReadTestCase {
     pub(crate) expected_copies: i64,
 }
 
+pub(crate) struct TargetRoleTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's `role` line, if any.
+    pub(crate) settings: &'static str,
+    /// The owner of the table the load creates, and its row count.
+    pub(crate) expected_owner: &'static str,
+}
+
 pub(crate) struct TargetTlsTestCase {
     pub(crate) description: &'static str,
     /// TLS settings for the connection, `FILES` standing for the test certificates' folder.
@@ -626,6 +634,14 @@ pub(crate) struct CdcStep {
     pub(crate) expected_success: bool,
     /// Text the run's output must contain.
     pub(crate) expected_output: &'static str,
+}
+
+pub(crate) struct CdcRoleTestCase {
+    pub(crate) description: &'static str,
+    /// The `pg` connection's `role` line, if any.
+    pub(crate) settings: &'static str,
+    /// Whether loading then resnapshotting `app` succeeded, and the orders it holds after.
+    pub(crate) expected_result: (bool, &'static str),
 }
 
 pub(crate) struct CdcScenarioTestCase {

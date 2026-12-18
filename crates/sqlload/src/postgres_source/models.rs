@@ -162,6 +162,8 @@ pub struct PostgresSession {
     pub application_name: Option<String>,
     /// Command-line options for the server, such as `-c statement_timeout=0`; SQLLoad's own settings (`TimeZone=UTC` and `standard_conforming_strings=on`) come after them and win.
     pub options: Option<String>,
+    /// A role every session acts as once signed in, as `SET ROLE` would.
+    pub role: Option<String>,
     /// 1 (the default) sends TCP keepalives; 0 doesn't.
     pub keepalives: Option<u8>,
     /// Idle seconds before a keepalive is sent.
@@ -206,17 +208,36 @@ impl PostgresSession {
         )
     }
 
-    /// The server options a session starts with: the connection's own `options`, then SQLLoad's `own`, which win.
+    /// The options the server gets: the connection's own, then its `role` as `-c role=...`, then `own`, which wins.
     pub fn options_before(&self, own: &str) -> String {
-        match self
-            .options
+        let role = self
+            .role
             .as_deref()
-            .map(str::trim)
-            .filter(|options| !options.is_empty())
-        {
-            Some(options) => format!("{options} {own}"),
-            None => own.to_owned(),
-        }
+            .filter(|role| !role.is_empty())
+            .map(|role| format!("-c role={}", Self::options_word(role)));
+        [
+            self.options
+                .as_deref()
+                .map(str::trim)
+                .filter(|options| !options.is_empty()),
+            role.as_deref(),
+            Some(own),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
+
+    /// `value` as one libpq option word: each backslash and whitespace character escaped with a backslash, as the server splits options on whitespace.
+    fn options_word(value: &str) -> String {
+        value
+            .chars()
+            .flat_map(|character| match character {
+                '\\' | ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' => vec!['\\', character],
+                _ => vec![character],
+            })
+            .collect()
     }
 
     /// Whether any setting tunes the TCP connection itself, which only a socket SQLLoad opens can carry.

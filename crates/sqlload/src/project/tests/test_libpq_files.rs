@@ -2,7 +2,7 @@ use crate::project::constants::PG_DEFAULT_HOST;
 use crate::project::tests::helpers::{libpq_files_outcome, tls_defaults_outcome};
 use crate::project::tests::test_types::{LibpqFilesTestCase, TlsDefaultsTestCase};
 
-const SERVICES: &str = "# shared services\n[reporting]\nhost=db.internal\nport=6543\ndbname=reports\nuser=svc\n\n[kerberos]\nhost=db.internal\nkrbsrvname=pg\n\n[badport]\nhost=db.internal\nport=high\n\n[profiled]\nhost=db.internal\nprofile=dev\n";
+const SERVICES: &str = "# shared services\n[reporting]\nhost=db.internal\nport=6543\ndbname=reports\nuser=svc\n\n[kerberos]\nhost=db.internal\nkrbsrvname=pg\n\n[badport]\nhost=db.internal\nport=high\n\n[profiled]\nhost=db.internal\nprofile=dev\n\n[roled]\nhost=db.internal\nrole=loader\n";
 const PASSWORDS: &str = "# host:port:database:user:password\nother:5432:*:loader:wrong\ndb.internal:*:reports:loader:s3cr\\:et\n*:*:*:*:fallback\n";
 
 #[test]
@@ -206,6 +206,17 @@ fn given_libpq_service_and_password_files_when_reading_a_postgres_connection_the
             target_database: None,
             environment: &[],
             expected_outcome: "sets profile, which is not a libpq connection key",
+        },
+        LibpqFilesTestCase {
+            description: "a role in a service is refused, as libpq refuses it, though the connection takes one",
+            connection: "[connections.app]\nkind = \"postgres\"\nservice = \"roled\"\nuser = \"loader\"\n",
+            service_file: SERVICES,
+            passfile: "",
+            passfile_mode: 0o600,
+            pgpassfile: None,
+            target_database: None,
+            environment: &[],
+            expected_outcome: "sets role, which libpq doesn't take in a service file",
         },
         LibpqFilesTestCase {
             description: "a service's port must be a number",
