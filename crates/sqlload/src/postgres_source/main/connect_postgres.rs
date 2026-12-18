@@ -12,7 +12,7 @@ use tokio_postgres::{Client, Config};
 
 use crate::postgres_hosts::main::connect_listed::connect_listed;
 use crate::postgres_source::_helpers::rustls_connect::RustlsConnect;
-use crate::postgres_source::_helpers::server_reason::server_reason;
+use crate::postgres_source::_helpers::server_reason::{attempt_reason, server_reason};
 use crate::postgres_source::_helpers::tcp::{
     by_tunnel_deadline, open_tunnel, within_connect_timeout,
 };
@@ -25,7 +25,7 @@ use sqlload_auth::postgres_tls::main::certificate_check::certificate_check;
 use sqlload_auth::postgres_tls::main::client_config::client_config;
 use sqlload_auth::postgres_tls::models::{Encryption, SslMode};
 
-/// An open client, and what protects it; the connection runs on its own task until the client is dropped. As in libpq, `prefer` connects in plain text when the server refuses TLS or the handshake fails, and a Unix socket never uses TLS. Through a bastion, TLS still runs end to end with the database and `verify-full` checks the database's own host name. A connection listing several servers, or asking for a kind of server, reaches the one its load's first session picked, so a load never spreads over several.
+/// An open client, and what protects it; the connection runs on its own task until the client is dropped. As in libpq, `allow` connects in TLS only when the server refuses plain text, `prefer` connects in plain text when the server refuses TLS or the handshake fails, a Unix socket never uses TLS, and certificate files TLS can't use stop only a connection that must encrypt. Through a bastion, TLS still runs end to end with the database and `verify-full` checks the database's own host name. A connection listing several servers, or asking for a kind of server, reaches the one its load's first session picked, so a load never spreads over several.
 pub async fn connect_postgres(
     address: PostgresAddress<'_>,
 ) -> Result<(Client, Encryption), PostgresError> {
@@ -33,26 +33,77 @@ pub async fn connect_postgres(
         return Box::pin(connect_listed(&address)).await;
     }
     let address = &address;
+    let socket = address.socket();
+    let tls_failed = |reason| PostgresError::Tls {
+        address: address.shown(),
+        reason,
+    };
+    let (config, unusable) = match (client_config(&address.tls), address.tls.mode) {
+        (Ok(config), _) => (config, None),
+        (Err(_), SslMode::Disable) => (
+            client_config(&Default::default()).map_err(tls_failed)?,
+            None,
+        ),
+        (Err(_), _) if socket => (
+            client_config(&Default::default()).map_err(tls_failed)?,
+            None,
+        ),
+        (Err(reason), SslMode::Prefer | SslMode::Allow) => (
+            client_config(&Default::default()).map_err(tls_failed)?,
+            Some(tls_failed(reason)),
+        ),
+        (Err(reason), _) => return Err(tls_failed(reason)),
+    };
     let tls = RustlsConnect {
-        config: client_config(&address.tls).map_err(|reason| PostgresError::Tls {
-            address: address.shown(),
-            reason,
-        })?,
+        config,
         encrypted: Arc::new(AtomicBool::new(false)),
         refused: Arc::new(AtomicBool::new(false)),
     };
-    let mode = match (address.tls.mode, address.socket()) {
-        (SslMode::Disable, _) | (_, true) => ClientSslMode::Disable,
-        (SslMode::Prefer, false) => ClientSslMode::Prefer,
-        (SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull, false) => {
+    let mode = match (address.tls.mode, socket, unusable.is_some()) {
+        (SslMode::Disable | SslMode::Allow, _, _) | (_, true, _) | (SslMode::Prefer, _, true) => {
+            ClientSslMode::Disable
+        }
+        (SslMode::Prefer, false, false) => ClientSslMode::Prefer,
+        (SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull, false, _) => {
             ClientSslMode::Require
         }
     };
     let connected = attempt(address, mode, tls.clone()).await;
-    let fall_back = mode == ClientSslMode::Prefer && tls.refused.load(Ordering::Relaxed);
-    let client = match (connected, fall_back) {
-        (Err(_), true) => attempt(address, ClientSslMode::Disable, tls.clone()).await,
-        (connected, _) => connected,
+    let client = match (address.tls.mode, connected) {
+        (SslMode::Prefer, Err(_))
+            if mode == ClientSslMode::Prefer && tls.refused.load(Ordering::Relaxed) =>
+        {
+            attempt(address, ClientSslMode::Disable, tls.clone()).await
+        }
+        (
+            SslMode::Allow,
+            Err(PostgresError::Connect {
+                address: shown,
+                source,
+            }),
+        ) if !socket && source.as_db_error().is_some() => {
+            let retried = match unusable {
+                Some(error) => Err(error),
+                None => attempt(address, ClientSslMode::Require, tls.clone()).await,
+            };
+            retried.map_err(|second| PostgresError::NoServer {
+                address: address.shown(),
+                reason: format!(
+                    "in plain text, {}; in TLS, {}",
+                    server_reason(&source),
+                    attempt_reason(&second)
+                ),
+                failures: vec![
+                    PostgresError::Connect {
+                        address: shown,
+                        source,
+                    },
+                    second,
+                ],
+                mismatched: false,
+            })
+        }
+        (_, connected) => connected,
     }?;
     let encryption = match tls.encrypted.load(Ordering::Relaxed) {
         true => certificate_check(&address.tls),

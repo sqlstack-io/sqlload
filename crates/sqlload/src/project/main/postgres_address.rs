@@ -1,11 +1,15 @@
 //! Where and how a Postgres connection connects.
 
+use std::path::Path;
+
 use crate::postgres_source::models::{
     PostgresAddress, PostgresPort, PostgresServer, PostgresSession,
 };
 use crate::project::constants::{DEFAULT_POSTGRES_PORT, PG_DEFAULT_HOST};
 use crate::project::models::{ConnectionConfig, ProjectConfig};
-use sqlload_auth::postgres_tls::models::PostgresTls;
+
+use sqlload_auth::postgres_tls::constants::SYSTEM_ROOTS;
+use sqlload_auth::postgres_tls::models::{PostgresTls, SslMode};
 
 /// Postgres connection `name`'s address and TLS settings, or why it has none; a connection listing several servers starts at the first, and its sessions pick among them in the run's pins.
 pub fn postgres_address<'a>(
@@ -70,7 +74,11 @@ pub fn postgres_address<'a>(
         database: dbname.as_deref().unwrap_or(user),
         tls: PostgresTls {
             mode: *sslmode,
-            root_cert: sslrootcert.as_deref(),
+            root_cert: sslrootcert.as_deref().filter(|root| {
+                matches!(sslmode, SslMode::VerifyCa | SslMode::VerifyFull)
+                    || *root == Path::new(SYSTEM_ROOTS)
+                    || root.exists()
+            }),
             cert: sslcert.as_deref(),
             key: sslkey.as_deref(),
         },

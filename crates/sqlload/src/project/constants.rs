@@ -331,6 +331,16 @@ pub const PG_PASSFILE_NAME: &str = if cfg!(windows) {
 } else {
     ".pgpass"
 };
+/// The folder libpq keeps a person's certificates in, under the folder [`PG_PASSFILE_NAME`] is in: `~/.postgresql`, or `%APPDATA%\\postgresql` itself on Windows.
+pub const PG_TLS_FOLDER: &str = if cfg!(windows) { "" } else { ".postgresql" };
+/// libpq's default CA certificates, in [`PG_TLS_FOLDER`].
+pub const PG_ROOT_CERT_NAME: &str = "root.crt";
+/// libpq's default client certificate, in [`PG_TLS_FOLDER`].
+pub const PG_CLIENT_CERT_NAME: &str = "postgresql.crt";
+/// libpq's default client key, in [`PG_TLS_FOLDER`].
+pub const PG_CLIENT_KEY_NAME: &str = "postgresql.key";
+/// The `sslmode` `sslrootcert = "system"` defaults to and requires, as in libpq.
+pub const SYSTEM_ROOTS_MODE: &str = "verify-full";
 /// The folder under `%APPDATA%` libpq keeps a person's files in on Windows.
 pub const WINDOWS_PG_FOLDER: &str = "postgresql";
 /// A password file field that matches any value.

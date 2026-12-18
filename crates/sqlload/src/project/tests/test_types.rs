@@ -171,3 +171,14 @@ pub(crate) struct SnowflakeSettingsTestCase {
     /// The parameters as `NAME=value` joined with `,` and the two timeouts in seconds (`-` for unset), or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+pub(crate) struct TlsDefaultsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) connection: &'static str,
+    /// Files made in the case's `~/.postgresql`.
+    pub(crate) files: &'static [&'static str],
+    /// libpq's `PG*` variables set.
+    pub(crate) environment: &'static [(&'static str, &'static str)],
+    /// The TLS settings as `mode root cert key`, `~` for the case's home folder and `-` for unset, or text the problem contains.
+    pub(crate) expected_outcome: &'static str,
+}

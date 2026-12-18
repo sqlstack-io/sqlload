@@ -64,7 +64,11 @@ where
         address: address.shown(),
         reason,
     };
-    let config = client_config(&address.tls).map_err(failed)?;
+    let config = match (client_config(&address.tls), address.tls.mode) {
+        (Ok(config), _) => config,
+        (Err(_), SslMode::Prefer) => return Ok(None),
+        (Err(reason), _) => return Err(failed(reason)),
+    };
     server
         .write_all(&SSL_REQUEST)
         .await

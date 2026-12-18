@@ -1740,13 +1740,18 @@
           "type": "string"
         },
         {
+          "const": "allow",
+          "description": "Plain text, or TLS when the server refuses plain text; the certificate is checked only against `sslrootcert`.",
+          "type": "string"
+        },
+        {
           "const": "prefer",
-          "description": "TLS when the server offers it, plain text otherwise; the certificate is not checked.",
+          "description": "TLS when the server offers it, plain text otherwise; the certificate is checked only against `sslrootcert`.",
           "type": "string"
         },
         {
           "const": "require",
-          "description": "TLS or no connection; the certificate is not checked (unless a root certificate is set).",
+          "description": "TLS or no connection; the certificate is checked only against `sslrootcert`.",
           "type": "string"
         },
         {

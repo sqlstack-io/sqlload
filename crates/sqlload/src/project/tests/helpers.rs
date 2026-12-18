@@ -424,6 +424,47 @@ pub(crate) fn clickhouse_dsn_outcome(connection: &str) -> String {
                         .map(sqlload_auth::auth::models::Secret::expose)
                 ),
                 shown(database.as_deref()),
+
+/// Postgres connection `app` of `test_case`'s TLS settings as `mode root cert key`, with `~` for the case's home folder and `-` for unset, or the problem reading it.
+pub(crate) fn tls_defaults_outcome(
+    test_case: &crate::project::tests::test_types::TlsDefaultsTestCase,
+) -> String {
+    let home = tempfile::tempdir().expect("temporary folder");
+    let folder = home.path().join(".postgresql");
+    std::fs::create_dir(&folder).expect("certificate folder");
+    for name in test_case.files {
+        std::fs::write(folder.join(name), "").expect("certificate file");
+    }
+    let home_text = home.path().display().to_string();
+    let lookup = |name: &str| {
+        test_case
+            .environment
+            .iter()
+            .find(|(variable, _)| *variable == name)
+            .map(|(_, value)| (*value).to_owned())
+            .or_else(|| (name == "HOME").then(|| home_text.clone()))
+            .or_else(|| no_libpq_environment(name))
+    };
+    let shown = |path: Option<&std::path::Path>| {
+        path.map_or_else(
+            || "-".to_owned(),
+            |path| path.display().to_string().replace(&home_text, "~"),
+        )
+    };
+    crate::project::main::parse_project::parse_project(test_case.connection, &lookup)
+        .map_err(|error| error.to_string())
+        .and_then(|project| {
+            crate::project::main::postgres_address::postgres_address(&project, "app").map(
+                |address| {
+                    let tls = address.tls;
+                    format!(
+                        "{:?} {} {} {}",
+                        tls.mode,
+                        shown(tls.root_cert),
+                        shown(tls.cert),
+                        shown(tls.key)
+                    )
+                },
             )
         })
         .unwrap_or_else(|problem| problem)
