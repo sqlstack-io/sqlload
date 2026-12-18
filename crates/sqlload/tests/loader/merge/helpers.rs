@@ -24,6 +24,22 @@ use crate::test_types::{
     MergeFile, MergeStep, NullKeyTargetTestCase, ReplaceKeyTargetTestCase, SyncDeletesTestCase,
 };
 
+/// Every row as `id:v`, a NULL id as `NULL`, then how many merged files the run log records.
+pub(crate) const NULL_MERGE_CHECK: &str = "SELECT (SELECT COALESCE(string_agg(COALESCE(CAST(id AS VARCHAR), 'NULL') || ':' || v, ',' ORDER BY id NULLS LAST), '') FROM raw.scores) || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM raw._sqlload_runs WHERE table_name = 'scores' AND event = 'run')";
+
+pub(crate) const NULL_FAIL_SETTINGS: &str =
+    "write_strategy = \"merge\"\nunique_key = [\"id\"]\nnull_keys = \"fail\"\n";
+
+pub(crate) const MERGE_SETTINGS: &str = "write_strategy = \"merge\"\nunique_key = [\"id\"]\n";
+
+pub(crate) const MERGE_FAIL_SETTINGS: &str =
+    "write_strategy = \"merge\"\nunique_key = [\"id\"]\non_duplicate_keys = \"fail\"\n";
+
+/// Every row as `id:v`, the run log's events in order (each run with its file), and how many staging or build tables are left.
+pub(crate) const RELOAD_CHECK: &str = "SELECT (SELECT string_agg(CAST(id AS VARCHAR) || ':' || v, ',' ORDER BY id) FROM raw.scores) || '|' || (SELECT string_agg(event || coalesce(':' || nullif(array_to_string(list_transform(json_extract_string(record_json, '$.files[*]'), lambda file: regexp_extract(file, '([a-z]+[.]csv)', 1)), '+'), ''), ''), ',' ORDER BY recorded_at) FROM raw._sqlload_runs WHERE table_name = 'scores') || '|' || (SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name LIKE '%sqlload_staging%')";
+
+pub(crate) const UNORDERED_MERGE_SETTINGS: &str = "write_strategy = \"merge\"\nunique_key = [\"id\"]\nexclude_columns = [\"_sqlload_source_row\"]\n";
+
 /// `public.readings`: `s1` and `s2` repeat with their `seen_at` order unlike their `reading_id` order, `s2`'s last row has no `seen_at`, and two rows have no sensor (nor `seen_at`), a repeated NULL key.
 pub(crate) const READINGS_SETUP: &str = "
 CREATE TABLE public.readings (reading_id int8 PRIMARY KEY, sensor text, amount int8, seen_at timestamptz, meta jsonb);

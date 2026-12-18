@@ -224,3 +224,9 @@ pub const FILES_MISSING_COLUMN: (&str, &str) =
 
 /// Where a Python table's declared columns are looked for once it has loaded, and what happened to one none of them held.
 pub const PYTHON_MISSING_COLUMN: (&str, &str) = ("the rows", "it loaded as NULL");
+
+/// The most DuckDB vectors of 2,048 rows one piece of a merge rebuilding its table beside itself copies into it, so the row ids it lists stay few.
+pub const COPIED_VECTORS: usize = 16;
+
+/// The fix for a merge that can neither update its rows in place within DuckDB's memory share nor rebuild the table beside itself.
+pub const REBUILD_FIX: &str = "raise memory_limit until DuckDB can update the rows in place";

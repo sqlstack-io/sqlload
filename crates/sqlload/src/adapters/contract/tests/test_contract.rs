@@ -85,6 +85,7 @@ fn given_any_sql_adapter_when_a_load_commits_then_rows_are_written_once_and_the_
                     mode: &test_case.mode,
                     hashed: &[],
                     carried: None,
+                    replaces: None,
                     layout: &TableLayout::default(),
                     built: test_case.built.then_some(&[]),
                     spared_load: None,

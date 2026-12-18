@@ -3,12 +3,12 @@
 use crate::adapters::duckdb::_helpers::shared_destination::shared_destination;
 use crate::adapters::duckdb::constants::{CHECKPOINT_STATEMENT, NO_AUTOCHECKPOINT, WAL_SUFFIX};
 use crate::adapters::duckdb::errors::DuckDbError;
-use crate::adapters::duckdb::models::DuckDbDestination;
+use crate::adapters::duckdb::models::{DuckDbDestination, WrittenFile};
 use crate::memory_budget::models::DuckDbShare;
 use crate::number_text::main::memory_text::memory_text;
 use crate::project::main::motherduck_path::motherduck_path;
 
-/// Open (or create) the database at `path`; `:memory:` for an in-memory database. A MotherDuck path is refused: a `motherduck` connection opens it, with its token and routes. Under `memory`, its part of the run's memory budget, DuckDB gets that `memory_limit` and thread count, checkpoints only when SQLLoad says, and first checkpoints what an earlier run left in its write-ahead log; when that doesn't fit, the target fails, naming the `memory_limit` that would.
+/// Open (or create) the database at `path`; `:memory:` for an in-memory database. A MotherDuck path is refused: a `motherduck` connection opens it, with its token and routes. It counts among the files this process's loads write ([`WrittenFile`]). Under `memory`, its part of the run's memory budget, DuckDB gets that `memory_limit` and thread count, checkpoints only when SQLLoad says, and first checkpoints what an earlier run left in its write-ahead log; when that doesn't fit, the target fails, naming the `memory_limit` that would.
 pub(in crate::adapters) fn open_duckdb(
     path: &str,
     memory: Option<DuckDbShare>,
@@ -48,6 +48,14 @@ pub(in crate::adapters) fn open_duckdb(
     let mut destination = shared_destination(connection)?;
     destination.memory = memory;
     destination.own_limit = own_limit;
+    destination.written = match (path, std::fs::canonicalize(path)) {
+        (":memory:", _) => None,
+        (_, Ok(path)) => Some(std::sync::Arc::new(WrittenFile::claim(path))),
+        (path, Err(error)) => {
+            tracing::warn!(%error, path, "the DuckDB file's full path can't be read; staging tables a killed load left in it are dropped only after a day");
+            None
+        }
+    };
     Ok(destination)
 }
 

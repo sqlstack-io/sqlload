@@ -100,6 +100,7 @@ fn given_a_partitioned_table_when_merging_then_only_a_key_holding_the_partition_
                 built: None,
                 spared_load: None,
                 carried: None,
+                replaces: None,
                 layout: &layout,
             },
             &orders_build(),

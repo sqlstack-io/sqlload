@@ -24,6 +24,59 @@ pub struct DuckDbDestination {
     pub secrets: Arc<tokio::sync::Mutex<std::collections::HashMap<String, SetSecret>>>,
     /// A MotherDuck target's `external_stage`; `None` sends each chunk from this machine.
     pub stage: Option<Arc<ExternalStage>>,
+    /// A local DuckDB file, counted among the files this process's loads write while any clone of the destination lives; `None` for `:memory:`, MotherDuck and a caller's session.
+    pub written: Option<Arc<WrittenFile>>,
+}
+
+/// A local DuckDB file a load writes, counted among the files this process's loads write until it is dropped (see [`claim`](WrittenFile::claim)).
+#[derive(Debug)]
+pub struct WrittenFile {
+    pub path: std::path::PathBuf,
+}
+
+impl WrittenFile {
+    /// The loads of this process writing each local DuckDB file now, by its canonical path. DuckDB's lock on a file keeps other processes out, but not another instance in this one (as the Python package runs loads, side by side), so only this count tells whether a staging table in the file can be another load's, still in use.
+    fn files() -> &'static std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, usize>> {
+        static FILES: std::sync::OnceLock<
+            std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, usize>>,
+        > = std::sync::OnceLock::new();
+        FILES.get_or_init(Default::default)
+    }
+
+    /// Count a load writing the file at canonical `path`.
+    pub fn claim(path: std::path::PathBuf) -> Self {
+        let files = Self::files();
+        let mut written = files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *written.entry(path.clone()).or_default() += 1;
+        Self { path }
+    }
+
+    /// Whether this load is the only one of the process writing the file.
+    pub fn alone(&self) -> bool {
+        let files = Self::files();
+        let written = files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        written.get(&self.path).copied().unwrap_or_default() <= 1
+    }
+}
+
+/// The load no longer writes the file: it no longer counts.
+impl Drop for WrittenFile {
+    fn drop(&mut self) {
+        let files = Self::files();
+        let mut written = files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = written.get_mut(&self.path) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                written.remove(&self.path);
+            }
+        }
+    }
 }
 
 /// Where a MotherDuck target's `external_stage` writes each chunk as zstd Parquet, which MotherDuck's servers read in the commit.

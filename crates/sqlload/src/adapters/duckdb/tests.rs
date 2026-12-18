@@ -16,3 +16,7 @@ mod s3_secret;
 mod test_types;
 #[path = "tests/test_unloaded_insert.rs"]
 mod unloaded_insert;
+// Not on Windows, whose own lock refuses a second open of a DuckDB file in one process, so there one load is always alone on its file.
+#[cfg(not(windows))]
+#[path = "tests/test_written_file.rs"]
+mod written_file;

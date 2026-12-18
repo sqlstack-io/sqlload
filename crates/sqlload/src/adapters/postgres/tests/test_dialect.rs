@@ -34,6 +34,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
         mode,
         hashed: &[],
         carried: None,
+        replaces: None,
         layout: &layout,
         built: None,
         spared_load: None,
@@ -88,6 +89,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
             rendered: adapter.render_write(
                 &WriteStatementsRequest {
                     carried: Some(&carried),
+                    replaces: None,
                     ..request(&merge)
                 },
                 &staging,
@@ -112,6 +114,7 @@ fn given_postgres_sql_when_rendering_writes_then_tables_are_kept_and_each_write_
                     mode: &merge,
                     hashed: &[],
                     carried: None,
+                    replaces: None,
                     layout: &TableLayout::default(),
                     built: None,
                     spared_load: None,

@@ -1075,7 +1075,7 @@ async fn read_window(
 }
 
 /// Stop the process at `point` when a crash test asks for it there (`SQLLOAD_TEST_CRASH_AT`); compiled into test builds only.
-fn crash_point(point: &str) {
+pub(in crate::loader) fn crash_point(point: &str) {
     #[cfg(feature = "container-tests")]
     if std::env::var("SQLLOAD_TEST_CRASH_AT").is_ok_and(|wanted| wanted == point) {
         std::process::abort();

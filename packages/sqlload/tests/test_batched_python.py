@@ -532,7 +532,8 @@ def test_given_a_bad_parallel_tables_when_declaring_then_it_is_refused(settings:
 		eval(settings, {"sl": sqlload_package})
 
 
-def test_given_a_load_when_it_starts_then_staging_tables_older_than_a_day_are_dropped(project: Path) -> None:
+def test_given_a_load_alone_on_its_duckdb_file_when_it_starts_then_every_staging_table_is_dropped_however_recent(project: Path) -> None:
+	"""No other process can write the file while the load holds it, so a staging table found there was left by a killed load."""
 	recent = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y%m%d%H%M%S")
 	with duckdb.connect(str(project / "wh.duckdb")) as connection:
 		connection.execute('CREATE SCHEMA "RAW"')
@@ -541,7 +542,7 @@ def test_given_a_load_when_it_starts_then_staging_tables_older_than_a_day_are_dr
 	done = sqlload(project, "load", "api__b_small")
 	assert done.returncode == 0, done.stdout + done.stderr
 	found = [name for (name,) in query(project, "SELECT table_name FROM information_schema.tables WHERE table_schema = 'RAW' AND table_name LIKE 'x%' ORDER BY 1")]
-	assert found == sorted([f"x__sqlload_staging_{recent}_abcd1234", "x_keep"])
+	assert found == ["x_keep"]
 
 
 def test_given_a_selector_matching_no_table_when_planning_then_it_warns_with_the_nearest_name(project: Path) -> None:
@@ -699,3 +700,45 @@ def test_given_unnest_when_loading_a_python_table_then_its_lists_become_child_ta
 		[(1, "a", None, 0), (1, "b", None, 1), (3, "c", 2, 0)],
 		[(1, "x"), (3, "y"), (3, "z")],
 	)
+
+
+#: Windows of a merge by `at`, in batches of 20 rows: window 0 yields 300 rows of a 1 MiB string (once there is no
+#: data/again), window 1 changes all of them to another 1 MiB string, which DuckDB can't update in place under a memory
+#: budget, so the table is rebuilt beside itself; window 2 adds ten rows with a new field, `extra`, while the rebuild runs
+#: (new keys, which read nothing back).
+REBUILT_MODULE = """
+from pathlib import Path
+
+import pyarrow as pa
+import sqlload as sl
+
+api = sl.source("api")
+AGAIN = Path(__file__).resolve().parent.parent / "data" / "again"
+
+
+@api.table(description="Test table.", write_strategy="merge", unique_key=["id"], cursor_column="at", cursor_start="0", batch_size=1)
+def rebuilt(ctx):
+    window = int(ctx.cursor_value)
+    if window == 2:
+        yield pa.table({"id": list(range(300, 310)), "v": ["c"] * 10, "at": [2] * 10, "extra": ["x"] * 10})
+    elif window == 1 or not AGAIN.exists():
+        v = ("a" if window == 0 else "b") * (1 << 20)
+        for first in range(0, 300, 20):
+            yield pa.table({"id": list(range(first, first + 20)), "v": [v] * 20, "at": [window] * 20})
+"""
+
+
+def test_given_a_python_merge_rebuilding_its_table_when_a_later_window_brings_a_new_field_then_the_rebuilt_table_gains_it(tmp_path: Path) -> None:
+	for folder in ["sources", "data", "tmp"]:
+		(tmp_path / folder).mkdir()
+	(tmp_path / "sqlload.toml").write_text(PROJECT)
+	(tmp_path / "sources" / "api.py").write_text(REBUILT_MODULE)
+	first = sqlload(tmp_path, "load", "--memory-limit", "off", "--end-cursor", "1", "api__rebuilt")
+	assert first.returncode == 0, first.stdout + first.stderr
+	(tmp_path / "data" / "again").touch()
+	second = sqlload(tmp_path, "load", "--json", "--memory-limit", "1.1GiB", "--end-cursor", "3", "api__rebuilt")
+	assert second.returncode == 0, second.stdout + second.stderr
+	assert "the table is rebuilt beside itself" in second.stderr, second.stderr
+	assert query(tmp_path, 'SELECT count(*), count(DISTINCT id), count(extra), sum(length(v)) FROM "RAW"."api__rebuilt"') == [(310, 310, 10, 10 + 300 * (1 << 20))]
+	assert query(tmp_path, 'SELECT id, left(v, 1), length(v), "at", extra FROM "RAW"."api__rebuilt" WHERE id IN (299, 300) ORDER BY id') == [(299, "b", 1 << 20, 1, None), (300, "c", 1, 2, "x")]
+	assert query(tmp_path, "SELECT table_schema, table_name FROM information_schema.tables") == [("RAW", "api__rebuilt")]

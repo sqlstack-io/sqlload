@@ -76,7 +76,12 @@ pub(in crate::adapters) fn ranked_source<A: SqlAdapter + ?Sized>(
         &dedupe.newest_by,
         ("__sqlload_newer", "__sqlload_ranked"),
     );
-    let kept = adapter.render_newest_kept(request.table, (&ranked, &names), (&keys, &newer), older);
+    let kept = adapter.render_newest_kept(
+        (request.table, request.replaces),
+        (&ranked, &names),
+        (&keys, &newer),
+        older,
+    );
     Some((kept, names))
 }
 

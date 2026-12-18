@@ -8,12 +8,17 @@ use bytes::Bytes;
 
 use crate::adapters::contract::main::cursor_text::cursor_text;
 use crate::adapters::contract::main::staging_id::staging_id;
-use crate::adapters::contract::models::{DirectLoaded, WriteMode};
+use crate::adapters::contract::models::{
+    DirectLoaded, TableName, WriteMode, WriteStatementsRequest,
+};
+use crate::adapters::contract::types::TableWriter;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::ddl_guard::ddl_guard;
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
+use crate::adapters::dispatch::main::session::single_text::single_text;
+use crate::adapters::dispatch::main::session::table_shape::table_shape;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::models::PendingPhase;
@@ -34,16 +39,22 @@ use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FilesOrder, LoadedFile, SourceFormat,
 };
 use crate::load_naming::models::NumberedName;
+use crate::loader::_helpers::destination::crash_point;
 use crate::loader::_helpers::publish::records_files;
 use crate::loader::_helpers::python::batch_cursor_max;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, column_fix, live_has};
 use crate::loader::_helpers::sources::{ReadPart, read_source, unarchived};
-use crate::loader::constants::TRANSFORM_REWROTE_NOTE;
+use crate::loader::constants::{COPIED_VECTORS, REBUILD_FIX, TRANSFORM_REWROTE_NOTE};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{
     CommitRange, LoadRun, MergeRebuild, ProjectPlan, Publisher, PythonLoad, RunEntry, SourceReader,
     TablePlan, TableSpec, TransformRun,
 };
+use crate::memory_budget::constants::{DUCKDB_FOOTPRINT, DUCKDB_VECTOR_ROWS};
+use crate::memory_budget::main::copied_vectors::copied_vectors;
+use crate::memory_budget::main::needed_budget::needed_budget;
+use crate::memory_budget::models::{KeptVector, MergeRoute};
+use crate::number_text::main::memory_text::memory_text;
 use crate::number_text::main::thousands::thousands;
 use crate::project::models::{OnOverlappingFiles, WriteStrategy};
 use crate::publish_checks::main::key_sources::key_sources;
@@ -1223,10 +1234,13 @@ pub(crate) async fn merge_rebuild(
     Ok(Some(MergeRebuild {
         build,
         records: vec![merge_reset_record(spec)],
+        restored: Vec::new(),
+        keeps: false,
+        columns: Vec::new(),
     }))
 }
 
-/// Swap a merge `--reload`'s table in, with its run records in the same transaction.
+/// Swap a merge's rebuilt table in, with its indexes, its comments and its run records in the same transaction.
 pub(crate) async fn swap_rebuild(
     table: &TablePlan,
     destination: &Destination,
@@ -1235,7 +1249,12 @@ pub(crate) async fn swap_rebuild(
     let spec = &table.spec;
     let adapter = sql_adapter(spec.warehouse);
     let runs = runs_table(&spec.destination);
-    let mut statements = adapter.render_swap(&spec.destination, &rebuild.build, &[], &spec.layout);
+    let mut statements = adapter.render_swap(
+        &spec.destination,
+        &rebuild.build,
+        &rebuild.restored,
+        &spec.layout,
+    );
     for record in &rebuild.records {
         let insert = insert_run(&runs, record, spec.warehouse).map_err(LoaderError::Invalid)?;
         statements = adapter.render_logged(statements, insert);
@@ -1491,6 +1510,350 @@ impl Publisher {
                 .collect()
         })
     }
+}
+
+/// A DuckDB merge whose updates DuckDB can't read back in place under its memory share, which rebuilds the table beside itself instead.
+impl Publisher {
+    /// Before a merge's commit: how it updates the rows its staged keys match (see [`TableWriter::merge_route`]). Where DuckDB can't read back their vectors' strings in place within its memory share, the table is rebuilt beside itself from this commit on, where [`Self::rebuilds`] allows it; otherwise the table stops. A table not created yet holds no rows to read back; a table already rebuilding is checked as the table its commits go into.
+    pub(in crate::loader) async fn choose_merge_route(
+        &mut self,
+        staging: &TableName,
+        mode: &WriteMode,
+    ) -> Result<(), LoaderError> {
+        if self.new_table && self.table.schema.action == TableAction::Create {
+            return Ok(());
+        }
+        let carried = self.carried_columns();
+        let spec = &self.table.spec;
+        if let (Some(_), Some(true)) =
+            (&carried, self.rebuild.as_ref().map(|rebuild| rebuild.keeps))
+        {
+            return Err(LoaderError::Invalid(format!(
+                "{}: the merge rebuilds the table beside itself, as DuckDB can't update its rows in place within its memory share, and a file lacks columns the table has, whose values a rebuilt row can't keep; {}",
+                spec.destination.table, REBUILD_FIX
+            )));
+        }
+        let request = WriteStatementsRequest {
+            table: (self.rebuild.as_ref()).map_or(&spec.destination, |rebuild| &rebuild.build),
+            columns: &self.table.schema.write_columns,
+            mode,
+            hashed: &[],
+            carried: carried.as_deref(),
+            replaces: None,
+            layout: &spec.layout,
+            built: None,
+            spared_load: None,
+        };
+        let query = sql_adapter(spec.warehouse).render_read_back_rows(&request, staging);
+        let (table, rebuilds) = (
+            spec.destination.table.clone(),
+            self.rebuilds(carried.is_none()),
+        );
+        match self.writer.merge_route(query, (&table, rebuilds)).await? {
+            MergeRoute::InPlace => Ok(()),
+            MergeRoute::Rebuild { held } if self.repeats_keys().await? => {
+                Err(LoaderError::Invalid(format!(
+                    "{table}: the table holds a key more than once, which a merge updates every row of in place but a rebuild beside it would write once, so it can't be rebuilt; and updating the rows in place reads back about {} of strings as DuckDB holds them, outside its memory_limit; {}",
+                    memory_text(held),
+                    needed_budget(held / DUCKDB_FOOTPRINT)
+                )))
+            }
+            MergeRoute::Rebuild { .. } => self.start_merge_rebuild().await,
+        }
+    }
+
+    /// Whether the table holds a key more than once, which a merge updates every row of in place, but a rebuild beside it would write once: the table isn't rebuilt then.
+    async fn repeats_keys(&self) -> Result<bool, LoaderError> {
+        let adapter = sql_adapter(self.table.spec.warehouse);
+        let Some(query) = adapter.render_repeated_keys(&self.kept_request()) else {
+            return Ok(false);
+        };
+        let text = (single_text(&self.destination, query).await?).unwrap_or_default();
+        let repeated = (text.trim().parse::<u64>()).map_err(|error| {
+            LoaderError::Invalid(format!(
+                "{}: the keys the table repeats: {error}",
+                self.table.spec.destination.table
+            ))
+        })?;
+        Ok(repeated > 0)
+    }
+
+    /// The run record a commit writes, and the one it holds for a rebuilt table's swap: a files merge's record waits for a `--reload`'s swap; under a merge rebuilding the table because DuckDB can't update it in place, every record does, a logged table's cursor record too. A piece writes none.
+    pub(in crate::loader) fn commit_records(
+        &mut self,
+    ) -> Result<(Option<RunRecord>, Option<RunRecord>), LoaderError> {
+        let spec = &self.table.spec;
+        let keeps = self.rebuild.as_ref().is_some_and(|rebuild| rebuild.keeps);
+        let (ran, taken) = match self.pieces.piece {
+            true => (None, Vec::new()),
+            false => (
+                commit_transform(&self.table, self.transform.as_mut()),
+                std::mem::take(&mut self.merged_files),
+            ),
+        };
+        let mut merged = (!taken.is_empty()).then(|| {
+            let record = (taken, self.waiting_rows);
+            with_transform(
+                &self.table,
+                merged_record(spec, (&self.load_id, self.commits + 1), record),
+            )
+        });
+        let held = (self.rebuild.as_ref())
+            .filter(|_| !keeps)
+            .and_then(|_| merged.take());
+        let record = match (&self.run, merged) {
+            _ if self.pieces.piece => None,
+            (Some(_), _) => {
+                let record = self.record(self.waiting_rows)?;
+                Some(with_transform(&self.table, record))
+            }
+            (None, Some(record)) => Some(record),
+            (None, None) => ran.filter(|_| held.is_none()),
+        };
+        Ok(match keeps {
+            true => (None, record),
+            false => (record, held),
+        })
+    }
+
+    /// Whether a merge rebuilds the table beside itself because DuckDB can't update it in place: a schema change then goes to the build table only (see [`Self::widen_rebuild`]), so the table stays as it was until the swap.
+    pub(in crate::loader) fn rebuilding(&self) -> bool {
+        self.rebuild.as_ref().is_some_and(|rebuild| rebuild.keeps)
+    }
+
+    /// While [`Self::rebuilding`], give the build table the columns of a schema change to `replanned`, the table's plan from now on.
+    pub(in crate::loader) async fn widen_rebuild(
+        &self,
+        replanned: &TablePlan,
+    ) -> Result<(), LoaderError> {
+        let Some(rebuild) = self.rebuild.as_ref().filter(|rebuild| rebuild.keeps) else {
+            return Ok(());
+        };
+        let changes = sql_adapter(self.table.spec.warehouse).render_staging_changes(
+            &rebuild.build,
+            (
+                &self.table.schema.write_columns,
+                &replanned.schema.write_columns,
+            ),
+            Some(&[]),
+        );
+        execute_ddl(&self.destination, changes).await
+    }
+
+    /// Whether a merge may rebuild its table beside itself: a plain merge (not a change apply) not already building a table, without child tables, whose staged rows' files carried every column (`carries_all`), into a table whose every column it writes, as a rebuilt row holds only what the merge writes and its columns' defaults.
+    fn rebuilds(&self, carries_all: bool) -> bool {
+        let writes = |name: &str| {
+            (self.table.schema.write_columns.iter())
+                .any(|column| column.name.eq_ignore_ascii_case(name))
+        };
+        carries_all
+            && self.rebuild.is_none()
+            && self.children.is_none()
+            && matches!(self.table.mode, WriteMode::Merge { .. })
+            && (self.table.live.as_deref().unwrap_or_default().iter())
+                .all(|column| writes(&column.name))
+    }
+
+    /// Create the table the merge's commits go into from now on, beside the table, from its own definition (its columns, defaults and constraints), to be swapped in with its indexes and comments at the end of the load ([`Self::copy_kept_rows`] first). Its row group checks start afresh.
+    async fn start_merge_rebuild(&mut self) -> Result<(), LoaderError> {
+        let spec = &self.table.spec;
+        let Some(shape) = table_shape(&self.destination, &spec.destination).await? else {
+            return Err(LoaderError::Invalid(format!(
+                "{}: the merge would rebuild the table beside itself, as DuckDB can't update its rows in place within its memory share, but the table's definition can't be read; {REBUILD_FIX}",
+                spec.destination.table
+            )));
+        };
+        let adapter = sql_adapter(spec.warehouse);
+        let id = staging_id(
+            &uuid::Uuid::new_v4().to_string(),
+            chrono::Utc::now().naive_utc(),
+        );
+        let build = adapter.staging_relation_name(&spec.destination, &id);
+        let create = adapter.render_create_build_table(
+            &build,
+            &spec.destination,
+            (
+                &self.table.schema.write_columns,
+                None,
+                Some(&shape.definition),
+            ),
+        );
+        execute_ddl(&self.destination, create).await?;
+        tracing::info!(table = %spec.destination.table, "DuckDB can't update the merge's rows in place within its memory share: the table is rebuilt beside itself");
+        self.pieces.group = None;
+        self.rebuild = Some(MergeRebuild {
+            build,
+            records: Vec::new(),
+            restored: [shape.indexes, shape.comments].concat(),
+            keeps: true,
+            columns: self.table.schema.write_columns.clone(),
+        });
+        Ok(())
+    }
+
+    /// Before a merge rebuilding its table beside itself swaps it in: copy into it the table's rows whose key it lacks, which the merge leaves, in pieces of up to [`COPIED_VECTORS`] vectors whose strings one commit holds, each piece's rows found by a query of their keys alone and the build table's last row group checked before it commits (the copied strings counted as this load's), DuckDB checkpointing once the pieces copied as many strings as its share checkpoints at. Every vector is checked first ([`copied_vectors`]), so where one doesn't fit the table stops before anything is copied, and stays as it was.
+    pub(in crate::loader) async fn copy_kept_rows(&mut self) -> Result<(), LoaderError> {
+        let Some(build) = (self.rebuild.as_ref())
+            .filter(|rebuild| rebuild.keeps)
+            .map(|rebuild| rebuild.build.clone())
+        else {
+            return Ok(());
+        };
+        let table = self.table.spec.destination.table.clone();
+        let (Some(share), Some(query)) = (
+            self.writer.memory_share(),
+            sql_adapter(self.table.spec.warehouse)
+                .render_kept_vectors(&self.kept_request(), &build),
+        ) else {
+            return Err(LoaderError::Invalid(format!(
+                "{table}: the rebuilt table's rows can't be copied without DuckDB's memory share"
+            )));
+        };
+        let text = (single_text(&self.destination, query).await?).unwrap_or_default();
+        let (merged, text) = text.split_once(',').unwrap_or_default();
+        let merged = (merged.parse::<u64>()).map_err(|error| {
+            LoaderError::Invalid(format!("{table}: the rebuilt table's rows: {error}"))
+        })?;
+        let vectors = copied_vectors(&table, text, &share).map_err(LoaderError::Invalid)?;
+        let mut copied = 0;
+        for (index, piece) in kept_pieces(&vectors, share.commit_bytes).iter().enumerate() {
+            if let Some(statement) = self.copy_statement((&build, merged), piece).await? {
+                let statements = vec!["BEGIN".to_owned(), statement, "COMMIT".to_owned()];
+                self.pieces.rows += piece.iter().map(|vector| vector.kept.0).sum::<u64>();
+                self.pieces.large += piece.iter().map(|vector| vector.kept.1).sum::<u64>();
+                self.execute_checked(statements, (&build, false)).await?;
+                crash_point("after-copied-piece");
+                self.move_rows(index).await?;
+            }
+            copied += piece.iter().map(|vector| vector.bytes).sum::<u64>();
+            if copied >= share.checkpoint_bytes {
+                self.writer.checkpoint(true).await?;
+                copied = 0;
+            }
+        }
+        self.check_copied((&build, merged)).await
+    }
+
+    /// Before the swap: the table's rows whose key the merged rows of `build` lack must be the rows copied into it, so a row skipped or copied twice (the table's row ids moving between the pieces) stops the table, which stays as it was.
+    async fn check_copied(&self, build: (&TableName, u64)) -> Result<(), LoaderError> {
+        let adapter = sql_adapter(self.table.spec.warehouse);
+        let Some(query) = adapter.render_copy_check(&self.kept_request(), build) else {
+            return Ok(());
+        };
+        let text = (single_text(&self.destination, query).await?).unwrap_or_default();
+        match text.split_once(',') {
+            Some((kept, copied)) if kept == copied => Ok(()),
+            _ => Err(LoaderError::Invalid(format!(
+                "{}: the rebuilt table holds other rows than the merge leaves in the table (kept,copied: {text}), so it isn't swapped in; the table is as it was, and the next load merges again",
+                self.table.spec.destination.table
+            ))),
+        }
+    }
+
+    /// In a test build, after the first piece is copied, delete the table's rows `SQLLOAD_TEST_MOVE_ROWS` (a condition on them) chooses and insert them again in their order, so their row ids move past the others'.
+    async fn move_rows(&self, piece: usize) -> Result<(), LoaderError> {
+        #[cfg(feature = "container-tests")]
+        if let (0, Ok(condition)) = (piece, std::env::var("SQLLOAD_TEST_MOVE_ROWS")) {
+            let table = sql_adapter(self.table.spec.warehouse)
+                .render_qualified_name(&self.table.spec.destination);
+            let rows = format!("FROM {table} WHERE {condition}");
+            let statements = [
+                "BEGIN".to_owned(),
+                format!(
+                    "CREATE TEMPORARY TABLE __sqlload_moved AS SELECT *, rowid AS __sqlload_rowid {rows}"
+                ),
+                format!("DELETE {rows}"),
+                format!(
+                    "INSERT INTO {table} SELECT * EXCLUDE (__sqlload_rowid) FROM __sqlload_moved ORDER BY __sqlload_rowid"
+                ),
+                "DROP TABLE __sqlload_moved".to_owned(),
+                "COMMIT".to_owned(),
+            ];
+            execute(&self.destination, statements.to_vec()).await?;
+        }
+        #[cfg(not(feature = "container-tests"))]
+        let _ = piece;
+        Ok(())
+    }
+
+    /// The statement copying the rows of `piece`'s vectors whose key `build` lacks into it (any of its rows, so a row copied already isn't copied again when its row id moves into a later piece's range): found by their row ids' range when the piece is a run of vectors whose every row it copies, else by the row ids a query of the keys alone lists, against the merged rows of `build`; `None` when there are none.
+    async fn copy_statement(
+        &self,
+        build: (&TableName, u64),
+        piece: &[KeptVector],
+    ) -> Result<Option<String>, LoaderError> {
+        let (Some(first), Some(last)) = (piece.first(), piece.last()) else {
+            return Ok(None);
+        };
+        let rows = (
+            first.vector * DUCKDB_VECTOR_ROWS,
+            (last.vector + 1) * DUCKDB_VECTOR_ROWS,
+        );
+        let adapter = sql_adapter(self.table.spec.warehouse);
+        let request = self.kept_request();
+        let ranged = piece.iter().all(|vector| vector.whole)
+            && last.vector - first.vector + 1 == piece.len() as u64;
+        let rowids = match (ranged, adapter.render_kept_rowids(&request, build, rows)) {
+            (false, Some(query)) => Some(
+                single_text(&self.destination, query)
+                    .await?
+                    .unwrap_or_default(),
+            ),
+            _ => None,
+        };
+        if rowids.as_deref() == Some("") {
+            return Ok(None);
+        }
+        let copied_into = (build.0, u64::MAX);
+        Ok(adapter.render_copied_rows(&request, copied_into, (rows, rowids.as_deref())))
+    }
+
+    /// The table's merge as [`Self::copy_kept_rows`] renders its queries, with the table's columns when the rebuild started.
+    fn kept_request(&self) -> WriteStatementsRequest<'_> {
+        WriteStatementsRequest {
+            table: &self.table.spec.destination,
+            columns: (self.rebuild.as_ref())
+                .filter(|rebuild| rebuild.keeps)
+                .map_or(&self.table.schema.write_columns, |rebuild| &rebuild.columns),
+            mode: &self.table.mode,
+            hashed: &[],
+            carried: None,
+            replaces: None,
+            layout: &self.table.spec.layout,
+            built: None,
+            spared_load: None,
+        }
+    }
+}
+
+/// The schema change `statements` to run on the table itself: none while `publisher`'s merge rebuilds it beside itself (see [`Publisher::widen_rebuild`]), so the table stays as it was until the swap.
+pub(in crate::loader) fn live_changes(
+    publisher: Option<&Publisher>,
+    statements: Vec<String>,
+) -> Vec<String> {
+    match publisher.is_some_and(Publisher::rebuilding) {
+        true => Vec::new(),
+        false => statements,
+    }
+}
+
+/// `vectors` in pieces of up to [`COPIED_VECTORS`], each holding no more than `most` bytes of strings, unless one vector alone does.
+fn kept_pieces(vectors: &[KeptVector], most: u64) -> Vec<&[KeptVector]> {
+    let mut pieces: Vec<&[KeptVector]> = Vec::new();
+    let (mut start, mut bytes) = (0, 0u64);
+    for (index, vector) in vectors.iter().enumerate() {
+        if index > start
+            && (index - start >= COPIED_VECTORS || bytes.saturating_add(vector.bytes) > most)
+        {
+            pieces.push(&vectors[start..index]);
+            (start, bytes) = (index, 0);
+        }
+        bytes = bytes.saturating_add(vector.bytes);
+    }
+    if start < vectors.len() {
+        pieces.push(&vectors[start..]);
+    }
+    pieces
 }
 
 /// `batch` without the metadata a files source's reader gives it (its file, and the columns that file lacked), which only the publisher reads.

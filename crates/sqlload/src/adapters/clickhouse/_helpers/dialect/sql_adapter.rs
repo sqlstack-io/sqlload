@@ -266,7 +266,7 @@ impl SqlAdapter for ClickHouseSql {
     /// [`SqlAdapter::render_newest_kept`] by a `LEFT JOIN` of the table, as ClickHouse can't run the correlated subquery over a window; `join_use_nulls` gives an unmatched key NULL columns, which are never newer.
     fn render_newest_kept(
         &self,
-        table: &TableName,
+        (table, _): (&TableName, Option<&TableName>),
         (ranked, names): (&str, &[String]),
         (keys, newer): (&[(String, bool)], &str),
         older: bool,
