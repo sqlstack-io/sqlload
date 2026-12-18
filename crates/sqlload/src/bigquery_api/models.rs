@@ -10,7 +10,8 @@ pub struct BigQueryClient {
     /// The REST root, with no trailing `/`.
     pub(crate) base_url: String,
     pub(crate) project: String,
-    pub(crate) location: String,
+    /// Where jobs run; `None` lets BigQuery pick each job's location from the tables it reads.
+    pub(crate) location: Option<String>,
     pub(crate) credentials: GoogleCredentials,
     /// The current access token and when it expires, in milliseconds since the epoch.
     pub(crate) token: Arc<tokio::sync::Mutex<Option<(Secret, i64)>>>,
@@ -23,15 +24,15 @@ pub struct BigQueryClient {
 }
 
 impl BigQueryClient {
-    /// Where the client's jobs run.
-    pub fn location(&self) -> &str {
-        &self.location
+    /// Where the client's jobs run; `None` when BigQuery picks each job's location.
+    pub fn location(&self) -> Option<&str> {
+        self.location.as_deref()
     }
 
-    /// A client signed in with `credentials`, running jobs in `project` at `location`, against the REST root `base_url` and the Storage Write API at `storage_url` (the public ones when `None`); nothing is sent until the first request.
+    /// A client signed in with `credentials`, running jobs in `project` at `location` (BigQuery's pick when `None`), against the REST root `base_url` and the Storage Write API at `storage_url` (the public ones when `None`); nothing is sent until the first request.
     pub fn new(
         http: reqwest::Client,
-        (project, location): (&str, &str),
+        (project, location): (&str, Option<&str>),
         credentials: GoogleCredentials,
         (base_url, storage_url): (Option<&str>, Option<&str>),
     ) -> Self {
@@ -42,7 +43,7 @@ impl BigQueryClient {
                 .trim_end_matches('/')
                 .to_owned(),
             project: project.to_owned(),
-            location: location.to_owned(),
+            location: location.map(str::to_owned),
             credentials,
             token: Arc::default(),
             storage_url: storage_url

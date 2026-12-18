@@ -254,8 +254,9 @@ pub enum ConnectionConfig {
         /// The project tables load into and jobs run in; the key's own project when `None`.
         #[serde(default)]
         project: Option<String>,
-        /// Where jobs run and datasets are created, such as `EU` or `europe-west2`.
-        location: String,
+        /// Where jobs run and datasets are created, such as `EU` or `europe-west2`; when unset, BigQuery picks each job's location from the tables it reads, and creates datasets in `US`.
+        #[serde(default)]
+        location: Option<String>,
         /// A service-account key file's JSON text, such as `${ENV:BIGQUERY_KEY}`; without it, Google's application default credentials: the file `GOOGLE_APPLICATION_CREDENTIALS` names, gcloud's login, else the machine's service account.
         #[serde(default)]
         service_account_key: Option<sqlload_auth::auth::models::Secret>,

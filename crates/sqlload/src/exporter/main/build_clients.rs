@@ -55,7 +55,7 @@ pub fn build_clients(config: &Config) -> Result<Clients, ApiError> {
         }
         Destination::BigQuery(destination) => Warehouse::BigQuery(signed_in_client(
             http.clone(),
-            (Some(&destination.project), &destination.location),
+            (Some(&destination.project), Some(&destination.location)),
             (Some(&destination.service_account_key), None),
             (
                 destination.base_url.as_deref(),

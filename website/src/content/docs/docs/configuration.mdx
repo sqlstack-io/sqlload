@@ -121,7 +121,7 @@ In beta. See [BigQuery](/docs/targets/bigquery/).
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `location` | required | Where jobs run and datasets are created, such as `EU`. |
+| `location` | BigQuery picks | Where jobs run and datasets are created, such as `EU`. Without it, each job runs where its tables are, and new datasets go in `US`. |
 | `service_account_key` | application default credentials | A key file's JSON text. |
 | `credentials_path` | none | A key file's path, in place of `service_account_key`. |
 | `impersonate_service_account` | none | A service account to act as, whoever signs in. |

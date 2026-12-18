@@ -826,6 +826,15 @@ pub(crate) struct BigQueryOutcome {
     pub(crate) unrouted_calls: usize,
     /// `raw.orders`'s layout clauses, empty when it has none or doesn't exist.
     pub(crate) layout: String,
+    /// The `location` each query job asked to run in, `None` when it named none.
+    pub(crate) query_locations: Vec<Option<String>>,
+}
+
+pub(crate) struct BigQueryLocationTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) project: BigQueryProject,
+    /// The location every query job must ask for; `None` when none may name one.
+    pub(crate) expected_location: Option<&'static str>,
 }
 
 /// Which test server a TLS case connects to; its index in the case's list of ports.

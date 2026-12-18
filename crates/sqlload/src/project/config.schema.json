@@ -505,8 +505,12 @@
               "type": "string"
             },
             "location": {
-              "description": "Where jobs run and datasets are created, such as `EU` or `europe-west2`.",
-              "type": "string"
+              "default": null,
+              "description": "Where jobs run and datasets are created, such as `EU` or `europe-west2`; when unset, BigQuery picks each job's location from the tables it reads, and creates datasets in `US`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "project": {
               "default": null,
@@ -537,8 +541,7 @@
             }
           },
           "required": [
-            "kind",
-            "location"
+            "kind"
           ],
           "type": "object"
         },

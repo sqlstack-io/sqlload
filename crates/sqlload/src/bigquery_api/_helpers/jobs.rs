@@ -75,10 +75,34 @@ pub(crate) fn job_error(response: &Value) -> Result<(), ApiError> {
     })
 }
 
-/// `jobs.getQueryResults` for `job`, waiting up to [`QUERY_WAIT_MS`] on the server, from `page` when given.
+/// Where a job ran: the client's location, else the one BigQuery picked, from the job's `response`; `None` when neither names one.
+pub(crate) fn job_location(client: &BigQueryClient, response: &Value) -> Option<String> {
+    client.location.clone().or_else(|| {
+        response["jobReference"]["location"]
+            .as_str()
+            .map(str::to_owned)
+    })
+}
+
+/// Where the job `job_id` runs, from the `message` of BigQuery's error refusing it as a duplicate, which names it `project:location.job_id`; `None` when the message names it otherwise.
+pub(crate) fn duplicate_job_location(message: &str, job_id: &str) -> Option<String> {
+    let (before, _) = message.split_once(&format!(".{job_id}"))?;
+    let location = before.rsplit(':').next()?;
+    (!location.is_empty() && !location.contains(char::is_whitespace)).then(|| location.to_owned())
+}
+
+/// The `location` query parameter of a request about a job that ran at `location`; none when it is unknown.
+pub(crate) fn location_query(location: Option<&str>) -> Vec<(&'static str, &str)> {
+    location
+        .map(|location| ("location", location))
+        .into_iter()
+        .collect()
+}
+
+/// `jobs.getQueryResults` for `job`, which ran at `location`, waiting up to [`QUERY_WAIT_MS`] on the server, from `page` when given.
 pub(crate) async fn query_results(
     client: &BigQueryClient,
-    job: &str,
+    (job, location): (&str, Option<&str>),
     page: Option<&str>,
 ) -> Result<Value, ApiError> {
     let url = format!(
@@ -87,7 +111,8 @@ pub(crate) async fn query_results(
     );
     let wait = QUERY_WAIT_MS.to_string();
     json_with_retries(client, |http| {
-        let mut query = vec![("location", client.location.as_str()), ("timeoutMs", &wait)];
+        let mut query = location_query(location);
+        query.push(("timeoutMs", &wait));
         if let Some(page) = page {
             query.push(("pageToken", page));
         }
@@ -96,13 +121,13 @@ pub(crate) async fn query_results(
     .await
 }
 
-/// Ask BigQuery to cancel a job this client stopped waiting for; a cancel that fails only warns.
-pub(crate) async fn cancel_job(client: &BigQueryClient, job: &str) {
+/// Ask BigQuery to cancel a job, which ran at `location`, this client stopped waiting for; a cancel that fails only warns.
+pub(crate) async fn cancel_job(client: &BigQueryClient, (job, location): (&str, Option<&str>)) {
     let url = format!(
         "{}/projects/{}/jobs/{job}/cancel",
         client.base_url, client.project
     );
-    let location = [("location", client.location.as_str())];
+    let location = location_query(location);
     if let Err(error) = send(client, |http| http.post(&url).query(&location)).await {
         tracing::warn!(%error, job_id = job, "cannot cancel a BigQuery job no longer waited for");
     }

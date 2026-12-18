@@ -7,6 +7,7 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::postgres::main::session::_check_session::check_session;
 use crate::adapters::snowflake::main::stage::_check_stage::check_stage;
 use crate::adapters::snowflake::models::{ForcedStage, SnowflakeLink};
+use crate::bigquery_api::constants::BIGQUERY_PICKED_LOCATION;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::probe_folder::probe_folder;
 use crate::loader::errors::LoaderError;
@@ -38,7 +39,10 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
         Destination::BigQuery(bigquery) => {
             let query = "SELECT SESSION_USER() || ' in project ' || @@project_id";
             let runs = match &bigquery.link {
-                BigQueryLink::Api(api) => format!("jobs in {}", api.location()),
+                BigQueryLink::Api(api) => format!(
+                    "jobs in {}",
+                    api.location().unwrap_or(BIGQUERY_PICKED_LOCATION)
+                ),
                 BigQueryLink::Caller(session) => {
                     format!("through {}", session.connection.caller.describe())
                 }

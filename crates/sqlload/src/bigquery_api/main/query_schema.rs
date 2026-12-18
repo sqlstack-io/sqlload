@@ -17,13 +17,16 @@ pub async fn query_schema(
     if let Some(definitions) = definitions {
         query["tableDefinitions"] = definitions.clone();
     }
-    let body = json!({
+    let mut body = json!({
         "configuration": {
             "dryRun": true,
             "query": query,
         },
-        "jobReference": { "projectId": client.project, "location": client.location },
+        "jobReference": { "projectId": client.project },
     });
+    if let Some(location) = client.location() {
+        body["jobReference"]["location"] = Value::from(location);
+    }
     let jobs = format!("{}/projects/{}/jobs", client.base_url, client.project);
     let response = json_with_retries(client, |http| http.post(&jobs).json(&body)).await?;
     job_error(&response["status"])?;

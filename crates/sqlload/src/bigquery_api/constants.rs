@@ -75,3 +75,6 @@ pub const CONFLICT: u16 = 409;
 /// The first and longest wait between reads of a running load job.
 pub const JOB_POLL_FIRST: std::time::Duration = std::time::Duration::from_millis(500);
 pub const JOB_POLL_MAX: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How a check names where jobs run when the connection names no location.
+pub const BIGQUERY_PICKED_LOCATION: &str = "the location BigQuery picks for each job";

@@ -2,12 +2,13 @@
 
 use serde_json::Value;
 
+use crate::bigquery_api::_helpers::jobs::{duplicate_job_location, job_location, location_query};
 use crate::bigquery_api::_helpers::requests::{json_with_retries, send};
 use crate::bigquery_api::constants::{CONFLICT, JOB_POLL_FIRST, JOB_POLL_MAX};
 use crate::bigquery_api::models::BigQueryClient;
 use sqlload_auth::http::errors::ApiError;
 
-/// Run the load job `job` (a `jobs.insert` body naming its own `jobId`) in the client's project and wait until it is done; returns its final resource, whose `status.errorResult` says whether it loaded. With `file`, the file is sent along with the job in a resumable upload, so no bucket is needed; without, the job reads the `sourceUris` or runs the query it names, and its start is retried on a transport failure, a 429 or a 5xx. A job id already taken (as by a retried start that reached BigQuery) is not run again: that job is waited on instead.
+/// Run the load job `job` (a `jobs.insert` body naming its own `jobId`) in the client's project and wait until it is done; returns its final resource, whose `status.errorResult` says whether it loaded. With `file`, the file is sent along with the job in a resumable upload, so no bucket is needed; without, the job reads the `sourceUris` or runs the query it names, and its start is retried on a transport failure, a 429 or a 5xx. A job id already taken (as by a retried start that reached BigQuery) is not run again: that job is waited on instead, at the location BigQuery's refusal names when the client and the job name none.
 pub async fn load_job(
     client: &BigQueryClient,
     job: &Value,
@@ -26,14 +27,19 @@ pub async fn load_job(
     };
     let mut resource: Value = match started {
         Ok(resource) => resource,
-        Err(error) if error.status() == Some(CONFLICT) => job_resource(client, job_id).await?,
+        Err(error) if error.status() == Some(CONFLICT) => {
+            let location = job_location(client, job)
+                .or_else(|| duplicate_job_location(&error.to_string(), job_id));
+            job_resource(client, job_id, location.as_deref()).await?
+        }
         Err(error) => return Err(error),
     };
     let mut wait = JOB_POLL_FIRST;
     while resource["status"]["state"].as_str() != Some("DONE") {
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(JOB_POLL_MAX);
-        resource = job_resource(client, job_id).await?;
+        let location = job_location(client, &resource);
+        resource = job_resource(client, job_id, location.as_deref()).await?;
     }
     Ok(resource)
 }
@@ -80,15 +86,18 @@ async fn upload(
     .await
 }
 
-/// The job's resource, in the client's location, retried on throttling and server errors.
-async fn job_resource(client: &BigQueryClient, job_id: &str) -> Result<Value, ApiError> {
+/// The job's resource, at the `location` it ran in (none when unknown), retried on throttling and server errors.
+async fn job_resource(
+    client: &BigQueryClient,
+    job_id: &str,
+    location: Option<&str>,
+) -> Result<Value, ApiError> {
     let url = format!(
         "{}/projects/{}/jobs/{job_id}",
         client.base_url, client.project
     );
     json_with_retries(client, |http| {
-        http.get(&url)
-            .query(&[("location", client.location.as_str())])
+        http.get(&url).query(&location_query(location))
     })
     .await
 }

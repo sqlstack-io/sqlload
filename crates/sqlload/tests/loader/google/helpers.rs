@@ -213,7 +213,7 @@ pub(crate) fn sign_in(
                     &sqlload_auth::http::models::ConnectionCounter::default(),
                 )
                 .map_err(|error| error.to_string())?,
-                ("fake-project", "US"),
+                ("fake-project", Some("US")),
                 credentials,
                 (Some(&fake.base_url), Some(&fake.storage_url)),
             );
