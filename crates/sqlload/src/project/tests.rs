@@ -6,6 +6,8 @@ mod clickhouse_dsn;
 mod config_lines;
 #[path = "tests/test_config_schema.rs"]
 mod config_schema;
+#[path = "tests/test_databricks_sign_in.rs"]
+mod databricks_sign_in;
 #[path = "tests/test_databricks_warehouse_id.rs"]
 mod databricks_warehouse_id;
 #[path = "tests/helpers.rs"]

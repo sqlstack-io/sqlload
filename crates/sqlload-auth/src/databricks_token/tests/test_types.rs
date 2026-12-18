@@ -13,7 +13,7 @@ pub(crate) struct AccessTokenTestCase {
     pub(crate) kept: Option<(&'static str, i64)>,
     /// The token the server refused, when the request follows a refusal.
     pub(crate) refused: Option<&'static str>,
-    pub(crate) client_secret: &'static str,
+    pub(crate) sign_in: crate::databricks_token::models::DatabricksSignIn,
     /// The lifetime in seconds of the tokens the fake issues.
     pub(crate) lifetime_secs: i64,
     /// The token returned, or text the error starts with.

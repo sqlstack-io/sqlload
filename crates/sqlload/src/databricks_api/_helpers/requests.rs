@@ -1,6 +1,6 @@
 //! Authorized requests, with the client's token kept until shortly before it expires.
 
-use crate::databricks_api::constants::UNAUTHORIZED;
+use crate::databricks_api::constants::{FORBIDDEN, INVALID_TOKEN_MESSAGE, UNAUTHORIZED};
 use crate::databricks_api::models::DatabricksClient;
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::databricks_token::main::databricks_access_token::databricks_access_token;
@@ -15,11 +15,24 @@ async fn access_token(
 ) -> Result<Secret, ApiError> {
     databricks_access_token(
         &client.http,
-        (&client.host, &client.oauth),
+        (&client.host, &client.sign_in),
         &client.token,
         refused,
     )
     .await
+}
+
+/// Whether `error` is Databricks refusing the request's token: an expired one gets 401, and one it doesn't know, as a revoked or mistyped personal access token, a 403 saying so.
+pub(crate) fn refused_token(error: &ApiError) -> bool {
+    match error {
+        ApiError::Status {
+            status, message, ..
+        } => {
+            *status == UNAUTHORIZED
+                || (*status == FORBIDDEN && message.contains(INVALID_TOKEN_MESSAGE))
+        }
+        _ => false,
+    }
 }
 
 /// Send the request `build` makes with a bearer token, once more with a new token if the server refused the first; a non-success answer becomes an [`ApiError`].
@@ -32,8 +45,9 @@ pub(crate) async fn send(
         .bearer_auth(token.expose())
         .send()
         .await?;
-    if first.status().as_u16() != UNAUTHORIZED {
-        return check_response(first).await;
+    match check_response(first).await {
+        Err(error) if refused_token(&error) => {}
+        answer => return answer,
     }
     let token = access_token(client, Some(&token)).await?;
     let again = build(&client.http)

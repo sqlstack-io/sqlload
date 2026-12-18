@@ -430,17 +430,29 @@
         },
         {
           "additionalProperties": false,
-          "description": "A Databricks SQL warehouse with Unity Catalog, reached with OAuth machine-to-machine credentials.",
+          "description": "A Databricks SQL warehouse with Unity Catalog, reached with a service principal's OAuth machine-to-machine credentials or a token.",
           "properties": {
             "catalog": {
               "description": "The Unity Catalog catalog tables load into.",
               "type": "string"
             },
             "client_id": {
-              "type": "string"
+              "default": null,
+              "description": "The service principal's OAuth client ID, with `client_secret`; instead of `token`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "client_secret": {
-              "$ref": "#/$defs/Secret"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "http_path": {
               "description": "The HTTP path of the SQL warehouse statements run on, such as `/sql/1.0/warehouses/abc123`.",
@@ -454,6 +466,17 @@
               "description": "The workspace's host name, such as `dbc-1234.cloud.databricks.com`, as its connection details show it.",
               "type": "string"
             },
+            "token": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A token used as is, such as a personal access token, instead of `client_id` and `client_secret`."
+            },
             "volume": {
               "default": null,
               "description": "The managed volume load files are staged in, `catalog.schema.volume`; it must exist, and is needed only when a target loads into the connection.",
@@ -466,8 +489,6 @@
           "required": [
             "kind",
             "server_hostname",
-            "client_id",
-            "client_secret",
             "http_path",
             "catalog"
           ],
@@ -2037,7 +2058,7 @@
       "source": "sqlbuild",
       "staging_allowed_local_path": "sqlbuild",
       "target": "sqlbuild",
-      "token": "not_in_sqlload_yet",
+      "token": "connection",
       "volume": "connection"
     },
     "duckdb": {
