@@ -943,7 +943,7 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "postgres",
         key: "hostaddr",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "postgres",
@@ -1073,12 +1073,12 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     ConnectionKey {
         kind: "postgres",
         key: "target_session_attrs",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "postgres",
         key: "load_balance_hosts",
-        owner: NotYetInSqlLoad,
+        owner: Connection,
     },
     ConnectionKey {
         kind: "postgres",

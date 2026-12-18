@@ -1939,3 +1939,25 @@ pub(crate) struct SnowflakeSessionTestCase {
     /// Whether every table loads, with no error.
     pub(crate) expected_loads: bool,
 }
+
+pub(crate) struct SessionAttrsTestCase {
+    pub(crate) description: &'static str,
+    /// The connection's `target_session_attrs`.
+    pub(crate) setting: &'static str,
+    /// The server the load read from, `a` or `b`; empty when it fails.
+    pub(crate) expected_loaded: &'static str,
+    /// Text the load's output contains.
+    pub(crate) expected_output: &'static str,
+}
+
+pub(crate) struct HostsPinTestCase {
+    pub(crate) description: &'static str,
+    /// The source's kind and its settings.
+    pub(crate) source: (&'static str, &'static str),
+    /// Loads run, each from scratch: enough that a load spread over both servers, or balancing that never picks one, is caught.
+    pub(crate) loads: usize,
+    /// Servers each load reads from.
+    pub(crate) expected_servers_per_load: usize,
+    /// Servers the loads read from together.
+    pub(crate) expected_servers_used: usize,
+}

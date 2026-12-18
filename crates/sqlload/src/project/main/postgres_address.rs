@@ -1,17 +1,23 @@
 //! Where and how a Postgres connection connects.
 
-use crate::postgres_source::models::{PostgresAddress, PostgresSession};
+use crate::postgres_source::models::{
+    PostgresAddress, PostgresPort, PostgresServer, PostgresSession,
+};
+use crate::project::constants::{DEFAULT_POSTGRES_PORT, PG_DEFAULT_HOST};
 use crate::project::models::{ConnectionConfig, ProjectConfig};
 use sqlload_auth::postgres_tls::models::PostgresTls;
 
-/// Postgres connection `name`'s address and TLS settings, or why it has none.
+/// Postgres connection `name`'s address and TLS settings, or why it has none; a connection listing several servers starts at the first, and its sessions pick among them in the run's pins.
 pub fn postgres_address<'a>(
     project: &'a ProjectConfig,
-    name: &str,
+    name: &'a str,
 ) -> Result<PostgresAddress<'a>, String> {
     let Some(ConnectionConfig::Postgres {
         host,
+        hostaddr,
         port,
+        target_session_attrs,
+        load_balance_hosts,
         user,
         password,
         dbname,
@@ -34,14 +40,30 @@ pub fn postgres_address<'a>(
     else {
         return Err(format!("connection {name:?} is not a Postgres connection"));
     };
-    if ssh.is_some() && host.starts_with('/') {
+    let servers = servers(host, hostaddr.as_deref(), port)
+        .map_err(|reason| format!("connection {name:?}: {reason}"))?;
+    if let Some(socket) = servers.iter().find(|server| server.host.starts_with('/'))
+        && ssh.is_some()
+    {
         return Err(format!(
-            "connection {name:?} sets ssh, so its host must be a host name or address the bastion can reach, not the Unix socket folder {host}"
+            "connection {name:?} sets ssh, so its host must be a host name or address the bastion can reach, not the Unix socket folder {}",
+            socket.host
         ));
     }
+    if ssh.is_some() && hostaddr.is_some() {
+        return Err(format!(
+            "connection {name:?} sets ssh, so the bastion looks its host up; remove hostaddr"
+        ));
+    }
+    let first = servers[0];
     Ok(PostgresAddress {
-        host,
-        port: *port,
+        host: first.host,
+        hostaddr: first.hostaddr,
+        port: first.port,
+        servers,
+        target_session_attrs: *target_session_attrs,
+        load_balance_hosts: *load_balance_hosts,
+        pins: Some((&project.postgres_servers, name)),
         user,
         password: password.as_ref().map(|secret| secret.expose()),
         passfile: passfile.as_deref(),
@@ -64,4 +86,73 @@ pub fn postgres_address<'a>(
             tcp_user_timeout: *tcp_user_timeout,
         },
     })
+}
+
+/// The servers `host`, `hostaddr` and `port` list, as libpq pairs them: comma-separated, `hostaddr` one per host (an empty entry looks the host up) or naming the servers alone when `host` is empty, an entry with neither being libpq's default host, and `port` one for all or one per server (an empty entry is 5432).
+fn servers<'a>(
+    host: &'a str,
+    hostaddr: Option<&'a str>,
+    port: &PostgresPort,
+) -> Result<Vec<PostgresServer<'a>>, String> {
+    let addresses: Option<Vec<&str>> = hostaddr.map(|text| text.split(',').collect());
+    let hosts: Vec<&str> = match &addresses {
+        Some(addresses) if host.is_empty() => vec![""; addresses.len()],
+        _ => host.split(',').collect(),
+    };
+    if let Some(addresses) = &addresses
+        && addresses.len() != hosts.len()
+    {
+        return Err(format!(
+            "hostaddr lists {} addresses for {} hosts; list one per host",
+            addresses.len(),
+            hosts.len()
+        ));
+    }
+    for address in addresses.iter().flatten().filter(|text| !text.is_empty()) {
+        if address.parse::<std::net::IpAddr>().is_err() {
+            return Err(format!(
+                "hostaddr {address:?} is not a numeric IP address; put host names in host"
+            ));
+        }
+    }
+    let ports: Vec<u16> = match port {
+        PostgresPort::Number(number) => vec![*number],
+        PostgresPort::List(text) => text
+            .split(',')
+            .map(|entry| match entry.trim() {
+                "" => Ok(DEFAULT_POSTGRES_PORT),
+                entry => entry
+                    .parse::<u16>()
+                    .map_err(|_| format!("port {entry:?} is not a port number")),
+            })
+            .collect::<Result<_, _>>()?,
+    };
+    if ports.len() != 1 && ports.len() != hosts.len() {
+        return Err(format!(
+            "port lists {} ports for {} hosts; list one for all or one per host",
+            ports.len(),
+            hosts.len()
+        ));
+    }
+    let mut servers: Vec<PostgresServer<'a>> = Vec::new();
+    for (index, host) in hosts.iter().enumerate() {
+        let hostaddr: Option<&str> = addresses
+            .as_ref()
+            .map(|addresses| addresses[index])
+            .filter(|address| !address.is_empty());
+        if let Some(address) = hostaddr.filter(|_| host.starts_with('/')) {
+            return Err(format!(
+                "host {host} is a Unix socket folder, but hostaddr {address} reaches the server over TCP, so the two can't go together; to use the socket, leave its hostaddr entry empty, or to use TCP, set host to the server's name"
+            ));
+        }
+        servers.push(PostgresServer {
+            host: match (*host, hostaddr) {
+                ("", None) => PG_DEFAULT_HOST,
+                (host, _) => host,
+            },
+            hostaddr,
+            port: ports[index.min(ports.len() - 1)],
+        });
+    }
+    Ok(servers)
 }

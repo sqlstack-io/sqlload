@@ -1,5 +1,7 @@
 use crate::loader::errors::LoaderError;
-use crate::loader::tests::helpers::{http_store, io_store, status, store, unbuildable_request};
+use crate::loader::tests::helpers::{
+    http_store, io_store, no_postgres_server, status, store, unbuildable_request,
+};
 use crate::loader::tests::test_types::RetryableErrorTestCase;
 use crate::python_sources::errors::ReadError;
 use sqlload_auth::http::errors::ApiError;
@@ -119,6 +121,16 @@ fn given_a_failed_load_when_classifying_it_then_only_failures_a_rerun_may_pass_a
         RetryableErrorTestCase {
             description: "a Python table that raised for any other reason is not",
             error: || LoaderError::Read(ReadError::from("ValueError: bad row".to_owned())),
+            expected_retryable: false,
+        },
+        RetryableErrorTestCase {
+            description: "listed Postgres servers that answered but none of the asked-for kind, as during a failover",
+            error: || no_postgres_server(true),
+            expected_retryable: true,
+        },
+        RetryableErrorTestCase {
+            description: "listed Postgres servers none of which took a session for a reason a rerun won't change are not",
+            error: || no_postgres_server(false),
             expected_retryable: false,
         },
         RetryableErrorTestCase {

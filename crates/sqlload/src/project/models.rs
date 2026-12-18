@@ -79,6 +79,9 @@ pub struct ProjectConfig {
     /// The run's memory budget, worked out by the command line before the targets connect; none otherwise.
     #[serde(skip)]
     pub memory: crate::memory_budget::models::RunMemory,
+    /// The server each multi-server Postgres connection settled on in this run, so a load never spreads over several.
+    #[serde(skip)]
+    pub postgres_servers: std::sync::Arc<crate::postgres_source::models::ServerPins>,
 }
 
 /// The lines of a project file's sources, tables and their `unique_key` (see [`crate::project::main::config_lines::config_lines`]).
@@ -294,11 +297,12 @@ pub enum ConnectionConfig {
         verify: bool,
     },
     Postgres {
-        /// The server's name or address, or a Unix socket folder (starting with `/`); when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh`.
+        /// The server's name or address, or a Unix socket folder (starting with `/`), or several, comma-separated, tried in turn as libpq tries them; when unset, the connection's service gives it, else `PGHOST`, else the local server's socket folder (`localhost` on Windows), except through `ssh` or with `hostaddr`.
         #[schemars(with = "Option<String>")]
         host: String,
+        /// 5432 when unset; one port for every host, or one per host, comma-separated.
         #[serde(default = "defaults::postgres_port")]
-        port: u16,
+        port: crate::postgres_source::models::PostgresPort,
         /// The user to sign in as; when unset, the connection's service gives it, else `PGUSER`, else the account SQLLoad runs as.
         #[schemars(with = "Option<String>")]
         user: String,
@@ -352,6 +356,15 @@ pub enum ConnectionConfig {
         /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).
         #[serde(default)]
         tcp_user_timeout: Option<u64>,
+        /// The numeric IP address to reach each host at instead of looking its name up, comma-separated like `host`; `host` still names the server for TLS checks and the password file.
+        #[serde(default)]
+        hostaddr: Option<String>,
+        /// Which kind of server a load must reach among the listed ones, as libpq's `target_session_attrs`; `any` by default.
+        #[serde(default)]
+        target_session_attrs: crate::postgres_source::models::TargetSessionAttrs,
+        /// `random` tries the listed servers in a random order drawn for each load, as libpq's `load_balance_hosts`; `disable` (the default) in their order.
+        #[serde(default)]
+        load_balance_hosts: crate::postgres_source::models::LoadBalanceHosts,
     },
     /// An S3 bucket; credentials come from `AWS_*` environment variables, the shared credentials file (under `profile`, else `AWS_PROFILE`), web identity, or the instance/container role.
     S3 {

@@ -1,8 +1,11 @@
 use crate::postgres_source::constants::SESSION_OPTIONS;
+use crate::project::constants::PG_DEFAULT_HOST;
 use crate::project::main::parse_project::parse_project;
 use crate::project::main::postgres_address::postgres_address;
-use crate::project::tests::helpers::no_libpq_environment;
-use crate::project::tests::test_types::{PostgresAddressTestCase, PostgresSessionTestCase};
+use crate::project::tests::helpers::{listed_project, no_libpq_environment, shown_servers};
+use crate::project::tests::test_types::{
+    PostgresAddressTestCase, PostgresServersTestCase, PostgresSessionTestCase,
+};
 
 #[test]
 fn given_a_postgres_connection_when_reading_its_address_then_the_database_is_dbname_else_the_users_name()
@@ -169,6 +172,112 @@ fn given_libpq_session_settings_when_reading_a_postgres_address_then_sessions_us
             session.tunes_tcp(),
             test_case.expected_tunes_tcp,
             "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_listed_servers_when_reading_a_postgres_address_then_hosts_addresses_and_ports_pair_up_as_in_libpq()
+ {
+    let test_cases = [
+        PostgresServersTestCase {
+            description: "one port serves every host",
+            connection: "host = \"a,b\"\nport = 6000\n",
+            environment: &[],
+            expected_servers: "a:6000,b:6000",
+        },
+        PostgresServersTestCase {
+            description: "one port per host, an empty entry being 5432",
+            connection: "host = \"a,b,c\"\nport = \"6000,,6002\"\n",
+            environment: &[],
+            expected_servers: "a:6000,b:5432,c:6002",
+        },
+        PostgresServersTestCase {
+            description: "a hostaddr per host, an empty one looking its host up",
+            connection: "host = \"a,b\"\nhostaddr = \"10.0.0.1,\"\n",
+            environment: &[],
+            expected_servers: "a@10.0.0.1:5432,b:5432",
+        },
+        PostgresServersTestCase {
+            description: "hostaddr alone names the servers, with no default socket folder",
+            connection: "hostaddr = \"10.0.0.1,10.0.0.2\"\n",
+            environment: &[],
+            expected_servers: "@10.0.0.1:5432,@10.0.0.2:5432",
+        },
+        PostgresServersTestCase {
+            description: "an entry with neither host nor hostaddr is the default host, as in libpq",
+            connection: "host = \"a,\"\nhostaddr = \"10.0.0.1,\"\n",
+            environment: &[],
+            expected_servers: "a@10.0.0.1:5432,{default}:5432",
+        },
+        PostgresServersTestCase {
+            description: "PGHOST, PGHOSTADDR and a PGPORT list, as libpq reads them",
+            connection: "",
+            environment: &[
+                ("PGHOST", "a,b"),
+                ("PGHOSTADDR", "10.0.0.1,10.0.0.2"),
+                ("PGPORT", "6000,6001"),
+            ],
+            expected_servers: "a@10.0.0.1:6000,b@10.0.0.2:6001",
+        },
+    ];
+    for test_case in test_cases {
+        let project = listed_project(&test_case);
+        let address = postgres_address(&project, "app")
+            .unwrap_or_else(|problem| panic!("{}: {problem}", test_case.description));
+        assert_eq!(
+            shown_servers(&address),
+            test_case
+                .expected_servers
+                .replace("{default}", PG_DEFAULT_HOST),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_mismatched_server_lists_when_reading_a_postgres_address_then_the_problem_is_named() {
+    let test_cases = [
+        PostgresServersTestCase {
+            description: "two ports for three hosts",
+            connection: "host = \"a,b,c\"\nport = \"6000,6001\"\n",
+            environment: &[],
+            expected_servers: "port lists 2 ports for 3 hosts",
+        },
+        PostgresServersTestCase {
+            description: "one hostaddr for two hosts",
+            connection: "host = \"a,b\"\nhostaddr = \"10.0.0.1\"\n",
+            environment: &[],
+            expected_servers: "hostaddr lists 1 addresses for 2 hosts",
+        },
+        PostgresServersTestCase {
+            description: "a host name in hostaddr",
+            connection: "host = \"a\"\nhostaddr = \"db.internal\"\n",
+            environment: &[],
+            expected_servers: "hostaddr \"db.internal\" is not a numeric IP address",
+        },
+        PostgresServersTestCase {
+            description: "a socket folder with a hostaddr, which would need TCP",
+            connection: "host = \"/var/run/postgresql\"\nhostaddr = \"10.0.0.1\"\n",
+            environment: &[],
+            expected_servers: "host /var/run/postgresql is a Unix socket folder, but hostaddr 10.0.0.1 reaches the server over TCP, so the two can't go together; to use the socket, leave its hostaddr entry empty, or to use TCP, set host to the server's name",
+        },
+        PostgresServersTestCase {
+            description: "a port list entry that is no port",
+            connection: "host = \"a,b\"\nport = \"6000,x\"\n",
+            environment: &[],
+            expected_servers: "port \"x\" is not a port number",
+        },
+    ];
+    for test_case in test_cases {
+        let project = listed_project(&test_case);
+        let problem = postgres_address(&project, "app")
+            .map_or_else(|problem| problem, |address| shown_servers(&address));
+        assert!(
+            problem.contains(test_case.expected_servers),
+            "{}: {problem}",
             test_case.description
         );
     }

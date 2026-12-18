@@ -86,9 +86,12 @@ pub(crate) async fn open_tcp(address: &PostgresAddress<'_>) -> Result<TcpStream,
         address: address.shown(),
         reason: error.to_string(),
     };
-    let stream = within_connect_timeout(address, TcpStream::connect((address.host, address.port)))
-        .await?
-        .map_err(failed)?;
+    let stream = within_connect_timeout(
+        address,
+        TcpStream::connect((address.hostaddr.unwrap_or(address.host), address.port)),
+    )
+    .await?
+    .map_err(failed)?;
     stream.set_nodelay(true).map_err(failed)?;
     let session = &address.session;
     let socket = SockRef::from(&stream);
