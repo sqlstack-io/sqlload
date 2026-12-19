@@ -28,6 +28,7 @@ use crate::column_types::main::combined_type::combined_type;
 use crate::column_types::models::ColumnType;
 use crate::http_source::main::literal_path_problems::literal_path_problems;
 use crate::http_source::models::LiteralPaths;
+use crate::kept_tables::main::alters_in_commit::alters_in_commit;
 use crate::load_naming::constants::CHILD_TABLE_SEPARATOR;
 use crate::load_naming::main::child_table_name::child_table_name;
 use crate::load_naming::main::metadata_name::metadata_name;
@@ -46,7 +47,7 @@ use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_pa
 use crate::loader::_helpers::table_plan::append_problem;
 use crate::loader::_helpers::table_plan::change_lines;
 use crate::loader::_helpers::table_plan::replan_columns;
-use crate::loader::_helpers::table_plan::{alters_in_commit, schema_statements};
+use crate::loader::_helpers::table_plan::schema_statements;
 use crate::loader::constants::DROPPED_CHUNK;
 use crate::loader::constants::EMPTY_REPLACE_PROBLEM;
 use crate::loader::constants::ENFORCED_UNDECLARED_PROBLEM;

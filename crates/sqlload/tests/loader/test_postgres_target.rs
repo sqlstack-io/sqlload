@@ -120,14 +120,14 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
             },
             PostgresTargetTestCase {
                 description: "--reload of a table SQLLoad didn't create empties and refills it in place: the dependent view, the grant and the primary key stay",
-                source_change: "DELETE FROM public.stores WHERE code = 'TOOLONG'; CREATE TABLE public.stores_before AS SELECT CAST(xmin AS text) AS version FROM mart.stores;",
+                source_change: "DELETE FROM public.stores WHERE code = 'TOOLONG'; CREATE SCHEMA scratch; CREATE TABLE scratch.stores_before AS SELECT CAST(xmin AS text) AS version FROM mart.stores;",
                 options: PlanOptions {
                     select: vec!["stores".to_owned()],
                     reload: true,
                     ..PlanOptions::default()
                 },
                 expected_load: "ok",
-                check_query: "SELECT (SELECT string_agg(code, ',' ORDER BY code) FROM mart.store_codes) || ' ' || has_table_privilege('reader', 'mart.stores', 'SELECT') || ' ' || (SELECT count(*) FROM pg_indexes WHERE schemaname = 'mart' AND tablename = 'stores') || ' ' || ((SELECT CAST(xmin AS text) FROM mart.stores) <> (SELECT version FROM public.stores_before))",
+                check_query: "SELECT (SELECT string_agg(code, ',' ORDER BY code) FROM mart.store_codes) || ' ' || has_table_privilege('reader', 'mart.stores', 'SELECT') || ' ' || (SELECT count(*) FROM pg_indexes WHERE schemaname = 'mart' AND tablename = 'stores') || ' ' || ((SELECT CAST(xmin AS text) FROM mart.stores) <> (SELECT version FROM scratch.stores_before))",
                 expected_result: "L1 true 1 true",
             },
             PostgresTargetTestCase {
@@ -203,14 +203,14 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
             },
             PostgresTargetTestCase {
                 description: "--reload of a table SQLLoad created adds the missing cursor column and refills it in place: the table, its view, grant and trigger stay, and every row has its cursor",
-                source_change: "CREATE VIEW mart.visit_ids AS SELECT visit_id FROM mart.visits; GRANT SELECT ON mart.visits TO reader; CREATE FUNCTION mart.visit_seen() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$; CREATE TRIGGER visits_seen BEFORE INSERT ON mart.visits FOR EACH ROW EXECUTE FUNCTION mart.visit_seen(); CREATE TABLE public.visits_oid AS SELECT 'mart.visits'::regclass::oid AS before;",
+                source_change: "CREATE VIEW mart.visit_ids AS SELECT visit_id FROM mart.visits; GRANT SELECT ON mart.visits TO reader; CREATE FUNCTION mart.visit_seen() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$; CREATE TRIGGER visits_seen BEFORE INSERT ON mart.visits FOR EACH ROW EXECUTE FUNCTION mart.visit_seen(); CREATE TABLE scratch.visits_oid AS SELECT 'mart.visits'::regclass::oid AS before;",
                 options: PlanOptions {
                     select: vec!["visits".to_owned()],
                     reload: true,
                     ..PlanOptions::default()
                 },
                 expected_load: "ok",
-                check_query: "SELECT (SELECT string_agg(visit_id || '@' || to_char(at AT TIME ZONE 'UTC', 'MM-DD'), ',' ORDER BY visit_id) FROM mart.visits) || ' ' || (SELECT string_agg(CAST(visit_id AS text), ',' ORDER BY visit_id) FROM mart.visit_ids) || ' ' || has_table_privilege('reader', 'mart.visits', 'SELECT') || ' ' || (SELECT count(*) FROM pg_trigger WHERE tgname = 'visits_seen') || ' ' || ((SELECT before FROM public.visits_oid) = 'mart.visits'::regclass::oid)",
+                check_query: "SELECT (SELECT string_agg(visit_id || '@' || to_char(at AT TIME ZONE 'UTC', 'MM-DD'), ',' ORDER BY visit_id) FROM mart.visits) || ' ' || (SELECT string_agg(CAST(visit_id AS text), ',' ORDER BY visit_id) FROM mart.visit_ids) || ' ' || has_table_privilege('reader', 'mart.visits', 'SELECT') || ' ' || (SELECT count(*) FROM pg_trigger WHERE tgname = 'visits_seen') || ' ' || ((SELECT before FROM scratch.visits_oid) = 'mart.visits'::regclass::oid)",
                 expected_result: "1@11-01,2@11-02 1,2 true 1 true",
             },
             PostgresTargetTestCase {

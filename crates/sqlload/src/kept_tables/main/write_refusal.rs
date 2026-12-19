@@ -1,5 +1,6 @@
 //! The writes refused before a table is read or written: into a table a load adopts, and `--reload` of a `postgres_cdc` table.
 
+use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::cdc::constants::CDC_RELOAD_PROBLEM;
 use crate::kept_tables::_helpers::unloadable::unloadable;
 use crate::kept_tables::main::adopts::adopts;
