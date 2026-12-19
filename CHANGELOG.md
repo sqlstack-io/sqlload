@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.108.1](https://github.com/sqlstack-io/sqlload/compare/v0.108.0...v0.108.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* stop a cursor load into a table with rows but no cursor value ([#480](https://github.com/sqlstack-io/sqlload/issues/480)) ([3eff0da](https://github.com/sqlstack-io/sqlload/commit/3eff0da10c59d87c73942c26bc663a83874c31a7))
+
 ## [0.108.0](https://github.com/sqlstack-io/sqlload/compare/v0.107.0...v0.108.0) (2026-12-19)
 
 
