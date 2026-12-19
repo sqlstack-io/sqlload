@@ -1,3 +1,4 @@
+use crate::adapters::contract::constants::BEGIN_STATEMENT;
 use arrow_schema::{DataType, TimeUnit};
 use chrono::Timelike;
 
@@ -948,6 +949,25 @@ pub(crate) fn change_lines(table: &TablePlan) -> Vec<String> {
 }
 
 /// The statements that bring the table's schema in line with its plan, a created or rebuilt table getting its description as its comment; `None` when there is nothing to run: unchanged, rebuilt by the load itself, or a files target.
+/// Whether `table`'s schema changes run inside the transaction that empties and refills it rather than before the load: a `replace` or `--reload` that alters a table on a warehouse that keeps its tables (Postgres), so a refill that fails leaves the table as it was, columns included.
+pub(crate) fn alters_in_commit(table: &TablePlan) -> bool {
+    sql_adapter(table.spec.warehouse).keeps_tables()
+        && table.mode == WriteMode::Replace
+        && matches!(table.schema.action, TableAction::Alter(_))
+}
+
+/// `statements`, a commit of `table`, with its schema changes after the commit's `BEGIN` when they run inside it (see [`alters_in_commit`]).
+pub(crate) fn with_commit_alters(table: &TablePlan, mut statements: Vec<String>) -> Vec<String> {
+    let Some(alters) = schema_statements(table).filter(|_| alters_in_commit(table)) else {
+        return statements;
+    };
+    let at = (statements.iter())
+        .position(|statement| statement == BEGIN_STATEMENT)
+        .map_or(0, |begin| begin + 1);
+    statements.splice(at..at, alters);
+    statements
+}
+
 pub(crate) fn schema_statements(table: &TablePlan) -> Option<Vec<String>> {
     let spec = &table.spec;
     let warehouse = spec.warehouse;

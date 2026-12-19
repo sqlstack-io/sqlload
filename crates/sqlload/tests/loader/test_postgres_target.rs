@@ -214,6 +214,18 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                 expected_result: "1@11-01,2@11-02 1,2 true 1 true",
             },
             PostgresTargetTestCase {
+                description: "a --reload whose refill fails adds no column: the ALTER, the DELETE and the INSERT are one transaction, so the table keeps its rows and columns",
+                source_change: "ALTER TABLE public.visits ADD COLUMN note text; INSERT INTO public.visits VALUES (3, '2026-11-03 09:00:00+00', 'late'); ALTER TABLE mart.visits ADD CONSTRAINT visits_small CHECK (visit_id < 3);",
+                options: PlanOptions {
+                    select: vec!["visits".to_owned()],
+                    reload: true,
+                    ..PlanOptions::default()
+                },
+                expected_load: "violates check constraint",
+                check_query: "SELECT (SELECT count(*) FROM mart.visits) || ' ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'visits' AND column_name = 'note')",
+                expected_result: "2 0",
+            },
+            PostgresTargetTestCase {
                 description: "a text cursor compares by code point on both sides whatever their collations ('B1' < 'a9'): an ICU source column is filtered bytewise, and an ICU target column's maximum is read bytewise, so neither append reads a row again",
                 source_change: "ALTER TABLE mart.keys_dst ALTER COLUMN k TYPE text COLLATE \"und-x-icu\"; INSERT INTO public.keys_src VALUES (3, 'c1'); INSERT INTO public.keys_dst VALUES (3, 'c1');",
                 options: PlanOptions {

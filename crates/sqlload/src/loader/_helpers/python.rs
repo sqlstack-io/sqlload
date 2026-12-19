@@ -46,7 +46,7 @@ use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_pa
 use crate::loader::_helpers::table_plan::append_problem;
 use crate::loader::_helpers::table_plan::change_lines;
 use crate::loader::_helpers::table_plan::replan_columns;
-use crate::loader::_helpers::table_plan::schema_statements;
+use crate::loader::_helpers::table_plan::{alters_in_commit, schema_statements};
 use crate::loader::constants::DROPPED_CHUNK;
 use crate::loader::constants::EMPTY_REPLACE_PROBLEM;
 use crate::loader::constants::ENFORCED_UNDECLARED_PROBLEM;
@@ -1292,7 +1292,9 @@ pub(crate) async fn bring_in_line(
             let schema = adapter.render_create_schema(&replanned.spec.destination);
             execute_ddl(destination, vec![schema]).await?;
         }
-    } else if let Some(statements) = schema_statements(replanned) {
+    } else if let Some(statements) =
+        schema_statements(replanned).filter(|_| !alters_in_commit(replanned))
+    {
         execute_ddl(destination, live_changes(publisher.as_deref(), statements)).await?;
         changes.extend(change_lines(replanned));
     }

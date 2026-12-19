@@ -8,7 +8,7 @@ use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::models::Destination;
 use crate::loader::_helpers::publish::records_files;
 use crate::loader::_helpers::run_log::{create_run_logs, reset_merge_log};
-use crate::loader::_helpers::table_plan::schema_statements;
+use crate::loader::_helpers::table_plan::{alters_in_commit, schema_statements};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::ProjectPlan;
 use crate::schema_plan::models::TableAction;
@@ -26,7 +26,7 @@ pub async fn apply_project(
         .filter(|table| table.schema.blocked.is_none() && table.spec.python.is_none())
     {
         let spec = &table.spec;
-        let Some(statements) = schema_statements(table) else {
+        let Some(statements) = schema_statements(table).filter(|_| !alters_in_commit(table)) else {
             continue;
         };
         let destination = destinations.get(&spec.target).ok_or_else(|| {
