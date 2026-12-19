@@ -376,7 +376,12 @@ fn shared_problems(table: &TablePlan, others: &[&TableSpec]) -> Vec<String> {
             deleting.source_table.qualified_name()
         ));
     }
-    if table.mode == WriteMode::Recreate || table.schema.action == TableAction::Recreate {
+    let reloads_in_place =
+        table.mode == WriteMode::Replace && spec.strategy != WriteStrategy::Replace;
+    if table.mode == WriteMode::Recreate
+        || table.schema.action == TableAction::Recreate
+        || reloads_in_place
+    {
         problems.push(format!(
             "{place}; --reload would drop the other tables' rows"
         ));

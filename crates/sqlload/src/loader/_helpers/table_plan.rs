@@ -962,8 +962,9 @@ pub(crate) fn schema_statements(table: &TablePlan) -> Option<Vec<String>> {
                 adapter.render_create_schema(&spec.destination),
                 adapter.render_create_loaded_table(spec, &table.schema.write_columns),
             ];
-            if matches!(table.mode, WriteMode::Merge { .. }) {
-                statements.extend(adapter.render_key_index(&spec.destination, &table.mode));
+            if spec.strategy == WriteStrategy::Merge {
+                let merges = write_mode(spec, false, None, None);
+                statements.extend(adapter.render_key_index(&spec.destination, &merges));
             }
             statements.extend(adapter.render_table_comment(&spec.destination, &spec.description));
             Some(statements)

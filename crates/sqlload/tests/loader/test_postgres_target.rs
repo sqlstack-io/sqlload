@@ -36,6 +36,43 @@ CREATE ROLE reader;
 GRANT SELECT ON mart.stores TO reader;
 ";
 
+const RELOAD_SETUP: &str = "
+CREATE TABLE public.parts (id int8, v text);
+CREATE TABLE public.items (id int8);
+CREATE TABLE public.other_items (id int8);
+INSERT INTO public.parts VALUES (1, 'a'), (2, 'b');
+INSERT INTO public.items VALUES (1);
+INSERT INTO public.other_items VALUES (1);
+CREATE SCHEMA mart;
+";
+
+const RELOAD_SOURCES: &str = r#"
+[sources.app]
+kind = "postgres"
+connection = "app_pg"
+include = ["public.parts", "public.items"]
+table_name = "{table}"
+
+[sources.app.tables."public.parts"]
+write_strategy = "merge"
+unique_key = ["id"]
+null_keys = "fail"
+
+[sources.app.tables."public.items"]
+write_strategy = "append"
+constant_columns = { tenant_id = "a" }
+
+[sources.other]
+kind = "postgres"
+connection = "app_pg"
+include = ["public.other_items"]
+write_strategy = "append"
+constant_columns = { tenant_id = "b" }
+
+[sources.other.tables."public.other_items"]
+name = "items"
+"#;
+
 #[test]
 fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_each_strategy_keeps_the_table_right()
 -> Result<(), String> {
@@ -235,6 +272,100 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                 expected_load: "ok",
                 check_query: "SELECT (SELECT string_agg(k, ',' ORDER BY id) FROM mart.keys_src) || ' / ' || (SELECT string_agg(k, ',' ORDER BY id) FROM mart.keys_dst)",
                 expected_result: "B1,a9,c1 / B1,a9,c1",
+            },
+        ];
+        for test_case in test_cases {
+            client
+                .batch_execute(test_case.source_change)
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            let loaded = load_once(&project, &destinations, &test_case.options)
+                .await
+                .unwrap_or_else(|error| error);
+            assert!(
+                words(&loaded).contains(&words(test_case.expected_load)),
+                "{}: {loaded}",
+                test_case.description
+            );
+            assert_eq!(
+                text(&client, test_case.check_query).await?,
+                test_case.expected_result,
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_merge_and_shared_tables_when_reloading_a_postgres_target_then_the_reload_keeps_their_guarantees()
+-> Result<(), String> {
+    run_async(|| async move {
+        let postgres = start_postgres().await?;
+        let client = connect(&postgres).await?;
+        client
+            .batch_execute(RELOAD_SETUP)
+            .await
+            .map_err(|error| error.to_string())?;
+        let base = project_text(postgres.port);
+        let connection = base
+            .split("[sources.app]")
+            .next()
+            .ok_or("the project has no sources")?;
+        let project = described_project(&format!("{connection}{RELOAD_SOURCES}")).await?;
+        let destinations = connect_targets(&project)
+            .await
+            .map_err(|error| error.to_string())?;
+        let reload = |table: &str| PlanOptions {
+            select: vec![table.to_owned()],
+            reload: true,
+            ..PlanOptions::default()
+        };
+        let parts = "SELECT string_agg(COALESCE(CAST(id AS text), 'NULL') || ':' || v, ',' ORDER BY id NULLS LAST) || ' ' || (SELECT count(*) FROM pg_indexes WHERE schemaname = 'mart' AND tablename = 'parts') FROM mart.parts";
+        let test_cases = [
+            PostgresTargetTestCase {
+                description: "the first load creates the merge table with its key index and both sources' rows in the shared table",
+                source_change: "",
+                options: PlanOptions::default(),
+                expected_load: "ok",
+                check_query: "SELECT (SELECT string_agg(tenant_id, ',' ORDER BY tenant_id) FROM mart.items) || ' ' || (SELECT count(*) FROM pg_indexes WHERE schemaname = 'mart' AND tablename = 'parts')",
+                expected_result: "a,b 1",
+            },
+            PostgresTargetTestCase {
+                description: "--reload of one table in a shared destination is refused, so the other source's rows stay",
+                source_change: "",
+                options: reload("items"),
+                expected_load: "--reload would drop the other tables' rows",
+                check_query: "SELECT string_agg(tenant_id, ',' ORDER BY tenant_id) FROM mart.items",
+                expected_result: "a,b",
+            },
+            PostgresTargetTestCase {
+                description: "--reload of a merge refuses a NULL key under null_keys = \"fail\" as a merge does, and the table keeps its rows",
+                source_change: "INSERT INTO public.parts VALUES (NULL, 'c');",
+                options: reload("parts"),
+                expected_load: "the loaded rows hold a NULL in its unique_key: 1 row(s) have no id",
+                check_query: parts,
+                expected_result: "1:a,2:b 1",
+            },
+            PostgresTargetTestCase {
+                description: "--reload that creates a merge table gives it the key index merges need",
+                source_change: "DELETE FROM public.parts WHERE id IS NULL; DROP TABLE mart.parts;",
+                options: reload("parts"),
+                expected_load: "ok",
+                check_query: parts,
+                expected_result: "1:a,2:b 1",
+            },
+            PostgresTargetTestCase {
+                description: "a merge after that reload upserts through the index",
+                source_change: "UPDATE public.parts SET v = 'bb' WHERE id = 2; INSERT INTO public.parts VALUES (3, 'c');",
+                options: PlanOptions {
+                    select: vec!["parts".to_owned()],
+                    ..PlanOptions::default()
+                },
+                expected_load: "ok",
+                check_query: parts,
+                expected_result: "1:a,2:bb,3:c 1",
             },
         ];
         for test_case in test_cases {
