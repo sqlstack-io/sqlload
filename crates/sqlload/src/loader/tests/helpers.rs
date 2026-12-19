@@ -24,7 +24,9 @@ use crate::loader::tests::test_types::{
     SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase, WriteRefusalTestCase,
 };
 #[cfg(feature = "duckdb")]
-use crate::loader::tests::test_types::{ExistingTableLoad, ExistingTableTestCase};
+use crate::loader::tests::test_types::{
+    ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase,
+};
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::project::main::parse_python_project::parse_python_project;
 use crate::python_sources::models::PythonSource;
@@ -831,6 +833,10 @@ pub(crate) fn no_postgres_server(mismatched: bool) -> LoaderError {
 const SOURCE_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
 INSERT INTO orders VALUES (1, 'first', '2026-01-01 00:00:00'), (2, 'second', '2026-01-02 00:00:00');";
 
+/// The settings of a merge by `id`.
+#[cfg(feature = "duckdb")]
+const MERGE_BY_ID: &str = "write_strategy = \"merge\"\nunique_key = \"id\"";
+
 /// The loaded table's columns, in order.
 #[cfg(feature = "duckdb")]
 const TABLE_COLUMNS: &str = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'shop__orders' ORDER BY ordinal_position";
@@ -864,24 +870,10 @@ pub(crate) fn existing_table_load(
     test_case: &ExistingTableTestCase,
 ) -> Result<ExistingTableLoad, String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let (source, target) = (
-        folder.path().join("shop.duckdb"),
-        folder.path().join("warehouse.duckdb"),
-    );
-    for (path, setup) in [(&source, SOURCE_ORDERS), (&target, test_case.table)] {
-        duckdb::Connection::open(path)
-            .and_then(|connection| connection.execute_batch(setup))
-            .map_err(|error| format!("{setup}: {error}"))?;
-    }
-    let project = format!(
-        "default_target = \"dev\"\n[connections.shop_file]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n{}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"shop_file\"\ninclude = [\"main.orders\"]\n[sources.shop.tables.\"main.orders\"]\n{}\n",
-        source.display().to_string(),
-        target.display().to_string(),
-        test_case.target,
-        test_case.settings
-    );
-    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
-        .map_err(|error| error.to_string())?;
+    let (parsed, target) = existing_table_project(
+        folder.path(),
+        (test_case.table, test_case.target, test_case.settings),
+    )?;
     let texts = |query: &str| -> Result<Vec<String>, String> {
         Ok(duckdb_texts(&target, query)?
             .into_iter()
@@ -889,21 +881,7 @@ pub(crate) fn existing_table_load(
             .collect())
     };
     let columns_before = texts(TABLE_COLUMNS)?;
-    let (plan_text, plan_json, error) = std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(8 * 1024 * 1024)
-            .spawn_scoped(scope, || {
-                tokio::runtime::Builder::new_multi_thread()
-                    .enable_all()
-                    .thread_stack_size(8 * 1024 * 1024)
-                    .build()
-                    .map_err(|error| error.to_string())?
-                    .block_on(plan_and_load(&parsed))
-            })
-            .map_err(|error| error.to_string())?
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })?;
+    let (plan_text, plan_json, error) = on_large_stack(|| plan_and_load(&parsed))?;
     Ok(ExistingTableLoad {
         plan_text,
         plan_json,
@@ -915,6 +893,82 @@ pub(crate) fn existing_table_load(
             .into_iter()
             .flatten()
             .next(),
+    })
+}
+
+/// The project loading a DuckDB source's `main.orders` (in `folder`) into a DuckDB table `raw.shop__orders` there that `table` makes first, under target settings `target` and table settings `settings`, and the target's file.
+#[cfg(feature = "duckdb")]
+fn existing_table_project(
+    folder: &std::path::Path,
+    (table, target_settings, settings): (&str, &str, &str),
+) -> Result<(crate::project::models::ProjectConfig, std::path::PathBuf), String> {
+    let (source, target) = (folder.join("shop.duckdb"), folder.join("warehouse.duckdb"));
+    for (path, setup) in [(&source, SOURCE_ORDERS), (&target, table)] {
+        duckdb::Connection::open(path)
+            .and_then(|connection| connection.execute_batch(setup))
+            .map_err(|error| format!("{setup}: {error}"))?;
+    }
+    let project = format!(
+        "default_target = \"dev\"\n[connections.shop_file]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n{}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"shop_file\"\ninclude = [\"main.orders\"]\n[sources.shop.tables.\"main.orders\"]\n{}\n",
+        source.display().to_string(),
+        target.display().to_string(),
+        target_settings,
+        settings
+    );
+    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    Ok((parsed, target))
+}
+
+/// What `run`'s future gives, run on a runtime of its own on a thread with an 8 MiB stack, as a load's deep futures need.
+#[cfg(feature = "duckdb")]
+fn on_large_stack<T, F, Fut>(run: F) -> Result<T, String>
+where
+    T: Send,
+    F: FnOnce() -> Fut + Send,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn_scoped(scope, || {
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .thread_stack_size(8 * 1024 * 1024)
+                    .build()
+                    .map_err(|error| error.to_string())?
+                    .block_on(run())
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// Whether a merge of `test_case`'s table, planned and opened for its first batch, may rebuild the table beside itself (as DuckDB does when it can't update the rows in place within its memory share), its staged rows carrying every column.
+#[cfg(feature = "duckdb")]
+pub(crate) fn merge_rebuilds(test_case: &MergeRebuildTestCase) -> Result<bool, String> {
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::main::plan_project::plan_project;
+    use crate::loader::models::{PlanOptions, Publisher};
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (parsed, _) = existing_table_project(
+        folder.path(),
+        (test_case.table, test_case.target, MERGE_BY_ID),
+    )?;
+    on_large_stack(|| async {
+        let destinations = connect_targets(&parsed)
+            .await
+            .map_err(|error| error.to_string())?;
+        let options = PlanOptions::default();
+        let plan = plan_project(&parsed, &destinations, &options)
+            .await
+            .map_err(|error| error.to_string())?;
+        let table = plan.tables.into_iter().next().ok_or("no table planned")?;
+        let publisher = Publisher::open(table, (&destinations["dev"], &options), None)
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(publisher.rebuilds(true))
     })
 }
 
@@ -977,12 +1031,23 @@ pub(crate) fn write_refusal_for(test_case: &WriteRefusalTestCase) -> Result<Stri
             .collect(),
         deletes: test_case
             .deletes
-            .map(|(apply, scan)| crate::loader::models::DeletesSpec {
+            .map(|(apply, scan, from)| crate::loader::models::DeletesSpec {
                 apply,
                 max_drop: 5,
                 scan,
-                from: None,
+                from: from.map(|source_table| crate::loader::models::TombstoneSpec {
+                    source_table: source_table.to_owned(),
+                    loaded: Some((
+                        crate::adapters::contract::models::TableName {
+                            database: None,
+                            schema: "raw".to_owned(),
+                            table: "shop__deleted_orders".to_owned(),
+                        },
+                        "deleted_at".to_owned(),
+                    )),
+                }),
             }),
+        compat: test_case.compat,
         unnest: test_case.unnest.clone(),
         cdc: test_case.cdc.map(|apply| crate::loader::models::CdcSpec {
             apply,

@@ -346,6 +346,16 @@ pub(crate) struct ExistingTableTestCase {
     pub(crate) expected_recreated: bool,
 }
 
+/// A merge by `id` from a DuckDB source's `main.orders` into a DuckDB table `raw.shop__orders` made before it, opened for its first batch.
+pub(crate) struct MergeRebuildTestCase {
+    pub(crate) description: &'static str,
+    /// The statements making the table before the load.
+    pub(crate) table: &'static str,
+    /// The target's settings beyond its connection and `loader_schema`.
+    pub(crate) target: &'static str,
+    pub(crate) expected_rebuilds: bool,
+}
+
 /// What one load into a table made before it showed.
 pub(crate) struct ExistingTableLoad {
     pub(crate) plan_text: String,
@@ -371,8 +381,10 @@ pub(crate) struct WriteRefusalTestCase {
     pub(crate) reload: bool,
     /// How a `postgres_cdc` table's changes are applied; `None` for another source's table.
     pub(crate) cdc: Option<crate::adapters::contract::models::ChangeApply>,
-    /// Its `deletes`, and whether the load runs `--sync-deletes`; `None` without `deletes`.
-    pub(crate) deletes: Option<(crate::project::models::Deletes, bool)>,
+    /// Its `deletes`, whether the load runs `--sync-deletes`, and its `deletes_from` tombstone table as the source names it; `None` without `deletes`.
+    pub(crate) deletes: Option<(crate::project::models::Deletes, bool, Option<&'static str>)>,
+    /// Whose names the columns the load adds take.
+    pub(crate) compat: crate::load_naming::models::Compat,
     /// The list fields whose items become rows of child tables.
     pub(crate) unnest: crate::row_batches::models::Unnest,
     /// Text the refusal includes; empty when the write isn't refused.

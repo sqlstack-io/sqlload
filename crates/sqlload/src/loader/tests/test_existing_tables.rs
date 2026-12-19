@@ -1,7 +1,10 @@
 use crate::adapters::contract::models::ChangeApply;
 use crate::column_types::models::Warehouse;
-use crate::loader::tests::helpers::{existing_table_load, write_refusal_for};
-use crate::loader::tests::test_types::{ExistingTableTestCase, WriteRefusalTestCase};
+use crate::load_naming::models::Compat;
+use crate::loader::tests::helpers::{existing_table_load, merge_rebuilds, write_refusal_for};
+use crate::loader::tests::test_types::{
+    ExistingTableTestCase, MergeRebuildTestCase, WriteRefusalTestCase,
+};
 use crate::project::models::{Deletes, WriteStrategy};
 use crate::row_batches::models::Unnest;
 
@@ -28,6 +31,16 @@ const OWNED: &str = "CREATE SCHEMA raw;
 CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, note VARCHAR DEFAULT 'by hand', _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
 INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (1, 'old first', 'earlier');
 COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
+
+/// A table made by hand holding exactly the source's columns, which a merge writes every one of.
+const BY_HAND_SOURCE_COLUMNS: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO raw.shop__orders VALUES (1, 'old first', '2025-12-31 00:00:00');";
+
+/// The same table as SQLLoad creates it, with its `_sqlload_*` columns.
+const OWNED_SOURCE_COLUMNS: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
+INSERT INTO raw.shop__orders VALUES (1, 'old first', '2025-12-31 00:00:00', 'earlier', '2025-12-31 00:00:00');";
 
 const KEEP: &str = "keep_existing_tables = true";
 
@@ -239,6 +252,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "",
         },
         WriteRefusalTestCase {
@@ -252,6 +266,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "--reload drops and recreates the table, which SQLLoad never does on a Postgres target",
         },
         WriteRefusalTestCase {
@@ -265,6 +280,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "exists and SQLLoad didn't create it; write_strategy replace would replace all of its rows, so SQLLoad won't load it yet",
         },
         WriteRefusalTestCase {
@@ -278,6 +294,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "write_strategy delete_insert would replace the rows of every replace_key value it loads",
         },
         WriteRefusalTestCase {
@@ -291,6 +308,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "--reload would drop and recreate it",
         },
         WriteRefusalTestCase {
@@ -304,6 +322,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "",
         },
         WriteRefusalTestCase {
@@ -317,6 +336,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "a ClickHouse merge publishes its partitions by copying the table and swapping the copy in, which would lose the rows other writers add meanwhile, so SQLLoad won't load it yet. Fix: load it into a table SQLLoad creates",
         },
         WriteRefusalTestCase {
@@ -330,6 +350,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "a ClickHouse append publishes its rows, wherever they touch more than one partition, by copying the table and swapping the copy in",
         },
         WriteRefusalTestCase {
@@ -343,6 +364,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "",
         },
         WriteRefusalTestCase {
@@ -356,6 +378,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: Some(ChangeApply::Changelog),
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "SQLLoad loads no postgres_cdc table into such a table, as its snapshot would replace all of its rows",
         },
         WriteRefusalTestCase {
@@ -367,8 +390,9 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             live: &["id"],
             reload: false,
             cdc: None,
-            deletes: Some((Deletes::Hard, true)),
+            deletes: Some((Deletes::Hard, true, None)),
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "--sync-deletes marks the rows of keys the source no longer holds by the _sqlload_* columns, which it lacks, so SQLLoad won't load it yet. Fix: load it without --sync-deletes",
         },
         WriteRefusalTestCase {
@@ -380,12 +404,13 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             live: &["id"],
             reload: false,
             cdc: None,
-            deletes: Some((Deletes::Soft, false)),
+            deletes: Some((Deletes::Soft, false, None)),
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "deletes = \"soft\" marks deleted rows in _sqlload_deleted_at, which it lacks, so SQLLoad won't load it yet. Fix: set deletes = \"hard\"",
         },
         WriteRefusalTestCase {
-            description: "with the switch, hard deletes by tombstones into a table SQLLoad didn't create aren't refused, as they delete rows by key",
+            description: "with the switch, deletes_from with deletes = hard into a table SQLLoad didn't create isn't refused, as its tombstones delete rows by key",
             warehouse: Warehouse::DuckDb,
             keep_existing_tables: true,
             strategy: WriteStrategy::Merge,
@@ -393,8 +418,9 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             live: &["id"],
             reload: false,
             cdc: None,
-            deletes: Some((Deletes::Hard, false)),
+            deletes: Some((Deletes::Hard, false, Some("audit.deleted_orders"))),
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "",
         },
         WriteRefusalTestCase {
@@ -408,7 +434,22 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::Paths(vec!["items".to_owned()]),
+            compat: Compat::Sqlload,
             expected_refusal: "unnest links its child tables' rows to their parent rows by _sqlload_row_id, which it lacks, so SQLLoad won't load it yet. Fix: load it without unnest",
+        },
+        WriteRefusalTestCase {
+            description: "with the switch, unnest under compat = dlt into a table SQLLoad didn't create is refused, naming the row id dlt gives",
+            warehouse: Warehouse::DuckDb,
+            keep_existing_tables: true,
+            strategy: WriteStrategy::Merge,
+            replace_key: &[],
+            live: &["id"],
+            reload: false,
+            cdc: None,
+            deletes: None,
+            unnest: Unnest::Paths(vec!["items".to_owned()]),
+            compat: Compat::Dlt,
+            expected_refusal: "unnest links its child tables' rows to their parent rows by _dlt_id, which it lacks, so SQLLoad won't load it yet. Fix: load it without unnest",
         },
         WriteRefusalTestCase {
             description: "with the switch, replace into a table SQLLoad created isn't refused",
@@ -421,6 +462,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             cdc: None,
             deletes: None,
             unnest: Unnest::None,
+            compat: Compat::Sqlload,
             expected_refusal: "",
         },
     ];
@@ -431,6 +473,34 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             refusal.contains(test_case.expected_refusal)
                 && refusal.is_empty() == test_case.expected_refusal.is_empty(),
             "{}: {refusal}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_duckdb_merge_whose_every_column_it_writes_when_asking_whether_it_may_rebuild_the_table_then_one_the_load_adopts_never_does()
+ {
+    let test_cases = [
+        MergeRebuildTestCase {
+            description: "a table SQLLoad didn't create, under the switch, is never rebuilt beside itself and swapped in",
+            table: BY_HAND_SOURCE_COLUMNS,
+            target: KEEP,
+            expected_rebuilds: false,
+        },
+        MergeRebuildTestCase {
+            description: "a table SQLLoad created may be rebuilt under the switch, as without it",
+            table: OWNED_SOURCE_COLUMNS,
+            target: KEEP,
+            expected_rebuilds: true,
+        },
+    ];
+    for test_case in test_cases {
+        let rebuilds = merge_rebuilds(&test_case)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            rebuilds, test_case.expected_rebuilds,
+            "{}",
             test_case.description
         );
     }

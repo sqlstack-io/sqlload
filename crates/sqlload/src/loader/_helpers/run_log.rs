@@ -1642,7 +1642,7 @@ impl Publisher {
     }
 
     /// Whether a merge may rebuild its table beside itself: a plain merge (not a change apply) not already building a table, without child tables, whose staged rows' files carried every column (`carries_all`), into a table whose every column it writes, as a rebuilt row holds only what the merge writes and its columns' defaults, and which the load doesn't adopt (see [`adopts`]), as a table SQLLoad didn't create is never swapped.
-    fn rebuilds(&self, carries_all: bool) -> bool {
+    pub(crate) fn rebuilds(&self, carries_all: bool) -> bool {
         let writes = |name: &str| {
             (self.table.schema.write_columns.iter())
                 .any(|column| column.name.eq_ignore_ascii_case(name))
