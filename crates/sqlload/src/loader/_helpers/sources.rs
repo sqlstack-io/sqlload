@@ -1206,19 +1206,20 @@ pub(crate) fn live_has(live: Option<&[LiveColumn]>, column: &str) -> bool {
     }
 }
 
-/// How to give `spec`'s table, which has rows (`live` its columns), a column a load needs: by `--reload`, except on a warehouse that keeps tables or in a table the load adopts, which are never rebuilt.
+/// How to give `spec`'s table, which has rows (`live` its columns), a column a load needs: by `--reload`, except in a table SQLLoad didn't create that the load adopts, or loads as it is on a warehouse that keeps tables (Postgres), which are never altered.
 pub(crate) fn column_fix(spec: &TableSpec, live: Option<&[LiveColumn]>) -> &'static str {
+    let theirs = live.is_some_and(|live| !owned_table(live, spec.compat));
     match (
-        sql_adapter(spec.warehouse).keeps_tables(),
         adopts(spec, live),
+        sql_adapter(spec.warehouse).keeps_tables() && theirs,
     ) {
-        (true, _) => KEPT_TABLES_COLUMN_FIX,
-        (false, true) => ADOPTED_TABLES_COLUMN_FIX,
+        (true, _) => ADOPTED_TABLES_COLUMN_FIX,
+        (false, true) => KEPT_TABLES_COLUMN_FIX,
         (false, false) => RELOAD_FIX,
     }
 }
 
-/// How to fix `spec`'s table, which has rows (`live` its columns) but no cursor value to read from: `--reload` in a table SQLLoad created; on a warehouse that keeps tables (Postgres), which `--reload` never rebuilds, filling the cursor or emptying the table; and filling the cursor or setting `cursor_start` in a table SQLLoad didn't create there or under `keep_existing_tables = true`.
+/// How to fix `spec`'s table, which has rows (`live` its columns) but no cursor value to read from: `--reload` in a table SQLLoad created; filling the cursor or setting `cursor_start` in a table SQLLoad didn't create on a warehouse that keeps tables (Postgres) or under `keep_existing_tables = true`.
 pub(crate) fn cursorless_fix(spec: &TableSpec, live: Option<&[LiveColumn]>) -> String {
     let keeps = sql_adapter(spec.warehouse).keeps_tables();
     let theirs = live.is_some_and(|live| !owned_table(live, spec.compat));
@@ -1227,12 +1228,9 @@ pub(crate) fn cursorless_fix(spec: &TableSpec, live: Option<&[LiveColumn]>) -> S
         .as_ref()
         .map(|cursor| cursor.label())
         .unwrap_or_default();
-    match (adopts(spec, live) || (keeps && theirs), keeps) {
-        (true, _) => format!("fill {label} on the existing rows, or set cursor_start"),
-        (false, true) => format!(
-            "SQLLoad never drops and recreates a Postgres table (--reload), so fill {label} on the existing rows, or empty the table, and load again"
-        ),
-        (false, false) => RELOAD_FIX.to_owned(),
+    match adopts(spec, live) || (keeps && theirs) {
+        true => format!("fill {label} on the existing rows, or set cursor_start"),
+        false => RELOAD_FIX.to_owned(),
     }
 }
 

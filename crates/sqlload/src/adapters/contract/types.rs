@@ -96,7 +96,7 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         false
     }
 
-    /// Whether SQLLoad never drops or recreates the warehouse's tables and never alters one it did not create: `replace` empties and refills the table in one transaction instead of swapping a new one in, `--reload` is refused, and an existing table without `_sqlload_load_id` is loaded as it is.
+    /// Whether SQLLoad never drops or recreates the warehouse's tables and never alters one it did not create: `replace` and `--reload` empty and refill the table in one transaction instead of swapping a new one in, `--reload` adding the columns the load needs first, and an existing table without `_sqlload_load_id` is loaded as it is.
     fn keeps_tables(&self) -> bool {
         false
     }

@@ -446,11 +446,11 @@ fn given_a_table_with_rows_but_no_cursor_value_when_naming_the_fix_then_each_kin
             expected_fix: "run it once with --reload",
         },
         CursorlessFixTestCase {
-            description: "a Postgres table SQLLoad created, which --reload never rebuilds, has its cursor filled or is emptied",
+            description: "a Postgres table SQLLoad created is reloaded too, which empties and refills it in place",
             warehouse: Warehouse::Postgres,
             keep_existing_tables: false,
             live: &["id", "updated_at", "_sqlload_load_id"],
-            expected_fix: "SQLLoad never drops and recreates a Postgres table (--reload), so fill updated_at on the existing rows, or empty the table, and load again",
+            expected_fix: "run it once with --reload",
         },
         CursorlessFixTestCase {
             description: "a Postgres table SQLLoad didn't create has its cursor filled or a cursor_start set",
@@ -496,7 +496,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             expected_refusal: "",
         },
         WriteRefusalTestCase {
-            description: "without the switch, Postgres still refuses --reload, with its own reason",
+            description: "without the switch, Postgres reloads a table SQLLoad didn't create in place, as replace does",
             warehouse: Warehouse::Postgres,
             keep_existing_tables: false,
             strategy: WriteStrategy::Append,
@@ -507,7 +507,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             deletes: None,
             unnest: Unnest::None,
             compat: Compat::Sqlload,
-            expected_refusal: "--reload drops and recreates the table, which SQLLoad never does on a Postgres target",
+            expected_refusal: "",
         },
         WriteRefusalTestCase {
             description: "with the switch, Postgres refuses replace into a table SQLLoad didn't create, as every warehouse does",

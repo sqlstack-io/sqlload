@@ -1202,14 +1202,18 @@ pub(crate) fn integer_cursor(spec: &TableSpec) -> Option<Vec<String>> {
     Some(columns)
 }
 
-/// The key a commit by `mode` refuses a NULL in under `null_keys = "fail"`, and the setting naming it: the key the mode matches rows on, or, under `--reload` (which builds the table anew and matches nothing), the key `spec`'s strategy matches on, so a reload never lets in a row its loads refuse.
+/// The key a commit by `mode` refuses a NULL in under `null_keys = "fail"`, and the setting naming it: the key the mode matches rows on, or, under `--reload` (which rebuilds or refills the table and matches nothing), the key `spec`'s strategy matches on, so a reload never lets in a row its loads refuse.
 pub(crate) fn checked_key<'a>(
     spec: &'a TableSpec,
     mode: &'a WriteMode,
 ) -> Option<(&'a [String], &'static str)> {
     match (mode, spec.strategy) {
-        (WriteMode::Recreate, WriteStrategy::Merge) => Some((&spec.unique_key, "unique_key")),
-        (WriteMode::Recreate, WriteStrategy::DeleteInsert) if !spec.replace_key.is_empty() => {
+        (WriteMode::Recreate | WriteMode::Replace, WriteStrategy::Merge) => {
+            Some((&spec.unique_key, "unique_key"))
+        }
+        (WriteMode::Recreate | WriteMode::Replace, WriteStrategy::DeleteInsert)
+            if !spec.replace_key.is_empty() =>
+        {
             Some((&spec.replace_key, "replace_key"))
         }
         _ => mode.staged_key(),

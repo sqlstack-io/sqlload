@@ -28,6 +28,7 @@ use crate::column_types::main::combined_type::combined_type;
 use crate::column_types::models::ColumnType;
 use crate::http_source::main::literal_path_problems::literal_path_problems;
 use crate::http_source::models::LiteralPaths;
+use crate::kept_tables::main::alters_in_commit::alters_in_commit;
 use crate::load_naming::constants::CHILD_TABLE_SEPARATOR;
 use crate::load_naming::main::child_table_name::child_table_name;
 use crate::load_naming::main::metadata_name::metadata_name;
@@ -1292,7 +1293,9 @@ pub(crate) async fn bring_in_line(
             let schema = adapter.render_create_schema(&replanned.spec.destination);
             execute_ddl(destination, vec![schema]).await?;
         }
-    } else if let Some(statements) = schema_statements(replanned) {
+    } else if let Some(statements) =
+        schema_statements(replanned).filter(|_| !alters_in_commit(replanned))
+    {
         execute_ddl(destination, live_changes(publisher.as_deref(), statements)).await?;
         changes.extend(change_lines(replanned));
     }

@@ -63,6 +63,8 @@ use crate::files_source::models::BatchFooters;
 use crate::files_source::models::DataFile;
 use crate::files_source::models::{FilesRead, FilesTable, SourceFormat, TextChecks};
 use crate::kept_tables::main::adopts::adopts;
+use crate::kept_tables::main::alters_in_commit::alters_in_commit;
+use crate::kept_tables::main::with_commit_alters::with_commit_alters;
 use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::main::name_lines::name_lines;
 use crate::load_naming::models::{Compat, MetadataRole};
@@ -88,6 +90,7 @@ use crate::loader::_helpers::sources::unarchived;
 use crate::loader::_helpers::sources::{unload_request, unload_source};
 use crate::loader::_helpers::specs::checked_key;
 use crate::loader::_helpers::specs::{null_cursor_problem, null_cursor_rows};
+use crate::loader::_helpers::table_plan::change_lines;
 use crate::loader::_helpers::table_plan::{
     cursor_binding, source_cursor, source_filter, with_null_cursors,
 };
@@ -1232,8 +1235,10 @@ impl Publisher {
                     .then_some(SOURCE_FILE_COLUMN),
             )),
         };
-        let statements =
-            sql_adapter(warehouse).render_commit(&request, &staging, (run_insert, self.at_end));
+        let statements = with_commit_alters(
+            schema_statements(&self.table).filter(|_| alters_in_commit(&self.table)),
+            sql_adapter(warehouse).render_commit(&request, &staging, (run_insert, self.at_end)),
+        );
         let checked = CheckedCommit {
             destination: &self.destination,
             warehouse,
@@ -1312,6 +1317,10 @@ impl Publisher {
             false => None,
         };
         self.execute_checked(guarded, (target, last)).await?;
+        if alters_in_commit(&self.table) {
+            self.changes.extend(change_lines(&self.table));
+            self.table.schema.action = TableAction::Unchanged;
+        }
         if let Some(rebuild) = self.rebuild.as_mut() {
             rebuild.records.extend(held);
         }
@@ -1545,7 +1554,9 @@ impl Publisher {
         self.reopen_rows();
         let old = staged_columns(&self.table);
         let rebuilding = self.rebuild.as_ref().is_some_and(|rebuild| rebuild.keeps);
-        if let Some(statements) = schema_statements(&replanned).filter(|_| !rebuilding) {
+        if let Some(statements) =
+            schema_statements(&replanned).filter(|_| !rebuilding && !alters_in_commit(&replanned))
+        {
             execute_ddl(&self.destination, statements).await?;
         }
         if let Some(staging) = &self.staging {
