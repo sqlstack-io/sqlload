@@ -25,6 +25,9 @@ const AS_TEXT: [&str; 3] = ["UUID", "HUGEINT", "UHUGEINT"];
 /// How DuckDB writes the INTERVAL type, which its Parquet writer keeps as 12 bytes of whole milliseconds.
 const INTERVAL: &str = "INTERVAL";
 
+/// How DuckDB writes the TIME WITH TIME ZONE type, which its Parquet writer keeps as a time adjusted to UTC where a `duckdb` source reads the time of day as written, without its offset.
+const TIME_TZ: &str = "TIME WITH TIME ZONE";
+
 /// Write `request`'s rows to the Parquet file `file` in `folder` on this machine: the caller's `session` runs `COPY (<the read's SELECT>) TO '<file>' (FORMAT parquet)`, each read column under its own name and cast where Parquet would not carry it as a `duckdb` source reads it (see [`unloaded_expression`]), so SQLLoad reads the file as a files source's.
 pub(crate) async fn unload_session_rows(
     session: &SessionDestination,
@@ -50,7 +53,7 @@ pub(crate) async fn unload_session_rows(
     unload_parquet(session, &query, (folder, file)).await
 }
 
-/// `column`'s select expression, cast by its source type in `table` only where Parquet wouldn't carry it (see [`AS_TEXT`] and [`INTERVAL`]): an INTERVAL read as text is written as [`interval_text`] writes it, and a UUID, HUGEINT or UHUGEINT as its text, which the files read then converts to the read type exactly or refuses, as a `duckdb` source's read does. Every other column is written as it is, so the files read converts it as a `duckdb` source does rather than as DuckDB's `CAST` would round or format it.
+/// `column`'s select expression, cast by its source type in `table` only where Parquet wouldn't carry it (see [`AS_TEXT`], [`INTERVAL`] and [`TIME_TZ`]): an INTERVAL read as text, `json` or `uuid` (each carried as Arrow text) is written as [`interval_text`] writes it, a TIME WITH TIME ZONE as its time of day without its offset, and a UUID, HUGEINT or UHUGEINT as its text, which the files read then converts to the read type exactly or refuses, as a `duckdb` source's read does. Every other column is written as it is, so the files read converts it as a `duckdb` source does rather than as DuckDB's `CAST` would round or format it.
 fn unloaded_expression(column: &ReadColumn, table: &SourceTable) -> String {
     let source_type = table
         .columns
@@ -58,9 +61,15 @@ fn unloaded_expression(column: &ReadColumn, table: &SourceTable) -> String {
         .find(|source| source.name == column.name)
         .map(|source| source.postgres_type.to_ascii_uppercase());
     match source_type.as_deref() {
-        Some(INTERVAL) if matches!(column.output, ColumnType::Text | ColumnType::Varchar(_)) => {
+        Some(INTERVAL)
+            if matches!(
+                column.output,
+                ColumnType::Text | ColumnType::Varchar(_) | ColumnType::Json | ColumnType::Uuid
+            ) =>
+        {
             interval_text(&column.expression)
         }
+        Some(TIME_TZ) => format!("CAST({} AS TIME)", column.expression),
         Some(source_type) if AS_TEXT.contains(&source_type) => {
             format!("CAST({} AS VARCHAR)", column.expression)
         }

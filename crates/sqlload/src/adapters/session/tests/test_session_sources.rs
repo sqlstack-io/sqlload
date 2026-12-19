@@ -231,67 +231,122 @@ fn given_types_parquet_doesnt_carry_as_read_when_a_session_source_loads_them_the
     let test_cases = [
         SessionSourceTypesTestCase {
             description: "a UUID loads as its text, and an ENUM as its label",
-            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\"",
             select: "id, token, size",
             expected_rows: Some(&[
                 "1:6f9619ff-8b86-d011-b42d-00c04fc964ff:small",
                 "2:00000000-0000-0000-0000-000000000001:large",
             ]),
+            expected_error: None,
         },
         SessionSourceTypesTestCase {
             description: "a HUGEINT pinned decimal(38,0), text or int keeps every digit past 2^53",
-            columns: "big = \"decimal(38,0)\", near = \"int\", span = \"text\"",
+            columns: "big = \"decimal(38,0)\", near = \"int\", span = \"text\", clock = \"text\"",
             select: "id, big, near",
             expected_rows: Some(&[
                 "1:12345678901234567890123456789012345678:9007199254740993",
                 "2:-12345678901234567890123456789012345678:-9007199254740993",
             ]),
+            expected_error: None,
         },
         SessionSourceTypesTestCase {
             description: "a HUGEINT pinned text loads as its digits",
-            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\"",
             select: "id, big, near",
             expected_rows: Some(&[
                 "1:12345678901234567890123456789012345678:9007199254740993",
                 "2:-12345678901234567890123456789012345678:-9007199254740993",
             ]),
+            expected_error: None,
         },
         SessionSourceTypesTestCase {
             description: "an INTERVAL pinned text loads as a duckdb source writes it: its nonzero parts, seconds to nine digits, signed",
-            columns: "big = \"text\", near = \"text\", span = \"text\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\"",
             select: "id, span",
             expected_rows: Some(&[
                 "1:1 mons 2 days 3 hours 4 mins 5.000007000 secs",
                 "2:-36 hours -1.500000000 secs",
             ]),
+            expected_error: None,
         },
         SessionSourceTypesTestCase {
             description: "a TIMESTAMP pinned text loads in the text a duckdb source writes, not DuckDB's own",
-            columns: "big = \"text\", near = \"text\", span = \"text\", stamp = \"text\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\", stamp = \"text\"",
             select: "id, stamp",
             expected_rows: Some(&["1:2026-01-01T00:00:00", "2:2026-02-03T04:05:06.500"]),
+            expected_error: None,
+        },
+        SessionSourceTypesTestCase {
+            description: "an INTERVAL pinned json is refused by the json column it loads into, which both loads write it to in the same text, months and microseconds kept",
+            columns: "big = \"text\", near = \"text\", span = \"json\", clock = \"text\"",
+            select: "id, span",
+            expected_rows: None,
+            expected_error: Some(
+                "Malformed JSON at byte 2 of input: unexpected content after document.  Input: \"1 mons 2 days 3 hours 4 mins 5.000007000 secs\"",
+            ),
+        },
+        SessionSourceTypesTestCase {
+            description: "an INTERVAL pinned uuid is refused by the uuid column it loads into, which both loads write it to in the same text, months and microseconds kept",
+            columns: "big = \"text\", near = \"text\", span = \"uuid\", clock = \"text\"",
+            select: "id, span",
+            expected_rows: None,
+            expected_error: Some(
+                "Could not convert string '1 mons 2 days 3 hours 4 mins 5.000007000 secs' to UUID",
+            ),
+        },
+        SessionSourceTypesTestCase {
+            description: "a TIME WITH TIME ZONE pinned text loads as its time of day without its offset, not moved to UTC",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\"",
+            select: "id, clock",
+            expected_rows: Some(&["1:12:00:00", "2:23:30:00.123456"]),
+            expected_error: None,
+        },
+        SessionSourceTypesTestCase {
+            description: "a TIME WITH TIME ZONE pinned time loads as its time of day without its offset, not moved to UTC",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"time\"",
+            select: "id, clock",
+            expected_rows: Some(&["1:12:00:00", "2:23:30:00.123456"]),
+            expected_error: None,
         },
         SessionSourceTypesTestCase {
             description: "a DECIMAL(10,2) pinned to fewer decimal places is refused, not rounded",
-            columns: "big = \"text\", near = \"text\", span = \"text\", price = \"decimal(10,1)\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\", price = \"decimal(10,1)\"",
             select: "id, price",
             expected_rows: None,
+            expected_error: Some(
+                "holds -2.25, which decimal(10,1) can't hold without losing digits",
+            ),
         },
         SessionSourceTypesTestCase {
             description: "a DECIMAL(10,2) pinned int is refused, not rounded",
-            columns: "big = \"text\", near = \"text\", span = \"text\", price = \"int\"",
+            columns: "big = \"text\", near = \"text\", span = \"text\", clock = \"text\", price = \"int\"",
             select: "id, price",
             expected_rows: None,
+            expected_error: Some("holds 1.20, which int64 can't hold without losing digits"),
         },
     ];
     for test_case in test_cases {
         let (through_session, native) = session_source_types(test_case.columns, test_case.select)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let refusal = |outcome: Result<Vec<String>, String>| {
+            outcome.map_err(|error| {
+                test_case
+                    .expected_error
+                    .filter(|fragment| error.contains(fragment))
+                    .map_or(error, str::to_owned)
+            })
+        };
         assert_eq!(
-            (through_session.ok(), native.ok()),
+            (refusal(through_session), refusal(native)),
             (
-                test_case.expected_rows.map(owned),
-                test_case.expected_rows.map(owned)
+                test_case
+                    .expected_rows
+                    .map(owned)
+                    .ok_or(test_case.expected_error.unwrap_or_default().to_owned()),
+                test_case
+                    .expected_rows
+                    .map(owned)
+                    .ok_or(test_case.expected_error.unwrap_or_default().to_owned())
             ),
             "{}",
             test_case.description

@@ -1325,10 +1325,10 @@ pub(crate) fn session_source_problem(
 
 /// The source's `kinds` table: a UUID, two HUGEINTs beyond 2^53, an INTERVAL and an ENUM.
 const KINDS: &str = "CREATE TYPE size AS ENUM ('small', 'large');
-CREATE TABLE kinds (id INTEGER, token UUID, big HUGEINT, near HUGEINT, span INTERVAL, size size, price DECIMAL(10,2), stamp TIMESTAMP);
+CREATE TABLE kinds (id INTEGER, token UUID, big HUGEINT, near HUGEINT, span INTERVAL, size size, price DECIMAL(10,2), stamp TIMESTAMP, clock TIMETZ);
 INSERT INTO kinds VALUES
-    (1, '6f9619ff-8b86-d011-b42d-00c04fc964ff', 12345678901234567890123456789012345678, 9007199254740993, INTERVAL '1 month 2 days 03:04:05.000007', 'small', 1.20, '2026-01-01 00:00:00'),
-    (2, '00000000-0000-0000-0000-000000000001', -12345678901234567890123456789012345678, -9007199254740993, to_hours(-36) - to_microseconds(1500000), 'large', -2.25, '2026-02-03 04:05:06.5');";
+    (1, '6f9619ff-8b86-d011-b42d-00c04fc964ff', 12345678901234567890123456789012345678, 9007199254740993, INTERVAL '1 month 2 days 03:04:05.000007', 'small', 1.20, '2026-01-01 00:00:00', '12:00:00+05'),
+    (2, '00000000-0000-0000-0000-000000000001', -12345678901234567890123456789012345678, -9007199254740993, to_hours(-36) - to_microseconds(1500000), 'large', -2.25, '2026-02-03 04:05:06.5', '23:30:00.123456-02:30');";
 
 /// The `kinds` table, pinned with `columns`, loaded into SQLLoad's own DuckDB file by a `session` source through a caller's session, then by a `duckdb` source: for each load, `select`'s rows, joined by `:`, by id, or the error the load refused with.
 pub(crate) fn session_source_types(
