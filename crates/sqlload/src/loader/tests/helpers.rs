@@ -1194,7 +1194,7 @@ pub(crate) fn resolved_and_loaded(
 #[cfg(feature = "duckdb")]
 const LOADED_TABLES: &str = "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_name NOT LIKE '\\_sqlload%' ESCAPE '\\' ORDER BY 1";
 
-/// Each folder at or below `folder` holding Parquet files, relative to `root`, leaving out hidden ones.
+/// Each folder at or below `folder` holding Parquet files, relative to `root` with `/` between its parts on every platform, leaving out hidden ones.
 #[cfg(feature = "duckdb")]
 fn parquet_folders(
     root: &std::path::Path,
@@ -1211,7 +1211,12 @@ fn parquet_folders(
         .then(|| {
             folder
                 .strip_prefix(root)
-                .map(|path| path.display().to_string())
+                .map(|path| {
+                    (path.components())
+                        .map(|part| part.as_os_str().to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                })
         })
         .transpose()
         .map_err(|error| error.to_string())?;
