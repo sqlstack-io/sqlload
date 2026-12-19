@@ -463,6 +463,7 @@ pub(crate) fn refused_bounds_runs(
         to: None,
         inclusive: false,
         maximum: Some(from.to_owned()),
+        empty: false,
     });
     let mut runs: Vec<String> = Vec::new();
     let stub = async |filter: String, parameters: Vec<BoundParameter>| {
@@ -845,14 +846,9 @@ const TABLE_COLUMNS: &str = "SELECT column_name FROM information_schema.columns 
 #[cfg(feature = "duckdb")]
 const TABLE_ROWS: &str = "SELECT CAST(id AS VARCHAR) || ':' || CAST(name AS VARCHAR) || ':' || COALESCE(CAST(note AS VARCHAR), 'NULL') FROM raw.shop__orders ORDER BY id, CAST(name AS VARCHAR)";
 
-/// The settings of a `delete_insert` by cursor `updated_at`.
+/// The loaded table's rows as `id:name:updated_at` (its date, or `NULL` when it has none or the table has no such column), by id and name.
 #[cfg(feature = "duckdb")]
-const DELETE_INSERT_BY_CURSOR: &str =
-    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"";
-
-/// The loaded table's rows as `id:name:updated_at` (its date, or `NULL`), by id and name.
-#[cfg(feature = "duckdb")]
-const CURSOR_ROWS: &str = "SELECT CAST(id AS VARCHAR) || ':' || CAST(name AS VARCHAR) || ':' || COALESCE(strftime(updated_at, '%Y-%m-%d'), 'NULL') FROM raw.shop__orders ORDER BY id, CAST(name AS VARCHAR)";
+const CURSOR_ROWS: &str = "SELECT CAST(t.id AS VARCHAR) || ':' || CAST(t.name AS VARCHAR) || ':' || COALESCE(left(json_extract_string(to_json(t), '$.updated_at'), 10), 'NULL') FROM raw.shop__orders AS t ORDER BY t.id, CAST(t.name AS VARCHAR)";
 
 /// The loaded table's comment.
 #[cfg(feature = "duckdb")]
@@ -956,7 +952,7 @@ where
     })
 }
 
-/// Make `test_case`'s source and table, then plan, apply and load the source into the table `test_case.runs` times, running `test_case.between` on the table's database in the first load, between its plan and its rows: each load's problems (empty when it loaded) and the table's rows after it, as `id:name:updated_at`, by id.
+/// Make `test_case`'s source and table, then plan, apply and load the source into the table `test_case.runs` times under its settings, running `test_case.between` on the table's database in the first load, between its plan and its rows: each load's problems (empty when it loaded) and the table's rows after it, as `id:name:updated_at`, by id.
 #[cfg(feature = "duckdb")]
 pub(crate) fn null_cursor_loads(
     test_case: &NullCursorTestCase,
@@ -965,7 +961,7 @@ pub(crate) fn null_cursor_loads(
     let (parsed, target) = existing_table_project(
         folder.path(),
         (test_case.source, test_case.table),
-        ("", DELETE_INSERT_BY_CURSOR),
+        (test_case.target, test_case.settings),
     )?;
     let later: &[&str] = &[];
     std::iter::once(test_case.between)

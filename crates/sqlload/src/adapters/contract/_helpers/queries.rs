@@ -15,7 +15,7 @@ use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::models::{Compat, MetadataRole};
 use crate::schema_plan::models::DesiredColumn;
 
-/// A query for `MAX(column)` (of a coalesced cursor, `MAX(COALESCE(column, ...))`) over the rows of the request's scope, whose text never depends on session time zones or output formats; `None` if a lookback needs a time column. `MAX` skips a row whose cursor is NULL, so such rows never move it.
+/// A query for how many rows the request's scope holds and their `MAX(column)` (of a coalesced cursor, `MAX(COALESCE(column, ...))`), in one text: the count, then, when the maximum is not NULL, a comma and the maximum, whose text never depends on session time zones or output formats; `None` if a lookback needs a time column. `MAX` skips a row whose cursor is NULL, so such rows never move it, but they count.
 pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
     adapter: &A,
     request: &CursorQuery<'_>,
@@ -63,7 +63,8 @@ pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
     };
     Some(CursorRead {
         sql: format!(
-            "SELECT {} FROM {target}{filter}",
+            "SELECT {} || COALESCE(',' || {}, '') FROM {target}{filter}",
+            adapter.render_text_cast("COUNT(*)"),
             adapter.render_cursor_text(&column, value)
         ),
         value,

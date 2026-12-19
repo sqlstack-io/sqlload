@@ -50,6 +50,25 @@ CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, no
 INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (7, 'undated', 'earlier'), (8, 'also undated', 'earlier');
 COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
 
+/// The same table without a cursor column, holding one row.
+const CURSORLESS: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
+INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (7, 'no cursor', 'earlier');";
+
+/// A table made by hand, before any load, whose one row has a NULL cursor.
+const UNDATED_BY_HAND: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO raw.shop__orders (id, name) VALUES (7, 'undated');";
+
+/// The settings of a `delete_insert` by cursor `updated_at`.
+const DELETE_INSERT: &str = "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"";
+
+/// The settings of an `append` by cursor `updated_at`.
+const APPEND: &str = "write_strategy = \"append\"\ncursor_column = \"updated_at\"";
+
+/// The stop of a load into a table SQLLoad created that has rows but no cursor value.
+const STOPPED_FOR_RELOAD: &str = "the table has rows but no updated_at value, so this load would read every row again and duplicate the rows already there; run it once with --reload";
+
 /// A source's orders, each with a cursor.
 const DATED_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
 INSERT INTO orders VALUES (1, 'first', '2026-01-01 00:00:00'), (2, 'second', '2026-01-02 00:00:00');";
@@ -263,46 +282,75 @@ fn given_an_existing_duckdb_table_when_loading_into_it_then_keep_existing_tables
 }
 
 #[test]
-fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_delete_insert_then_only_the_loaded_cursors_and_the_resent_null_cursors_are_replaced()
+fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_its_cursor_then_one_with_rows_stops_at_plan_and_an_empty_one_loads()
  {
     let test_cases = [
         NullCursorTestCase {
-            description: "a table whose every cursor is NULL keeps those rows when no loaded row has a NULL cursor",
+            description: "delete_insert into a table SQLLoad created whose every cursor is NULL stops at plan, and its rows stay",
             source: DATED_ORDERS,
             table: UNDATED,
+            target: "",
+            settings: DELETE_INSERT,
             between: &[],
             runs: 1,
-            expected_rows: &[
-                "1:first:2026-01-01",
-                "2:second:2026-01-02",
-                "7:undated:NULL",
-                "8:also undated:NULL",
-            ],
+            expected_error: STOPPED_FOR_RELOAD,
+            expected_rows: &["7:undated:NULL", "8:also undated:NULL"],
+        },
+        NullCursorTestCase {
+            description: "append into a table SQLLoad created whose every cursor is NULL stops at plan, and its rows stay",
+            source: DATED_ORDERS,
+            table: UNDATED,
+            target: "",
+            settings: APPEND,
+            between: &[],
+            runs: 1,
+            expected_error: STOPPED_FOR_RELOAD,
+            expected_rows: &["7:undated:NULL", "8:also undated:NULL"],
+        },
+        NullCursorTestCase {
+            description: "delete_insert into a table with rows but no cursor column stops at plan, as append does, and its rows stay",
+            source: DATED_ORDERS,
+            table: CURSORLESS,
+            target: "",
+            settings: DELETE_INSERT,
+            between: &[],
+            runs: 1,
+            expected_error: "the table has no updated_at column yet, so this load would read every row again and duplicate the rows already there; run it once with --reload",
+            expected_rows: &["7:no cursor:NULL"],
+        },
+        NullCursorTestCase {
+            description: "a source whose every cursor is NULL loads into an empty table once, then stops at plan",
+            source: UNDATED_ORDERS,
+            table: EMPTY_OWNED,
+            target: "",
+            settings: DELETE_INSERT,
+            between: &[],
+            runs: 2,
+            expected_error: STOPPED_FOR_RELOAD,
+            expected_rows: &["1:first:NULL", "2:second:NULL", "3:third:NULL"],
         },
         NullCursorTestCase {
             description: "an empty table loads every row",
             source: DATED_ORDERS,
             table: EMPTY_OWNED,
+            target: "",
+            settings: DELETE_INSERT,
             between: &[],
             runs: 1,
+            expected_error: "",
             expected_rows: &["1:first:2026-01-01", "2:second:2026-01-02"],
         },
         NullCursorTestCase {
-            description: "a source whose every cursor is NULL replaces the table's NULL-cursor rows on every load, so it never grows",
-            source: UNDATED_ORDERS,
-            table: EMPTY_OWNED,
-            between: &[],
-            runs: 3,
-            expected_rows: &["1:first:NULL", "2:second:NULL", "3:third:NULL"],
-        },
-        NullCursorTestCase {
-            description: "a source with NULL and dated cursors replaces the NULL-cursor rows and those from its smallest cursor on, keeping the rows below it",
+            description: "a table empty at plan replaces the NULL-cursor rows and those from the smallest loaded cursor on, keeping the rows below it",
             source: MIXED_ORDERS,
-            table: UNDATED,
+            table: EMPTY_OWNED,
+            target: "",
+            settings: DELETE_INSERT,
             between: &[
-                "INSERT INTO raw.shop__orders (id, name, updated_at) VALUES (4, 'before', '2026-01-01'), (5, 'at the smallest', '2026-01-02'), (6, 'between', '2026-01-03')",
+                "INSERT INTO raw.shop__orders (id, name, updated_at) VALUES (4, 'before', '2026-01-01'), (5, 'at the smallest', '2026-01-02'), (6, 'between', '2026-01-03'), (9, 'undated', NULL)",
             ],
             runs: 1,
+            expected_error: "",
             expected_rows: &[
                 "1:first:2026-01-02",
                 "2:second:2026-01-04",
@@ -310,20 +358,48 @@ fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_delete_
                 "4:before:2026-01-01",
             ],
         },
+        NullCursorTestCase {
+            description: "cursor_start gives the range a start, so a table whose every cursor is NULL loads from it and keeps its rows",
+            source: DATED_ORDERS,
+            table: UNDATED,
+            target: "",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\ncursor_start = \"2026-01-02T00:00:00\"",
+            between: &[],
+            runs: 1,
+            expected_error: "",
+            expected_rows: &[
+                "2:second:2026-01-02",
+                "7:undated:NULL",
+                "8:also undated:NULL",
+            ],
+        },
+        NullCursorTestCase {
+            description: "a table SQLLoad didn't create, kept as it is, is to be filled or given cursor_start",
+            source: DATED_ORDERS,
+            table: UNDATED_BY_HAND,
+            target: KEEP,
+            settings: APPEND,
+            between: &[],
+            runs: 1,
+            expected_error: "the table has rows but no updated_at value, so this load would read every row again and duplicate the rows already there; fill updated_at on the existing rows, or set cursor_start",
+            expected_rows: &["7:undated:NULL"],
+        },
     ];
     for test_case in test_cases {
         let loads = null_cursor_loads(&test_case)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
-        for (run, (error, rows)) in loads.iter().enumerate() {
+        let (last, earlier) = loads.split_last().expect("a load ran");
+        for (run, (error, _)) in earlier.iter().enumerate() {
             assert_eq!(error, "", "{}: load {}", test_case.description, run + 1);
-            assert_eq!(
-                rows,
-                test_case.expected_rows,
-                "{}: load {}",
-                test_case.description,
-                run + 1
-            );
         }
+        assert!(
+            last.0.contains(test_case.expected_error)
+                && last.0.is_empty() == test_case.expected_error.is_empty(),
+            "{}: {}",
+            test_case.description,
+            last.0
+        );
+        assert_eq!(last.1, test_case.expected_rows, "{}", test_case.description);
     }
 }
 

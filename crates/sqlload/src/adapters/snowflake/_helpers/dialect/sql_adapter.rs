@@ -240,7 +240,7 @@ impl SqlAdapter for SnowflakeSql {
     fn render_cursor_text(&self, column: &str, value: CursorValue) -> String {
         match value {
             CursorValue::EpochMicros { .. } => {
-                format!("DATE_PART(epoch_microsecond, MAX({column}))")
+                format!("TO_VARCHAR(DATE_PART(epoch_microsecond, MAX({column})))")
             }
             CursorValue::Date => format!("TO_VARCHAR(MAX({column}), 'YYYY-MM-DD')"),
             CursorValue::Plain => format!("TO_VARCHAR(MAX({column}))"),

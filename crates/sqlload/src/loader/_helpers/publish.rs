@@ -1325,7 +1325,7 @@ impl Publisher {
         Ok(())
     }
 
-    /// `mode`, a commit's, when its cursor range has no start because the existing table's cursor gave no maximum (it is empty, or every cursor is NULL), and nothing set one: the range starts at the smallest cursor `staging` holds (its end, if it has one, bounds it already), and takes the rows whose cursor is NULL too only when staged rows have a NULL cursor, which re-sends them; with only NULL cursors staged, it is those rows alone, and without staged rows nothing is deleted. So such a commit never deletes every row.
+    /// `mode`, a commit's, when its cursor range has neither end because the table held no rows when the plan read its maximum (a table holding rows but no cursor value stops at plan): the range starts at the smallest cursor `staging` holds, and takes the rows whose cursor is NULL too only when staged rows have a NULL cursor; with only NULL cursors staged, it is those rows alone, and without staged rows nothing is deleted. So such a commit never deletes every row, whatever was written meanwhile.
     async fn started_range(
         &self,
         mut mode: WriteMode,
@@ -1334,7 +1334,7 @@ impl Publisher {
         let WriteMode::DeleteInsert {
             cursor_column: Some(cursor_column),
             from: None,
-            to,
+            to: None,
             values,
             replace_key,
             ..
@@ -1342,11 +1342,10 @@ impl Publisher {
         else {
             return Ok(mode);
         };
-        let unread = (self.table.window.as_ref()).is_some_and(|window| window.maximum.is_none());
-        if !self.table.exists || !unread || !values.is_empty() || !replace_key.is_empty() {
+        let empty = (self.table.window.as_ref()).is_some_and(|window| window.empty);
+        if !empty || !values.is_empty() || !replace_key.is_empty() {
             return Ok(mode);
         }
-        let ended = to.is_some();
         let invalid = |what: String| LoaderError::Invalid(format!("{cursor_column}: {what}"));
         let column = (self.table.schema.write_columns.iter())
             .find(|column| column.name.eq_ignore_ascii_case(cursor_column))
@@ -1371,10 +1370,10 @@ impl Publisher {
                 )));
             }
         };
-        if rows == 0 && !ended {
+        if rows == 0 {
             return Ok(WriteMode::Append);
         }
-        let start = match rows > nulls && !ended {
+        let start = match rows > nulls {
             true => {
                 let query = adapter.render_staged_minimum(staging, column);
                 let raw = single_text(&self.destination, query.sql).await?;

@@ -36,6 +36,7 @@ pub(in crate::loader) fn files_window(request: &FilesWindowRequest<'_>) -> Resul
                 note: None,
                 inclusive: true,
                 maximum: None,
+                empty: false,
             }),
         };
     };
@@ -146,6 +147,7 @@ pub(in crate::loader) fn files_window(request: &FilesWindowRequest<'_>) -> Resul
         note: Some(note),
         inclusive: operator == INCLUSIVE_BOUND,
         maximum: data_maximum,
+        empty: false,
     })
 }
 

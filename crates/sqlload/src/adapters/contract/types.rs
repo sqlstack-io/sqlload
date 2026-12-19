@@ -712,7 +712,7 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         expression.to_owned()
     }
 
-    /// A query for a cursor's maximum and how to read it; `None` if a lookback needs a time column.
+    /// A query for how many rows a table holds and its cursor's maximum, as `count[,maximum]`, and how to read the maximum; `None` if a lookback needs a time column.
     fn render_max_cursor(&self, request: &CursorQuery<'_>) -> Option<CursorRead> {
         cursor_query(self, request)
     }

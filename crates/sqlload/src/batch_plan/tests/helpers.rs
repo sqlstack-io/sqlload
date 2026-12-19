@@ -175,6 +175,7 @@ pub(crate) fn window_report(
         to: test_case.to.map(str::to_owned),
         inclusive: test_case.inclusive,
         maximum: None,
+        empty: false,
     };
     let keep_outside = test_case.rule == OnCursorOutOfRange::Warn;
     let rules = (&ColumnType::TimestampTz, test_case.include, keep_outside);
