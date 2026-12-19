@@ -9,10 +9,37 @@ use tempfile::TempDir;
 
 use crate::adapters::dispatch::main::session::fetch_stage_files::fetch_stage_files;
 use crate::adapters::dispatch::main::session::source_named_rows::source_named_rows;
+use crate::adapters::dispatch::main::session::source_statement::source_statement;
 use crate::adapters::session::models::SessionDestination;
 use crate::loader::errors::LoaderError;
 use crate::snowflake_source::_helpers::unload::{rows_unloaded, unloaded_batches};
 use crate::snowflake_source::errors::SnowflakeSourceError;
+use crate::snowflake_source::models::UnloadedStageFolder;
+
+/// Remove stage folder `target` with `REMOVE` on `session`; a folder that cannot be removed is only a warning.
+pub(crate) async fn remove_stage_folder(session: &SessionDestination, target: &str) {
+    if let Err(error) = source_statement(session, format!("REMOVE {target}")).await {
+        tracing::warn!(folder = %target, %error, "cannot remove the unloaded files");
+    }
+}
+
+/// A read dropped before it removed its stage folder has it removed on the runtime it ran on; outside one, it is only a warning.
+impl Drop for UnloadedStageFolder {
+    fn drop(&mut self) {
+        let Some(session) = self.session.take() else {
+            return;
+        };
+        let target = std::mem::take(&mut self.target);
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn(async move {
+                remove_stage_folder(&session, &target).await;
+            })),
+            Err(_) => {
+                tracing::warn!(folder = %target, "cannot remove the unloaded files of a dropped read")
+            }
+        }
+    }
+}
 
 /// Run `copy`, which unloads to stage folder `target`; have the session download what it unloaded into `local`, which the download holds until the session returns, and hand its rows to `on_batch`, checking they are as many as `COPY INTO` reports.
 pub(crate) async fn unload_and_read(

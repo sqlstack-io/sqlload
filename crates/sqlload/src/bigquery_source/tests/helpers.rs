@@ -5,7 +5,12 @@ use arrow_array::{ArrayRef, Decimal128Array, Int64Array, StringArray, StructArra
 use arrow_schema::{DataType, Field};
 use serde_json::json;
 
+use crate::adapters::session::tests::helpers::{
+    arrow_source_load, loaded, run_sql, session_source_project,
+};
+use crate::adapters::session::tests::test_types::ArrowSourceCaller;
 use crate::bigquery_source::_helpers::type_map::source_column;
+use crate::column_types::models::Warehouse;
 use crate::postgres_source::models::SourceTable;
 
 /// A `STRUCT<a INT64, s STRING>` holding `(1, "x")`.
@@ -62,4 +67,35 @@ pub(crate) fn orders() -> SourceTable {
         listed_keys: Vec::new(),
         other_location: None,
     }
+}
+
+/// One load of a `session` source including `sh*.orders` through a fake BigQuery session whose options name `location`: why it failed (`None` when it loaded), and the queries it listed datasets with.
+pub(crate) fn glob_dataset_load(
+    location: Option<&str>,
+) -> Result<(Option<String>, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = ArrowSourceCaller {
+        options: location
+            .map(|location| serde_json::Map::from_iter([("location".to_owned(), json!(location))]))
+            .unwrap_or_default(),
+        ..ArrowSourceCaller::on(Warehouse::BigQuery)
+    };
+    let calls = caller.calls.clone();
+    let project = session_source_project(
+        &target,
+        "connection = \"caller\"\ninclude = [\"sh*.orders\"]\nwrite_strategy = \"replace\"\n",
+    );
+    let failed = arrow_source_load(&project, caller)
+        .and_then(|(outcomes, _, _)| loaded(outcomes))
+        .err();
+    let listed = calls
+        .lock()
+        .map_err(|_| "poisoned".to_owned())?
+        .iter()
+        .filter(|call| call.contains("INFORMATION_SCHEMA.SCHEMATA"))
+        .cloned()
+        .collect();
+    Ok((failed, listed))
 }

@@ -1728,6 +1728,7 @@ pub(crate) fn unload_request<'a>(
     filter: Option<&'a str>,
 ) -> UnloadRequest<'a> {
     UnloadRequest {
+        database: None,
         table: &table.spec.source_table,
         sql: table.spec.query_sql(),
         columns: &table.read_columns,

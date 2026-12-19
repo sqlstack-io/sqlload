@@ -1,5 +1,21 @@
 {
   "$defs": {
+    "BigQuerySessionOptions": {
+      "additionalProperties": false,
+      "description": "The keys a caller's BigQuery session takes: `location`, where its project's datasets are listed for a source's `include` pattern whose dataset is a glob, as SQLLoad's own connection lists them there; a session source refuses such a pattern without it, as BigQuery lists one location's datasets at a time.",
+      "properties": {
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-sqlload-applies-to": [
+            "sources"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "DatabricksSessionOptions": {
       "additionalProperties": false,
       "description": "The keys a caller's Databricks session takes: `volume`, the staging volume (`CATALOG.SCHEMA.VOLUME`) its files go through, as SQLLoad's own connection needs.",
@@ -234,7 +250,7 @@
     },
     "NoSessionOptions": {
       "additionalProperties": false,
-      "description": "The keys a caller's session on DuckDB, BigQuery, ClickHouse or PostgreSQL takes: none.",
+      "description": "The keys a caller's session on DuckDB, ClickHouse or PostgreSQL takes: none.",
       "type": "object"
     },
     "SnowflakeCallerOptions": {
@@ -263,7 +279,7 @@
   "additionalProperties": false,
   "properties": {
     "bigquery": {
-      "$ref": "#/$defs/NoSessionOptions"
+      "$ref": "#/$defs/BigQuerySessionOptions"
     },
     "clickhouse": {
       "$ref": "#/$defs/NoSessionOptions"

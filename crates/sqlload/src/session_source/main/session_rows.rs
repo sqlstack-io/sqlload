@@ -52,6 +52,7 @@ pub async fn session_rows(
         }
         _ => {
             let request = UnloadRequest {
+                database: None,
                 table: source_table,
                 sql,
                 columns,

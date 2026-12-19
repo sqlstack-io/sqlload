@@ -1,7 +1,7 @@
 #[path = "tests/test_arrow_session_sources.rs"]
 mod arrow_session_sources;
 #[path = "tests/helpers.rs"]
-mod helpers;
+pub(crate) mod helpers;
 #[path = "tests/test_session_calls.rs"]
 mod session_calls;
 #[path = "tests/test_session_loads.rs"]
@@ -15,4 +15,4 @@ mod session_routes;
 #[path = "tests/test_session_sources.rs"]
 mod session_sources;
 #[path = "tests/test_types.rs"]
-mod test_types;
+pub(crate) mod test_types;

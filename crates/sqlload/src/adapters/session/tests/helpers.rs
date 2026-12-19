@@ -275,15 +275,24 @@ include = [\"main.orders\"]
 /// `project`'s TOML parsed with a caller's connection attached as `caller`, on `warehouse`.
 fn session_project(
     project: &str,
+    caller: (Warehouse, Arc<dyn CallerConnection>),
+) -> Result<ProjectConfig, String> {
+    session_project_with(project, caller, (None, serde_json::Map::new()))
+}
+
+/// [`session_project`], the attached connection naming `database` and passing `options`.
+pub(crate) fn session_project_with(
+    project: &str,
     (warehouse, caller): (Warehouse, Arc<dyn CallerConnection>),
+    (database, options): (Option<String>, serde_json::Map<String, serde_json::Value>),
 ) -> Result<ProjectConfig, String> {
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            options: serde_json::Map::new(),
+            options,
             warehouse,
             motherduck: false,
-            database: None,
+            database,
             caller,
         },
     )]);
@@ -342,7 +351,7 @@ fn load_through(
 }
 
 /// Whether every table loaded; fails naming the first that did not.
-fn loaded(outcomes: Outcomes) -> Result<(), String> {
+pub(crate) fn loaded(outcomes: Outcomes) -> Result<(), String> {
     outcomes
         .into_iter()
         .map(|(table, outcome)| outcome.map_err(|error| format!("{table}: {error}")))
@@ -516,7 +525,7 @@ pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<S
 }
 
 /// A runtime whose threads have the stack a load needs in a debug build.
-fn runtime() -> Result<tokio::runtime::Runtime, String> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(LOAD_STACK_BYTES)
@@ -525,7 +534,9 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 }
 
 /// `body` run on a thread with the stack a load needs in a debug build, as the command line runs a load.
-fn on_load_stack<T: Send>(body: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
+pub(crate) fn on_load_stack<T: Send>(
+    body: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<T, String> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(LOAD_STACK_BYTES)
@@ -1224,7 +1235,7 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
 }
 
 /// A project loading source `shop`, a `session` source with `source` after its kind, into SQLLoad's own DuckDB file at `target`, in schema `raw`.
-fn session_source_project(target: &Path, source: &str) -> String {
+pub(crate) fn session_source_project(target: &Path, source: &str) -> String {
     format!(
         "default_target = \"dev\"
 
@@ -1385,6 +1396,7 @@ impl CallerConnection for SnowflakeSourceCaller {
             calls: self.calls.clone(),
             served: self.served.clone(),
             fail_on: self.fail_on.clone(),
+            stall: self.stall,
         }))
     }
 
@@ -1460,6 +1472,7 @@ impl CallerSession for SnowflakeSourceSession {
 
     fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
         self.called(format!("GET {stage_path} file://{}/", into.display()))?;
+        std::thread::sleep(self.stall);
         unloaded_parquet(&self.served, &into.join("data_0_0_0.snappy.parquet"))
             .map_err(SessionError::new)
     }
@@ -1498,7 +1511,7 @@ fn unloaded_parquet(rows: &[SnowflakeRow], path: &Path) -> Result<(), String> {
 }
 
 /// `call` when it is a `session` source's `COPY INTO`, `GET` or `REMOVE` of the user stage, its run's folder written `<run>` and its local folder `<folder>`; with the local folder.
-fn unload_call(call: &str) -> Option<(String, Option<std::path::PathBuf>)> {
+pub(crate) fn unload_call(call: &str) -> Option<(String, Option<std::path::PathBuf>)> {
     ["COPY INTO ", "GET ", "REMOVE "]
         .iter()
         .any(|start| call.starts_with(start))
@@ -1518,7 +1531,7 @@ fn unload_call(call: &str) -> Option<(String, Option<std::path::PathBuf>)> {
 }
 
 /// The project loading `SHOP.ORDERS` of a `session` source on the caller's connection `caller` with `settings`, into SQLLoad's own DuckDB file at `target`.
-fn snowflake_source_project(target: &Path, settings: &str) -> String {
+pub(crate) fn snowflake_source_project(target: &Path, settings: &str) -> String {
     session_source_project(
         target,
         &format!(
@@ -1531,12 +1544,16 @@ fn snowflake_source_project(target: &Path, settings: &str) -> String {
 type UnloadCalls = Vec<(String, Option<std::path::PathBuf>)>;
 
 /// One load of `project` with `caller` attached as `caller`, on Snowflake: each table's outcome, and the `COPY INTO`, `GET` and `REMOVE` statements its sessions got with the local folders they downloaded into.
-fn snowflake_source_load(
+pub(crate) fn snowflake_source_load(
     project: &str,
     caller: SnowflakeSourceCaller,
 ) -> Result<(Outcomes, UnloadCalls), String> {
-    let calls = caller.calls.clone();
-    let parsed = session_project(project, (Warehouse::Snowflake, Arc::new(caller)))?;
+    let (calls, database) = (caller.calls.clone(), caller.database.clone());
+    let parsed = session_project_with(
+        project,
+        (Warehouse::Snowflake, Arc::new(caller)),
+        (database, serde_json::Map::new()),
+    )?;
     let outcomes = on_load_stack(move || runtime()?.block_on(load(&parsed)))?;
     let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
     Ok((
@@ -1657,6 +1674,7 @@ impl ArrowSourceCaller {
             served: Vec::new(),
             fail_on: None,
             supports: None,
+            options: serde_json::Map::new(),
         }
     }
 }
@@ -1701,6 +1719,7 @@ impl CallerSession for ArrowSourceSession {
             "SELECT version()" => rows(&[&["17.3"]]),
             _ if query.starts_with("SELECT COUNT(*)") => rows(&[&["0"]]),
             _ if query.contains("INFORMATION_SCHEMA.TABLES") => rows(&[&["orders"]]),
+            _ if query.contains("INFORMATION_SCHEMA.SCHEMATA") => rows(&[&["shop"]]),
             _ if query.contains("information_schema.tables") => rows(&[&["shop", "orders", ""]]),
             _ if query.contains("information_schema.columns") => rows(&[
                 &["shop", "orders", "id", "bigint", "NO"],
@@ -1820,12 +1839,13 @@ fn arrow_source_project(target: &Path, settings: &str) -> String {
 }
 
 /// One load of `project` with `caller` attached as `caller`: each table's outcome, the queries `query_arrow` got, and the folders it wrote into.
-fn arrow_source_load(
+pub(crate) fn arrow_source_load(
     project: &str,
     caller: ArrowSourceCaller,
 ) -> Result<(Outcomes, Vec<String>, Vec<PathBuf>), String> {
     let (calls, folders) = (caller.calls.clone(), caller.folders.clone());
-    let parsed = session_project(project, (caller.warehouse, Arc::new(caller)))?;
+    let (warehouse, options) = (caller.warehouse, caller.options.clone());
+    let parsed = session_project_with(project, (warehouse, Arc::new(caller)), (None, options))?;
     let outcomes = on_load_stack(move || runtime()?.block_on(load(&parsed)))?;
     let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
     let folders = folders.lock().map_err(|_| "poisoned".to_owned())?.clone();

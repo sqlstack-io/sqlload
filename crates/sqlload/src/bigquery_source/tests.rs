@@ -3,7 +3,7 @@ mod convert_batch;
 #[path = "tests/test_count_query.rs"]
 mod count_query;
 #[path = "tests/helpers.rs"]
-mod helpers;
+pub(crate) mod helpers;
 #[path = "tests/test_read_columns.rs"]
 mod read_columns;
 #[path = "tests/test_select_problem.rs"]

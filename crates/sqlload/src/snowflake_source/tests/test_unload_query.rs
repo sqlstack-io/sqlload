@@ -52,6 +52,7 @@ FROM (SELECT * FROM MARTS.EVENTS -- all of it\n)",
             .collect();
         let query = read_columns(&table, &pinned).and_then(|columns| {
             unload_query(&UnloadRequest {
+                database: None,
                 table: &table,
                 sql: test_case.sql,
                 columns: &columns,

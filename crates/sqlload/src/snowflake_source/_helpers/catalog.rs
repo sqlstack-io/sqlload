@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
-use crate::snowflake_source::_helpers::type_map::{loaded_name, natural_type, quote_identifier};
-use crate::snowflake_source::_helpers::unload_query::subquery;
+use crate::snowflake_source::_helpers::type_map::{loaded_name, natural_type};
+use crate::snowflake_source::_helpers::unload_query::{in_database, subquery, table_name};
 use crate::snowflake_source::constants::{
-    CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, SHOW_ROWS_MAX,
+    CATALOG_COLUMNS, CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, SHOW_ROWS_MAX,
 };
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::sql_api::models::SqlRows;
@@ -145,12 +145,26 @@ pub(crate) fn described_columns(described: &SqlRows) -> Vec<SourceColumn> {
         .collect()
 }
 
-/// `DESCRIBE TABLE "<schema>"."<table>"`, which lists `table`'s columns.
-pub(crate) fn describe_statement(table: &SourceTable) -> String {
+/// `DESCRIBE TABLE "<schema>"."<table>"`, in `database` when set, which lists `table`'s columns.
+pub(crate) fn describe_statement(database: Option<&str>, table: &SourceTable) -> String {
+    format!("DESCRIBE TABLE {}", table_name(database, table))
+}
+
+/// `SHOW <objects> IN DATABASE [<database>] LIMIT 10000`, listing the `objects` (`TABLES` or `VIEWS`) of `database`, a quoted identifier, else the session's current database's.
+pub(crate) fn show_statement(objects: &str, database: Option<&str>) -> String {
+    let named = in_database(database);
+    let named = named.strip_suffix('.').map(|name| format!(" {name}"));
     format!(
-        "DESCRIBE TABLE {}.{}",
-        quote_identifier(&table.schema),
-        quote_identifier(&table.name)
+        "SHOW {objects} IN DATABASE{} LIMIT {SHOW_ROWS_MAX}",
+        named.unwrap_or_default()
+    )
+}
+
+/// Every table and view column of `database`, a quoted identifier (the session's current database when `None`), from its `information_schema`, with each table's size and comment, by table and column position.
+pub(crate) fn catalog_statement(database: Option<&str>) -> String {
+    let views = in_database(database);
+    format!(
+        "SELECT {CATALOG_COLUMNS} FROM {views}information_schema.columns c JOIN {views}information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name WHERE c.table_schema <> '{CATALOG_SCHEMA}' ORDER BY c.table_schema, c.table_name, c.ordinal_position"
     )
 }
 

@@ -26,9 +26,6 @@ pub const TIMESTAMP_DIGITS: u32 = 6;
 pub const COLLATE: &str = " COLLATE ";
 pub const BINARY_COLLATION: &str = "UTF8_BINARY";
 
-/// How the nested types Databricks sends as JSON text through the Statement Execution API start, as the catalog writes them.
-pub const NESTED_TYPES: &[&str] = &["ARRAY<", "MAP<", "STRUCT<"];
-
 /// How an interval type starts, as the catalog writes it, upper-cased; the Statement Execution API's Arrow results send a day-time one as `duration[us]` and a year-month one as `interval_months`.
 pub const INTERVAL: &str = "INTERVAL";
 

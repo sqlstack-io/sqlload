@@ -83,9 +83,12 @@ write_strategy = "replace"
 ```
 
 It finds and reads tables as a source of the session's warehouse does: `include` patterns match
-tables and views of the session's current database, a table with `sql` reads that query, and
+tables and views of the connection's `database`, else the session's current database, a table with
+`sql` reads that query, and
 cursors, `lookback` and every write strategy work the same. Each read is written in bulk to files
-in a temporary folder on this machine, which SQLLoad reads and then removes, after a failed load too:
+in a temporary folder on this machine, which SQLLoad reads and then removes, after a failed load too.
+The whole result of a read is on local disk before it loads, so the machine needs room for the
+largest table's result:
 
 | Warehouse | Each read | Your session needs |
 |-----------|-----------|--------------------|
@@ -96,25 +99,56 @@ in a temporary folder on this machine, which SQLLoad reads and then removes, aft
 
 With snowflake-connector-python, `stage_files` runs `GET @~/sqlload_unload/<run>/ file://<folder>/`.
 A Snowflake session that doesn't implement it can still be a target, but a session source on it
-fails `debug` and `plan`, naming `stage_files`.
+fails `debug` and `plan`, naming `stage_files`. A Snowflake session reads in its connection's
+`database`, else its current database; a table with `sql` runs its query as written, so a name in
+it that isn't qualified resolves in the session's current database. A read that is cancelled still
+removes its stage folder.
 
 `query_arrow` writes at least one Arrow IPC file (the file format, not the stream format), even
-for an empty result. Write it batch by batch rather than holding the whole result in memory:
+for an empty result. Stream it batch by batch rather than holding the whole result in memory. A
+file with no batches reads as no rows, whatever its schema. With google-cloud-bigquery:
 
-- With google-cloud-bigquery, `client.query(query).to_arrow(create_bqstorage_client=True)`.
-- With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`,
-  `cursor.execute(query)` then `cursor.fetchall_arrow()`, or `fetchmany_arrow` in a loop.
+```python
+import pyarrow
+from google.cloud import bigquery_storage
 
-Then write the table with `pyarrow.ipc.new_file(f"{into}/part-0.arrow", schema)`.
+batches = client.query(query).result().to_arrow_iterable(
+    bqstorage_client=bigquery_storage.BigQueryReadClient()
+)
+first = next(batches, None)
+schema = first.schema if first is not None else pyarrow.schema([])
+with pyarrow.ipc.new_file(f"{into}/part-0.arrow", schema) as writer:
+    if first is not None:
+        writer.write_batch(first)
+    for batch in batches:
+        writer.write_batch(batch)
+```
+
+With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`:
+
+```python
+cursor.execute(query)
+table = cursor.fetchmany_arrow(100_000)
+with pyarrow.ipc.new_file(f"{into}/part-0.arrow", table.schema) as writer:
+    while table.num_rows:
+        writer.write_table(table)
+        table = cursor.fetchmany_arrow(100_000)
+```
 
 A BigQuery session reads in its connection's `database`, else its current project. Its tables are
 described with `bigquery_table`, and query tables with a `bigquery_job` dry run. An `include` pattern
-whose dataset is a glob lists datasets in the location the session's queries run in. A Databricks
-session reads in its connection's `database`, else its current catalog. Columns that a client's
-Arrow could give differently are selected as SQLLoad's own source receives them: BigQuery `JSON`
-with `TO_JSON_STRING`, `GEOGRAPHY` with `ST_ASTEXT`, and Databricks `ARRAY`, `MAP` and `STRUCT` with
-`to_json`. A pinned BigQuery `INTERVAL` is selected as text. A pinned Databricks `INTERVAL` is
-selected as its total seconds or months and loads as it does through a `databricks` source.
+whose dataset is a glob lists the datasets of the `location` in the session's options, such as `EU`;
+without one, the source fails, so set `location` or name each dataset in `include`. Every BigQuery
+read through a session is a query job, billed for the bytes it scans, where a `bigquery` source
+reads a whole table through the Storage Read API without a job.
+
+A Databricks session reads in its connection's `database`, else its current catalog. Columns that
+a client's Arrow could give differently are selected as SQLLoad's own source receives them:
+BigQuery `JSON` with `TO_JSON_STRING` and `GEOGRAPHY` with `ST_ASTEXT`. Databricks `ARRAY`, `MAP`,
+`STRUCT` and `VARIANT` are selected as they are, and arrive as the same nested Arrow a
+`databricks` source receives. A pinned BigQuery `INTERVAL` is selected as text. A pinned Databricks
+`INTERVAL` is selected as its total seconds or months and loads as it does through a `databricks`
+source.
 
 A BigQuery or Databricks session without `query_arrow` can still be a target, but a session source
 on it fails `debug` and `plan`, naming `query_arrow`.

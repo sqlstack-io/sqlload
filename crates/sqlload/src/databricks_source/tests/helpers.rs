@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use arrow_array::builder::{Int32Builder, MapBuilder, StringBuilder};
 use arrow_array::cast::AsArray;
+use arrow_array::types::Int32Type;
 use arrow_array::{
-    ArrayRef, Decimal128Array, DurationMicrosecondArray, Int32Array, IntervalYearMonthArray,
-    RecordBatch,
+    ArrayRef, BinaryArray, Date32Array, Decimal128Array, DurationMicrosecondArray, Float32Array,
+    Float64Array, Int32Array, IntervalYearMonthArray, ListArray, RecordBatch, StructArray,
+    TimestampMicrosecondArray,
 };
+use arrow_buffer::NullBuffer;
+use arrow_schema::{DataType, Field, Fields, TimeUnit};
 
 use crate::column_types::models::ColumnType;
 use crate::databricks_source::_helpers::convert::{
@@ -66,20 +71,36 @@ pub(crate) fn databricks_interval_texts(
     values: &[Option<i64>],
     (session, native): (IntervalArray, IntervalArray),
 ) -> Result<(Texts, Texts), String> {
+    session_and_native_texts(
+        (sql_type, Some(ColumnType::Text)),
+        (session(values)?, native(values)?),
+    )
+}
+
+/// The `json` texts a Databricks column `iv` of nested `sql_type` loads the nested Arrow `array` builds as, through a caller's session and through a `databricks` source, each sent the same Arrow.
+pub(crate) fn databricks_nested_texts(
+    sql_type: &str,
+    array: fn() -> Result<ArrayRef, String>,
+) -> Result<(Texts, Texts), String> {
+    session_and_native_texts((sql_type, None), (array()?, array()?))
+}
+
+/// The texts a Databricks column `iv` of `sql_type`, pinned to `pinned` if set, loads as: the batch `session` as a caller's session read converts it, and the batch `native` as a `databricks` source converts the Statement Execution API's.
+fn session_and_native_texts(
+    (sql_type, pinned): (&str, Option<ColumnType>),
+    (session, native): (ArrayRef, ArrayRef),
+) -> Result<(Texts, Texts), String> {
     let table = SourceTable {
-        split_pages: None,
         schema: "shop".to_owned(),
-        name: "orders".to_owned(),
-        columns: vec![source_column("iv", sql_type, true)],
-        primary_key: Vec::new(),
-        indexed_columns: Vec::new(),
-        estimated_rows: -1,
-        estimated_bytes: -1,
-        comment: None,
-        listed_keys: Vec::new(),
-        other_location: None,
+        ..SourceTable::of_columns(
+            "orders".to_owned(),
+            vec![source_column("iv", sql_type, true)],
+        )
     };
-    let pinned = BTreeMap::from([("iv".to_owned(), ColumnType::Text)]);
+    let pinned: BTreeMap<String, ColumnType> = pinned
+        .map(|pinned| ("iv".to_owned(), pinned))
+        .into_iter()
+        .collect();
     let columns = read_columns(&table, &pinned).map_err(|problems| problems.join("; "))?;
     let schema = output_schema(&columns)?;
     let read = |array: ArrayRef| {
@@ -96,8 +117,101 @@ pub(crate) fn databricks_interval_texts(
             .collect();
         Ok(text)
     };
-    let through_session = convert_session_batch(&read(session(values)?)?, &table, &schema)?;
-    let native = loaded_batch(&read(native(values)?)?, &table)
-        .and_then(|batch| convert_batch(&batch, &schema))?;
+    let through_session = convert_session_batch(&read(session)?, &table, &schema)?;
+    let native =
+        loaded_batch(&read(native)?, &table).and_then(|batch| convert_batch(&batch, &schema))?;
     Ok((texts(through_session)?, texts(native)?))
+}
+
+/// `struct<a: int32, b: int32 not null>` holding `{a: NULL, b: 1}`, then a NULL struct.
+pub(crate) fn struct_with_null_field() -> Result<ArrayRef, String> {
+    let fields = Fields::from(vec![
+        Field::new("a", DataType::Int32, true),
+        Field::new("b", DataType::Int32, false),
+    ]);
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(Int32Array::from(vec![None, None])),
+        Arc::new(Int32Array::from(vec![1, 0])),
+    ];
+    let nulls = NullBuffer::from(vec![true, false]);
+    StructArray::try_new(fields, columns, Some(nulls))
+        .map(|array| Arc::new(array) as ArrayRef)
+        .map_err(|error| error.to_string())
+}
+
+/// `struct<t: timestamp[us, tz=Etc/UTC], n: timestamp[us], d: date32>` holding 2026-01-02 03:04:05.123456 in each, as a date in `d`.
+pub(crate) fn nested_times() -> Result<ArrayRef, String> {
+    let time =
+        chrono::NaiveDateTime::parse_from_str("2026-01-02 03:04:05.123456", "%Y-%m-%d %H:%M:%S%.f")
+            .map_err(|error| error.to_string())?;
+    let micros = time.and_utc().timestamp_micros();
+    let days =
+        i32::try_from(time.and_utc().timestamp() / 86_400).map_err(|error| error.to_string())?;
+    Ok(Arc::new(StructArray::from(vec![
+        (
+            Arc::new(Field::new(
+                "t",
+                DataType::Timestamp(TimeUnit::Microsecond, Some("Etc/UTC".into())),
+                true,
+            )),
+            Arc::new(TimestampMicrosecondArray::from(vec![micros]).with_timezone("Etc/UTC"))
+                as ArrayRef,
+        ),
+        (
+            Arc::new(Field::new(
+                "n",
+                DataType::Timestamp(TimeUnit::Microsecond, None),
+                true,
+            )),
+            Arc::new(TimestampMicrosecondArray::from(vec![micros])) as ArrayRef,
+        ),
+        (
+            Arc::new(Field::new("d", DataType::Date32, true)),
+            Arc::new(Date32Array::from(vec![days])) as ArrayRef,
+        ),
+    ])))
+}
+
+/// `struct<bin: binary, dec: decimal128(10, 2), dbl: double, f: float>` holding `{bin: DEADBEEF, dec: 12.34, dbl: 1.5, f: 0.25}`.
+pub(crate) fn nested_scalars() -> Result<ArrayRef, String> {
+    let bytes: &[u8] = &[0xde, 0xad, 0xbe, 0xef];
+    let decimal = Decimal128Array::from(vec![1234_i128])
+        .with_precision_and_scale(10, 2)
+        .map_err(|error| error.to_string())?;
+    Ok(Arc::new(StructArray::from(vec![
+        (
+            Arc::new(Field::new("bin", DataType::Binary, true)),
+            Arc::new(BinaryArray::from(vec![bytes])) as ArrayRef,
+        ),
+        (
+            Arc::new(Field::new("dec", DataType::Decimal128(10, 2), true)),
+            Arc::new(decimal) as ArrayRef,
+        ),
+        (
+            Arc::new(Field::new("dbl", DataType::Float64, true)),
+            Arc::new(Float64Array::from(vec![1.5])) as ArrayRef,
+        ),
+        (
+            Arc::new(Field::new("f", DataType::Float32, true)),
+            Arc::new(Float32Array::from(vec![0.25_f32])) as ArrayRef,
+        ),
+    ])))
+}
+
+/// `map<string, int32>` holding `{x: 1, y: NULL}`.
+pub(crate) fn map_with_null_value() -> Result<ArrayRef, String> {
+    let mut map = MapBuilder::new(None, StringBuilder::new(), Int32Builder::new());
+    map.keys().append_value("x");
+    map.values().append_value(1);
+    map.keys().append_value("y");
+    map.values().append_null();
+    map.append(true).map_err(|error| error.to_string())?;
+    Ok(Arc::new(map.finish()))
+}
+
+/// `list<int32>` holding `[1, NULL, 3]`, then `[]`.
+pub(crate) fn list_with_null() -> Result<ArrayRef, String> {
+    Ok(Arc::new(ListArray::from_iter_primitive::<Int32Type, _, _>(
+        vec![Some(vec![Some(1), None, Some(3)]), Some(Vec::new())],
+    )))
 }

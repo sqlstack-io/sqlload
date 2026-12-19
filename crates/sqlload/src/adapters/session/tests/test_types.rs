@@ -254,6 +254,10 @@ pub(crate) struct SnowflakeSourceCaller {
     pub(crate) fail_on: Option<String>,
     /// The calls its sessions implement; every call when `None`.
     pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+    /// The connection's `database`; the session's current one when `None`.
+    pub(crate) database: Option<String>,
+    /// How long `stage_files` takes before it writes its file.
+    pub(crate) stall: std::time::Duration,
 }
 
 /// One session of a [`SnowflakeSourceCaller`].
@@ -262,6 +266,7 @@ pub(crate) struct SnowflakeSourceSession {
     pub(crate) calls: Calls,
     pub(crate) served: Vec<SnowflakeRow>,
     pub(crate) fail_on: Option<String>,
+    pub(crate) stall: std::time::Duration,
 }
 
 /// A `session` source on a caller's Snowflake session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
@@ -306,6 +311,8 @@ pub(crate) struct ArrowSourceCaller {
     pub(crate) fail_on: Option<String>,
     /// The calls its sessions implement; every call when `None`.
     pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+    /// The connection's options, as the caller passes them.
+    pub(crate) options: serde_json::Map<String, serde_json::Value>,
 }
 
 /// One session of an [`ArrowSourceCaller`].
@@ -363,4 +370,44 @@ pub(crate) struct DatabricksIntervalTestCase {
     pub(crate) values: &'static [Option<i64>],
     /// The text each value loads as, through either read.
     pub(crate) expected_texts: &'static [Option<&'static str>],
+}
+
+/// A Databricks nested column `iv`, loaded as `json`, read once as a caller's session reads it and once as a `databricks` source does, both sent the same nested Arrow.
+pub(crate) struct DatabricksNestedTestCase {
+    pub(crate) description: &'static str,
+    /// The column's type as `information_schema.columns.full_data_type` writes it.
+    pub(crate) sql_type: &'static str,
+    /// Builds the column as both reads receive it.
+    pub(crate) array: fn() -> Result<arrow_array::ArrayRef, String>,
+    /// The JSON text each value loads as, through either read; `None` for NULL.
+    pub(crate) expected_texts: &'static [Option<&'static str>],
+}
+
+/// A replace load of a `session` source on a caller's Snowflake session whose connection names `database`.
+pub(crate) struct SnowflakeSessionDatabaseTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) database: Option<&'static str>,
+    /// The `SHOW`, `DESCRIBE` and `COPY INTO` statements the session gets, the run's folder written `<run>`.
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source read on a caller's Snowflake session whose `stage_files` takes `stall_ms`, dropped after `drop_after_ms` if still running.
+pub(crate) struct DroppedSessionReadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) stall_ms: u64,
+    pub(crate) drop_after_ms: u64,
+    /// Whether the read was still running when dropped.
+    pub(crate) expected_running: bool,
+    /// The `GET` and `REMOVE` statements the session gets, the run's folder written `<run>` and the local folder `<folder>`.
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source including `sh*.orders`, a glob dataset, on a caller's BigQuery session whose options name `location`.
+pub(crate) struct BigQueryGlobDatasetTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) location: Option<&'static str>,
+    /// Text of why the load fails; `None` when it loads.
+    pub(crate) expected_error: Option<&'static str>,
+    /// The queries the session lists datasets with.
+    pub(crate) expected_queries: &'static [&'static str],
 }

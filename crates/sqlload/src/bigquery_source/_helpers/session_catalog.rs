@@ -4,13 +4,13 @@ use globset::GlobSet;
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::session::source_bigquery_table::source_bigquery_table;
+use crate::adapters::dispatch::main::session::source_location::source_location;
 use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::session::errors::SessionErrorKind;
 use crate::adapters::session::models::SessionDestination;
-use crate::bigquery_source::_helpers::caller::{
-    datasets_query, dry_run, named_datasets, tables_query,
-};
+use crate::bigquery_source::_helpers::caller::{datasets_query, named_datasets, tables_query};
 use crate::bigquery_source::_helpers::catalog::{dataset_patterns, listed_table, matcher};
+use crate::bigquery_source::constants::GLOB_CHARACTERS;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::models::SourceTable;
 use crate::project::models::SourceConfig;
@@ -69,22 +69,20 @@ async fn matching_names(
     Ok(names)
 }
 
-/// `project`'s datasets matching `patterns`, listed in the location a dry run on the session says its queries run in.
+/// `project`'s datasets matching `patterns`, listed in the `location` the session's connection names; refused without one, as BigQuery lists one location's datasets at a time and the session's own default (`US` when unset) would skip every other location's silently.
 async fn listed_datasets(
     session: &SessionDestination,
     project: &str,
     patterns: &[String],
 ) -> Result<Vec<String>, LoaderError> {
-    let resource = dry_run(session, "SELECT 1").await?;
-    let location = resource["jobReference"]["location"]
-        .as_str()
-        .ok_or_else(|| {
-            LoaderError::Invalid(
-                "the caller's BigQuery session says no location its queries run in, which listing its datasets for an include pattern with a glob dataset needs; name each dataset in include".to_owned(),
-            )
-        })?;
+    let location = source_location(session).ok_or_else(|| {
+        LoaderError::Invalid(format!(
+            "an include pattern whose dataset is a glob ({}) lists the datasets of one location, and the caller's BigQuery session names none: set location in the session's options, or name each dataset in include",
+            globbed(patterns).join(", ")
+        ))
+    })?;
     let datasets = matcher(patterns)?;
-    let answers = source_text_rows(session, vec![datasets_query(project, location)])
+    let answers = source_text_rows(session, vec![datasets_query(project, &location)])
         .await
         .map_err(|(_, error)| *error)?;
     Ok(answers
@@ -93,6 +91,15 @@ async fn listed_datasets(
         .filter_map(|row| row.into_iter().next().flatten())
         .filter(|dataset| datasets.is_match(dataset))
         .collect())
+}
+
+/// The dataset patterns among `patterns` that are globs.
+fn globbed(patterns: &[String]) -> Vec<&str> {
+    patterns
+        .iter()
+        .filter(|pattern| pattern.contains(GLOB_CHARACTERS))
+        .map(String::as_str)
+        .collect()
 }
 
 /// Whether the session said what `error`'s query named doesn't exist.

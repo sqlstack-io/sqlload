@@ -20,6 +20,8 @@ pub mod recover_unfinished;
 pub mod single_text;
 pub mod source_bigquery_job;
 pub mod source_bigquery_table;
+pub mod source_database;
+pub mod source_location;
 pub mod source_named_rows;
 pub mod source_statement;
 pub mod source_text_rows;

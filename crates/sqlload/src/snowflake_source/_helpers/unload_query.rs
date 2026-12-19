@@ -4,6 +4,23 @@ use crate::postgres_source::models::SourceTable;
 use crate::snowflake_source::_helpers::type_map::{quote_identifier, unload_expression};
 use crate::snowflake_source::models::UnloadRequest;
 
+/// The quoted identifier `database` and a dot (`"DB".`), to qualify a name with; empty for `None`, which leaves it in the session's current database.
+pub(crate) fn in_database(database: Option<&str>) -> String {
+    database
+        .map(|database| format!("{database}."))
+        .unwrap_or_default()
+}
+
+/// `table` as `"<schema>"."<table>"`, qualified with the quoted identifier `database` when set ([`in_database`]).
+pub(crate) fn table_name(database: Option<&str>, table: &SourceTable) -> String {
+    format!(
+        "{}{}.{}",
+        in_database(database),
+        quote_identifier(&table.schema),
+        quote_identifier(&table.name)
+    )
+}
+
 /// `SELECT <expression> AS "<name>", ... FROM <table or (query)> [WHERE <filter>]`: each read column under the name it loads as, times and timestamps as whole microseconds; or why a column cannot be read.
 pub(crate) fn unload_query(request: &UnloadRequest<'_>) -> Result<String, String> {
     let mut items: Vec<String> = Vec::with_capacity(request.columns.len());
@@ -29,11 +46,7 @@ pub(crate) fn unload_query(request: &UnloadRequest<'_>) -> Result<String, String
     }
     let from = match request.sql {
         Some(sql) => subquery(sql),
-        None => format!(
-            "{}.{}",
-            quote_identifier(&request.table.schema),
-            quote_identifier(&request.table.name)
-        ),
+        None => table_name(request.database, request.table),
     };
     let filter = request
         .filter
@@ -42,15 +55,15 @@ pub(crate) fn unload_query(request: &UnloadRequest<'_>) -> Result<String, String
     Ok(format!("SELECT {} FROM {from}{filter}", items.join(", ")))
 }
 
-/// `SELECT COUNT(*) FROM <table or (query)> WHERE <filter>`, the table and query written as `unload_query` writes them: how many rows `filter` selects.
-pub(crate) fn count_query(table: &SourceTable, sql: Option<&str>, filter: &str) -> String {
+/// `SELECT COUNT(*) FROM <table or (query)> WHERE <filter>`, the table (in `database` when set) and query written as `unload_query` writes them: how many rows `filter` selects.
+pub(crate) fn count_query(
+    database: Option<&str>,
+    (table, sql): (&SourceTable, Option<&str>),
+    filter: &str,
+) -> String {
     let from = match sql {
         Some(sql) => subquery(sql),
-        None => format!(
-            "{}.{}",
-            quote_identifier(&table.schema),
-            quote_identifier(&table.name)
-        ),
+        None => table_name(database, table),
     };
     format!("SELECT COUNT(*) FROM {from} WHERE {filter}")
 }

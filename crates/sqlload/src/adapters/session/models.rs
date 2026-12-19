@@ -25,7 +25,15 @@ pub struct DatabricksSessionOptions {
     pub volume: Option<String>,
 }
 
-/// The keys a caller's session on DuckDB, BigQuery, ClickHouse or PostgreSQL takes: none.
+/// The keys a caller's BigQuery session takes: `location`, where its project's datasets are listed for a source's `include` pattern whose dataset is a glob, as SQLLoad's own connection lists them there; a session source refuses such a pattern without it, as BigQuery lists one location's datasets at a time.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BigQuerySessionOptions {
+    #[schemars(extend("x-sqlload-applies-to" = ["sources"]))]
+    pub location: Option<String>,
+}
+
+/// The keys a caller's session on DuckDB, ClickHouse or PostgreSQL takes: none.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoSessionOptions {}

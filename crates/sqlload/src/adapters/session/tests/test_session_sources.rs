@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
     owned, session_source_folder, session_source_problem, session_source_twice,
@@ -5,11 +7,13 @@ use crate::adapters::session::tests::helpers::{
     snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
-    SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
-    SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase, SnowflakeSessionFailureTestCase,
+    DroppedSessionReadTestCase, SessionSourceFolderTestCase, SessionSourceRefusalTestCase,
+    SessionSourceTestCase, SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase,
+    SnowflakeSessionDatabaseTestCase, SnowflakeSessionFailureTestCase,
     SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
+use crate::snowflake_source::tests::helpers::{dropped_session_read, session_reads_in};
 
 #[test]
 fn given_each_write_strategy_when_a_session_source_loads_twice_into_duckdb_then_the_table_holds_what_the_strategy_writes()
@@ -478,6 +482,96 @@ fn given_types_parquet_doesnt_carry_as_read_when_a_session_source_loads_them_the
             (
                 test_case.expected_rows.map(owned),
                 test_case.expected_rows.map(owned)
+            ),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_snowflake_session_source_whose_connection_names_a_database_when_loading_then_its_tables_are_found_and_read_in_that_database()
+ {
+    let test_cases = [
+        SnowflakeSessionDatabaseTestCase {
+            description: "without a database the session's current one is listed and read, as a snowflake source's own session does",
+            database: None,
+            expected_statements: &[
+                "SHOW TABLES IN DATABASE LIMIT 10000",
+                "SHOW VIEWS IN DATABASE LIMIT 10000",
+                "DESCRIBE TABLE \"SHOP\".\"ORDERS\"",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+            ],
+        },
+        SnowflakeSessionDatabaseTestCase {
+            description: "a plain database is upper-cased and quoted in every listing, description and unload, as a Snowflake target writes it",
+            database: Some("analytics"),
+            expected_statements: &[
+                "SHOW TABLES IN DATABASE \"ANALYTICS\" LIMIT 10000",
+                "SHOW VIEWS IN DATABASE \"ANALYTICS\" LIMIT 10000",
+                "DESCRIBE TABLE \"ANALYTICS\".\"SHOP\".\"ORDERS\"",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"ANALYTICS\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+            ],
+        },
+        SnowflakeSessionDatabaseTestCase {
+            description: "a database that isn't a plain name is quoted as it is",
+            database: Some("Sales Db"),
+            expected_statements: &[
+                "SHOW TABLES IN DATABASE \"Sales Db\" LIMIT 10000",
+                "SHOW VIEWS IN DATABASE \"Sales Db\" LIMIT 10000",
+                "DESCRIBE TABLE \"Sales Db\".\"SHOP\".\"ORDERS\"",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"Sales Db\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let statements = session_reads_in(test_case.database)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            statements,
+            owned(test_case.expected_statements),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_snowflake_session_source_read_when_it_is_dropped_before_it_finishes_then_its_stage_folder_is_still_removed()
+ {
+    let test_cases = [
+        DroppedSessionReadTestCase {
+            description: "a read dropped while the session downloads its files sends REMOVE for its stage folder",
+            stall_ms: 3_000,
+            drop_after_ms: 1_000,
+            expected_running: true,
+            expected_statements: &[
+                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ],
+        },
+        DroppedSessionReadTestCase {
+            description: "a read that finishes removes its stage folder once",
+            stall_ms: 0,
+            drop_after_ms: 30_000,
+            expected_running: false,
+            expected_statements: &[
+                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let (running, statements) = dropped_session_read((
+            Duration::from_millis(test_case.stall_ms),
+            Duration::from_millis(test_case.drop_after_ms),
+        ))
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (running, statements),
+            (
+                test_case.expected_running,
+                owned(test_case.expected_statements)
             ),
             "{}",
             test_case.description

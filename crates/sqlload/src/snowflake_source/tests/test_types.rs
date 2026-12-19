@@ -77,6 +77,8 @@ pub(crate) struct DescribedColumnsTestCase {
 
 pub(crate) struct CountQueryTestCase {
     pub(crate) description: &'static str,
+    /// The database the table is named in, a quoted identifier; the session's current one when `None`.
+    pub(crate) database: Option<&'static str>,
     /// The table's query; `None` counts the table itself.
     pub(crate) sql: Option<&'static str>,
     pub(crate) filter: &'static str,

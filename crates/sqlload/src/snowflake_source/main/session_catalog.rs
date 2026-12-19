@@ -1,21 +1,20 @@
 //! Discover a `session` source's tables through the caller's Snowflake session.
 
 use crate::adapters::dispatch::main::session::open_source_session::open_source_session;
+use crate::adapters::dispatch::main::session::source_database::source_database;
 use crate::adapters::dispatch::main::session::source_named_rows::source_named_rows;
 use crate::adapters::session::models::SessionDestination;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::models::SourceTable;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::snowflake_source::_helpers::catalog::{
-    catalog_tables, describe_statement, described_table, listed_tables, query_source_table,
-    query_table_statements, table_matcher,
+    catalog_statement, catalog_tables, describe_statement, described_table, listed_tables,
+    query_source_table, query_table_statements, show_statement, table_matcher,
 };
-use crate::snowflake_source::constants::{
-    CATALOG_SQL, DESCRIBED_TABLES_MAX, SHOW_TABLES_SQL, SHOW_VIEWS_SQL,
-};
+use crate::snowflake_source::constants::{DESCRIBED_TABLES_MAX, SHOWN_OBJECTS};
 use crate::sql_api::models::SqlRows;
 
-/// Every table and view of the session's current database whose `SCHEMA.TABLE` matches `source`'s `include` and not its `exclude` (ignoring case), then one table per query table, its columns as Snowflake describes the query's result without reading rows, as a `snowflake` source finds them; the queries run one after another on a session of its own on `source`'s connection, which the caller attaches. A failure the session reports keeps its kind, so a transient one stays retryable.
+/// Every table and view of the connection's `database` (else the session's current database), each named in it, whose `SCHEMA.TABLE` matches `source`'s `include` and not its `exclude` (ignoring case), then one table per query table, its columns as Snowflake describes the query's result without reading rows, as a `snowflake` source finds them; the queries run one after another on a session of its own on `source`'s connection, which the caller attaches. A failure the session reports keeps its kind, so a transient one stays retryable.
 pub async fn session_catalog(
     project: &ProjectConfig,
     source: &SourceConfig,
@@ -53,20 +52,22 @@ async fn matching_tables(
         table_matcher(&source.include)?,
         table_matcher(&source.exclude)?,
     );
+    let database = source_database(session);
+    let database = database.as_deref();
     let shown = [
-        source_named_rows(session, SHOW_TABLES_SQL.to_owned()).await?,
-        source_named_rows(session, SHOW_VIEWS_SQL.to_owned()).await?,
+        source_named_rows(session, show_statement(SHOWN_OBJECTS[0], database)).await?,
+        source_named_rows(session, show_statement(SHOWN_OBJECTS[1], database)).await?,
     ];
     let listed = match listed_tables(&shown, &include, &exclude) {
         Some(listed) if listed.len() <= DESCRIBED_TABLES_MAX => listed,
         _ => {
-            let rows = source_named_rows(session, CATALOG_SQL.to_owned()).await?;
+            let rows = source_named_rows(session, catalog_statement(database)).await?;
             return Ok(catalog_tables(&rows, &include, &exclude));
         }
     };
     let mut tables = Vec::with_capacity(listed.len());
     for table in listed {
-        let described = source_named_rows(session, describe_statement(&table)).await?;
+        let described = source_named_rows(session, describe_statement(database, &table)).await?;
         tables.push(described_table(table, &described)?);
     }
     Ok(tables)

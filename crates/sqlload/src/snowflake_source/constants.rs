@@ -28,26 +28,19 @@ pub const DOWNLOAD_PREFIX: &str = "sqlload-unload-";
 /// The session schema; tables are always named with their schema.
 pub const SESSION_SCHEMA: &str = "PUBLIC";
 
-/// Every table and view column of the session's database, with each table's size and comment.
-pub const CATALOG_SQL: &str = "SELECT c.table_schema, c.table_name, c.column_name, c.data_type, c.numeric_precision, c.numeric_scale, c.character_maximum_length, c.is_nullable, t.row_count, t.bytes, t.comment \
-FROM information_schema.columns c JOIN information_schema.tables t \
-ON t.table_schema = c.table_schema AND t.table_name = c.table_name \
-WHERE c.table_schema <> 'INFORMATION_SCHEMA' \
-ORDER BY c.table_schema, c.table_name, c.ordinal_position";
+/// The columns [`catalog_statement`](crate::snowflake_source::_helpers::catalog::catalog_statement) reads of every table and view column, with each table's size and comment.
+pub const CATALOG_COLUMNS: &str = "c.table_schema, c.table_name, c.column_name, c.data_type, c.numeric_precision, c.numeric_scale, c.character_maximum_length, c.is_nullable, t.row_count, t.bytes, t.comment";
 
-/// The session database's tables, with each one's row count, size and comment; metadata only, so it needs no warehouse.
-pub const SHOW_TABLES_SQL: &str = "SHOW TABLES IN DATABASE LIMIT 10000";
-
-/// The session database's views.
-pub const SHOW_VIEWS_SQL: &str = "SHOW VIEWS IN DATABASE LIMIT 10000";
+/// What [`show_statement`](crate::snowflake_source::_helpers::catalog::show_statement) lists: a database's tables, with each one's row count, size and comment, and its views; metadata only, so it needs no warehouse.
+pub const SHOWN_OBJECTS: [&str; 2] = ["TABLES", "VIEWS"];
 
 /// The schema Snowflake's catalog views live in, which is never a source table.
 pub const CATALOG_SCHEMA: &str = "INFORMATION_SCHEMA";
 
-/// The most rows a `SHOW` command returns (more is an error without `LIMIT`); a listing this long may be cut short. Matches the `LIMIT` of [`SHOW_TABLES_SQL`] and [`SHOW_VIEWS_SQL`].
+/// The most rows a `SHOW` command returns (more is an error without `LIMIT`); a listing this long may be cut short. The `LIMIT` of each [`show_statement`](crate::snowflake_source::_helpers::catalog::show_statement).
 pub const SHOW_ROWS_MAX: usize = 10_000;
 
-/// Up to this many matching tables are described one by one, a few at a time; more read [`CATALOG_SQL`] once, which costs over a second whatever the count.
+/// Up to this many matching tables are described one by one, a few at a time; more read the catalog views once, which costs over a second whatever the count.
 pub const DESCRIBED_TABLES_MAX: usize = 32;
 
 /// `DESCRIBE` statements in flight at once, and separately query tables being described.

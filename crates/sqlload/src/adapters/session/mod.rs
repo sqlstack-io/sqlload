@@ -8,4 +8,4 @@ pub mod models;
 pub mod types;
 
 #[cfg(all(test, feature = "duckdb"))]
-mod tests;
+pub(crate) mod tests;

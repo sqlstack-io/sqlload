@@ -5,12 +5,10 @@ use globset::GlobSet;
 
 use crate::postgres_source::models::SourceTable;
 use crate::snowflake_source::_helpers::catalog::{
-    catalog_tables, describe_statement, described_table, listed_tables, query_source_table,
-    query_table_statements, table_matcher,
+    catalog_statement, catalog_tables, describe_statement, described_table, listed_tables,
+    query_source_table, query_table_statements, show_statement, table_matcher,
 };
-use crate::snowflake_source::constants::{
-    CATALOG_SQL, DESCRIBED_TABLES_MAX, PARALLEL_DESCRIBES, SHOW_TABLES_SQL, SHOW_VIEWS_SQL,
-};
+use crate::snowflake_source::constants::{DESCRIBED_TABLES_MAX, PARALLEL_DESCRIBES, SHOWN_OBJECTS};
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::snowflake_source::models::SnowflakeReader;
 use crate::sql_api::main::execute_script_rows::execute_script_rows;
@@ -45,20 +43,24 @@ async fn matching_tables(
     include: &GlobSet,
     exclude: &GlobSet,
 ) -> Result<Vec<SourceTable>, SnowflakeSourceError> {
+    let (tables, views) = (
+        show_statement(SHOWN_OBJECTS[0], None),
+        show_statement(SHOWN_OBJECTS[1], None),
+    );
     let (shown_tables, shown_views) = tokio::try_join!(
-        execute_sql(&reader.sql, SHOW_TABLES_SQL),
-        execute_sql(&reader.sql, SHOW_VIEWS_SQL)
+        execute_sql(&reader.sql, &tables),
+        execute_sql(&reader.sql, &views)
     )?;
     let listed = match listed_tables(&[shown_tables, shown_views], include, exclude) {
         Some(listed) if listed.len() <= DESCRIBED_TABLES_MAX => listed,
         _ => {
-            let rows = execute_sql(&reader.sql, CATALOG_SQL).await?;
+            let rows = execute_sql(&reader.sql, &catalog_statement(None)).await?;
             return Ok(catalog_tables(&rows, include, exclude));
         }
     };
     futures_util::stream::iter(listed)
         .map(|table| async move {
-            let described = execute_sql(&reader.sql, &describe_statement(&table)).await?;
+            let described = execute_sql(&reader.sql, &describe_statement(None, &table)).await?;
             described_table(table, &described)
         })
         .buffered(PARALLEL_DESCRIBES)

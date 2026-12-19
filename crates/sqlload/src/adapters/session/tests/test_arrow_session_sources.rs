@@ -4,11 +4,14 @@ use crate::adapters::session::tests::helpers::{
 };
 use crate::adapters::session::tests::test_types::{
     ArrowSessionCallsTestCase, ArrowSessionFailureTestCase, ArrowSessionSourceTestCase,
-    DatabricksIntervalTestCase,
+    BigQueryGlobDatasetTestCase, DatabricksIntervalTestCase, DatabricksNestedTestCase,
 };
+use crate::bigquery_source::tests::helpers::glob_dataset_load;
 use crate::column_types::models::Warehouse;
 use crate::databricks_source::tests::helpers::{
-    databricks_interval_texts, decimal_seconds, duration_micros, int_months, interval_months,
+    databricks_interval_texts, databricks_nested_texts, decimal_seconds, duration_micros,
+    int_months, interval_months, list_with_null, map_with_null_value, nested_scalars, nested_times,
+    struct_with_null_field,
 };
 
 #[test]
@@ -333,6 +336,114 @@ fn given_a_pinned_databricks_interval_when_a_session_reads_it_then_it_loads_as_t
                 test_case.expected_texts.to_vec(),
                 test_case.expected_texts.to_vec()
             ),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_nested_databricks_column_when_a_session_reads_it_then_it_loads_as_the_same_json_as_through_a_databricks_source()
+ {
+    let test_cases = [
+        DatabricksNestedTestCase {
+            description: "a STRUCT keeps a NULL field as null, and a NULL struct is NULL",
+            sql_type: "struct<a:int,b:int>",
+            array: struct_with_null_field,
+            expected_texts: &[Some("{\"a\":null,\"b\":1}"), None],
+        },
+        DatabricksNestedTestCase {
+            description: "nested timestamps keep their microseconds, a zoned one in UTC with Z, and a date is its ISO text",
+            sql_type: "struct<t:timestamp,n:timestamp_ntz,d:date>",
+            array: nested_times,
+            expected_texts: &[Some(
+                "{\"t\":\"2026-01-02T03:04:05.123456Z\",\"n\":\"2026-01-02T03:04:05.123456\",\"d\":\"2026-01-02\"}",
+            )],
+        },
+        DatabricksNestedTestCase {
+            description: "nested binary is its hex, a decimal its exact text, and floats JSON numbers",
+            sql_type: "struct<bin:binary,dec:decimal(10,2),dbl:double,f:float>",
+            array: nested_scalars,
+            expected_texts: &[Some(
+                "{\"bin\":\"deadbeef\",\"dec\":\"12.34\",\"dbl\":1.5,\"f\":0.25}",
+            )],
+        },
+        DatabricksNestedTestCase {
+            description: "a MAP keeps a NULL value as null",
+            sql_type: "map<string,int>",
+            array: map_with_null_value,
+            expected_texts: &[Some("{\"x\":1,\"y\":null}")],
+        },
+        DatabricksNestedTestCase {
+            description: "an ARRAY keeps a NULL element as null, and an empty one is []",
+            sql_type: "array<int>",
+            array: list_with_null,
+            expected_texts: &[Some("[1,null,3]"), Some("[]")],
+        },
+    ];
+    for test_case in test_cases {
+        let (through_session, native) =
+            databricks_nested_texts(test_case.sql_type, test_case.array)
+                .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (
+                through_session
+                    .iter()
+                    .map(Option::as_deref)
+                    .collect::<Vec<_>>(),
+                native.iter().map(Option::as_deref).collect::<Vec<_>>()
+            ),
+            (
+                test_case.expected_texts.to_vec(),
+                test_case.expected_texts.to_vec()
+            ),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_bigquery_session_source_with_a_glob_dataset_when_loading_then_it_lists_the_datasets_of_the_session_s_location_or_is_refused_without_one()
+ {
+    let test_cases = [
+        BigQueryGlobDatasetTestCase {
+            description: "without a location the source is refused, naming the pattern and the fix, and lists nothing",
+            location: None,
+            expected_error: Some(
+                "an include pattern whose dataset is a glob (sh*) lists the datasets of one location, and the caller's BigQuery session names none: set location in the session's options, or name each dataset in include",
+            ),
+            expected_queries: &[],
+        },
+        BigQueryGlobDatasetTestCase {
+            description: "with location EU the datasets are listed from region-eu",
+            location: Some("EU"),
+            expected_error: None,
+            expected_queries: &[
+                "SELECT schema_name FROM `shop-project`.`region-eu`.INFORMATION_SCHEMA.SCHEMATA ORDER BY schema_name",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let (failed, queries) = glob_dataset_load(test_case.location)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            failed.is_some(),
+            test_case.expected_error.is_some(),
+            "{}: {failed:?}",
+            test_case.description
+        );
+        assert!(
+            failed
+                .clone()
+                .unwrap_or_default()
+                .contains(test_case.expected_error.unwrap_or_default()),
+            "{}: {failed:?}",
+            test_case.description
+        );
+        assert_eq!(
+            queries,
+            owned(test_case.expected_queries),
             "{}",
             test_case.description
         );

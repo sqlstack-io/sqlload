@@ -9,7 +9,7 @@ use crate::databricks_source::tests::test_types::SessionSelectTestCase;
 use crate::postgres_source::models::SourceTable;
 
 #[test]
-fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_the_statement_execution_api_sends_it_or_as_a_number_it_converts_back_from()
+fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_a_databricks_source_does_or_an_interval_as_a_number_it_converts_back_from()
  {
     let test_cases = [
         SessionSelectTestCase {
@@ -19,22 +19,28 @@ fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_the
             expected_query: "SELECT `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
-            description: "a MAP is its JSON text, as to_json writes it",
+            description: "a MAP is selected as it is, arriving as the nested Arrow the Statement Execution API sends",
             sql_type: "map<string,int>",
             pinned: None,
-            expected_query: "SELECT to_json(`v`) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+            expected_query: "SELECT `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
-            description: "a STRUCT is its JSON text",
+            description: "a STRUCT is selected as it is",
             sql_type: "struct<a:int,b:string>",
             pinned: None,
-            expected_query: "SELECT to_json(`v`) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+            expected_query: "SELECT `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
-            description: "an ARRAY is its JSON text",
+            description: "an ARRAY is selected as it is",
             sql_type: "array<bigint>",
             pinned: None,
-            expected_query: "SELECT to_json(`v`) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+            expected_query: "SELECT `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "a VARIANT is selected as it is, as a databricks source selects it",
+            sql_type: "variant",
+            pinned: None,
+            expected_query: "SELECT `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
             description: "a DAY TO SECOND interval pinned as text is its total seconds to the microsecond, arriving as decimal128(38, 6)",

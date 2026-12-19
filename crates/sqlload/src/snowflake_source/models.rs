@@ -15,6 +15,8 @@ pub struct SnowflakeReader {
 /// What one unload reads: a table or a query, its columns, and the rows' filter.
 #[derive(Debug, Clone, Copy)]
 pub struct UnloadRequest<'a> {
+    /// The database the table is named in, a quoted identifier; the session's current one when `None`.
+    pub database: Option<&'a str>,
     pub table: &'a SourceTable,
     /// The query whose rows are the table; `None` reads the table itself.
     pub sql: Option<&'a str>,
@@ -22,6 +24,13 @@ pub struct UnloadRequest<'a> {
     /// A condition on the source's columns, already rendered.
     pub filter: Option<&'a str>,
     pub batch_rows: usize,
+}
+
+/// A `session` source read's stage folder `target` (`@~/sqlload_unload/<run>/`), removed with `REMOVE` on `session` when this is dropped still holding it: a read dropped or cancelled before it removed the folder itself, whose `REMOVE` then runs on the runtime after it.
+#[derive(Debug)]
+pub(crate) struct UnloadedStageFolder {
+    pub(crate) session: Option<crate::adapters::session::models::SessionDestination>,
+    pub(crate) target: String,
 }
 
 /// Where one unload's files go, and how SQLLoad reads them back.
