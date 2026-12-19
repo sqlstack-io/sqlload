@@ -63,6 +63,36 @@ Rows reach the warehouse as:
 A session reports a failure as a `SessionError`: `transient` when a rerun may pass, `not_found`
 when what a query names doesn't exist, such as a BigQuery dataset before its first load.
 
+## Reading a source through your connection
+
+A source of `kind = "session"` reads tables through a connection your program attaches, so
+SQLLoad signs in only to the destination. Its `connection` names the attached connection:
+
+```toml
+[sources.models]
+kind = "session"
+connection = "warehouse"   # attached by the program
+include = ["analytics.orders"]
+
+[sources.models.tables."analytics.orders"]
+write_strategy = "replace"
+
+[sources.models.tables.open_orders]
+sql = "SELECT * FROM analytics.orders WHERE status = 'open'"
+write_strategy = "replace"
+```
+
+It finds and reads tables as a [`duckdb` source](/docs/sources/duckdb/) does: `include` patterns
+match tables and views of the session's current database, a table with `sql` reads that query, and
+cursors, `lookback` and every write strategy work the same. For each read, your session runs
+`COPY (<query>) TO '<file>' (FORMAT parquet)`, writing to a temporary folder on this machine. SQLLoad
+reads that file, then removes the folder, after a failed load too. Your session needs only
+`CallerSession::execute` and `query_text`.
+
+Only DuckDB and MotherDuck connections can be read so far. A session source on any other
+warehouse fails `plan`: `a snowflake session can't be read as a source yet`. So does a `connection`
+that isn't one your program attaches.
+
 ## Files Snowflake reads in place
 
 By default SQLLoad reads a files source's files and sends the rows. To have Snowflake `COPY` files

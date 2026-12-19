@@ -1,6 +1,15 @@
+#[cfg(feature = "duckdb")]
 pub mod count_rows;
+pub mod count_session_rows;
+pub mod describe_session;
+#[cfg(feature = "duckdb")]
 pub mod describe_source;
+#[cfg(feature = "duckdb")]
 pub mod duckdb_reader;
+#[cfg(feature = "duckdb")]
 pub mod read_catalog;
 pub mod read_columns;
+#[cfg(feature = "duckdb")]
 pub mod read_rows;
+pub mod session_catalog;
+pub mod unloaded_read;

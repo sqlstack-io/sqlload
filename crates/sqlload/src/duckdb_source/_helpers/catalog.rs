@@ -4,11 +4,86 @@ use std::collections::BTreeMap;
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
-use crate::duckdb_source::_helpers::connection::TextRows;
+use crate::duckdb_source::_helpers::query::subquery;
 use crate::duckdb_source::_helpers::type_map::source_column;
 use crate::duckdb_source::constants::{CATALOG_QUERIES, NOT_NULL, TRUE_TEXT};
 use crate::duckdb_source::errors::DuckDbSourceError;
 use crate::postgres_source::models::SourceTable;
+use crate::project::models::SourceConfig;
+
+/// Rows of text values, `None` for `NULL`.
+pub(crate) type TextRows = Vec<Vec<Option<String>>>;
+
+/// The queries that find `source`'s tables, all run on one connection: [`CATALOG_QUERIES`] when it has `include` patterns, then a `DESCRIBE` of each query table as a load wraps it, so it reads no rows.
+pub(crate) fn catalog_queries(source: &SourceConfig) -> Vec<String> {
+    let catalog = match source.include.is_empty() {
+        true => 0,
+        false => CATALOG_QUERIES.len(),
+    };
+    CATALOG_QUERIES[..catalog]
+        .iter()
+        .map(|query| (*query).to_owned())
+        .chain(
+            query_tables(source)
+                .iter()
+                .map(|(_, sql)| format!("DESCRIBE SELECT * FROM {}", subquery(sql))),
+        )
+        .collect()
+}
+
+/// `source`'s tables from `answers` to [`catalog_queries`]: every table and view whose `schema.table` matches `include` and not `exclude`, then one table per query table, its columns those `DESCRIBE` gave. A query that failed, by its index, fails naming its query table.
+pub(crate) fn answered_tables(
+    source: &SourceConfig,
+    answers: Result<Vec<TextRows>, (usize, DuckDbSourceError)>,
+) -> Result<Vec<SourceTable>, DuckDbSourceError> {
+    let named = query_tables(source);
+    let catalog = match source.include.is_empty() {
+        true => 0,
+        false => CATALOG_QUERIES.len(),
+    };
+    let answers = answers.map_err(|(index, error)| {
+        match index
+            .checked_sub(catalog)
+            .and_then(|query| named.get(query))
+        {
+            Some((name, _)) => DuckDbSourceError::Invalid(format!("query table {name}: {error}")),
+            None => error,
+        }
+    })?;
+    let (listed, described) = answers.split_at(catalog.min(answers.len()));
+    let mut tables: Vec<SourceTable> = match catalog {
+        0 => Vec::new(),
+        _ => catalog_tables(listed, (&source.include, &source.exclude))?,
+    };
+    for ((name, _), rows) in named.iter().zip(described) {
+        tables.push(SourceTable {
+            split_pages: None,
+            schema: String::new(),
+            name: (*name).clone(),
+            columns: described_columns(rows)
+                .iter()
+                .map(|(column, data_type, nullable)| source_column(column, data_type, *nullable))
+                .collect(),
+            primary_key: Vec::new(),
+            indexed_columns: Vec::new(),
+            estimated_rows: -1,
+            estimated_bytes: -1,
+            comment: None,
+            listed_keys: Vec::new(),
+            other_location: None,
+        });
+    }
+    Ok(tables)
+}
+
+/// Each of `source`'s query tables: its name and its `sql`.
+fn query_tables(source: &SourceConfig) -> Vec<(&String, &str)> {
+    source
+        .tables
+        .iter()
+        .filter_map(|(name, table)| Some((name, table.sql.as_deref()?)))
+        .collect()
+}
 
 /// The database's tables and views whose `schema.table` matches `include` and not `exclude` (exactly, as DuckDB keeps names), sorted, from the answers to `CATALOG_QUERIES` in order: the tables and views, their columns, and their primary keys.
 pub(crate) fn catalog_tables(

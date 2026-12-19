@@ -9,12 +9,10 @@ use crate::adapters::dispatch::main::session::open_source_bridge::open_source_br
 use crate::adapters::motherduck_bridge::main::fork_connection::fork_connection;
 use crate::adapters::motherduck_bridge::main::run_statement::run_statement;
 use crate::adapters::motherduck_bridge::models::BridgeConnection;
+use crate::duckdb_source::_helpers::catalog::TextRows;
 use crate::duckdb_source::errors::DuckDbSourceError;
 use crate::duckdb_source::models::{DuckDbReader, FileHold, OpenFile, ReadOnlyFile, SourceBridge};
 use crate::memory_budget::main::watch_child::watch_child;
-
-/// Rows of text values, `None` for `NULL`.
-pub(crate) type TextRows = Vec<Vec<Option<String>>>;
 
 /// Each database file a source reads now, by its canonical path, with the one instance this process holds on it. DuckDB locks a file with POSIX locks, which belong to the process: closing a second instance on the file would drop the first one's lock too, letting another process write the file mid-read.
 static OPEN_FILES: OnceLock<Mutex<HashMap<PathBuf, OpenFile>>> = OnceLock::new();

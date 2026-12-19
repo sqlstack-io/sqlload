@@ -10,5 +10,7 @@ mod session_options_schema;
 mod session_parity;
 #[path = "tests/test_session_routes.rs"]
 mod session_routes;
+#[path = "tests/test_session_sources.rs"]
+mod session_sources;
 #[path = "tests/test_types.rs"]
 mod test_types;

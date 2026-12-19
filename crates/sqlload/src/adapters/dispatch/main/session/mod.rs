@@ -12,10 +12,13 @@ pub mod layout_drift;
 pub mod live_columns;
 #[cfg(feature = "duckdb")]
 pub mod open_source_bridge;
+pub mod open_source_session;
 pub mod recover_unfinished;
 pub mod single_text;
+pub mod source_text_rows;
 pub mod table_destination;
 pub mod table_names;
 pub mod table_shape;
 pub mod text_values;
+pub mod unload_parquet;
 pub mod write_problems;
