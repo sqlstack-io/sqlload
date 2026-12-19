@@ -239,6 +239,6 @@ pub(crate) struct SessionSourceTypesTestCase {
     pub(crate) columns: &'static str,
     /// The loaded table's data columns to select, in order.
     pub(crate) select: &'static str,
-    /// The loaded rows, each value as DuckDB writes it as text, joined by `:`, by id.
-    pub(crate) expected_rows: &'static [&'static str],
+    /// The loaded rows, each value as DuckDB writes it as text, joined by `:`, by id; `None` when both loads refuse the table.
+    pub(crate) expected_rows: Option<&'static [&'static str]>,
 }

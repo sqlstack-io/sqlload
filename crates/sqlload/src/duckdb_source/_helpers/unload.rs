@@ -19,7 +19,10 @@ use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
 use crate::store_paths::models::{Location, StoreKind};
 
-/// How DuckDB writes the INTERVAL type.
+/// The source types, as DuckDB writes them, that DuckDB's Parquet writer doesn't keep as a `duckdb` source reads them and that are unloaded as text: a UUID (written as 16 bytes) and a HUGEINT or UHUGEINT (written as a double, losing digits past 2^53).
+const AS_TEXT: [&str; 3] = ["UUID", "HUGEINT", "UHUGEINT"];
+
+/// How DuckDB writes the INTERVAL type, which its Parquet writer keeps as 12 bytes of whole milliseconds.
 const INTERVAL: &str = "INTERVAL";
 
 /// Write `request`'s rows to the Parquet file `file` in `folder` on this machine: the caller's `session` runs `COPY (<the read's SELECT>) TO '<file>' (FORMAT parquet)`, each read column under its own name and cast where Parquet would not carry it as a `duckdb` source reads it (see [`unloaded_expression`]), so SQLLoad reads the file as a files source's.
@@ -47,22 +50,22 @@ pub(crate) async fn unload_session_rows(
     unload_parquet(session, &query, (folder, file)).await
 }
 
-/// `column`'s select expression, cast in DuckDB to the type it reads as where Parquet would not carry it so: DuckDB's Parquet writer keeps a UUID as 16 bytes, a HUGEINT as a double (losing digits past 2^53) and an INTERVAL as 12 bytes of whole milliseconds, none of which Arrow reads as text or a number. So `text`, `varchar` and `uuid` columns are cast to `VARCHAR`, the text a `duckdb` source reads (an INTERVAL of `table` written as [`interval_text`] writes it); a `decimal(p,s)` to `DECIMAL(p,s)`, and an `int` or `smallint` to `BIGINT` or `SMALLINT`, each of which fails in DuckDB on a value that doesn't fit, as a `duckdb` source's read does. Every other type is written as it is and converted as a files source's.
+/// `column`'s select expression, cast by its source type in `table` only where Parquet wouldn't carry it (see [`AS_TEXT`] and [`INTERVAL`]): an INTERVAL read as text is written as [`interval_text`] writes it, and a UUID, HUGEINT or UHUGEINT as its text, which the files read then converts to the read type exactly or refuses, as a `duckdb` source's read does. Every other column is written as it is, so the files read converts it as a `duckdb` source does rather than as DuckDB's `CAST` would round or format it.
 fn unloaded_expression(column: &ReadColumn, table: &SourceTable) -> String {
-    let interval = table.columns.iter().any(|source| {
-        source.name == column.name && source.postgres_type.eq_ignore_ascii_case(INTERVAL)
-    });
-    let cast = match &column.output {
-        ColumnType::Text | ColumnType::Varchar(_) if interval => {
-            return interval_text(&column.expression);
+    let source_type = table
+        .columns
+        .iter()
+        .find(|source| source.name == column.name)
+        .map(|source| source.postgres_type.to_ascii_uppercase());
+    match source_type.as_deref() {
+        Some(INTERVAL) if matches!(column.output, ColumnType::Text | ColumnType::Varchar(_)) => {
+            interval_text(&column.expression)
         }
-        ColumnType::Text | ColumnType::Varchar(_) | ColumnType::Uuid => "VARCHAR".to_owned(),
-        ColumnType::Decimal { precision, scale } => format!("DECIMAL({precision},{scale})"),
-        ColumnType::Int => "BIGINT".to_owned(),
-        ColumnType::SmallInt => "SMALLINT".to_owned(),
-        _ => return column.expression.clone(),
-    };
-    format!("CAST({} AS {cast})", column.expression)
+        Some(source_type) if AS_TEXT.contains(&source_type) => {
+            format!("CAST({} AS VARCHAR)", column.expression)
+        }
+        _ => column.expression.clone(),
+    }
 }
 
 /// The local `folder` a session unloaded into, opened as a files source's folder, and its files.

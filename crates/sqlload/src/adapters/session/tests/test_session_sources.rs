@@ -233,48 +233,64 @@ fn given_types_parquet_doesnt_carry_as_read_when_a_session_source_loads_them_the
             description: "a UUID loads as its text, and an ENUM as its label",
             columns: "big = \"text\", near = \"text\", span = \"text\"",
             select: "id, token, size",
-            expected_rows: &[
+            expected_rows: Some(&[
                 "1:6f9619ff-8b86-d011-b42d-00c04fc964ff:small",
                 "2:00000000-0000-0000-0000-000000000001:large",
-            ],
+            ]),
         },
         SessionSourceTypesTestCase {
             description: "a HUGEINT pinned decimal(38,0), text or int keeps every digit past 2^53",
             columns: "big = \"decimal(38,0)\", near = \"int\", span = \"text\"",
             select: "id, big, near",
-            expected_rows: &[
+            expected_rows: Some(&[
                 "1:12345678901234567890123456789012345678:9007199254740993",
                 "2:-12345678901234567890123456789012345678:-9007199254740993",
-            ],
+            ]),
         },
         SessionSourceTypesTestCase {
             description: "a HUGEINT pinned text loads as its digits",
             columns: "big = \"text\", near = \"text\", span = \"text\"",
             select: "id, big, near",
-            expected_rows: &[
+            expected_rows: Some(&[
                 "1:12345678901234567890123456789012345678:9007199254740993",
                 "2:-12345678901234567890123456789012345678:-9007199254740993",
-            ],
+            ]),
         },
         SessionSourceTypesTestCase {
             description: "an INTERVAL pinned text loads as a duckdb source writes it: its nonzero parts, seconds to nine digits, signed",
             columns: "big = \"text\", near = \"text\", span = \"text\"",
             select: "id, span",
-            expected_rows: &[
+            expected_rows: Some(&[
                 "1:1 mons 2 days 3 hours 4 mins 5.000007000 secs",
                 "2:-36 hours -1.500000000 secs",
-            ],
+            ]),
+        },
+        SessionSourceTypesTestCase {
+            description: "a TIMESTAMP pinned text loads in the text a duckdb source writes, not DuckDB's own",
+            columns: "big = \"text\", near = \"text\", span = \"text\", stamp = \"text\"",
+            select: "id, stamp",
+            expected_rows: Some(&["1:2026-01-01T00:00:00", "2:2026-02-03T04:05:06.500"]),
+        },
+        SessionSourceTypesTestCase {
+            description: "a DECIMAL(10,2) pinned to fewer decimal places is refused, not rounded",
+            columns: "big = \"text\", near = \"text\", span = \"text\", price = \"decimal(10,1)\"",
+            select: "id, price",
+            expected_rows: None,
+        },
+        SessionSourceTypesTestCase {
+            description: "a DECIMAL(10,2) pinned int is refused, not rounded",
+            columns: "big = \"text\", near = \"text\", span = \"text\", price = \"int\"",
+            select: "id, price",
+            expected_rows: None,
         },
     ];
     for test_case in test_cases {
         let (through_session, native) = session_source_types(test_case.columns, test_case.select)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let expected = test_case.expected_rows.map(owned);
         assert_eq!(
-            (through_session, native),
-            (
-                owned(test_case.expected_rows),
-                owned(test_case.expected_rows)
-            ),
+            (through_session.ok(), native.ok()),
+            (expected.clone(), expected),
             "{}",
             test_case.description
         );
