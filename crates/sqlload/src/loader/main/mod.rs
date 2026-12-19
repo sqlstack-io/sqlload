@@ -3,7 +3,6 @@ pub(in crate::loader) mod _files_repair;
 pub(in crate::loader) mod _files_schema;
 pub(in crate::loader) mod _files_window;
 pub(in crate::loader) mod _load_python;
-pub(in crate::loader) mod _load_table;
 pub(in crate::loader) mod _logged_plan;
 pub(in crate::loader) mod _mixed_cursors;
 pub(in crate::loader) mod _plan_files;
