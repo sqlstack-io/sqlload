@@ -190,3 +190,13 @@ pub(crate) struct DatabricksSignInTestCase {
     /// Text the sign-in's debug form contains (secrets show redacted), or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+pub(crate) struct UnbuiltDestinationTestCase {
+    pub(crate) description: &'static str,
+    /// The target's connection, as a `[connections]` entry's settings.
+    pub(crate) connection: &'static str,
+    /// Whether this build of SQLLoad has its `duckdb` feature.
+    pub(crate) duckdb_built: bool,
+    /// The problem, or empty when the target is writable.
+    pub(crate) expected_outcome: &'static str,
+}

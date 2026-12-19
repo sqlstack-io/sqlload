@@ -30,3 +30,5 @@ mod snowflake_auth;
 mod snowflake_settings;
 #[path = "tests/test_types.rs"]
 mod test_types;
+#[path = "tests/test_unbuilt_destination.rs"]
+mod unbuilt_destination;

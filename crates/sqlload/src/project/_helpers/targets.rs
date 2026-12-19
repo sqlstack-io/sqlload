@@ -9,6 +9,24 @@ use crate::project::models::{
 use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 
+/// Why `place` can't load into `connection` in a build of SQLLoad without its `duckdb` feature (`duckdb_built` false), which DuckDB and MotherDuck targets write through.
+pub(crate) fn unbuilt_destination(
+    place: &str,
+    connection: &ConnectionConfig,
+    duckdb_built: bool,
+) -> Option<String> {
+    let writes_through_duckdb = matches!(
+        connection,
+        ConnectionConfig::DuckDb { .. } | ConnectionConfig::MotherDuck { .. }
+    );
+    (writes_through_duckdb && !duckdb_built).then(|| {
+        format!(
+            "{place} loads into a {} connection, which this build of SQLLoad can't write: it was built without DuckDB (cargo feature \"duckdb\")",
+            connection.kind()
+        )
+    })
+}
+
 /// Problems with where a warehouse connection stages files: a Databricks `volume`, required when a target loads into the connection (`targeted`), must be `catalog.schema.volume`; a Snowflake `load_method` is required when a target loads into the connection (`targeted`), and an `external_stage` needs an `s3://` URL and exactly one of `storage_integration` (SQLLoad creates the stage) or `name` (an existing one).
 pub(crate) fn stage_problems(
     name: &str,
@@ -108,6 +126,11 @@ pub(crate) fn target_problems(
         || target.csv.is_some()
         || target.single_file.is_some();
     let mut problems: Vec<String> = Vec::new();
+    problems.extend(unbuilt_destination(
+        &place,
+        connection,
+        cfg!(feature = "duckdb"),
+    ));
     match (
         WAREHOUSE_CONNECTION_KINDS.contains(&kind),
         FILES_CONNECTION_KINDS.contains(&kind),
