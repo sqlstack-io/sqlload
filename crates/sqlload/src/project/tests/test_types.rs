@@ -193,10 +193,10 @@ pub(crate) struct DatabricksSignInTestCase {
 
 pub(crate) struct UnbuiltDestinationTestCase {
     pub(crate) description: &'static str,
-    /// The target's connection, as a `[connections]` entry's settings.
-    pub(crate) connection: &'static str,
+    /// A project whose target `out` loads into the connection under test.
+    pub(crate) project: &'static str,
     /// Whether this build of SQLLoad has its `duckdb` feature.
     pub(crate) duckdb_built: bool,
-    /// The problem, or empty when the target is writable.
+    /// The target's problems, one per line; empty when the target is writable.
     pub(crate) expected_outcome: &'static str,
 }

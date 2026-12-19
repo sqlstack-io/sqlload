@@ -10,7 +10,7 @@ use crate::store_paths::main::resolve_location::resolve_location;
 use crate::store_paths::models::{Location, StoreKind};
 
 /// Why `place` can't load into `connection` in a build of SQLLoad without its `duckdb` feature (`duckdb_built` false), which DuckDB and MotherDuck targets write through.
-pub(crate) fn unbuilt_destination(
+fn unbuilt_destination(
     place: &str,
     connection: &ConnectionConfig,
     duckdb_built: bool,
@@ -105,11 +105,12 @@ pub(crate) fn is_files_target(project: &ProjectConfig, name: &str) -> bool {
         .is_some_and(|connection| FILES_CONNECTION_KINDS.contains(&connection.kind()))
 }
 
-/// Problems with one target: its connection, and the settings its kind requires or rejects.
+/// Problems with one target: its connection, which this build of SQLLoad must write (`duckdb_built` says whether it has its `duckdb` feature), and the settings its kind requires or rejects.
 pub(crate) fn target_problems(
     project: &ProjectConfig,
     name: &str,
     target: &TargetConfig,
+    duckdb_built: bool,
 ) -> Vec<String> {
     let place = format!("[targets.{name}]");
     let Some(connection) = project.connections.get(&target.connection) else {
@@ -126,11 +127,7 @@ pub(crate) fn target_problems(
         || target.csv.is_some()
         || target.single_file.is_some();
     let mut problems: Vec<String> = Vec::new();
-    problems.extend(unbuilt_destination(
-        &place,
-        connection,
-        cfg!(feature = "duckdb"),
-    ));
+    problems.extend(unbuilt_destination(&place, connection, duckdb_built));
     match (
         WAREHOUSE_CONNECTION_KINDS.contains(&kind),
         FILES_CONNECTION_KINDS.contains(&kind),
