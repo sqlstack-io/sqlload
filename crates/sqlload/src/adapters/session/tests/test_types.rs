@@ -248,7 +248,7 @@ pub(crate) struct SessionSourceTypesTestCase {
 /// A row a fake Snowflake session unloads: its `ID`, `NAME` and `UPDATED_AT` (a timestamp without zone, as `YYYY-MM-DD HH:MM:SS`).
 pub(crate) type SnowflakeRow = (i64, &'static str, &'static str);
 
-/// A caller's connection to a fake Snowflake whose only table is `SHOP.ORDERS` (`ID NUMBER(18,0)`, `NAME VARCHAR`, `UPDATED_AT TIMESTAMP_NTZ`): `COPY INTO` reports unloading `served`, a `COUNT(*)` counts none, and `stage_files` writes `served` to the folder it is given as one Parquet file, as Snowflake unloads it. It records every call, `stage_files` as the `GET` a connector would run, and fails the first call containing `fail_on`.
+/// A caller's connection to a fake Snowflake whose only table is `SHOP.ORDERS` (`ID NUMBER(18,0)`, `NAME VARCHAR`, `UPDATED_AT TIMESTAMP_NTZ`): `COPY INTO` reports unloading `served`, a `COUNT(*)` counts none, and `stage_files` writes `served` to the folder it is given as one Parquet file, as Snowflake unloads it. It records every call, `returned COPY INTO` and `returned GET` as those calls return, `stage_files` as the `GET` a connector would run, and fails the first call containing `fail_on`.
 #[derive(Debug, Default)]
 pub(crate) struct SnowflakeSourceCaller {
     pub(crate) calls: Calls,
@@ -258,8 +258,10 @@ pub(crate) struct SnowflakeSourceCaller {
     pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
     /// The connection's `database`; the session's current one when `None`.
     pub(crate) database: Option<String>,
+    /// How long a `COPY INTO` takes before it returns.
+    pub(crate) copy_stall: std::time::Duration,
     /// How long `stage_files` takes before it writes its file.
-    pub(crate) stall: std::time::Duration,
+    pub(crate) get_stall: std::time::Duration,
 }
 
 /// One session of a [`SnowflakeSourceCaller`].
@@ -268,7 +270,8 @@ pub(crate) struct SnowflakeSourceSession {
     pub(crate) calls: Calls,
     pub(crate) served: Vec<SnowflakeRow>,
     pub(crate) fail_on: Option<String>,
-    pub(crate) stall: std::time::Duration,
+    pub(crate) copy_stall: std::time::Duration,
+    pub(crate) get_stall: std::time::Duration,
 }
 
 /// A `session` source on a caller's Snowflake session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
@@ -393,14 +396,15 @@ pub(crate) struct SnowflakeSessionDatabaseTestCase {
     pub(crate) expected_statements: &'static [&'static str],
 }
 
-/// A `session` source read on a caller's Snowflake session whose `stage_files` takes `stall_ms`, dropped after `drop_after_ms` if still running.
+/// A `session` source read on a caller's Snowflake session whose `COPY INTO` takes `copy_stall_ms` and whose `stage_files` takes `get_stall_ms`, dropped after `drop_after_ms` if still running.
 pub(crate) struct DroppedSessionReadTestCase {
     pub(crate) description: &'static str,
-    pub(crate) stall_ms: u64,
+    pub(crate) copy_stall_ms: u64,
+    pub(crate) get_stall_ms: u64,
     pub(crate) drop_after_ms: u64,
     /// Whether the read was still running when dropped.
     pub(crate) expected_running: bool,
-    /// The `GET` and `REMOVE` statements the session gets, the run's folder written `<run>` and the local folder `<folder>`.
+    /// Every `COPY INTO` (up to its query), `GET` and `REMOVE` the session gets over the whole run, in order, with `returned COPY INTO` and `returned GET` where those calls return; the run's folder written `<run>` and the local folder `<folder>`.
     pub(crate) expected_statements: &'static [&'static str],
 }
 

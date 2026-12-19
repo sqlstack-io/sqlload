@@ -30,13 +30,12 @@ pub async fn session_catalog(
         };
         let mut described = SqlRows::default();
         for statement in query_table_statements(sql) {
-            described =
-                source_named_rows(&session, statement)
-                    .await
-                    .map_err(|error| match error.is_retryable() {
-                        true => LoaderError::Transient(format!("query table {name}: {error}")),
-                        false => LoaderError::Invalid(format!("query table {name}: {error}")),
-                    })?;
+            described = source_named_rows(&session, statement, ())
+                .await
+                .map_err(|error| match error.is_retryable() {
+                    true => LoaderError::Transient(format!("query table {name}: {error}")),
+                    false => LoaderError::Invalid(format!("query table {name}: {error}")),
+                })?;
         }
         tables.push(query_source_table(name, &described));
     }
@@ -55,19 +54,20 @@ async fn matching_tables(
     let database = source_database(session);
     let database = database.as_deref();
     let shown = [
-        source_named_rows(session, show_statement(SHOWN_OBJECTS[0], database)).await?,
-        source_named_rows(session, show_statement(SHOWN_OBJECTS[1], database)).await?,
+        source_named_rows(session, show_statement(SHOWN_OBJECTS[0], database), ()).await?,
+        source_named_rows(session, show_statement(SHOWN_OBJECTS[1], database), ()).await?,
     ];
     let listed = match listed_tables(&shown, &include, &exclude) {
         Some(listed) if listed.len() <= DESCRIBED_TABLES_MAX => listed,
         _ => {
-            let rows = source_named_rows(session, catalog_statement(database)).await?;
+            let rows = source_named_rows(session, catalog_statement(database), ()).await?;
             return Ok(catalog_tables(&rows, &include, &exclude));
         }
     };
     let mut tables = Vec::with_capacity(listed.len());
     for table in listed {
-        let described = source_named_rows(session, describe_statement(database, &table)).await?;
+        let described =
+            source_named_rows(session, describe_statement(database, &table), ()).await?;
         tables.push(described_table(table, &described)?);
     }
     Ok(tables)

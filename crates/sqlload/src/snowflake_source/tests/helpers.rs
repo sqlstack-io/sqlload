@@ -181,14 +181,15 @@ pub(crate) fn session_reads_in(database: Option<&str>) -> Result<Vec<String>, St
         .collect())
 }
 
-/// A `session` source read of `SHOP.ORDERS` (no columns) through a fake Snowflake session whose `stage_files` takes `stall`, dropped after `drop_after` if still running: whether it was, and the `GET` and `REMOVE` statements the session got once a `REMOVE` has arrived, or after ten seconds without one.
+/// A `session` source read of `SHOP.ORDERS` (no columns) through a fake Snowflake session whose `COPY INTO` takes `copy_stall` and `stage_files` `get_stall`, dropped after `drop_after` if still running: whether it was, and every `COPY INTO` (up to its query), `GET`, `REMOVE` and `returned` marker the session recorded over the whole run, in order. The run waits for a `REMOVE` (ten seconds at most), then half a second more, and ends only once its runtime has shut down and every session call it started has returned, so a late second `REMOVE` would be counted.
 pub(crate) fn dropped_session_read(
-    (stall, drop_after): (Duration, Duration),
+    (copy_stall, get_stall, drop_after): (Duration, Duration, Duration),
 ) -> Result<(bool, Vec<String>), String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let caller = SnowflakeSourceCaller {
         served: vec![(1, "first", "2026-01-01 00:00:00")],
-        stall,
+        copy_stall,
+        get_stall,
         ..SnowflakeSourceCaller::default()
     };
     let calls = caller.calls.clone();
@@ -203,7 +204,8 @@ pub(crate) fn dropped_session_read(
     let removed = |calls: &Calls| {
         recorded(calls).is_ok_and(|calls| calls.iter().any(|call| call.starts_with("REMOVE ")))
     };
-    on_load_stack(move || {
+    let watched = calls.clone();
+    let running = on_load_stack(move || {
         runtime()?.block_on(async {
             let session = open_source_session(&parsed, "caller")
                 .await
@@ -228,11 +230,18 @@ pub(crate) fn dropped_session_read(
                 .boxed()
                 .next()
                 .await;
-            let statements = recorded(&calls)?
-                .into_iter()
-                .filter(|call| call.starts_with("GET ") || call.starts_with("REMOVE "))
-                .collect();
-            Ok((running, statements))
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(running)
         })
-    })
+    })?;
+    let statements = recorded(&watched)?
+        .into_iter()
+        .filter(|call| {
+            ["COPY INTO ", "GET ", "REMOVE ", "returned "]
+                .iter()
+                .any(|start| call.starts_with(start))
+        })
+        .map(|call| call.split(" FROM (").next().unwrap_or_default().to_owned())
+        .collect();
+    Ok((running, statements))
 }

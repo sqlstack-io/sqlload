@@ -596,29 +596,50 @@ fn given_a_snowflake_session_source_read_when_it_is_dropped_before_it_finishes_t
  {
     let test_cases = [
         DroppedSessionReadTestCase {
-            description: "a read dropped while the session downloads its files sends REMOVE for its stage folder",
-            stall_ms: 3_000,
+            description: "a read dropped during COPY INTO sends REMOVE only once COPY INTO has returned, never while it runs",
+            copy_stall_ms: 3_000,
+            get_stall_ms: 0,
             drop_after_ms: 1_000,
             expected_running: true,
             expected_statements: &[
-                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "COPY INTO @~/sqlload_unload/<run>/",
+                "returned COPY INTO",
                 "REMOVE @~/sqlload_unload/<run>/",
             ],
         },
         DroppedSessionReadTestCase {
-            description: "a read that finishes removes its stage folder once",
-            stall_ms: 0,
+            description: "a read dropped while the session downloads its files sends REMOVE only once the download has returned",
+            copy_stall_ms: 0,
+            get_stall_ms: 3_000,
+            drop_after_ms: 1_000,
+            expected_running: true,
+            expected_statements: &[
+                "COPY INTO @~/sqlload_unload/<run>/",
+                "returned COPY INTO",
+                "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "returned GET",
+                "REMOVE @~/sqlload_unload/<run>/",
+            ],
+        },
+        DroppedSessionReadTestCase {
+            description: "a read that finishes sends exactly one REMOVE over the whole run",
+            copy_stall_ms: 0,
+            get_stall_ms: 0,
             drop_after_ms: 30_000,
             expected_running: false,
             expected_statements: &[
+                "COPY INTO @~/sqlload_unload/<run>/",
+                "returned COPY INTO",
                 "GET @~/sqlload_unload/<run>/ file://<folder>/",
+                "returned GET",
                 "REMOVE @~/sqlload_unload/<run>/",
             ],
         },
     ];
     for test_case in test_cases {
         let (running, statements) = dropped_session_read((
-            Duration::from_millis(test_case.stall_ms),
+            Duration::from_millis(test_case.copy_stall_ms),
+            Duration::from_millis(test_case.get_stall_ms),
             Duration::from_millis(test_case.drop_after_ms),
         ))
         .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));

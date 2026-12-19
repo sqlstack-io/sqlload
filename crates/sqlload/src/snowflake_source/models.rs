@@ -26,10 +26,11 @@ pub struct UnloadRequest<'a> {
     pub batch_rows: usize,
 }
 
-/// A `session` source read's stage folder `target` (`@~/sqlload_unload/<run>/`), removed with `REMOVE` on `session` when this is dropped still holding it: a read dropped or cancelled before it removed the folder itself, whose `REMOVE` then runs on the runtime after it.
+/// A `session` source read's stage folder `target` (`@~/sqlload_unload/<run>/`), removed with `REMOVE` on `session` when its last handle drops still holding the session: a read dropped or cancelled before it removed the folder itself. The read shares it with each blocking `COPY INTO` and `GET` it starts, so the last handle drops, and the `REMOVE` is sent, only once no call the read started is still running on the session; the read takes the session out (`None`) once it removes the folder itself.
 #[derive(Debug)]
 pub(crate) struct UnloadedStageFolder {
-    pub(crate) session: Option<crate::adapters::session::models::SessionDestination>,
+    pub(crate) session:
+        std::sync::Mutex<Option<crate::adapters::session::models::SessionDestination>>,
     pub(crate) target: String,
 }
 

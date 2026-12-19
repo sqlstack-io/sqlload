@@ -23,7 +23,7 @@ pub(crate) async fn statement_rows(
 ) -> Result<SqlRows, ApiError> {
     match &destination.link {
         DatabricksLink::Api(api) => execute_statement(api, statement).await,
-        DatabricksLink::Caller(session) => query_named(session, statement.to_owned())
+        DatabricksLink::Caller(session) => query_named(session, statement.to_owned(), ())
             .await
             .map_err(caller_error),
     }
@@ -84,7 +84,7 @@ pub(crate) async fn list_volume(
         DatabricksLink::Api(api) => return list_directory(api, path).await,
         DatabricksLink::Caller(session) => session,
     };
-    let listed = query_named(session, format!("LIST {}", literal(path)))
+    let listed = query_named(session, format!("LIST {}", literal(path)), ())
         .await
         .map_err(caller_error);
     let rows = match listed {

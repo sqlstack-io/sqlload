@@ -1396,7 +1396,8 @@ impl CallerConnection for SnowflakeSourceCaller {
             calls: self.calls.clone(),
             served: self.served.clone(),
             fail_on: self.fail_on.clone(),
-            stall: self.stall,
+            copy_stall: self.copy_stall,
+            get_stall: self.get_stall,
         }))
     }
 
@@ -1462,19 +1463,24 @@ impl CallerSession for SnowflakeSourceSession {
                     &["UPDATED_AT", "TIMESTAMP_NTZ(9)", "Y"],
                 ],
             ),
-            _ if query.starts_with("COPY INTO") => named(
-                &["rows_unloaded", "input_bytes", "output_bytes"],
-                &[&[&unloaded, "0", "0"]],
-            ),
+            _ if query.starts_with("COPY INTO") => {
+                std::thread::sleep(self.copy_stall);
+                record(&self.calls, "returned COPY INTO".to_owned())?;
+                named(
+                    &["rows_unloaded", "input_bytes", "output_bytes"],
+                    &[&[&unloaded, "0", "0"]],
+                )
+            }
             _ => SqlRows::default(),
         })
     }
 
     fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
         self.called(format!("GET {stage_path} file://{}/", into.display()))?;
-        std::thread::sleep(self.stall);
+        std::thread::sleep(self.get_stall);
         unloaded_parquet(&self.served, &into.join("data_0_0_0.snappy.parquet"))
-            .map_err(SessionError::new)
+            .map_err(SessionError::new)?;
+        record(&self.calls, "returned GET".to_owned())
     }
 }
 

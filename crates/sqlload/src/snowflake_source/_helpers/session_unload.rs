@@ -23,10 +23,43 @@ pub(crate) async fn remove_stage_folder(session: &SessionDestination, target: &s
     }
 }
 
-/// A read dropped before it removed its stage folder has it removed on the runtime it ran on; outside one, it is only a warning.
+impl UnloadedStageFolder {
+    /// Stage folder `target`, which `session` removes if this is dropped before [`remove_folders`] has run.
+    pub(crate) fn armed(session: &SessionDestination, target: String) -> Arc<Self> {
+        Arc::new(Self {
+            session: std::sync::Mutex::new(Some(session.clone())),
+            target,
+        })
+    }
+}
+
+/// Remove a finished read's folders, after a failure too: the local one `local` (unless a session call still holds it, which removes it when it returns) and stage folder `stage_folder`, with `REMOVE` on `session`, which is no longer sent when `stage_folder` drops.
+pub(crate) async fn remove_folders(
+    session: &SessionDestination,
+    (local, stage_folder): (Arc<TempDir>, Arc<UnloadedStageFolder>),
+) {
+    *stage_folder
+        .session
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    let path = local.path().display().to_string();
+    if let Ok(local) = Arc::try_unwrap(local)
+        && let Err(error) = local.close()
+    {
+        tracing::warn!(folder = %path, %error, "cannot remove the downloaded files");
+    }
+    remove_stage_folder(session, &stage_folder.target).await;
+}
+
+/// A read dropped before it removed its stage folder has it removed on the runtime it ran on, once the last call it started on the session has returned (the last handle drops on that call's blocking thread, or with the read when none is running); outside a runtime, it is only a warning.
 impl Drop for UnloadedStageFolder {
     fn drop(&mut self) {
-        let Some(session) = self.session.take() else {
+        let held = self
+            .session
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(session) = held else {
             return;
         };
         let target = std::mem::take(&mut self.target);
@@ -41,18 +74,20 @@ impl Drop for UnloadedStageFolder {
     }
 }
 
-/// Run `copy`, which unloads to stage folder `target`; have the session download what it unloaded into `local`, which the download holds until the session returns, and hand its rows to `on_batch`, checking they are as many as `COPY INTO` reports.
+/// Run `copy`, which unloads to `stage_folder`; have the session download what it unloaded into `local`, which the download holds until the session returns, and hand its rows to `on_batch`, checking they are as many as `COPY INTO` reports. The `COPY INTO` and the download each hold `stage_folder` until the session returns, so a read dropped during either removes the stage folder only once it has.
 pub(crate) async fn unload_and_read(
     session: &SessionDestination,
-    (copy, target, local): (&str, &str, &Arc<TempDir>),
+    (copy, local, stage_folder): (&str, &Arc<TempDir>, &Arc<UnloadedStageFolder>),
     (schema, batch_rows): (&SchemaRef, usize),
     on_batch: impl AsyncFnMut(RecordBatch) -> Result<(), String>,
 ) -> Result<u64, LoaderError> {
-    let unloaded = rows_unloaded(&source_named_rows(session, copy.to_owned()).await?)?;
+    let copied = source_named_rows(session, copy.to_owned(), Arc::clone(stage_folder)).await?;
+    let unloaded = rows_unloaded(&copied)?;
     if unloaded == 0 {
         return Ok(0);
     }
-    fetch_stage_files(session, target, local).await?;
+    let target = &stage_folder.target;
+    fetch_stage_files(session, target, (local, Arc::clone(stage_folder))).await?;
     let read = read_downloaded(local.path(), (schema, batch_rows), on_batch).await?;
     match read == unloaded {
         true => Ok(read),
