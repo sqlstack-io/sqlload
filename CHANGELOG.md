@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.110.0](https://github.com/sqlstack-io/sqlload/compare/v0.109.0...v0.110.0) (2026-12-19)
+
+
+### Features
+
+* reload a Postgres table in place ([#485](https://github.com/sqlstack-io/sqlload/issues/485)) ([3ffd4e5](https://github.com/sqlstack-io/sqlload/commit/3ffd4e5293098d3e29e1e95a5b54f65f173e1ab6))
+
 ## [0.109.0](https://github.com/sqlstack-io/sqlload/compare/v0.108.1...v0.109.0) (2026-12-19)
 
 
