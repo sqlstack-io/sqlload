@@ -14,7 +14,8 @@ use crate::adapters::contract::_helpers::promote::{
 };
 use crate::adapters::contract::_helpers::queries::{
     check_query, child_tables_query, cursor_query, insert_rows, loaded_files_query,
-    schema_tables_query, staging_tables_query, staging_time, stale_staging, superseded_delete,
+    schema_tables_query, staged_minimum_query, staging_tables_query, staging_time, stale_staging,
+    superseded_delete,
 };
 use crate::adapters::contract::_helpers::recreate::recreate_statements;
 use crate::adapters::contract::_helpers::schema::{
@@ -714,6 +715,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
     /// A query for a cursor's maximum and how to read it; `None` if a lookback needs a time column.
     fn render_max_cursor(&self, request: &CursorQuery<'_>) -> Option<CursorRead> {
         cursor_query(self, request)
+    }
+
+    /// A query for the smallest cursor `column` among `staging`'s rows and how to read it, as a cursor's maximum is read; NULL without one.
+    fn render_staged_minimum(&self, staging: &TableName, column: &DesiredColumn) -> CursorRead {
+        staged_minimum_query(self, staging, column)
     }
 
     /// `SELECT DISTINCT file || '|' || version`; without a version column, just the file names.

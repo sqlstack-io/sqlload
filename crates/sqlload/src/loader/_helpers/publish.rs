@@ -1,5 +1,6 @@
 use crate::adapters::contract::constants::COMMIT_STATEMENT;
 use crate::adapters::contract::constants::SWAP_SUFFIX;
+use crate::adapters::contract::main::cursor_bound::cursor_bound;
 use crate::adapters::contract::main::cursor_text::cursor_text;
 use crate::adapters::contract::main::staging_id::staging_id;
 use crate::adapters::contract::models::BoundParameter;
@@ -17,6 +18,7 @@ use crate::adapters::dispatch::main::route::sends_rows::sends_rows;
 use crate::adapters::dispatch::main::session::ddl_guard::ddl_guard;
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
+use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_destination::table_destination;
 use crate::adapters::dispatch::main::session::table_shape::table_shape;
 use crate::adapters::dispatch::main::write::file_keys::file_keys;
@@ -1197,6 +1199,7 @@ impl Publisher {
             true => piece_mode(&self.table.mode),
             false => commit_mode(&self.table.mode, self.waiting_range.take()),
         };
+        let mode = self.started_range(mode, &staging).await?;
         self.choose_merge_route(&staging, &mode).await?;
         let spec = &self.table.spec;
         let warehouse = spec.warehouse;
@@ -1321,6 +1324,40 @@ impl Publisher {
         self.end_commit(last);
         self.settled_files.append(&mut self.fed_files);
         Ok(())
+    }
+
+    /// `mode`, a commit's, with a cursor range of an existing table that has no start (the table's cursor gave no maximum, and nothing set one) started at the smallest cursor `staging` holds, so the commit never deletes every row; when no staged row has a cursor it deletes none, only inserting. Rows with a NULL cursor stay either way.
+    async fn started_range(
+        &self,
+        mut mode: WriteMode,
+        staging: &TableName,
+    ) -> Result<WriteMode, LoaderError> {
+        let WriteMode::DeleteInsert {
+            cursor_column: Some(cursor_column),
+            from: None,
+            values,
+            replace_key,
+            ..
+        } = &mode
+        else {
+            return Ok(mode);
+        };
+        if !self.table.exists || !values.is_empty() || !replace_key.is_empty() {
+            return Ok(mode);
+        }
+        let column = (self.table.schema.write_columns.iter())
+            .find(|column| column.name.eq_ignore_ascii_case(cursor_column))
+            .ok_or_else(|| {
+                LoaderError::Invalid(format!("the staged rows have no cursor {cursor_column}"))
+            })?;
+        let query = sql_adapter(self.table.spec.warehouse).render_staged_minimum(staging, column);
+        let Some(raw) = single_text(&self.destination, query.sql).await? else {
+            return Ok(WriteMode::Append);
+        };
+        if let WriteMode::DeleteInsert { from, .. } = &mut mode {
+            *from = Some(cursor_bound(&raw, query.value, None).map_err(LoaderError::Invalid)?);
+        }
+        Ok(mode)
     }
 
     /// The logged table's record for a commit of `rows`: this load's id, the commit's number, the position so far and `ctx.state` when its last row crossed.

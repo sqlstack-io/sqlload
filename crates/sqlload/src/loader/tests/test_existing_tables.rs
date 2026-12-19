@@ -42,6 +42,17 @@ const OWNED_SOURCE_COLUMNS: &str = "CREATE SCHEMA raw;
 CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
 INSERT INTO raw.shop__orders VALUES (1, 'old first', '2025-12-31 00:00:00', 'earlier', '2025-12-31 00:00:00');";
 
+/// A table SQLLoad created whose rows all have a NULL cursor, so its cursor gives no maximum.
+const UNDATED: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
+INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (7, 'undated', 'earlier'), (8, 'also undated', 'earlier');
+COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
+
+/// The same table without rows.
+const EMPTY_OWNED: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
+COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
+
 const KEEP: &str = "keep_existing_tables = true";
 
 const COLUMNS_BY_HAND: &[&str] = &["id", "name", "updated_at", "note"];
@@ -221,6 +232,80 @@ fn given_an_existing_duckdb_table_when_loading_into_it_then_keep_existing_tables
             "{}: an adopted table's columns changed from {:?}",
             test_case.description,
             load.columns_before
+        );
+        assert_eq!(
+            load.rows, test_case.expected_rows,
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            load.comment.as_deref() != Some("made by hand"),
+            test_case.expected_recreated,
+            "{}: comment {:?}",
+            test_case.description,
+            load.comment
+        );
+    }
+}
+
+#[test]
+fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_delete_insert_then_only_the_loaded_cursor_range_is_replaced()
+ {
+    let test_cases = [
+        ExistingTableTestCase {
+            description: "a table whose every cursor is NULL keeps those rows: the range starts at the smallest loaded cursor",
+            table: UNDATED,
+            target: "",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+            expected_adopting: false,
+            expected_error: "",
+            expected_columns: &[
+                "id",
+                "name",
+                "updated_at",
+                "note",
+                "_sqlload_load_id",
+                "_sqlload_loaded_at",
+            ],
+            expected_rows: &[
+                "1:first:NULL",
+                "2:second:NULL",
+                "7:undated:NULL",
+                "8:also undated:NULL",
+            ],
+            expected_recreated: false,
+        },
+        ExistingTableTestCase {
+            description: "an empty table loads every row",
+            table: EMPTY_OWNED,
+            target: "",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+            expected_adopting: false,
+            expected_error: "",
+            expected_columns: &[
+                "id",
+                "name",
+                "updated_at",
+                "note",
+                "_sqlload_load_id",
+                "_sqlload_loaded_at",
+            ],
+            expected_rows: &["1:first:NULL", "2:second:NULL"],
+            expected_recreated: false,
+        },
+    ];
+    for test_case in test_cases {
+        let load = existing_table_load(&test_case)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            load.error, test_case.expected_error,
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            load.columns, test_case.expected_columns,
+            "{}",
+            test_case.description
         );
         assert_eq!(
             load.rows, test_case.expected_rows,

@@ -70,6 +70,36 @@ pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
     })
 }
 
+/// A query for the smallest value of cursor `column` among `staging`'s rows, in its column's type (text bytewise, as the cursor's maximum is read), as the same text a [cursor maximum](cursor_query) is: the one row of `MIN` is read back through `MAX`. NULL when no staged row has a cursor.
+pub(crate) fn staged_minimum_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    staging: &TableName,
+    column: &DesiredColumn,
+) -> CursorRead {
+    let staged = adapter.render_source_expression_cast(&column.name, &column.column_type);
+    let staged = match column.column_type {
+        ColumnType::Text | ColumnType::Varchar(_) => adapter.render_binary_text(&staged),
+        _ => staged,
+    };
+    let value = match column.column_type {
+        ColumnType::TimestampTz | ColumnType::TimestampNtz => CursorValue::EpochMicros {
+            zoned: column.column_type == ColumnType::TimestampTz,
+        },
+        ColumnType::Date => CursorValue::Date,
+        _ => CursorValue::Plain,
+    };
+    let minimum = adapter.render_identifier("__sqlload_minimum");
+    CursorRead {
+        sql: format!(
+            "SELECT {} FROM (SELECT MIN({staged}) AS {minimum} FROM {}) AS {}",
+            adapter.render_cursor_text(&minimum, value),
+            adapter.render_qualified_name(staging),
+            adapter.render_identifier("__sqlload_staged")
+        ),
+        value,
+    }
+}
+
 /// `SELECT DISTINCT file || '|' || version`; without a version column, just the file names; over every row, with the filter `layout` needs for that.
 pub(crate) fn loaded_files_query<A: SqlAdapter + ?Sized>(
     adapter: &A,
