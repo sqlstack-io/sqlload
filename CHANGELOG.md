@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.109.0](https://github.com/sqlstack-io/sqlload/compare/v0.108.1...v0.109.0) (2026-12-19)
+
+
+### Features
+
+* resolve where a project's query tables load without connecting ([#483](https://github.com/sqlstack-io/sqlload/issues/483)) ([5cccd43](https://github.com/sqlstack-io/sqlload/commit/5cccd431df07160c69568d27c712d0dd223a3cf3))
+
+
+### Bug Fixes
+
+* refuse a DuckDB or MotherDuck target when SQLLoad is built without DuckDB ([#482](https://github.com/sqlstack-io/sqlload/issues/482)) ([df99e80](https://github.com/sqlstack-io/sqlload/commit/df99e806f9f086840ea2acbcc6343dc39d2c9a55))
+
 ## [0.108.1](https://github.com/sqlstack-io/sqlload/compare/v0.108.0...v0.108.1) (2026-12-19)
 
 
