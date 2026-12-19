@@ -123,6 +123,10 @@ pub(crate) fn resolve_known(
             name: source_name,
             source: bare.as_ref().unwrap_or(source),
             target: &target,
+            session_kind: (source.kind == SourceKind::Session)
+                .then(|| project.connections.get(&source.connection))
+                .flatten()
+                .map(ConnectionConfig::kind),
         };
         let shown = || {
             let rule = (
@@ -387,6 +391,7 @@ fn resolve_table(
         name: context.name,
         source: &source,
         target: context.target,
+        session_kind: context.session_kind,
     };
     excluded.retain(|(column, _)| !overrides.mask.contains_key(&name(column)));
     let pinned = pinned_types(&overrides, context.target.warehouse);
@@ -1926,6 +1931,14 @@ pub(crate) async fn count_rows(
         #[cfg(feature = "duckdb")]
         SourceReader::DuckDb(duckdb) => {
             crate::duckdb_source::main::count_rows::count_rows(duckdb, (table, sql), filter).await?
+        }
+        SourceReader::Session(session) => {
+            crate::duckdb_source::main::count_session_rows::count_session_rows(
+                session,
+                (table, sql),
+                filter,
+            )
+            .await?
         }
         SourceReader::Files(_) | SourceReader::Sheets(..) => return Ok(None),
     }))

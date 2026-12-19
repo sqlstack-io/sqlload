@@ -1398,6 +1398,8 @@ pub enum SourceReader {
     DuckDb(Box<crate::duckdb_source::models::DuckDbReader>),
     /// A Google Sheets client and the spreadsheet it reads.
     Sheets(crate::sheets_source::models::SheetsClient, String),
+    /// A session of the caller's own on a DuckDB or MotherDuck connection it attaches, which unloads each read to Parquet files on this machine.
+    Session(Box<crate::adapters::session::models::SessionDestination>),
 }
 
 /// Where a files table's window can start and end: `--start-cursor`, `--end-cursor` and `cursor_start` as cursor text, and the value of the target's newest partition (none under `--reload`).

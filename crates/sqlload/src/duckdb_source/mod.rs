@@ -1,13 +1,9 @@
-//! DuckDB as a source: tables and views of a database file that `include` finds, and query tables, read as Arrow from a read-only connection. Only the constants are compiled without the `duckdb` feature, so plans can name the system.
+//! DuckDB as a source: tables and views of a database file that `include` finds, and query tables, read as Arrow from a read-only connection; and the same through a caller's DuckDB or MotherDuck session, unloaded as Parquet. Without the `duckdb` feature, only what reads through a caller's session is compiled (its catalog, queries and column types), with the constants plans name the system by.
 
-#[cfg(feature = "duckdb")]
 pub(crate) mod _helpers;
 pub mod constants;
-#[cfg(feature = "duckdb")]
 pub mod errors;
-#[cfg(feature = "duckdb")]
 pub mod main;
-#[cfg(feature = "duckdb")]
 pub mod models;
 
 #[cfg(all(test, feature = "duckdb"))]

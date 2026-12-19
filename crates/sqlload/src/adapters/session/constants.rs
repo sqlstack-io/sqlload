@@ -30,6 +30,9 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     },
 ];
 
+/// The connection kinds, as [`SessionConnection::kind`](crate::adapters::session::models::SessionConnection::kind) spells them, whose caller's sessions a `session` source reads: each unloads a query to Parquet files on this machine with `COPY ... TO`, which SQLLoad reads as a files source's.
+pub const SOURCE_SESSION_KINDS: &[&str] = &["duckdb", "motherduck"];
+
 /// The route a ClickHouse or DuckDB session takes when its destination reads a files source's files from S3 itself.
 pub const IN_PLACE_ROUTE: &str = "files read in place";
 

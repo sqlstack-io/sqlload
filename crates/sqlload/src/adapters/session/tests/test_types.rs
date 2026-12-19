@@ -194,3 +194,53 @@ pub(crate) struct CallNameTestCase {
     pub(crate) call: crate::adapters::session::models::Primitive,
     pub(crate) expected_name: &'static str,
 }
+
+/// A `session` source on a caller's DuckDB session over the source database, loaded twice into a DuckDB file of SQLLoad's own.
+pub(crate) struct SessionSourceTestCase {
+    pub(crate) description: &'static str,
+    /// The source's settings after its `kind`: its `connection`, `include` and tables.
+    pub(crate) source: &'static str,
+    /// SQL changing the source's `main.orders` before the second load.
+    pub(crate) change: &'static str,
+    /// The destination table the rows load into, `schema.table`.
+    pub(crate) loaded: &'static str,
+    /// The rows the second load moved.
+    pub(crate) expected_moved: u64,
+    /// The destination table's rows after the second load, as `id:name`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// A project with a `session` source on a caller's session on another warehouse, or naming a connection the caller doesn't attach.
+pub(crate) struct SessionSourceRefusalTestCase {
+    pub(crate) description: &'static str,
+    /// The caller's connection, attached as `caller`: its warehouse, and whether it is MotherDuck's.
+    pub(crate) warehouse: (Warehouse, bool),
+    /// The source's `connection`.
+    pub(crate) connection: &'static str,
+    /// Text of why the project is refused; `None` when it parses.
+    pub(crate) expected_problem: Option<&'static str>,
+}
+
+/// One load of a `session` source, and whether the folder its session unloaded into is still there after it.
+pub(crate) struct SessionSourceFolderTestCase {
+    pub(crate) description: &'static str,
+    /// SQL run on the source's `main.orders` before the load.
+    pub(crate) change: &'static str,
+    /// The table's settings.
+    pub(crate) settings: &'static str,
+    pub(crate) expected_loaded: bool,
+    pub(crate) expected_folder_left: bool,
+}
+
+/// A source table of types Parquet doesn't carry as SQLLoad reads them (UUID, HUGEINT, INTERVAL, ENUM), pinned with `columns`, loaded once by a `session` source and once by a `duckdb` source.
+pub(crate) struct SessionSourceTypesTestCase {
+    pub(crate) description: &'static str,
+    /// The table's `[columns]` pins.
+    pub(crate) columns: &'static str,
+    /// The loaded table's data columns to select, in order.
+    pub(crate) select: &'static str,
+    /// The loaded rows, each value as DuckDB writes it as text, joined by `:`, by id; `None` when both loads refuse the table.
+    pub(crate) expected_rows: Option<&'static [&'static str]>,
+    /// A fragment of the error each load refuses the table with, when they refuse it.
+    pub(crate) expected_error: Option<&'static str>,
+}

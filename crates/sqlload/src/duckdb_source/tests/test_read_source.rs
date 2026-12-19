@@ -4,8 +4,8 @@ use arrow_cast::display::array_value_to_string;
 use arrow_select::concat::concat_batches;
 
 use crate::column_types::models::ColumnType;
-use crate::duckdb_source::_helpers::catalog::catalog_tables;
-use crate::duckdb_source::_helpers::connection::{TextRows, open_read_only};
+use crate::duckdb_source::_helpers::catalog::{TextRows, catalog_tables};
+use crate::duckdb_source::_helpers::connection::open_read_only;
 use crate::duckdb_source::constants::CATALOG_QUERIES;
 use crate::duckdb_source::main::duckdb_reader::duckdb_reader;
 use crate::duckdb_source::main::read_catalog::read_catalog;

@@ -3,7 +3,7 @@ title: "Sources"
 description: "Postgres tables, Postgres changes, Snowflake tables and queries, ODBC databases, BigQuery, Databricks and MotherDuck tables and queries (beta), DuckDB files, files in S3 or a folder, Google Sheets, and Python sources: the kinds of source and the settings they share."
 ---
 
-A source is where data comes from. SQLLoad has eleven kinds:
+A source is where data comes from. SQLLoad has twelve kinds:
 
 | `kind` | Reads | Tables | Declared in |
 |--------|-------|--------|-------------|
@@ -15,6 +15,7 @@ A source is where data comes from. SQLLoad has eleven kinds:
 | [`databricks`](/docs/sources/databricks/) (beta) | Tables, views and query results of a Databricks SQL warehouse, read as Arrow through the Statement Execution API | One per matching table, and one per query | `sqlload.toml` |
 | [`duckdb`](/docs/sources/duckdb/) | Tables, views and query results of a DuckDB database file, read as Arrow | One per matching table, and one per query | `sqlload.toml` |
 | [`motherduck`](/docs/sources/motherduck/) (beta) | Tables, views and query results of a MotherDuck database, read as Arrow through a separate DuckDB 1.5 process | One per matching table, and one per query | `sqlload.toml` |
+| [`session`](/docs/guides/caller-connections/#reading-a-source-through-your-connection) | Tables, views and query results of a DuckDB or MotherDuck connection your program attaches, unloaded as Parquet on this machine | One per matching table, and one per query | `sqlload.toml`, with the connection attached by your program |
 | [`files`](/docs/sources/files/) | Parquet, CSV, JSON or NDJSON files in S3 or a local folder | One per source | `sqlload.toml` |
 | [`google_sheets`](/docs/sources/google-sheets/) | Tabs or ranges of a Google Sheets spreadsheet, typed | One per tab or range | `sqlload.toml` |
 | [Python](/docs/sources/python/) | Whatever a Python function yields: dicts, Arrow data, JSON bytes, HTTP jobs | One per decorated function | Python, under `python_paths` |
@@ -55,7 +56,7 @@ in `include`.
 
 ## Query tables
 
-On Snowflake, ODBC, BigQuery, Databricks, DuckDB and MotherDuck sources, a table entry with `sql` is
+On Snowflake, ODBC, BigQuery, Databricks, DuckDB, MotherDuck and session sources, a table entry with `sql` is
 a query table: its rows are the query's result, and the entry's key is its name. `plan` reads the
 query's columns without reading its rows. Its `cursor_column` names a column of the result:
 SQLLoad filters on it outside the query, so the query needs no placeholder.
