@@ -287,10 +287,12 @@ fn given_types_parquet_doesnt_carry_as_read_when_a_session_source_loads_them_the
     for test_case in test_cases {
         let (through_session, native) = session_source_types(test_case.columns, test_case.select)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
-        let expected = test_case.expected_rows.map(owned);
         assert_eq!(
             (through_session.ok(), native.ok()),
-            (expected.clone(), expected),
+            (
+                test_case.expected_rows.map(owned),
+                test_case.expected_rows.map(owned)
+            ),
             "{}",
             test_case.description
         );
