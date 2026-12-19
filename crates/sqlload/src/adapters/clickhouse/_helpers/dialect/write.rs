@@ -221,7 +221,7 @@ pub(crate) fn typed_literal(text: &str, column_type: &ColumnType) -> String {
     }
 }
 
-/// The rows a `delete_insert` replaces by its cursor: those whose cursor is one of its values, or within its range (`1`, every row, when it has no bounds; `0`, none, without a cursor). The bounds are [typed literals](typed_literal), so a bound ClickHouse cannot read fails rather than matching nothing.
+/// The rows a `delete_insert` replaces by its cursor: those whose cursor is one of its values, or within its range, with those whose cursor is NULL under `null_cursors` (`1`, every row, when it has neither; `0`, none, without a cursor). The bounds are [typed literals](typed_literal), so a bound ClickHouse cannot read fails rather than matching nothing.
 pub(crate) fn range_condition(
     adapter: &ClickHouseSql,
     request: &WriteStatementsRequest<'_>,
@@ -231,6 +231,7 @@ pub(crate) fn range_condition(
         from,
         to,
         values,
+        null_cursors,
         ..
     } = request.mode
     else {
@@ -254,8 +255,11 @@ pub(crate) fn range_condition(
             Some(format!("{column} {operator} {}", cast(bound)))
         })
         .collect();
-    match bounds.is_empty() {
-        true => "1".to_owned(),
-        false => bounds.join(" AND "),
+    let nulls = null_cursors.then(|| format!("{column} IS NULL"));
+    match (bounds.is_empty(), nulls) {
+        (true, nulls) => nulls,
+        (false, None) => Some(bounds.join(" AND ")),
+        (false, Some(nulls)) => Some(format!("({} OR {nulls})", bounds.join(" AND "))),
     }
+    .unwrap_or_else(|| "1".to_owned())
 }

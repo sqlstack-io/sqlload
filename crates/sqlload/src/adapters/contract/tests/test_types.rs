@@ -172,6 +172,13 @@ pub(crate) struct BoundParameterTestCase {
     pub(crate) expected_parameter: Option<BoundParameter>,
 }
 
+/// The query for the smallest cursor `updated_at` (a timestamp with a time zone) among a staging table's rows.
+pub(crate) struct StagedMinimumTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    pub(crate) expected_query: &'static str,
+}
+
 pub(crate) struct MaxCursorTestCase {
     pub(crate) description: &'static str,
     pub(crate) warehouse: Warehouse,

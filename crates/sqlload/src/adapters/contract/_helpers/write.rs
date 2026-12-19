@@ -380,6 +380,7 @@ pub(crate) fn replaced_rows<A: SqlAdapter + ?Sized>(
             cursor_column: Some(cursor_column),
             from,
             to,
+            null_cursors,
             ..
         } => {
             let sql_type = adapter
@@ -396,7 +397,13 @@ pub(crate) fn replaced_rows<A: SqlAdapter + ?Sized>(
                     ))
                 })
                 .collect();
-            (!bounds.is_empty()).then(|| bounds.join(" AND "))
+            let nulls = (*null_cursors)
+                .then(|| format!("{} IS NULL", adapter.render_identifier(cursor_column)));
+            match (bounds.is_empty(), nulls) {
+                (true, nulls) => nulls,
+                (false, None) => Some(bounds.join(" AND ")),
+                (false, Some(nulls)) => Some(format!("({} OR {nulls})", bounds.join(" AND "))),
+            }
         }
         _ => None,
     }

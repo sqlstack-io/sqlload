@@ -1,6 +1,6 @@
 use crate::adapters::contract::models::CursorQuery;
-use crate::adapters::contract::tests::helpers::accounts;
-use crate::adapters::contract::tests::test_types::MaxCursorTestCase;
+use crate::adapters::contract::tests::helpers::{accounts, columns};
+use crate::adapters::contract::tests::test_types::{MaxCursorTestCase, StagedMinimumTestCase};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_types::models::{ColumnType, Warehouse};
 
@@ -66,6 +66,35 @@ fn given_a_cursor_when_rendering_its_maximum_query_then_only_constant_columns_sc
         assert_eq!(
             query.map(|read| read.sql).as_deref(),
             Some(test_case.expected_query),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_staged_rows_when_rendering_their_smallest_cursor_query_then_it_reads_back_as_a_maximum_does()
+ {
+    let test_cases = [
+        StagedMinimumTestCase {
+            description: "DuckDB reads the staged rows' MIN as the epoch microseconds a maximum reads as",
+            warehouse: Warehouse::DuckDb,
+            expected_query: "SELECT CAST(epoch_us(MAX(\"__sqlload_minimum\")) AS VARCHAR) FROM (SELECT MIN(\"updated_at\") AS \"__sqlload_minimum\" FROM \"raw\".\"app__accounts\") AS \"__sqlload_staged\"",
+        },
+        StagedMinimumTestCase {
+            description: "ClickHouse reads it in its own spelling",
+            warehouse: Warehouse::ClickHouse,
+            expected_query: "SELECT toString(toUnixTimestamp64Micro(toDateTime64(MAX(`__sqlload_minimum`), 6))) FROM (SELECT MIN(`updated_at`) AS `__sqlload_minimum` FROM `raw`.`app__accounts`) AS `__sqlload_staged`",
+        },
+    ];
+    let column = columns()
+        .into_iter()
+        .find(|column| column.name == "updated_at")
+        .expect("the accounts have updated_at");
+    for test_case in test_cases {
+        let query = sql_adapter(test_case.warehouse).render_staged_minimum(&accounts(), &column);
+        assert_eq!(
+            query.sql, test_case.expected_query,
             "{}",
             test_case.description
         );

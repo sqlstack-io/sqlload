@@ -1092,22 +1092,14 @@ pub(in crate::loader) fn commit_mode(planned: &WriteMode, range: Option<CommitRa
         Some(CommitRange::Values(values)) if !values.is_empty() => (None, None, values),
         _ => return planned.clone(),
     };
-    match planned {
-        WriteMode::DeleteInsert {
-            cursor_column,
-            replace_key,
-            not_null_keys,
-            ..
-        } => WriteMode::DeleteInsert {
-            cursor_column: cursor_column.clone(),
-            from: narrowed.0,
-            to: narrowed.1,
-            values: narrowed.2,
-            replace_key: replace_key.clone(),
-            not_null_keys: not_null_keys.clone(),
-        },
-        planned => planned.clone(),
+    let mut mode = planned.clone();
+    if let WriteMode::DeleteInsert {
+        from, to, values, ..
+    } = &mut mode
+    {
+        (*from, *to, *values) = narrowed;
     }
+    mode
 }
 
 /// The write mode of a piece: a `delete_insert` replaces only the rows of the `replace_key` values, or cursor values, its rows hold; its commit's range goes when the commit ends.
@@ -1123,6 +1115,7 @@ pub(in crate::loader) fn piece_mode(planned: &WriteMode) -> WriteMode {
             from: None,
             to: None,
             values: Vec::new(),
+            null_cursors: false,
             replace_key: match replace_key.is_empty() {
                 true => cursor_column.iter().cloned().collect(),
                 false => replace_key.clone(),

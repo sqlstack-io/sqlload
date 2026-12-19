@@ -96,7 +96,7 @@ pub(crate) fn write_statements<A: SqlAdapter + ?Sized>(
     }
 }
 
-/// The table rows a `delete_insert` replaces by its cursor, on `__target`; `None` for every row, and without a cursor.
+/// The table rows a `delete_insert` replaces by its cursor, on `__target`, with those whose cursor is NULL under `null_cursors`; `None` for every row, and without a cursor.
 fn range_condition<A: SqlAdapter + ?Sized>(
     adapter: &A,
     request: &WriteStatementsRequest<'_>,
@@ -106,6 +106,7 @@ fn range_condition<A: SqlAdapter + ?Sized>(
         from,
         to,
         values,
+        null_cursors,
         ..
     } = request.mode
     else {
@@ -135,7 +136,12 @@ fn range_condition<A: SqlAdapter + ?Sized>(
             Some(format!("{column} {operator} {}", cast(bound)))
         })
         .collect();
-    (!bounds.is_empty()).then(|| bounds.join(" AND "))
+    let nulls = null_cursors.then(|| format!("{column} IS NULL"));
+    match (bounds.is_empty(), nulls) {
+        (true, nulls) => nulls,
+        (false, None) => Some(bounds.join(" AND ")),
+        (false, Some(nulls)) => Some(format!("({} OR {nulls})", bounds.join(" AND "))),
+    }
 }
 
 /// The statements applying `changes` to `table`: one rewrite for the columns that need it, the added columns in one `ADD COLUMNS`, then in-place widening, with the table features they need turned on first.

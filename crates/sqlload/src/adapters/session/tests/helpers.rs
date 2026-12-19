@@ -654,6 +654,7 @@ pub(crate) fn delete_insert_mode() -> WriteMode {
         from: None,
         to: None,
         values: Vec::new(),
+        null_cursors: false,
         replace_key: Vec::new(),
         not_null_keys: Vec::new(),
     }

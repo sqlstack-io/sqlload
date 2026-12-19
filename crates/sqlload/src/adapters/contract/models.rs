@@ -34,6 +34,8 @@ pub enum WriteMode {
         from: Option<String>,
         to: Option<String>,
         values: Vec<String>,
+        /// The rows whose cursor is NULL are replaced too, beside the range (alone when it has no bounds): the staged rows hold such rows again.
+        null_cursors: bool,
         replace_key: Vec<String>,
         /// The `replace_key` columns whose staged values are never NULL: the source declares them NOT NULL, or `null_keys = "fail"` refuses a commit holding a NULL in them.
         not_null_keys: Vec<String>,

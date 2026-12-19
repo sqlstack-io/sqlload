@@ -346,6 +346,20 @@ pub(crate) struct ExistingTableTestCase {
     pub(crate) expected_recreated: bool,
 }
 
+/// Loads by `delete_insert` on cursor `updated_at` from a DuckDB source's `main.orders` into a DuckDB table `raw.shop__orders` made before them, whose cursor gives no maximum.
+pub(crate) struct NullCursorTestCase {
+    pub(crate) description: &'static str,
+    /// The statements making the source's `orders` (`id`, `name`, `updated_at`) and its rows.
+    pub(crate) source: &'static str,
+    /// The statements making the table (and its rows) before the first load.
+    pub(crate) table: &'static str,
+    /// The statements run on the table's database after the first load is planned, before it loads.
+    pub(crate) between: &'static [&'static str],
+    pub(crate) runs: usize,
+    /// The table's rows after every load, as `id:name:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
 /// A merge by `id` from a DuckDB source's `main.orders` into a DuckDB table `raw.shop__orders` made before it, opened for its first batch.
 pub(crate) struct MergeRebuildTestCase {
     pub(crate) description: &'static str,

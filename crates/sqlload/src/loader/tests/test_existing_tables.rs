@@ -1,9 +1,11 @@
 use crate::adapters::contract::models::ChangeApply;
 use crate::column_types::models::Warehouse;
 use crate::load_naming::models::Compat;
-use crate::loader::tests::helpers::{existing_table_load, merge_rebuilds, write_refusal_for};
+use crate::loader::tests::helpers::{
+    existing_table_load, merge_rebuilds, null_cursor_loads, write_refusal_for,
+};
 use crate::loader::tests::test_types::{
-    ExistingTableTestCase, MergeRebuildTestCase, WriteRefusalTestCase,
+    ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase, WriteRefusalTestCase,
 };
 use crate::project::models::{Deletes, WriteStrategy};
 use crate::row_batches::models::Unnest;
@@ -47,6 +49,18 @@ const UNDATED: &str = "CREATE SCHEMA raw;
 CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
 INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (7, 'undated', 'earlier'), (8, 'also undated', 'earlier');
 COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
+
+/// A source's orders, each with a cursor.
+const DATED_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO orders VALUES (1, 'first', '2026-01-01 00:00:00'), (2, 'second', '2026-01-02 00:00:00');";
+
+/// A source's orders, none with a cursor.
+const UNDATED_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO orders VALUES (1, 'first', NULL), (2, 'second', NULL), (3, 'third', NULL);";
+
+/// A source's orders, two with a cursor (the smallest 2026-01-02) and one without.
+const MIXED_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO orders VALUES (1, 'first', '2026-01-02 00:00:00'), (2, 'second', '2026-01-04 00:00:00'), (3, 'third', NULL);";
 
 /// The same table without rows.
 const EMPTY_OWNED: &str = "CREATE SCHEMA raw;
@@ -249,76 +263,67 @@ fn given_an_existing_duckdb_table_when_loading_into_it_then_keep_existing_tables
 }
 
 #[test]
-fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_delete_insert_then_only_the_loaded_cursor_range_is_replaced()
+fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_delete_insert_then_only_the_loaded_cursors_and_the_resent_null_cursors_are_replaced()
  {
     let test_cases = [
-        ExistingTableTestCase {
-            description: "a table whose every cursor is NULL keeps those rows: the range starts at the smallest loaded cursor",
+        NullCursorTestCase {
+            description: "a table whose every cursor is NULL keeps those rows when no loaded row has a NULL cursor",
+            source: DATED_ORDERS,
             table: UNDATED,
-            target: "",
-            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
-            expected_adopting: false,
-            expected_error: "",
-            expected_columns: &[
-                "id",
-                "name",
-                "updated_at",
-                "note",
-                "_sqlload_load_id",
-                "_sqlload_loaded_at",
-            ],
+            between: &[],
+            runs: 1,
             expected_rows: &[
-                "1:first:NULL",
-                "2:second:NULL",
+                "1:first:2026-01-01",
+                "2:second:2026-01-02",
                 "7:undated:NULL",
                 "8:also undated:NULL",
             ],
-            expected_recreated: false,
         },
-        ExistingTableTestCase {
+        NullCursorTestCase {
             description: "an empty table loads every row",
+            source: DATED_ORDERS,
             table: EMPTY_OWNED,
-            target: "",
-            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
-            expected_adopting: false,
-            expected_error: "",
-            expected_columns: &[
-                "id",
-                "name",
-                "updated_at",
-                "note",
-                "_sqlload_load_id",
-                "_sqlload_loaded_at",
+            between: &[],
+            runs: 1,
+            expected_rows: &["1:first:2026-01-01", "2:second:2026-01-02"],
+        },
+        NullCursorTestCase {
+            description: "a source whose every cursor is NULL replaces the table's NULL-cursor rows on every load, so it never grows",
+            source: UNDATED_ORDERS,
+            table: EMPTY_OWNED,
+            between: &[],
+            runs: 3,
+            expected_rows: &["1:first:NULL", "2:second:NULL", "3:third:NULL"],
+        },
+        NullCursorTestCase {
+            description: "a source with NULL and dated cursors replaces the NULL-cursor rows and those from its smallest cursor on, keeping the rows below it",
+            source: MIXED_ORDERS,
+            table: UNDATED,
+            between: &[
+                "INSERT INTO raw.shop__orders (id, name, updated_at) VALUES (4, 'before', '2026-01-01'), (5, 'at the smallest', '2026-01-02'), (6, 'between', '2026-01-03')",
             ],
-            expected_rows: &["1:first:NULL", "2:second:NULL"],
-            expected_recreated: false,
+            runs: 1,
+            expected_rows: &[
+                "1:first:2026-01-02",
+                "2:second:2026-01-04",
+                "3:third:NULL",
+                "4:before:2026-01-01",
+            ],
         },
     ];
     for test_case in test_cases {
-        let load = existing_table_load(&test_case)
+        let loads = null_cursor_loads(&test_case)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
-        assert_eq!(
-            load.error, test_case.expected_error,
-            "{}",
-            test_case.description
-        );
-        assert_eq!(
-            load.columns, test_case.expected_columns,
-            "{}",
-            test_case.description
-        );
-        assert_eq!(
-            load.rows, test_case.expected_rows,
-            "{}",
-            test_case.description
-        );
-        assert_eq!(
-            load.comment.as_deref() != Some("made by hand"),
-            test_case.expected_recreated,
-            "{}: comment {:?}",
-            test_case.description,
-            load.comment
-        );
+        for (run, (error, rows)) in loads.iter().enumerate() {
+            assert_eq!(error, "", "{}: load {}", test_case.description, run + 1);
+            assert_eq!(
+                rows,
+                test_case.expected_rows,
+                "{}: load {}",
+                test_case.description,
+                run + 1
+            );
+        }
     }
 }
 

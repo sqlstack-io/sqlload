@@ -73,6 +73,7 @@ fn given_a_partitioned_table_when_merging_then_only_a_key_holding_the_partition_
                 from: None,
                 to: None,
                 values: Vec::new(),
+                null_cursors: false,
                 replace_key: names(&["day"]),
                 not_null_keys: Vec::new(),
             },

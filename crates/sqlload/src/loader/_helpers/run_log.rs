@@ -1515,6 +1515,27 @@ impl Publisher {
 
 /// A DuckDB merge whose updates DuckDB can't read back in place under its memory share, which rebuilds the table beside itself instead.
 impl Publisher {
+    /// The logged table's record for a commit of `rows`: this load's id, the commit's number, the position so far and `ctx.state` when its last row crossed.
+    pub(crate) fn record(&mut self, rows: u64) -> Result<RunRecord, LoaderError> {
+        let Some(run) = &mut self.run else {
+            return Err(LoaderError::Invalid(
+                "only a logged table has run records".to_owned(),
+            ));
+        };
+        run.record.state = self.state.clone();
+        run.record.numbered = recorded_names(&self.table.spec);
+        let mut record = run.finished(RunOutcome {
+            run_id: self.load_id.clone(),
+            recorded_at: now_utc_text(),
+            rows,
+            loaded_maximum: self.maximum.clone(),
+            files: Vec::new(),
+        });
+        record.batch = Some(self.commits + 1);
+        run.newest = Some(record.recorded_at.clone());
+        Ok(record)
+    }
+
     /// Before a merge's commit: how it updates the rows its staged keys match (see [`TableWriter::merge_route`]). Where DuckDB can't read back their vectors' strings in place within its memory share, the table is rebuilt beside itself from this commit on, where [`Self::rebuilds`] allows it; otherwise the table stops. A table not created yet holds no rows to read back; a table already rebuilding is checked as the table its commits go into.
     pub(in crate::loader) async fn choose_merge_route(
         &mut self,

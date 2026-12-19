@@ -162,6 +162,22 @@ def orders(ctx):
     ctx.state = page
 """
 
+#: `events` yields data/events.json (rows with a cursor `at`), replacing its cursor range.
+DELETE_INSERT_MODULE = """
+import json
+from pathlib import Path
+
+import sqlload as sl
+
+HERE = Path(__file__).resolve().parent.parent
+api = sl.source("api", write_strategy="replace")
+
+
+@api.table(description="Test table.", write_strategy="delete_insert", cursor_column="at", state="logged")
+def events(ctx):
+    yield from json.loads((HERE / "data" / "events.json").read_text())
+"""
+
 #: Each order with its items, joined by parent id, so it shows the rows a reader sees.
 ORDER_ITEMS = 'SELECT o.id, i.sku FROM "RAW"."shop__orders" o JOIN "RAW"."shop__orders__items" i ON i._sqlload_parent_id = o._sqlload_row_id ORDER BY o.id, i.sku'
 
@@ -305,6 +321,17 @@ def test_given_a_reset_when_confirmed_then_the_next_run_reads_from_it(tmp_path: 
 	ok(project, "logged-state", "reset", "--clear", "--yes", "api__pages")
 	ok(project, "load", "api__pages")
 	assert seen(project, "pages")["state"] is None
+
+
+def test_given_a_cleared_reset_of_a_delete_insert_table_when_loading_then_its_rows_are_replaced_in_whole(tmp_path: Path) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT)
+	(project / "sources" / "api.py").write_text(DELETE_INSERT_MODULE)
+	give(project, "events", [{"id": 1, "at": 1}, {"id": 2, "at": 2}, {"id": 3, "at": 3}])
+	ok(project, "load", "api__events")
+	give(project, "events", [{"id": 2, "at": 2}, {"id": 3, "at": 3}])
+	ok(project, "logged-state", "reset", "--clear", "--yes", "api__events")
+	ok(project, "load", "api__events")
+	assert query(project, 'SELECT id, "at" FROM "RAW"."api__events" ORDER BY id') == [(2, 2), (3, 3)]
 
 
 def test_given_a_cursor_table_when_loading_then_runs_log_the_datas_position(tmp_path: Path) -> None:

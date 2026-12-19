@@ -1269,6 +1269,7 @@ fn write_mode(
             from,
             to,
             values: Vec::new(),
+            null_cursors: false,
             replace_key: spec.replace_key.clone(),
             not_null_keys: spec.not_null_keys.clone(),
         },
