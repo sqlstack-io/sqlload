@@ -59,7 +59,7 @@ use crate::loader::_helpers::destination::nanosecond_columns;
 use crate::loader::_helpers::python::read_schema;
 use crate::loader::_helpers::python::{fitting_type, python_tables};
 use crate::loader::_helpers::resolve::{
-    display_name, resolve_tables, source_target, spec_names, target_display_name,
+    display_name, resolve_tables, selected, source_target, spec_selected, target_display_name,
 };
 use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
@@ -1777,38 +1777,6 @@ pub(crate) async fn source_ends(
         );
     }
     Ok(specs)
-}
-
-/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing), the destination name, first, as `warehouse` resolves table names (see `SqlAdapter::names_one_table`); no `--select` picks every table.
-pub(crate) fn selected(
-    options: &PlanOptions,
-    (source, names, warehouse): (&str, &[String], Option<Warehouse>),
-) -> bool {
-    let picks = |selector: &String| {
-        selector == source
-            || names
-                .iter()
-                .any(|name| !name.is_empty() && name == selector)
-            || names
-                .first()
-                .zip(warehouse)
-                .is_some_and(|(name, warehouse)| {
-                    !name.is_empty() && sql_adapter(warehouse).names_one_table(name, selector)
-                })
-    };
-    (options.select.is_empty() || options.select.iter().any(picks))
-        && !options.exclude.iter().any(picks)
-}
-
-/// Whether `--select` picks `spec`, a table of source `source_name`, and `--exclude` does not (see [`selected`]).
-pub(crate) fn spec_selected(
-    options: &PlanOptions,
-    (source_name, spec): (&str, &TableSpec),
-) -> bool {
-    selected(
-        options,
-        (source_name, &spec_names(spec), Some(spec.warehouse)),
-    )
 }
 
 /// Source `source_name`'s tables resolved to their settings, with its files for a files source, or `Err` with its problem when it cannot list them (`None` when out of scope); its problems count only when the selection in `options` takes something from it (see [`source_in_scope`]), and are dropped otherwise.

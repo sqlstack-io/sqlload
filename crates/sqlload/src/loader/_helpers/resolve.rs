@@ -1954,3 +1954,35 @@ pub(crate) async fn count_rows(
         SourceReader::Files(_) | SourceReader::Sheets(..) => return Ok(None),
     }))
 }
+
+/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing), the destination name, first, as `warehouse` resolves table names (see `SqlAdapter::names_one_table`); no `--select` picks every table.
+pub(crate) fn selected(
+    options: &PlanOptions,
+    (source, names, warehouse): (&str, &[String], Option<Warehouse>),
+) -> bool {
+    let picks = |selector: &String| {
+        selector == source
+            || names
+                .iter()
+                .any(|name| !name.is_empty() && name == selector)
+            || names
+                .first()
+                .zip(warehouse)
+                .is_some_and(|(name, warehouse)| {
+                    !name.is_empty() && sql_adapter(warehouse).names_one_table(name, selector)
+                })
+    };
+    (options.select.is_empty() || options.select.iter().any(picks))
+        && !options.exclude.iter().any(picks)
+}
+
+/// Whether `--select` picks `spec`, a table of source `source_name`, and `--exclude` does not (see [`selected`]).
+pub(crate) fn spec_selected(
+    options: &PlanOptions,
+    (source_name, spec): (&str, &TableSpec),
+) -> bool {
+    selected(
+        options,
+        (source_name, &spec_names(spec), Some(spec.warehouse)),
+    )
+}
