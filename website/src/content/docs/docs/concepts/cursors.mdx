@@ -42,8 +42,17 @@ The read starts at the first of these that applies, and `plan` shows which on th
 1. `--start-cursor` (or `--start-cursor-ts` / `--start-cursor-int`).
 2. With `lookback_from = "now"`: now minus `lookback`, on every run.
 3. The destination's maximum, minus `lookback`. `append` reads strictly after it (`>` in `plan`).
-4. `cursor_start`, when the table is empty.
-5. Everything.
+4. `cursor_start`, when the table is empty or has no cursor value.
+5. Everything, when the table is empty.
+
+### Tables without a cursor value
+
+A table that has rows but no cursor value, because every cursor is NULL or, under `delete_insert`,
+the table has no cursor column yet, stops an `append` or a cursor `delete_insert` from a database or
+Python source at `plan`. Reading everything would load its rows again beside them. `plan` names the
+fix: run it once with `--reload`, or, in a table SQLLoad didn't create, fill the cursor on the
+existing rows or set `cursor_start`. `--start-cursor`, `cursor_start` and `lookback_from = "now"` set
+a start, so they load without stopping.
 
 Text cursors compare by Unicode code point, so `'B1'` comes before `'a9'`: use keys that increase in
 that order, such as zero-padded numbers, ULIDs or ISO timestamps. On Postgres, index a text cursor
