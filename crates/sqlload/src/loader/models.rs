@@ -420,8 +420,6 @@ pub struct ReadWindow {
     pub inclusive: bool,
     /// The data's cursor maximum without lookback, when the plan read it.
     pub maximum: Option<String>,
-    /// The table held no rows when the plan read its maximum.
-    pub empty: bool,
 }
 
 /// Where a files source's files are and what they hold.

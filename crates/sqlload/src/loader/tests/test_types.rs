@@ -366,6 +366,16 @@ pub(crate) struct NullCursorTestCase {
     pub(crate) expected_rows: &'static [&'static str],
 }
 
+/// The fix a cursor load's stop names for a table with rows but no cursor value `updated_at`.
+pub(crate) struct CursorlessFixTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    pub(crate) keep_existing_tables: bool,
+    /// The table's columns.
+    pub(crate) live: &'static [&'static str],
+    pub(crate) expected_fix: &'static str,
+}
+
 /// A merge by `id` from a DuckDB source's `main.orders` into a DuckDB table `raw.shop__orders` made before it, opened for its first batch.
 pub(crate) struct MergeRebuildTestCase {
     pub(crate) description: &'static str,

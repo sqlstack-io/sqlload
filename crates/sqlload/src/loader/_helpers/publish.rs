@@ -1325,7 +1325,7 @@ impl Publisher {
         Ok(())
     }
 
-    /// `mode`, a commit's, when its cursor range has neither end because the table held no rows when the plan read its maximum (a table holding rows but no cursor value stops at plan): the range starts at the smallest cursor `staging` holds, and takes the rows whose cursor is NULL too only when staged rows have a NULL cursor; with only NULL cursors staged, it is those rows alone, and without staged rows nothing is deleted. So such a commit never deletes every row, whatever was written meanwhile.
+    /// `mode`, a commit's, when its cursor range has neither end because the existing table gave the plan no cursor maximum, which leaves it open only when the table was empty (one holding rows but no cursor value, or no cursor column, stops at plan unless a start is set), or got the cursor column at this load: the range starts at the smallest cursor `staging` holds, and takes the rows whose cursor is NULL too only when staged rows have a NULL cursor; with only NULL cursors staged, it is those rows alone, and without staged rows nothing is deleted. So such a commit never deletes every row, whatever was written meanwhile.
     async fn started_range(
         &self,
         mut mode: WriteMode,
@@ -1342,8 +1342,8 @@ impl Publisher {
         else {
             return Ok(mode);
         };
-        let empty = (self.table.window.as_ref()).is_some_and(|window| window.empty);
-        if !empty || !values.is_empty() || !replace_key.is_empty() {
+        let unread = (self.table.window.as_ref()).is_some_and(|window| window.maximum.is_none());
+        if !self.table.exists || !unread || !values.is_empty() || !replace_key.is_empty() {
             return Ok(mode);
         }
         let invalid = |what: String| LoaderError::Invalid(format!("{cursor_column}: {what}"));

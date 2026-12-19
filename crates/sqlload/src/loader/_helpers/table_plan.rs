@@ -68,7 +68,9 @@ use crate::loader::_helpers::run_log::with_transform_version;
 use crate::loader::_helpers::sources::plan_files;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, with_live_types};
 use crate::loader::_helpers::sources::{column_fix, cursorless_fix};
-use crate::loader::_helpers::specs::files_read_columns;
+use crate::loader::_helpers::specs::{
+    cursorless_rows, files_read_columns, inclusive_append_warning,
+};
 use crate::loader::constants::CHECKS_LOADER_WARNING;
 use crate::loader::constants::FILES_MISSING_COLUMN;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
@@ -500,20 +502,6 @@ pub(crate) fn append_problem(spec: &TableSpec, cursor_type: Option<&ColumnType>)
     })
 }
 
-/// A warning for `append_cursor_inclusive = true` on a cursor read: every run appends the rows at the cursor's maximum again.
-pub(crate) fn inclusive_append_warning(spec: &TableSpec) -> Option<String> {
-    let cursor = spec.cursor.as_ref()?;
-    (spec.strategy == WriteStrategy::Append
-        && cursor.inclusive
-        && spec.files.is_none())
-    .then(|| {
-        format!(
-            "append_cursor_inclusive = true reads from the maximum {} itself, so every run appends the rows at that value again; leave it unset to read after it, or use delete_insert or merge to pick up late rows without duplicates",
-            cursor.column
-        )
-    })
-}
-
 /// What `--resnapshot` does to a captured table's source, for `plan`.
 pub(crate) fn resnapshot_warning(spec: &TableSpec, options: &PlanOptions) -> Option<String> {
     spec.cdc.as_ref().filter(|_| options.resnapshot).map(|cdc| {
@@ -626,7 +614,6 @@ pub(crate) fn read_window(spec: &TableSpec, window: &Window) -> Option<ReadWindo
         to: window.bounds.1.clone(),
         inclusive: window.inclusive,
         maximum: window.maximum.clone(),
-        empty: window.empty,
     })
 }
 
@@ -774,9 +761,7 @@ async fn plan_table_once(
         live.is_some() && cursor_name.is_some() && !cursor_in_table && !options.reload;
     let restart_duplicates = match spec.strategy {
         WriteStrategy::Append => true,
-        WriteStrategy::DeleteInsert => {
-            options.end_cursor.is_some() || (spec.replace_key.is_empty() && spec.files.is_none())
-        }
+        WriteStrategy::DeleteInsert => options.end_cursor.is_some(),
         WriteStrategy::Merge | WriteStrategy::Replace => false,
     };
     if let Some(name) =
@@ -787,7 +772,12 @@ async fn plan_table_once(
             column_fix(spec, live.as_deref())
         )]);
     }
-    if let Some(problem) = append_problem(spec, cursor_type).filter(|_| schema.blocked.is_none()) {
+    let rows_stop = match lacks_cursor && schema.blocked.is_none() {
+        true => cursorless_rows(spec, options, (destination, live.as_deref())).await?,
+        false => None,
+    };
+    let stop = rows_stop.or_else(|| append_problem(spec, cursor_type));
+    if let Some(problem) = stop.filter(|_| schema.blocked.is_none()) {
         schema = blocked_plan(vec![problem]);
     }
     schema.warnings.extend(inclusive_append_warning(spec));
@@ -1247,8 +1237,6 @@ pub(crate) struct Window {
     pub(crate) inclusive: bool,
     /// The destination's cursor maximum, without lookback, when it was read.
     pub(crate) maximum: Option<String>,
-    /// The destination table held no rows when its maximum was read.
-    pub(crate) empty: bool,
 }
 
 /// The write mode of `spec`'s table: `--reload` rebuilds it, except that a files source's merge keeps merging, file by file, into the table it swaps in at the end.
@@ -1449,10 +1437,10 @@ pub(crate) fn lookback_start(
     }
 }
 
-/// Where a read starts, why, and the destination's maximum (without lookback) when it was read, with whether the table held no rows when it was.
-type LowerBound = (Option<String>, String, (Option<String>, bool));
+/// Where a read starts, why, and the destination's maximum (without lookback) when it was read.
+type LowerBound = (Option<String>, String, Option<String>);
 
-/// Where the read starts, and why: a `--start-cursor`, the destination's maximum (read after it by `append` from a database or Python source, unless `append_cursor_inclusive`; a files source reads from it, skipping files already loaded), `cursor_start`, or nothing; with the destination's maximum (without lookback) when it was read, and whether the table held no rows. A table holding rows but no cursor value stops an `append` or a cursor `delete_insert` from a database or Python source that sets no start, which would read every row again beside them.
+/// Where the read starts, and why: a `--start-cursor`, the destination's maximum (read after it by `append` from a database or Python source, unless `append_cursor_inclusive`; a files source reads from it, skipping files already loaded), `cursor_start`, or nothing; with the destination's maximum (without lookback) when it was read. A table holding rows but no cursor value stops an `append` or a cursor `delete_insert` from a database or Python source that sets no start, which would read every row again beside them.
 async fn lower_bound(
     request: &WindowRequest<'_>,
     cursor: &CursorSpec,
@@ -1468,7 +1456,7 @@ async fn lower_bound(
                 cursor.label(),
                 options.range_flags.start
             ),
-            (None, false),
+            None,
         )));
     }
     let cursor_start = match cursor
@@ -1492,7 +1480,7 @@ async fn lower_bound(
             cursor.label(),
             humantime::format_duration(lookback)
         );
-        return Ok(Ok((Some(from), note, (None, false))));
+        return Ok(Ok((Some(from), note, None)));
     }
     if options.reload || !request.table_exists {
         let label = if options.reload {
@@ -1504,12 +1492,12 @@ async fn lower_bound(
             Some(start) => (
                 Some(start.clone()),
                 format!("{} {label}, from cursor_start {start}", cursor.label()),
-                (None, false),
+                None,
             ),
             None => (
                 None,
                 format!("{} {label}, everything", cursor.label()),
-                (None, false),
+                None,
             ),
         }));
     }
@@ -1591,17 +1579,17 @@ async fn lower_bound(
                 "{} {bound} {maximum} (destination maximum{lookback})",
                 cursor.label()
             );
-            (Some(maximum), note, (data_maximum, false))
+            (Some(maximum), note, data_maximum)
         }
         (None, Some(start)) => (
             Some(start.clone()),
             format!("{} {unread}, from cursor_start {start}", cursor.label()),
-            (None, empty),
+            None,
         ),
         (None, None) => (
             None,
             format!("{} {unread}, everything", cursor.label()),
-            (None, empty),
+            None,
         ),
     }))
 }
@@ -1624,7 +1612,6 @@ pub(crate) async fn cursor_window(
             note: None,
             inclusive: true,
             maximum: None,
-            empty: false,
         }));
     };
     let flag = |value: &Option<String>| {
@@ -1637,7 +1624,7 @@ pub(crate) async fn cursor_window(
         (Ok(start), Ok(end)) => (start, end),
         (Err(problem), _) | (_, Err(problem)) => return Ok(Err(problem)),
     };
-    let (from, note, (maximum, empty)) =
+    let (from, note, maximum) =
         match lower_bound(request, cursor, cursor_type, start_flag.as_deref()).await? {
             Ok(bound) => bound,
             Err(problem) => return Ok(Err(problem)),
@@ -1711,7 +1698,6 @@ pub(crate) async fn cursor_window(
         note: Some(note),
         inclusive,
         maximum,
-        empty,
     }))
 }
 

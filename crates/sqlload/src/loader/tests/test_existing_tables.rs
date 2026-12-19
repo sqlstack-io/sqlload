@@ -2,10 +2,11 @@ use crate::adapters::contract::models::ChangeApply;
 use crate::column_types::models::Warehouse;
 use crate::load_naming::models::Compat;
 use crate::loader::tests::helpers::{
-    existing_table_load, merge_rebuilds, null_cursor_loads, write_refusal_for,
+    cursorless_fix_for, existing_table_load, merge_rebuilds, null_cursor_loads, write_refusal_for,
 };
 use crate::loader::tests::test_types::{
-    ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase, WriteRefusalTestCase,
+    CursorlessFixTestCase, ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase,
+    WriteRefusalTestCase,
 };
 use crate::project::models::{Deletes, WriteStrategy};
 use crate::row_batches::models::Unnest;
@@ -54,6 +55,10 @@ COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
 const CURSORLESS: &str = "CREATE SCHEMA raw;
 CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);
 INSERT INTO raw.shop__orders (id, name, _sqlload_load_id) VALUES (7, 'no cursor', 'earlier');";
+
+/// The same table without rows.
+const CURSORLESS_EMPTY: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, note VARCHAR, _sqlload_load_id VARCHAR, _sqlload_loaded_at TIMESTAMPTZ);";
 
 /// A table made by hand, before any load, whose one row has a NULL cursor.
 const UNDATED_BY_HAND: &str = "CREATE SCHEMA raw;
@@ -319,6 +324,32 @@ fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_its_cur
             expected_rows: &["7:no cursor:NULL"],
         },
         NullCursorTestCase {
+            description: "delete_insert into an empty table without the cursor column adds it and loads, replacing only from the smallest loaded cursor",
+            source: DATED_ORDERS,
+            table: CURSORLESS_EMPTY,
+            target: "",
+            settings: DELETE_INSERT,
+            between: &["INSERT INTO raw.shop__orders (id, name) VALUES (9, 'meanwhile')"],
+            runs: 1,
+            expected_error: "",
+            expected_rows: &[
+                "1:first:2026-01-01",
+                "2:second:2026-01-02",
+                "9:meanwhile:NULL",
+            ],
+        },
+        NullCursorTestCase {
+            description: "cursor_start lets delete_insert load into a table with rows but no cursor column, keeping its rows",
+            source: DATED_ORDERS,
+            table: CURSORLESS,
+            target: "",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\ncursor_start = \"2026-01-02T00:00:00\"",
+            between: &[],
+            runs: 1,
+            expected_error: "",
+            expected_rows: &["2:second:2026-01-02", "7:no cursor:NULL"],
+        },
+        NullCursorTestCase {
             description: "a source whose every cursor is NULL loads into an empty table once, then stops at plan",
             source: UNDATED_ORDERS,
             table: EMPTY_OWNED,
@@ -400,6 +431,49 @@ fn given_an_existing_table_whose_cursor_gives_no_maximum_when_loading_by_its_cur
             last.0
         );
         assert_eq!(last.1, test_case.expected_rows, "{}", test_case.description);
+    }
+}
+
+#[test]
+fn given_a_table_with_rows_but_no_cursor_value_when_naming_the_fix_then_each_kind_of_table_gets_one_it_can_take()
+ {
+    let test_cases = [
+        CursorlessFixTestCase {
+            description: "a table SQLLoad created is reloaded",
+            warehouse: Warehouse::Snowflake,
+            keep_existing_tables: false,
+            live: &["id", "updated_at", "_sqlload_load_id"],
+            expected_fix: "run it once with --reload",
+        },
+        CursorlessFixTestCase {
+            description: "a Postgres table SQLLoad created, which --reload never rebuilds, has its cursor filled or is emptied",
+            warehouse: Warehouse::Postgres,
+            keep_existing_tables: false,
+            live: &["id", "updated_at", "_sqlload_load_id"],
+            expected_fix: "SQLLoad never drops and recreates a Postgres table (--reload), so fill updated_at on the existing rows, or empty the table, and load again",
+        },
+        CursorlessFixTestCase {
+            description: "a Postgres table SQLLoad didn't create has its cursor filled or a cursor_start set",
+            warehouse: Warehouse::Postgres,
+            keep_existing_tables: false,
+            live: &["id", "updated_at"],
+            expected_fix: "fill updated_at on the existing rows, or set cursor_start",
+        },
+        CursorlessFixTestCase {
+            description: "a table the load adopts has its cursor filled or a cursor_start set",
+            warehouse: Warehouse::Databricks,
+            keep_existing_tables: true,
+            live: &["id", "updated_at"],
+            expected_fix: "fill updated_at on the existing rows, or set cursor_start",
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            cursorless_fix_for(&test_case).as_deref(),
+            Ok(test_case.expected_fix),
+            "{}",
+            test_case.description
+        );
     }
 }
 

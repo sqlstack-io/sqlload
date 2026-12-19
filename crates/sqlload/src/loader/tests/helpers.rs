@@ -19,8 +19,8 @@ use crate::loader::_helpers::table_plan::reader_offer;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform};
 use crate::loader::tests::test_types::{
-    BigQueryReaderTestCase, ChildPathsTestCase, DeclaredProblemsTestCase, GcsReaderTestCase,
-    InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
+    BigQueryReaderTestCase, ChildPathsTestCase, CursorlessFixTestCase, DeclaredProblemsTestCase,
+    GcsReaderTestCase, InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
     SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase, WriteRefusalTestCase,
 };
 #[cfg(feature = "duckdb")]
@@ -463,7 +463,6 @@ pub(crate) fn refused_bounds_runs(
         to: None,
         inclusive: false,
         maximum: Some(from.to_owned()),
-        empty: false,
     });
     let mut runs: Vec<String> = Vec::new();
     let stub = async |filter: String, parameters: Vec<BoundParameter>| {
@@ -975,6 +974,26 @@ pub(crate) fn null_cursor_loads(
             ))
         })
         .collect()
+}
+
+/// The fix the stop of an `append` on cursor `updated_at` names for `test_case`'s table.
+pub(crate) fn cursorless_fix_for(test_case: &CursorlessFixTestCase) -> Result<String, String> {
+    let spec = TableSpec {
+        warehouse: test_case.warehouse,
+        keep_existing_tables: test_case.keep_existing_tables,
+        ..python_spec(r#"{"write_strategy": "append", "cursor_column": "updated_at"}"#)?
+    };
+    let live: Vec<LiveColumn> = (test_case.live.iter())
+        .map(|name| LiveColumn {
+            name: (*name).to_owned(),
+            column_type: crate::column_types::models::ColumnType::Text,
+            fraction_digits: None,
+        })
+        .collect();
+    Ok(crate::loader::_helpers::sources::cursorless_fix(
+        &spec,
+        Some(live.as_slice()),
+    ))
 }
 
 /// Whether a merge of `test_case`'s table, planned and opened for its first batch, may rebuild the table beside itself (as DuckDB does when it can't update the rows in place within its memory share), its staged rows carrying every column.

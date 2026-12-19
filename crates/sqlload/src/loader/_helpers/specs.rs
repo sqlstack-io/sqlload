@@ -7,6 +7,8 @@ use arrow_schema::{DataType, Schema};
 
 use crate::adapters::contract::models::{TableName, WriteMode};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::dispatch::main::session::single_text::single_text;
+use crate::adapters::dispatch::models::Destination;
 use crate::bigquery_source::constants::BIGQUERY_SOURCE;
 use crate::column_parse::models::ColumnParse;
 use crate::column_types::main::arrow_field::arrow_field;
@@ -24,7 +26,7 @@ use crate::load_naming::models::{LoadedNames, NameMemo, NameRules, Naming};
 use crate::loader::_helpers::destination::read_as_text;
 use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
-use crate::loader::_helpers::sources::sheet_rule;
+use crate::loader::_helpers::sources::{column_fix, sheet_rule};
 use crate::loader::_helpers::table_plan::source_cursor;
 use crate::loader::constants::{
     ODBC_SOURCE, PRIMARY_KEY, PRIMARY_KEY_PLACEHOLDER, PYTHON_MISSING_COLUMN, SNOWFLAKE_SOURCE,
@@ -32,7 +34,7 @@ use crate::loader::constants::{
 };
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{
-    CursorSpec, FilesTransform, TableSpec, WarehouseRoute, WarehouseSource,
+    CursorSpec, FilesTransform, PlanOptions, TableSpec, WarehouseRoute, WarehouseSource,
 };
 use crate::loader::models::{SourceReader, TablePlan};
 use crate::masking::models::MaskRules;
@@ -48,7 +50,7 @@ use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::main::merge_schema::merge_schema;
 use crate::row_deletes::main::deletes_spec::deletes_spec;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
-use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
+use crate::schema_plan::models::{ColumnOrigin, DesiredColumn, LiveColumn};
 use crate::sheets_source::models::SheetRead;
 use crate::similar_names::main::close_name::close_name;
 use crate::similar_names::main::nearest_name::nearest_name;
@@ -975,6 +977,40 @@ fn key_nulls(
     (null_keys, not_null)
 }
 
+/// Why a cursor `delete_insert` (without `replace_key`) from a database or Python source can't load into `spec`'s existing table (`live` its columns), which has no cursor column yet: the table has rows and nothing sets a start (`cursor_start`, `--start-cursor`, `lookback_from = "now"` or `--reload`), so the range would read every row again beside them; `None` when it may load, an empty table getting the column. An `--end-cursor` load stops whether or not the table has rows, as an `append` does.
+pub(crate) async fn cursorless_rows(
+    spec: &TableSpec,
+    options: &PlanOptions,
+    (destination, live): (&Destination, Option<&[LiveColumn]>),
+) -> Result<Option<String>, LoaderError> {
+    let Some(cursor) = &spec.cursor else {
+        return Ok(None);
+    };
+    let started = cursor.start.is_some() || options.start_cursor.is_some() || cursor.from_now;
+    let ranged = spec.strategy == WriteStrategy::DeleteInsert && spec.replace_key.is_empty();
+    if started || options.reload || options.end_cursor.is_some() || !ranged || spec.files.is_some()
+    {
+        return Ok(None);
+    }
+    let scope = match spec.shared_destination {
+        true => spec.constants.as_slice(),
+        false => &[],
+    };
+    let query =
+        sql_adapter(spec.warehouse).render_table_rows(&spec.destination, (scope, &spec.layout));
+    let rows = single_text(destination, query).await?.unwrap_or_default();
+    let rows: u64 = rows.trim().parse().map_err(|_| {
+        LoaderError::Invalid(format!("the table's row count {rows:?} does not read"))
+    })?;
+    Ok((rows > 0).then(|| {
+        format!(
+            "the table has no {} column yet, so this load would read every row again and duplicate the rows already there; {}",
+            cursor.column,
+            column_fix(spec, live)
+        )
+    }))
+}
+
 /// How many of `table`'s source rows have a NULL cursor, which its read's bounds never select, when the table fails on them (`null_cursor` unset), counted by the database: `SELECT count(*) ... WHERE <cursor> IS NULL`. `None` when nothing is counted: the read has no bounds (a first run reads those rows too), `null_cursor` includes or skips them, the source reports a cursor column NOT NULL, or the source is not a database: a Python table's rows are counted as they arrive, and a files source's cursor is each file's path value, never NULL.
 pub(crate) async fn null_cursor_rows(
     reader: &SourceReader,
@@ -1454,4 +1490,18 @@ pub(crate) fn encoding_problems(
         );
     }
     problems
+}
+
+/// A warning for `append_cursor_inclusive = true` on a cursor read: every run appends the rows at the cursor's maximum again.
+pub(crate) fn inclusive_append_warning(spec: &TableSpec) -> Option<String> {
+    let cursor = spec.cursor.as_ref()?;
+    (spec.strategy == WriteStrategy::Append
+        && cursor.inclusive
+        && spec.files.is_none())
+    .then(|| {
+        format!(
+            "append_cursor_inclusive = true reads from the maximum {} itself, so every run appends the rows at that value again; leave it unset to read after it, or use delete_insert or merge to pick up late rows without duplicates",
+            cursor.column
+        )
+    })
 }

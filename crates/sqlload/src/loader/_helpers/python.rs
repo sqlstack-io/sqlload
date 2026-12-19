@@ -1091,7 +1091,6 @@ impl PythonFeed {
             to: window.to.clone(),
             inclusive: window.inclusive,
             maximum: None,
-            empty: (self.table.window.as_ref()).is_some_and(|planned| planned.empty),
         }
     }
 }
