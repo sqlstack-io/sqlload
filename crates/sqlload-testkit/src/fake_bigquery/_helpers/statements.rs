@@ -3,6 +3,7 @@
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
+use crate::fake_bigquery::constants::{CURSOR_PROBE, FIRST_ROW, ROWS_PROBE};
 use crate::fake_bigquery::models::{FakeState, FakeTable, SharedState};
 
 /// A REST answer, or the HTTP status and Google error body it fails with.
@@ -52,16 +53,32 @@ fn layout_clause<'a>(layout: &'a str, name: &str) -> Option<&'a str> {
     Some(rest[..end].trim())
 }
 
-/// Where `statement` (lower-cased) reads `quoted`, the table's name: after `FROM` or `MERGE INTO`.
-fn read_at(statement: &str, quoted: &str) -> Option<usize> {
+/// Every place `statement` (lower-cased) reads `quoted`, the table's name: after `FROM`, `JOIN` or `MERGE INTO`, at any depth, as in a subquery or one of several comma-joined derived tables.
+fn reads_at(statement: &str, quoted: &str) -> Vec<usize> {
     let reads = |at: &usize| {
         let before = statement[..*at].trim_end_matches(|character: char| character != ' ');
-        before.ends_with(" from ") || before.ends_with("merge into ")
+        before.ends_with(" from ") || before.ends_with(" join ") || before.ends_with("merge into ")
     };
     statement
         .match_indices(quoted)
         .map(|(at, _)| at)
-        .find(reads)
+        .filter(reads)
+        .collect()
+}
+
+/// The query a read at `start` belongs to: `statement` from it to the `)` closing the subquery it sits in, or to the end at the top level.
+fn read_scope(statement: &str, start: usize) -> &str {
+    let after = &statement[start..];
+    let mut depth = 0_i32;
+    for (index, character) in after.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' if depth == 0 => return &after[..index],
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    after
 }
 
 /// What `statement` says from its first `WHERE` or `ON` after `start` on, its filter; empty for none.
@@ -294,6 +311,73 @@ pub(crate) fn run_query(state: &SharedState, body: &[u8]) -> Outcome {
     }))
 }
 
+/// A cursor value as the probe's `MAX` orders it: numbers and times by value, anything else as text.
+#[derive(PartialEq, PartialOrd)]
+enum Ordered {
+    Micros(i64),
+    Number(f64),
+    Text(String),
+}
+
+/// The microseconds since 1970 of a timestamp as a row holds it (`2026-01-02T00:00:00Z`, with an offset, or without one in UTC), as `UNIX_MICROS` gives them.
+fn timestamp_micros(value: &str) -> Option<i64> {
+    match chrono::DateTime::parse_from_rfc3339(value) {
+        Ok(time) => Some(time.timestamp_micros()),
+        Err(_) => naive_micros(value),
+    }
+}
+
+/// [`timestamp_micros`] of a timestamp written without an offset, read as UTC.
+fn naive_micros(value: &str) -> Option<i64> {
+    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"] {
+        match chrono::NaiveDateTime::parse_from_str(value, format) {
+            Ok(time) => return Some(time.and_utc().timestamp_micros()),
+            Err(_) => continue,
+        }
+    }
+    None
+}
+
+/// The first of `columns` that `row` holds a value for, as a `COALESCE` of them reads it.
+fn first_set<'a>(row: &'a Value, columns: &[&str]) -> Option<&'a str> {
+    columns.iter().find_map(|column| row.get(*column)?.as_str())
+}
+
+/// Cursor `value` of DDL type `sql_type` as the probe's `MAX` orders it, and as its cursor text writes it: `UNIX_MICROS` for a timestamp (`micros`), anything else as the row holds it; `None` for a value of a numeric type that is no number.
+fn ordered(value: &str, micros: bool, sql_type: &str) -> Option<(Ordered, String)> {
+    if micros {
+        let micros = timestamp_micros(value)?;
+        return Some((Ordered::Micros(micros), micros.to_string()));
+    }
+    let key = match sql_type {
+        "INT64" | "FLOAT64" | "NUMERIC" | "BIGNUMERIC" => match value.parse::<f64>() {
+            Ok(number) => Ordered::Number(number),
+            Err(_) => return None,
+        },
+        _ => Ordered::Text(value.to_owned()),
+    };
+    Some((key, value.to_owned()))
+}
+
+/// BigQuery's refusal of `statement` (lower-cased) where any of its reads of table `key` names no partition column after a `WHERE` or `ON` of the query it sits in, when `table` has `require_partition_filter`.
+fn refusal(key: &str, table: &FakeTable, statement: &str) -> Option<String> {
+    let fields = layout_fields(&table.layout);
+    fields.get("requirePartitionFilter")?;
+    let partitioning = fields
+        .get("timePartitioning")
+        .or_else(|| fields.get("rangePartitioning"))?;
+    let column = partitioning["field"].as_str()?.to_ascii_lowercase();
+    let (dataset, name) = key.split_once('.')?;
+    let named = format!("`{column}`");
+    let unfiltered = reads_at(statement, &format!("`{dataset}`.`{name}`"))
+        .into_iter()
+        .map(|at| filter_after(read_scope(statement, at), 0))
+        .any(|filter| !filter.contains(&named));
+    unfiltered.then(|| format!(
+        "Cannot query over table '{key}' without a filter over column(s) '{column}' that can be used for partition elimination"
+    ))
+}
+
 /// Column names and rows of text.
 type Answer = Result<(Vec<String>, Vec<Vec<Value>>), String>;
 
@@ -303,23 +387,10 @@ fn done() -> Answer {
 }
 
 impl FakeState {
-    /// BigQuery's refusal of `statement` where it reads a table with `require_partition_filter` (its name after `FROM` or `MERGE INTO`) without naming the partition column after a `WHERE` or `ON`.
+    /// BigQuery's refusal of `statement` where any of its reads of a table with `require_partition_filter` (its name after `FROM`, `JOIN` or `MERGE INTO`) names no partition column after a `WHERE` or `ON` of the query it sits in.
     fn unfiltered(&self, statement: &str) -> Option<String> {
-        self.tables.iter().find_map(|(key, table)| {
-            let fields = layout_fields(&table.layout);
-            fields.get("requirePartitionFilter")?;
-            let partitioning = fields
-                .get("timePartitioning")
-                .or_else(|| fields.get("rangePartitioning"))?;
-            let column = partitioning["field"].as_str()?.to_ascii_lowercase();
-            let (dataset, name) = key.split_once('.')?;
-            let quoted = format!("`{dataset}`.`{name}`");
-            let lowered = statement.to_ascii_lowercase();
-            let filter = filter_after(&lowered, read_at(&lowered, &quoted)?);
-            (!filter.contains(&format!("`{column}`"))).then(|| format!(
-                "Cannot query over table '{key}' without a filter over column(s) '{column}' that can be used for partition elimination"
-            ))
-        })
+        let lowered = statement.to_ascii_lowercase();
+        (self.tables.iter()).find_map(|(key, table)| refusal(key, table, &lowered))
     }
 
     fn answer(&mut self, statement: &str) -> Answer {
@@ -446,6 +517,17 @@ impl FakeState {
                 .count();
             return Ok((vec!["f0_".to_owned()], vec![vec![json!(nulls.to_string())]]));
         }
+        if let Some(answer) = self.cursor_probe(statement) {
+            return answer;
+        }
+        if let Some(rest) = statement.strip_prefix(ROWS_PROBE)
+            && let Some(name) = rest
+                .strip_prefix(FIRST_ROW)
+                .and_then(|rest| rest.split(' ').next())
+        {
+            let rows = self.probed_rows(name)?;
+            return Ok((vec!["__sqlload_rows".to_owned()], vec![vec![json!(rows)]]));
+        }
         if let Some(name) = name_after(statement, "SELECT CAST(COUNT(*) AS STRING) FROM ") {
             let rows = self
                 .tables
@@ -455,6 +537,59 @@ impl FakeState {
             return Ok((vec!["f0_".to_owned()], vec![vec![json!(rows.to_string())]]));
         }
         done()
+    }
+
+    /// A destination's cursor probe, `rows[,maximum]` (see [`CURSOR_PROBE`]): `1` when the table holds a row, else `0` (over every row: the fake reads no `WHERE`), then the maximum of the cursor the probe's `MAX` reads (the first non-NULL of a `COALESCE`'s columns), written as the probe's cursor text writes it (`UNIX_MICROS` of a timestamp, a date as it is, any other value as text), left out when every cursor is NULL; `None` for another statement.
+    fn cursor_probe(&self, statement: &str) -> Option<Answer> {
+        let rest = statement.strip_prefix(CURSOR_PROBE)?;
+        let (_, counted) = rest.split_once(FIRST_ROW)?;
+        let name = counted.split(' ').next()?;
+        let (_, maximal) = rest.split_once(") AS `__sqlload_counted`, (SELECT ")?;
+        let (text, _) = maximal.split_once(" AS `__sqlload_maximum` FROM ")?;
+        Some(self.probed(name, text))
+    }
+
+    /// `1` when table `name` holds a row, else `0`, as the probe's `COUNT(*)` over `LIMIT 1` gives it.
+    fn probed_rows(&self, name: &str) -> Result<String, String> {
+        let found = (self.tables.get(&table_key(name)))
+            .ok_or_else(|| format!("Not found: Table {name}"))?;
+        Ok(usize::from(!found.rows.is_empty()).to_string())
+    }
+
+    /// [`Self::cursor_probe`]'s answer for table `name` and its cursor text `text`.
+    fn probed(&self, name: &str, text: &str) -> Answer {
+        let rows = self.probed_rows(name)?;
+        let found = &self.tables[&table_key(name)];
+        let read = text
+            .split_once("MAX(")
+            .and_then(|(_, rest)| parenthesised(&format!("({rest}")).map(str::to_owned));
+        let read = read.ok_or_else(|| format!("Unrecognized cursor maximum: {text}"))?;
+        let columns: Vec<&str> = read.split('`').skip(1).step_by(2).collect();
+        let sql_type = (found.columns.iter())
+            .find(|(column, _)| {
+                columns
+                    .first()
+                    .is_some_and(|first| column.eq_ignore_ascii_case(first))
+            })
+            .map_or(String::new(), |(_, sql_type)| sql_type.to_ascii_uppercase());
+        let micros = text.starts_with("CAST(UNIX_MICROS(");
+        let mut maximum: Option<(Ordered, String)> = None;
+        for row in &found.rows {
+            let Some(value) = first_set(row, &columns) else {
+                continue;
+            };
+            let Some(cursor) = ordered(value, micros, &sql_type) else {
+                continue;
+            };
+            if maximum.as_ref().is_none_or(|(top, _)| cursor.0 > *top) {
+                maximum = Some(cursor);
+            }
+        }
+        let answer = match maximum {
+            Some((_, shown)) => format!("{rows},{shown}"),
+            None => rows,
+        };
+        Ok((vec!["f0_".to_owned()], vec![vec![json!(answer)]]))
     }
 
     /// `CREATE OR REPLACE TABLE t (...)` makes an empty table; `CREATE OR REPLACE TABLE t AS SELECT ... FROM b` takes `b`'s columns and rows, and with `LIKE b` its layout too, plus any clauses written after it; as BigQuery, it refuses to replace a table partitioned or clustered otherwise.

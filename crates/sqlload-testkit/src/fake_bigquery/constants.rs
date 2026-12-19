@@ -26,3 +26,10 @@ pub const READ_STREAMS: usize = 2;
 pub const STREAMED_DAYS_PAST: i64 = 3650;
 /// How many days after today the Storage Write API streams rows into a date partition.
 pub const STREAMED_DAYS_AHEAD: i64 = 366;
+/// How a destination's cursor probe starts: its row check, then its maximum, as one text.
+pub const CURSOR_PROBE: &str =
+    "SELECT `__sqlload_rows` || COALESCE(',' || `__sqlload_maximum`, '') FROM (";
+/// How a probe for whether a table holds rows starts, alone or in a [`CURSOR_PROBE`].
+pub const ROWS_PROBE: &str = "SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM ";
+/// How a probe's read of the table's first row starts, before the table's name.
+pub const FIRST_ROW: &str = "(SELECT 1 AS `__sqlload_one` FROM ";

@@ -2,6 +2,8 @@
 mod arrow_rows;
 #[path = "tests/test_dialect.rs"]
 mod dialect;
+#[path = "tests/test_fake_probes.rs"]
+mod fake_probes;
 #[path = "tests/helpers.rs"]
 mod helpers;
 #[path = "tests/test_layout.rs"]

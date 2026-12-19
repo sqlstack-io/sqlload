@@ -19,13 +19,13 @@ use crate::loader::_helpers::table_plan::reader_offer;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform};
 use crate::loader::tests::test_types::{
-    BigQueryReaderTestCase, ChildPathsTestCase, DeclaredProblemsTestCase, GcsReaderTestCase,
-    InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
+    BigQueryReaderTestCase, ChildPathsTestCase, CursorlessFixTestCase, DeclaredProblemsTestCase,
+    GcsReaderTestCase, InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
     SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase, WriteRefusalTestCase,
 };
 #[cfg(feature = "duckdb")]
 use crate::loader::tests::test_types::{
-    ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase,
+    ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase,
 };
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::project::main::parse_python_project::parse_python_project;
@@ -845,6 +845,10 @@ const TABLE_COLUMNS: &str = "SELECT column_name FROM information_schema.columns 
 #[cfg(feature = "duckdb")]
 const TABLE_ROWS: &str = "SELECT CAST(id AS VARCHAR) || ':' || CAST(name AS VARCHAR) || ':' || COALESCE(CAST(note AS VARCHAR), 'NULL') FROM raw.shop__orders ORDER BY id, CAST(name AS VARCHAR)";
 
+/// The loaded table's rows as `id:name:updated_at` (its date, or `NULL` when it has none or the table has no such column), by id and name.
+#[cfg(feature = "duckdb")]
+const CURSOR_ROWS: &str = "SELECT CAST(t.id AS VARCHAR) || ':' || CAST(t.name AS VARCHAR) || ':' || COALESCE(left(CAST(t.updated_at AS VARCHAR), 10), 'NULL') FROM (SELECT NULL AS updated_at WHERE false UNION ALL BY NAME SELECT * FROM raw.shop__orders) AS t ORDER BY t.id, CAST(t.name AS VARCHAR)";
+
 /// The loaded table's comment.
 #[cfg(feature = "duckdb")]
 const TABLE_COMMENT: &str =
@@ -872,7 +876,8 @@ pub(crate) fn existing_table_load(
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let (parsed, target) = existing_table_project(
         folder.path(),
-        (test_case.table, test_case.target, test_case.settings),
+        (SOURCE_ORDERS, test_case.table),
+        (test_case.target, test_case.settings),
     )?;
     let texts = |query: &str| -> Result<Vec<String>, String> {
         Ok(duckdb_texts(&target, query)?
@@ -881,7 +886,7 @@ pub(crate) fn existing_table_load(
             .collect())
     };
     let columns_before = texts(TABLE_COLUMNS)?;
-    let (plan_text, plan_json, error) = on_large_stack(|| plan_and_load(&parsed))?;
+    let (plan_text, plan_json, error) = on_large_stack(|| plan_and_load(&parsed, &[]))?;
     Ok(ExistingTableLoad {
         plan_text,
         plan_json,
@@ -896,14 +901,15 @@ pub(crate) fn existing_table_load(
     })
 }
 
-/// The project loading a DuckDB source's `main.orders` (in `folder`) into a DuckDB table `raw.shop__orders` there that `table` makes first, under target settings `target` and table settings `settings`, and the target's file.
+/// The project loading a DuckDB source's `main.orders` (in `folder`), which `orders` makes, into a DuckDB table `raw.shop__orders` there that `table` makes first, under target settings `target` and table settings `settings`, and the target's file.
 #[cfg(feature = "duckdb")]
 fn existing_table_project(
     folder: &std::path::Path,
-    (table, target_settings, settings): (&str, &str, &str),
+    (orders, table): (&str, &str),
+    (target_settings, settings): (&str, &str),
 ) -> Result<(crate::project::models::ProjectConfig, std::path::PathBuf), String> {
     let (source, target) = (folder.join("shop.duckdb"), folder.join("warehouse.duckdb"));
-    for (path, setup) in [(&source, SOURCE_ORDERS), (&target, table)] {
+    for (path, setup) in [(&source, orders), (&target, table)] {
         duckdb::Connection::open(path)
             .and_then(|connection| connection.execute_batch(setup))
             .map_err(|error| format!("{setup}: {error}"))?;
@@ -945,6 +951,51 @@ where
     })
 }
 
+/// Make `test_case`'s source and table, then plan, apply and load the source into the table `test_case.runs` times under its settings, running `test_case.between` on the table's database in the first load, between its plan and its rows: each load's problems (empty when it loaded) and the table's rows after it, as `id:name:updated_at`, by id.
+#[cfg(feature = "duckdb")]
+pub(crate) fn null_cursor_loads(
+    test_case: &NullCursorTestCase,
+) -> Result<Vec<(String, Vec<String>)>, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (parsed, target) = existing_table_project(
+        folder.path(),
+        (test_case.source, test_case.table),
+        (test_case.target, test_case.settings),
+    )?;
+    let later: &[&str] = &[];
+    std::iter::once(test_case.between)
+        .chain(std::iter::repeat_n(later, test_case.runs - 1))
+        .map(|between| {
+            let (_, _, error) = on_large_stack(|| plan_and_load(&parsed, between))?;
+            let rows = duckdb_texts(&target, CURSOR_ROWS)?;
+            Ok((
+                error,
+                rows.into_iter().map(Option::unwrap_or_default).collect(),
+            ))
+        })
+        .collect()
+}
+
+/// The fix the stop of an `append` on cursor `updated_at` names for `test_case`'s table.
+pub(crate) fn cursorless_fix_for(test_case: &CursorlessFixTestCase) -> Result<String, String> {
+    let spec = TableSpec {
+        warehouse: test_case.warehouse,
+        keep_existing_tables: test_case.keep_existing_tables,
+        ..python_spec(r#"{"write_strategy": "append", "cursor_column": "updated_at"}"#)?
+    };
+    let live: Vec<LiveColumn> = (test_case.live.iter())
+        .map(|name| LiveColumn {
+            name: (*name).to_owned(),
+            column_type: crate::column_types::models::ColumnType::Text,
+            fraction_digits: None,
+        })
+        .collect();
+    Ok(crate::loader::_helpers::sources::cursorless_fix(
+        &spec,
+        Some(live.as_slice()),
+    ))
+}
+
 /// Whether a merge of `test_case`'s table, planned and opened for its first batch, may rebuild the table beside itself (as DuckDB does when it can't update the rows in place within its memory share), its staged rows carrying every column.
 #[cfg(feature = "duckdb")]
 pub(crate) fn merge_rebuilds(test_case: &MergeRebuildTestCase) -> Result<bool, String> {
@@ -954,7 +1005,8 @@ pub(crate) fn merge_rebuilds(test_case: &MergeRebuildTestCase) -> Result<bool, S
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let (parsed, _) = existing_table_project(
         folder.path(),
-        (test_case.table, test_case.target, MERGE_BY_ID),
+        (SOURCE_ORDERS, test_case.table),
+        (test_case.target, MERGE_BY_ID),
     )?;
     on_large_stack(|| async {
         let destinations = connect_targets(&parsed)
@@ -972,10 +1024,11 @@ pub(crate) fn merge_rebuilds(test_case: &MergeRebuildTestCase) -> Result<bool, S
     })
 }
 
-/// Plan, apply and load `parsed` (a blocked table neither applies nor loads): the plan as text and as JSON, and the plan's and the load's problems, joined.
+/// Plan, apply and load `parsed` (a blocked table neither applies nor loads), running the `between` statements on the target after the plan is applied, before the load: the plan as text and as JSON, and the plan's and the load's problems, joined.
 #[cfg(feature = "duckdb")]
 async fn plan_and_load(
     parsed: &crate::project::models::ProjectConfig,
+    between: &[&str],
 ) -> Result<(String, String, String), String> {
     use crate::loader::main::apply_project::apply_project;
     use crate::loader::main::connect_targets::connect_targets;
@@ -1001,6 +1054,13 @@ async fn plan_and_load(
             .flat_map(|blocked| blocked.reasons.iter().cloned()),
     );
     apply_project(&plan, &destinations)
+        .await
+        .map_err(|error| error.to_string())?;
+    let between: Vec<String> = between
+        .iter()
+        .map(|statement| (*statement).to_owned())
+        .collect();
+    crate::adapters::dispatch::main::session::execute::execute(&destinations["dev"], between)
         .await
         .map_err(|error| error.to_string())?;
     let run = LoadRun {

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::adapters::files::main::fit_live_types::fit_live_types;
-use crate::loader::_helpers::table_plan::{append_problem, blocked_plan, inclusive_append_warning};
+use crate::loader::_helpers::specs::inclusive_append_warning;
+use crate::loader::_helpers::table_plan::{append_problem, blocked_plan};
 use crate::loader::models::{PlanOptions, TableSpec};
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaPlan, SchemaRules, TableAction};

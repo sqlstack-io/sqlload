@@ -125,6 +125,7 @@ pub(in crate::loader) fn files_window(request: &FilesWindowRequest<'_>) -> Resul
             from: from.clone(),
             to: to.clone(),
             values: vec![],
+            null_cursors: false,
             replace_key: spec.replace_key.clone(),
             not_null_keys: spec.not_null_keys.clone(),
         },

@@ -9,10 +9,11 @@ use crate::files_source::models::{FilesRead, LoadedFile};
 use crate::loader::_helpers::destination::{live_schema, table_folder};
 use crate::loader::_helpers::resolve::table_range;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, plan_files};
+use crate::loader::_helpers::specs::encoding_problems;
 use crate::loader::_helpers::table_plan::{CommitRequest, Window, commit_rule};
 use crate::loader::_helpers::table_plan::{
     blocked_plan, blocked_table, captured_columns, captured_mode, captured_problems, check_output,
-    desired_columns, encoding_problems, read_columns, read_window,
+    desired_columns, read_columns, read_window,
 };
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;

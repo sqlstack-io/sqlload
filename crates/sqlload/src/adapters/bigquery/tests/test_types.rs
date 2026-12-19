@@ -88,3 +88,12 @@ pub(crate) struct PartitionFilterTestCase {
     pub(crate) settings: &'static str,
     pub(crate) expected_problems: &'static [&'static str],
 }
+
+/// A statement sent to the fake BigQuery and its single text answer.
+pub(crate) struct FakeProbeTestCase {
+    pub(crate) description: &'static str,
+    /// A probe the adapter renders, or one changed from it.
+    pub(crate) statement: String,
+    /// The answer's text; `None` when it must be refused for reading a table without its partition filter.
+    pub(crate) expected_answer: Option<&'static str>,
+}

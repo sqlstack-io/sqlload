@@ -33,6 +33,7 @@ fn given_any_sql_adapter_when_a_load_commits_then_rows_are_written_once_and_the_
                 from: Some("2026-11-04T09:00:00Z".to_owned()),
                 to: Some("2026-11-05T09:00:00Z".to_owned()),
                 values: Vec::new(),
+                null_cursors: false,
                 replace_key: Vec::new(),
                 not_null_keys: Vec::new(),
             },

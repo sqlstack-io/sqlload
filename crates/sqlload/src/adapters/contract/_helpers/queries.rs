@@ -13,9 +13,10 @@ use crate::column_types::models::ColumnType;
 use crate::load_naming::constants::CHILD_TABLE_SEPARATOR;
 use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::models::{Compat, MetadataRole};
+use crate::loader::models::TableLayout;
 use crate::schema_plan::models::DesiredColumn;
 
-/// A query for `MAX(column)` (of a coalesced cursor, `MAX(COALESCE(column, ...))`) over the rows of the request's scope, whose text never depends on session time zones or output formats; `None` if a lookback needs a time column. `MAX` skips a row whose cursor is NULL, so such rows never move it.
+/// A query for whether the request's scope holds rows and their `MAX(column)` (of a coalesced cursor, `MAX(COALESCE(column, ...))`), in one text: `0` or `1` (from [`rows_query`], which reads at most one row), then, when the maximum is not NULL, a comma and the maximum, whose text never depends on session time zones or output formats; `None` if a lookback needs a time column. `MAX` skips a row whose cursor is NULL, so such rows never move it, but they count. The two parts are one-row derived tables, cross joined.
 pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
     adapter: &A,
     request: &CursorQuery<'_>,
@@ -35,7 +36,6 @@ pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
         ColumnType::Text | ColumnType::Varchar(_) => adapter.render_binary_text(&column),
         _ => column,
     };
-    let target = adapter.render_qualified_name(request.table);
     let value = match request.column_type {
         ColumnType::TimestampTz | ColumnType::TimestampNtz => CursorValue::EpochMicros {
             zoned: request.column_type == &ColumnType::TimestampTz,
@@ -44,8 +44,47 @@ pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
         _ if request.lookback.is_some() => return None,
         _ => CursorValue::Plain,
     };
-    let mut scope: Vec<String> = request
-        .scope
+    let (rows, maximum) = (
+        adapter.render_identifier("__sqlload_rows"),
+        adapter.render_identifier("__sqlload_maximum"),
+    );
+    Some(CursorRead {
+        sql: format!(
+            "SELECT {rows} || COALESCE(',' || {maximum}, '') FROM ({}) AS {}, (SELECT {} AS {maximum} FROM {}{}) AS {}",
+            rows_query(adapter, (request.table, request.scope, request.layout)),
+            adapter.render_identifier("__sqlload_counted"),
+            adapter.render_cursor_text(&column, value),
+            adapter.render_qualified_name(request.table),
+            scope_filter(adapter, request.scope, request.layout),
+            adapter.render_identifier("__sqlload_maximal")
+        ),
+        value,
+    })
+}
+
+/// A query for whether `table` holds rows within `scope` (its `constant_columns` values) and the filter `layout` needs on every row: one text column `__sqlload_rows`, `0` or `1`, counted over at most one row, so it never scans the table.
+pub(crate) fn rows_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    (table, scope, layout): (&TableName, &[(String, ColumnType, String)], &TableLayout),
+) -> String {
+    format!(
+        "SELECT {} AS {} FROM (SELECT 1 AS {} FROM {}{} LIMIT 1) AS {}",
+        adapter.render_text_cast("COUNT(*)"),
+        adapter.render_identifier("__sqlload_rows"),
+        adapter.render_identifier("__sqlload_one"),
+        adapter.render_qualified_name(table),
+        scope_filter(adapter, scope, layout),
+        adapter.render_identifier("__sqlload_first")
+    )
+}
+
+/// ` WHERE` the rows hold `scope`'s values (each literal cast to its column's type) and meet the filter `layout` needs on every row; empty without either.
+fn scope_filter<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    scope: &[(String, ColumnType, String)],
+    layout: &TableLayout,
+) -> String {
+    let mut conditions: Vec<String> = scope
         .iter()
         .map(|(name, column_type, text)| {
             format!(
@@ -56,18 +95,41 @@ pub(crate) fn cursor_query<A: SqlAdapter + ?Sized>(
             )
         })
         .collect();
-    scope.extend(adapter.render_whole_table_filter(request.layout));
-    let filter = match scope.is_empty() {
+    conditions.extend(adapter.render_whole_table_filter(layout));
+    match conditions.is_empty() {
         true => String::new(),
-        false => format!(" WHERE {}", scope.join(" AND ")),
+        false => format!(" WHERE {}", conditions.join(" AND ")),
+    }
+}
+
+/// A query for the smallest value of cursor `column` among `staging`'s rows, in its column's type (text bytewise, as the cursor's maximum is read), as the same text a [cursor maximum](cursor_query) is: the one row of `MIN` is read back through `MAX`. NULL when no staged row has a cursor.
+pub(crate) fn staged_minimum_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    staging: &TableName,
+    column: &DesiredColumn,
+) -> CursorRead {
+    let staged = adapter.render_source_expression_cast(&column.name, &column.column_type);
+    let staged = match column.column_type {
+        ColumnType::Text | ColumnType::Varchar(_) => adapter.render_binary_text(&staged),
+        _ => staged,
     };
-    Some(CursorRead {
+    let value = match column.column_type {
+        ColumnType::TimestampTz | ColumnType::TimestampNtz => CursorValue::EpochMicros {
+            zoned: column.column_type == ColumnType::TimestampTz,
+        },
+        ColumnType::Date => CursorValue::Date,
+        _ => CursorValue::Plain,
+    };
+    let minimum = adapter.render_identifier("__sqlload_minimum");
+    CursorRead {
         sql: format!(
-            "SELECT {} FROM {target}{filter}",
-            adapter.render_cursor_text(&column, value)
+            "SELECT {} FROM (SELECT MIN({staged}) AS {minimum} FROM {}) AS {}",
+            adapter.render_cursor_text(&minimum, value),
+            adapter.render_qualified_name(staging),
+            adapter.render_identifier("__sqlload_staged")
         ),
         value,
-    })
+    }
 }
 
 /// `SELECT DISTINCT file || '|' || version`; without a version column, just the file names; over every row, with the filter `layout` needs for that.

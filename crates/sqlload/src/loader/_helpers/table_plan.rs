@@ -32,7 +32,7 @@ use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
-use crate::adapters::files::models::{OutputCheck, PartitionBy, TablePath};
+use crate::adapters::files::models::{OutputCheck, TablePath};
 use crate::adapters::snowflake::models::StageRoute;
 use crate::batch_plan::main::file_groups::file_groups;
 use crate::batch_plan::main::ignored_batch::ignored_batch;
@@ -65,10 +65,12 @@ use crate::loader::_helpers::render::up_to_date;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::resolve::ranged_table;
 use crate::loader::_helpers::run_log::with_transform_version;
-use crate::loader::_helpers::sources::column_fix;
 use crate::loader::_helpers::sources::plan_files;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, with_live_types};
-use crate::loader::_helpers::specs::files_read_columns;
+use crate::loader::_helpers::sources::{column_fix, cursorless_fix};
+use crate::loader::_helpers::specs::{
+    cursorless_rows, files_read_columns, inclusive_append_warning,
+};
 use crate::loader::constants::CHECKS_LOADER_WARNING;
 use crate::loader::constants::FILES_MISSING_COLUMN;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
@@ -94,7 +96,6 @@ use crate::postgres_source::models::{PgType, ReadColumn};
 use crate::project::models::BatchStep;
 use crate::project::models::MaskMethod;
 use crate::project::models::WriteStrategy;
-use crate::project::models::{FilesFormat, OutputEncoding};
 use crate::project::models::{NullCursor, OnDuplicateKeys, OnOverlappingFiles};
 use crate::publish_checks::main::check_column_problems::check_column_problems;
 use crate::routing::main::plan_route::plan_route;
@@ -501,20 +502,6 @@ pub(crate) fn append_problem(spec: &TableSpec, cursor_type: Option<&ColumnType>)
     })
 }
 
-/// A warning for `append_cursor_inclusive = true` on a cursor read: every run appends the rows at the cursor's maximum again.
-pub(crate) fn inclusive_append_warning(spec: &TableSpec) -> Option<String> {
-    let cursor = spec.cursor.as_ref()?;
-    (spec.strategy == WriteStrategy::Append
-        && cursor.inclusive
-        && spec.files.is_none())
-    .then(|| {
-        format!(
-            "append_cursor_inclusive = true reads from the maximum {} itself, so every run appends the rows at that value again; leave it unset to read after it, or use delete_insert or merge to pick up late rows without duplicates",
-            cursor.column
-        )
-    })
-}
-
 /// What `--resnapshot` does to a captured table's source, for `plan`.
 pub(crate) fn resnapshot_warning(spec: &TableSpec, options: &PlanOptions) -> Option<String> {
     spec.cdc.as_ref().filter(|_| options.resnapshot).map(|cdc| {
@@ -785,7 +772,12 @@ async fn plan_table_once(
             column_fix(spec, live.as_deref())
         )]);
     }
-    if let Some(problem) = append_problem(spec, cursor_type).filter(|_| schema.blocked.is_none()) {
+    let rows_stop = match lacks_cursor && schema.blocked.is_none() {
+        true => cursorless_rows(spec, options, (destination, live.as_deref())).await?,
+        false => None,
+    };
+    let stop = rows_stop.or_else(|| append_problem(spec, cursor_type));
+    if let Some(problem) = stop.filter(|_| schema.blocked.is_none()) {
         schema = blocked_plan(vec![problem]);
     }
     schema.warnings.extend(inclusive_append_warning(spec));
@@ -796,6 +788,7 @@ async fn plan_table_once(
         cursor_type,
         cursor_expression: cursor_expression.as_deref(),
         options,
+        cursorless_fix: &cursorless_fix(spec, live.as_deref()),
     };
     let window = match schema.blocked {
         Some(_) => Ok(None),
@@ -1227,6 +1220,8 @@ pub(crate) struct WindowRequest<'a> {
     /// The cursor's select expression in the source, which filters compare against.
     pub(crate) cursor_expression: Option<&'a str>,
     pub(crate) options: &'a PlanOptions,
+    /// What fixes a table that has rows but no cursor value.
+    pub(crate) cursorless_fix: &'a str,
 }
 
 /// The source filter, the write mode and a note for `plan`.
@@ -1269,6 +1264,7 @@ fn write_mode(
             from,
             to,
             values: Vec::new(),
+            null_cursors: false,
             replace_key: spec.replace_key.clone(),
             not_null_keys: spec.not_null_keys.clone(),
         },
@@ -1441,13 +1437,16 @@ pub(crate) fn lookback_start(
     }
 }
 
-/// Where the read starts, and why: a `--start-cursor`, the destination's maximum (read after it by `append` from a database or Python source, unless `append_cursor_inclusive`; a files source reads from it, skipping files already loaded), `cursor_start`, or nothing; with the destination's maximum (without lookback) when it was read.
+/// Where a read starts, why, and the destination's maximum (without lookback) when it was read.
+type LowerBound = (Option<String>, String, Option<String>);
+
+/// Where the read starts, and why: a `--start-cursor`, the destination's maximum (read after it by `append` from a database or Python source, unless `append_cursor_inclusive`; a files source reads from it, skipping files already loaded), `cursor_start`, or nothing; with the destination's maximum (without lookback) when it was read. A table holding rows but no cursor value stops an `append` or a cursor `delete_insert` from a database or Python source that sets no start, which would read every row again beside them.
 async fn lower_bound(
     request: &WindowRequest<'_>,
     cursor: &CursorSpec,
     cursor_type: &ColumnType,
     start_flag: Option<&str>,
-) -> Result<Result<(Option<String>, String, Option<String>), String>, LoaderError> {
+) -> Result<Result<LowerBound, String>, LoaderError> {
     let options = request.options;
     if let Some(start) = start_flag {
         return Ok(Ok((
@@ -1525,8 +1524,27 @@ async fn lower_bound(
         .lookback
         .map(|lookback| format!(" minus lookback {}", humantime::format_duration(lookback)))
         .unwrap_or_default();
-    let raw = single_text(request.destination, query.sql).await?;
-    let bounds = raw.as_deref().map(|raw| {
+    let read = single_text(request.destination, query.sql)
+        .await?
+        .unwrap_or_default();
+    let (rows, raw) = read
+        .split_once(',')
+        .map_or((read.as_str(), None), |(n, raw)| (n, Some(raw)));
+    let empty = match rows.trim().parse::<u64>() {
+        Ok(rows) => rows == 0,
+        Err(_) => return Ok(Err(format!("the table's row count {rows:?} does not read"))),
+    };
+    let raw = raw.filter(|_| !empty);
+    let ranged = spec.strategy == WriteStrategy::DeleteInsert && spec.replace_key.is_empty();
+    let duplicates = (spec.strategy == WriteStrategy::Append || ranged) && spec.files.is_none();
+    if !empty && raw.is_none() && cursor_start.is_none() && duplicates {
+        return Ok(Err(format!(
+            "the table has rows but no {} value, so this load would read every row again and duplicate the rows already there; {}",
+            cursor.label(),
+            request.cursorless_fix
+        )));
+    }
+    let bounds = raw.map(|raw| {
         Ok::<(String, String), String>((
             cursor_bound(raw, query.value, cursor.lookback)?,
             cursor_bound(raw, query.value, None)?,
@@ -1543,6 +1561,10 @@ async fn lower_bound(
             Err(problem) => return Ok(Err(problem)),
         },
         (maximum, _) => (maximum, lookback),
+    };
+    let unread = match empty {
+        true => "empty table",
+        false => "no cursor value in the table",
     };
     Ok(Ok(match (maximum, &cursor_start) {
         (Some(maximum), _) => {
@@ -1561,12 +1583,12 @@ async fn lower_bound(
         }
         (None, Some(start)) => (
             Some(start.clone()),
-            format!("{} empty table, from cursor_start {start}", cursor.label()),
+            format!("{} {unread}, from cursor_start {start}", cursor.label()),
             None,
         ),
         (None, None) => (
             None,
-            format!("{} empty table, everything", cursor.label()),
+            format!("{} {unread}, everything", cursor.label()),
             None,
         ),
     }))
@@ -1837,41 +1859,6 @@ pub(crate) fn captured_columns(
         None => read,
     };
     (schema, read)
-}
-
-/// Why the table cannot be written in the target's format: a `postgres_cdc` table and an `append` cursor by `{cursor:date}` read their position from Parquet statistics, which CSV files lack; `single_file` names each file after its table, so `append` would overwrite it and a files source could not record the files it read against a load id.
-pub(crate) fn encoding_problems(
-    spec: &TableSpec,
-    path: &TablePath,
-    encoding: &OutputEncoding,
-) -> Vec<String> {
-    let mut problems: Vec<String> = Vec::new();
-    let csv = encoding.format == FilesFormat::Csv;
-    if csv && spec.cdc.is_some() {
-        problems.push(
-            "postgres_cdc reads its position back from Parquet statistics, so it writes files targets as Parquet; drop format = \"csv\"".to_owned(),
-        );
-    }
-    let by_date = path
-        .partition
-        .as_ref()
-        .is_some_and(|partition| partition.by == PartitionBy::Date);
-    if csv && spec.strategy == WriteStrategy::Append && spec.cursor.is_some() && by_date {
-        problems.push(
-            "append by a {cursor:date} partition reads the newest files' maximum from Parquet statistics, which CSV files lack; partition by {cursor}, or use delete_insert or replace".to_owned(),
-        );
-    }
-    if encoding.single_file && spec.files.is_some() {
-        problems.push(
-            "single_file can't record which source files a load from a files source read, as its file carries no load id; drop single_file".to_owned(),
-        );
-    }
-    if encoding.single_file && spec.strategy == WriteStrategy::Append {
-        problems.push(
-            "single_file names each file after its table, so append would overwrite the last one; use replace or delete_insert, or drop single_file".to_owned(),
-        );
-    }
-    problems
 }
 
 /// `planned`, each table blocked whose cursor bounds its ODBC source's driver refuses (see [`refused_bounds`]).

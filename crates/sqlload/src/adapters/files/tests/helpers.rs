@@ -153,6 +153,7 @@ pub(crate) fn delete_insert(from: Option<&str>, to: Option<&str>) -> WriteMode {
         from: from.map(str::to_owned),
         to: to.map(str::to_owned),
         values: Vec::new(),
+        null_cursors: false,
         replace_key: Vec::new(),
         not_null_keys: Vec::new(),
     }
