@@ -47,7 +47,12 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
         ));
     }
     for (name, target) in &project.targets {
-        problems.extend(target_problems(project, name, target));
+        problems.extend(target_problems(
+            project,
+            name,
+            target,
+            cfg!(feature = "duckdb"),
+        ));
     }
     for (name, connection) in &project.connections {
         let targeted = project
