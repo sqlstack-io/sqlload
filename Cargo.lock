@@ -6109,7 +6109,7 @@ checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
 
 [[package]]
 name = "sqlload"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "aes 0.8.4",
  "arrow-array",
@@ -6192,7 +6192,7 @@ dependencies = [
 
 [[package]]
 name = "sqlload-auth"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6222,7 +6222,7 @@ dependencies = [
 
 [[package]]
 name = "sqlload-benches"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -6234,7 +6234,7 @@ dependencies = [
 
 [[package]]
 name = "sqlload-python"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "arrow-array",
  "arrow-pyarrow",
@@ -6250,7 +6250,7 @@ dependencies = [
 
 [[package]]
 name = "sqlload-python-host"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -6275,7 +6275,7 @@ dependencies = [
 
 [[package]]
 name = "sqlload-testkit"
-version = "0.108.0"
+version = "0.108.1"
 dependencies = [
  "arrow-array",
  "arrow-cast",
