@@ -1209,14 +1209,12 @@ fn parquet_folders(
     let here: Option<String> = (entries.iter())
         .any(|path| path.extension().is_some_and(|suffix| suffix == "parquet"))
         .then(|| {
-            folder
-                .strip_prefix(root)
-                .map(|path| {
-                    (path.components())
-                        .map(|part| part.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("/")
-                })
+            folder.strip_prefix(root).map(|path| {
+                (path.components())
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
         })
         .transpose()
         .map_err(|error| error.to_string())?;
