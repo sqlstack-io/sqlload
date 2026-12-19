@@ -25,6 +25,7 @@ pub(in crate::loader) fn files_schema(
         rebuild_allowed: options.rebuild_allowed,
         compat: spec.compat,
         cdc: spec.cdc.is_some(),
+        keep_existing: spec.keep_existing_tables,
     };
     let recopied = spec.cdc.is_some() && options.resnapshot;
     let compared = live.filter(|_| !options.reload && !recopied);

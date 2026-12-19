@@ -3,7 +3,8 @@ use crate::project::models::{Contract, OnSchemaChange, Policy};
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::models::SchemaRules;
 use crate::schema_plan::tests::helpers::{
-    constant, inferred, live, pinned, postgres_rules, snowflake_rules, source,
+    adopting_rules, constant, inferred, live, metadata, pinned, postgres_rules, snowflake_rules,
+    source,
 };
 use crate::schema_plan::tests::test_types::PlanSchemaTestCase;
 
@@ -708,6 +709,135 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_blocked: "",
             expected_fix_flag: None,
             expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a DuckDB table SQLLoad didn't create loads its matching columns, adds no column and no _sqlload_* column, and keeps its extra columns",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("name", ColumnType::Text),
+                source("tier", ColumnType::Int),
+                metadata("_sqlload_load_id", ColumnType::Text),
+                metadata("_sqlload_loaded_at", ColumnType::TimestampTz),
+            ],
+            live: Some(vec![
+                live("id", ColumnType::Int),
+                live("name", ColumnType::Text),
+                live("note", ColumnType::Text),
+            ]),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_action: &["unchanged"],
+            expected_written: &["id", "name"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 1,
+        },
+        PlanSchemaTestCase {
+            description: "a DuckDB column that would need widening is refused by name, with the table's type and the incoming one",
+            desired: vec![source("id", ColumnType::Int), source("amount", DECIMAL)],
+            live: Some(vec![
+                live("id", ColumnType::Int),
+                live("amount", ColumnType::Int),
+            ]),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_action: &["unchanged"],
+            expected_written: &["id"],
+            expected_blocked: "amount is int in the table, which SQLLoad did not create and does not alter, and decimal(18,2) values would not all load exactly there; change the column's type, or exclude it",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a DuckDB column narrower than the source, which an owned table would widen, is refused rather than widened",
+            desired: vec![source("qty", ColumnType::Int)],
+            live: Some(vec![live("qty", ColumnType::SmallInt)]),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "qty is smallint in the table, which SQLLoad did not create and does not alter, and int values would not all load exactly there",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a Snowflake column that would need a rebuild is refused, not rebuilt, even with --allow-type-change-rebuild",
+            desired: vec![source("code", ColumnType::Text)],
+            live: Some(vec![live("CODE", ColumnType::Int)]),
+            rules: SchemaRules {
+                rebuild_allowed: true,
+                ..adopting_rules(Warehouse::Snowflake)
+            },
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "CODE is int in the table, which SQLLoad did not create and does not alter, and text values would not all load exactly there",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a DuckDB table SQLLoad created (it has _sqlload_load_id) gets its new column as without the switch",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+                metadata("_sqlload_load_id", ColumnType::Text),
+            ],
+            live: Some(vec![
+                live("id", ColumnType::Int),
+                live("_sqlload_load_id", ColumnType::Text),
+            ]),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_action: &["add column  tier int -> BIGINT"],
+            expected_written: &["id", "tier", "_sqlload_load_id"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "without the switch, a DuckDB table SQLLoad didn't create is altered as before",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+                metadata("_sqlload_load_id", ColumnType::Text),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: SchemaRules {
+                warehouse: Warehouse::DuckDb,
+                ..snowflake_rules()
+            },
+            expected_action: &[
+                "add column  tier int -> BIGINT",
+                "add column  _sqlload_load_id text -> VARCHAR",
+            ],
+            expected_written: &["id", "tier", "_sqlload_load_id"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "without the switch, a Postgres table SQLLoad didn't create is kept as it is, as before",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+                metadata("_sqlload_load_id", ColumnType::Text),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: postgres_rules(),
+            expected_action: &["unchanged"],
+            expected_written: &["id"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 1,
+        },
+        PlanSchemaTestCase {
+            description: "with the switch, a Postgres table SQLLoad didn't create is kept as it is, as without it",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+                metadata("_sqlload_load_id", ColumnType::Text),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: adopting_rules(Warehouse::Postgres),
+            expected_action: &["unchanged"],
+            expected_written: &["id"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 1,
         },
     ];
     for test_case in test_cases {

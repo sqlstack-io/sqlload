@@ -120,6 +120,10 @@ A table with no `_sqlload_load_id` column is loaded as it is and never altered:
   `timestamp(3)` or a `numeric` with fewer digits after the point, or one of another kind, fails
   `plan`.
 
+`replace` empties and refills such a table. With
+[`keep_existing_tables = true`](/docs/targets/#tables-sqlload-didnt-create) on the target, `plan`
+refuses `replace` and `delete_insert` into it instead, as on every other warehouse.
+
 ## Types
 
 | Type | Postgres |

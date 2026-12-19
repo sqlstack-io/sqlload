@@ -607,6 +607,9 @@ pub struct TargetConfig {
     /// The type `json` columns get on a DuckDB or MotherDuck target: `JSON` text (default) or `VARIANT`.
     #[serde(default)]
     pub json_type: Option<JsonType>,
+    /// Load an existing table SQLLoad didn't create (one without `_sqlload_load_id`) as it is, on any warehouse, as Postgres always does: never altered, widened, rebuilt or swapped, its columns written only where they fit exactly. `append` and `merge` load it; `replace`, `delete_insert` and `--reload` are refused (warehouse targets).
+    #[serde(default)]
+    pub keep_existing_tables: Option<bool>,
 }
 
 /// The type `json` columns get on a DuckDB or MotherDuck target.

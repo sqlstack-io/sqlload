@@ -59,6 +59,7 @@ use crate::bigquery_source::models::BigQueryReadRequest;
 use crate::files_source::models::BatchFooters;
 use crate::files_source::models::DataFile;
 use crate::files_source::models::{FilesRead, FilesTable, SourceFormat, TextChecks};
+use crate::kept_tables::main::adopts::adopts;
 use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::main::name_lines::name_lines;
 use crate::load_naming::models::{Compat, MetadataRole};
@@ -487,7 +488,7 @@ fn with_planned_columns(
     .map_err(|error| error.to_string())
 }
 
-/// `batch` with only the columns the table writes, as a build table holds no others (an enforced contract leaves undeclared columns out of a table that unnests, whose rows are read rather than copied).
+/// `batch` with only the `written` columns, as a build table holds no others (an enforced contract leaves undeclared columns out of a table that unnests, whose rows are read rather than copied), and as a table the load adopts, and its staging table, hold none of the `_sqlload_*` columns the table lacks.
 fn written_only(batch: RecordBatch, written: &[DesiredColumn]) -> Result<RecordBatch, LoaderError> {
     let names: BTreeSet<&str> = written.iter().map(|column| column.name.as_str()).collect();
     let kept: Vec<usize> = batch
@@ -510,6 +511,16 @@ impl Publisher {
         (destination, options): (&Destination, &PlanOptions),
         run: Option<RunEntry>,
     ) -> Result<Self, LoaderError> {
+        let rewrites = matches!(
+            table.mode,
+            WriteMode::Replace | WriteMode::Recreate | WriteMode::DeleteInsert { .. }
+        ) || table.schema.action != TableAction::Unchanged;
+        if rewrites && adopts(&table.spec, table.live.as_deref()) {
+            return Err(LoaderError::Invalid(format!(
+                "{}: SQLLoad didn't create the table and keep_existing_tables = true keeps it as it is, but this load would replace its rows or change the table; nothing was written",
+                table.spec.destination.table
+            )));
+        }
         let destination = table_destination(destination)?;
         let writer = open_table_writer(&destination, table.stage.clone())?;
         let runs_sql = sql_adapter(table.spec.warehouse).runs_sql();
@@ -779,9 +790,13 @@ impl Publisher {
             Some(roots) => with_root_rows(batch, roots)?,
             None => batch,
         };
-        let batch = match self.builds {
-            true => written_only(batch, &self.table.schema.write_columns)?,
-            false => batch,
+        let adopted = adopts(&self.table.spec, self.table.live.as_deref());
+        let batch = match (self.builds, adopted, self.direct) {
+            (true, _, _) | (false, true, true) => {
+                written_only(batch, &self.table.schema.write_columns)?
+            }
+            (false, true, false) => written_only(batch, &staged_columns(&self.table))?,
+            (false, false, _) => batch,
         };
         self.batch_rows += batch.num_rows() as u64;
         self.arrow_bytes += batch.get_array_memory_size();

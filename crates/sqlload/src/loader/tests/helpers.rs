@@ -21,8 +21,10 @@ use crate::loader::models::{FilesSource, PlanDetail, PlanItem, TableSpec, TableT
 use crate::loader::tests::test_types::{
     BigQueryReaderTestCase, ChildPathsTestCase, DeclaredProblemsTestCase, GcsReaderTestCase,
     InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
-    SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase,
+    SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase, WriteRefusalTestCase,
 };
+#[cfg(feature = "duckdb")]
+use crate::loader::tests::test_types::{ExistingTableLoad, ExistingTableTestCase};
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::project::main::parse_python_project::parse_python_project;
 use crate::python_sources::models::PythonSource;
@@ -822,4 +824,176 @@ pub(crate) fn no_postgres_server(mismatched: bool) -> LoaderError {
         failures,
         mismatched,
     })
+}
+
+/// The source's `main.orders` table: two rows.
+#[cfg(feature = "duckdb")]
+const SOURCE_ORDERS: &str = "CREATE TABLE orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO orders VALUES (1, 'first', '2026-01-01 00:00:00'), (2, 'second', '2026-01-02 00:00:00');";
+
+/// The loaded table's columns, in order.
+#[cfg(feature = "duckdb")]
+const TABLE_COLUMNS: &str = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'shop__orders' ORDER BY ordinal_position";
+
+/// The loaded table's rows as `id:name:note`, by id and name.
+#[cfg(feature = "duckdb")]
+const TABLE_ROWS: &str = "SELECT CAST(id AS VARCHAR) || ':' || CAST(name AS VARCHAR) || ':' || COALESCE(CAST(note AS VARCHAR), 'NULL') FROM raw.shop__orders ORDER BY id, CAST(name AS VARCHAR)";
+
+/// The loaded table's comment.
+#[cfg(feature = "duckdb")]
+const TABLE_COMMENT: &str =
+    "SELECT comment FROM duckdb_tables() WHERE schema_name = 'raw' AND table_name = 'shop__orders'";
+
+/// `query`'s first column, one text per row, on the DuckDB database at `path`.
+#[cfg(feature = "duckdb")]
+fn duckdb_texts(path: &std::path::Path, query: &str) -> Result<Vec<Option<String>>, String> {
+    let connection = duckdb::Connection::open(path).map_err(|error| error.to_string())?;
+    let mut statement = connection
+        .prepare(query)
+        .map_err(|error| format!("{query}: {error}"))?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, Option<String>>(0))
+        .map_err(|error| format!("{query}: {error}"))?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| format!("{query}: {error}"))
+}
+
+/// Make the table of `test_case`, then plan, apply and load the source's `main.orders` into it, on a DuckDB target: the plan as text and JSON, the problems, and the table before and after.
+#[cfg(feature = "duckdb")]
+pub(crate) fn existing_table_load(
+    test_case: &ExistingTableTestCase,
+) -> Result<ExistingTableLoad, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (source, target) = (
+        folder.path().join("shop.duckdb"),
+        folder.path().join("warehouse.duckdb"),
+    );
+    for (path, setup) in [(&source, SOURCE_ORDERS), (&target, test_case.table)] {
+        duckdb::Connection::open(path)
+            .and_then(|connection| connection.execute_batch(setup))
+            .map_err(|error| format!("{setup}: {error}"))?;
+    }
+    let project = format!(
+        "default_target = \"dev\"\n[connections.shop_file]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n{}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"shop_file\"\ninclude = [\"main.orders\"]\n[sources.shop.tables.\"main.orders\"]\n{}\n",
+        source.display().to_string(),
+        target.display().to_string(),
+        test_case.target,
+        test_case.settings
+    );
+    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    let texts = |query: &str| -> Result<Vec<String>, String> {
+        Ok(duckdb_texts(&target, query)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    };
+    let columns_before = texts(TABLE_COLUMNS)?;
+    let (plan_text, plan_json, error) = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn_scoped(scope, || {
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .thread_stack_size(8 * 1024 * 1024)
+                    .build()
+                    .map_err(|error| error.to_string())?
+                    .block_on(plan_and_load(&parsed))
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })?;
+    Ok(ExistingTableLoad {
+        plan_text,
+        plan_json,
+        error,
+        columns_before,
+        columns: texts(TABLE_COLUMNS)?,
+        rows: texts(TABLE_ROWS)?,
+        comment: duckdb_texts(&target, TABLE_COMMENT)?
+            .into_iter()
+            .flatten()
+            .next(),
+    })
+}
+
+/// Plan, apply and load `parsed` (a blocked table neither applies nor loads): the plan as text and as JSON, and the plan's and the load's problems, joined.
+#[cfg(feature = "duckdb")]
+async fn plan_and_load(
+    parsed: &crate::project::models::ProjectConfig,
+) -> Result<(String, String, String), String> {
+    use crate::loader::main::apply_project::apply_project;
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::main::json_report::json_report;
+    use crate::loader::main::load_tables::load_tables;
+    use crate::loader::main::plan_project::plan_project;
+    use crate::loader::main::render_plan::render_plan;
+    use crate::loader::models::{LoadRun, PlanOptions};
+    let destinations = connect_targets(parsed)
+        .await
+        .map_err(|error| error.to_string())?;
+    let options = PlanOptions::default();
+    let plan = plan_project(parsed, &destinations, &options)
+        .await
+        .map_err(|error| error.to_string())?;
+    let plan_text = render_plan(&plan, true).0.join("\n");
+    let plan_json = json_report(&plan, None).0;
+    let mut problems: Vec<String> = plan.problems.clone();
+    problems.extend(
+        plan.tables
+            .iter()
+            .filter_map(|table| table.schema.blocked.as_ref())
+            .flat_map(|blocked| blocked.reasons.iter().cloned()),
+    );
+    apply_project(&plan, &destinations)
+        .await
+        .map_err(|error| error.to_string())?;
+    let run = LoadRun {
+        project: parsed,
+        destinations: &destinations,
+        host: None,
+        options: &options,
+    };
+    let outcomes = load_tables(&run, &plan, None, (None, None)).await;
+    problems.extend(
+        outcomes
+            .into_iter()
+            .filter_map(|outcome| outcome.loaded.err().map(|error| error.to_string())),
+    );
+    Ok((plan_text, plan_json, problems.join("; ")))
+}
+
+/// The refusal of `test_case`'s write before its table is read, or an empty text.
+pub(crate) fn write_refusal_for(test_case: &WriteRefusalTestCase) -> Result<String, String> {
+    let spec = TableSpec {
+        warehouse: test_case.warehouse,
+        keep_existing_tables: test_case.keep_existing_tables,
+        strategy: test_case.strategy,
+        replace_key: test_case
+            .replace_key
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect(),
+        ..python_spec("{}")?
+    };
+    let live: Vec<LiveColumn> = test_case
+        .live
+        .iter()
+        .map(|name| LiveColumn {
+            name: (*name).to_owned(),
+            column_type: crate::column_types::models::ColumnType::Text,
+            fraction_digits: None,
+        })
+        .collect();
+    let options = crate::loader::models::PlanOptions {
+        reload: test_case.reload,
+        ..crate::loader::models::PlanOptions::default()
+    };
+    Ok(crate::kept_tables::main::write_refusal::write_refusal(
+        &spec,
+        Some(live.as_slice()),
+        &options,
+    )
+    .unwrap_or_default())
 }

@@ -34,6 +34,14 @@ pub(crate) fn constant(name: &str, column_type: ColumnType) -> DesiredColumn {
     }
 }
 
+pub(crate) fn metadata(name: &str, column_type: ColumnType) -> DesiredColumn {
+    DesiredColumn {
+        name: name.to_owned(),
+        column_type,
+        origin: ColumnOrigin::Metadata,
+    }
+}
+
 pub(crate) fn live(name: &str, column_type: ColumnType) -> LiveColumn {
     LiveColumn {
         name: name.to_owned(),
@@ -54,6 +62,7 @@ pub(crate) fn snowflake_rules() -> SchemaRules {
         auto_widen: false,
         infer_types: true,
         cdc: false,
+        keep_existing: false,
     }
 }
 
@@ -61,6 +70,15 @@ pub(crate) fn snowflake_rules() -> SchemaRules {
 pub(crate) fn postgres_rules() -> SchemaRules {
     SchemaRules {
         warehouse: Warehouse::Postgres,
+        ..snowflake_rules()
+    }
+}
+
+/// `warehouse` under a target's `keep_existing_tables = true`, with every default policy.
+pub(crate) fn adopting_rules(warehouse: Warehouse) -> SchemaRules {
+    SchemaRules {
+        warehouse,
+        keep_existing: true,
         ..snowflake_rules()
     }
 }

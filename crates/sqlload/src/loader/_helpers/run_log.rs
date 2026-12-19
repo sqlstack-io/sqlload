@@ -1003,7 +1003,7 @@ pub(crate) fn file_column_problem(
             return Some(format!(
                 "the table has no {column} column, so {} cannot {missing}; {}",
                 spec.strategy,
-                column_fix(spec.warehouse)
+                column_fix(spec, request.live)
             ));
         }
     }

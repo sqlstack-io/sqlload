@@ -51,6 +51,7 @@ use crate::databricks_source::constants::DATABRICKS_SOURCE;
 use crate::files_source::constants::SOURCE_ROW_COLUMN;
 use crate::files_source::models::FilesRead;
 use crate::files_source::models::{Compression, SourceFormat};
+use crate::kept_tables::main::write_refusal::write_refusal;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
 use crate::loader::_helpers::destination::truncated_nanoseconds;
@@ -69,7 +70,6 @@ use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, with_live
 use crate::loader::_helpers::specs::files_read_columns;
 use crate::loader::constants::CHECKS_LOADER_WARNING;
 use crate::loader::constants::FILES_MISSING_COLUMN;
-use crate::loader::constants::KEPT_TABLES_RELOAD_PROBLEM;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;
@@ -361,6 +361,7 @@ pub(crate) async fn replan_columns(
                 rebuild_allowed: options.rebuild_allowed,
                 compat: spec.compat,
                 cdc: spec.cdc.is_some(),
+                keep_existing: spec.keep_existing_tables,
             };
             let compared = live.as_deref().filter(|_| !options.reload);
             let mut schema = plan_schema(&desired, compared, rules);
@@ -626,17 +627,6 @@ pub(crate) fn read_window(spec: &TableSpec, window: &Window) -> Option<ReadWindo
     })
 }
 
-/// Why `--reload` cannot run for `spec`: a CDC table's, or one on a warehouse that keeps tables, which never drops and recreates one.
-fn reload_refusal(spec: &TableSpec, options: &PlanOptions) -> Option<&'static str> {
-    match (spec.cdc.is_some(), options.reload) {
-        (true, true) => Some(CDC_RELOAD_PROBLEM),
-        (false, true) if sql_adapter(spec.warehouse).keeps_tables() => {
-            Some(KEPT_TABLES_RELOAD_PROBLEM)
-        }
-        _ => None,
-    }
-}
-
 /// `schema` blocked when the table's checks name columns it does not load, or its layout can't be carried by its columns (such as a partition column of the wrong type); a Python table's are checked once its rows show its columns.
 fn checked_columns(spec: &TableSpec, schema: SchemaPlan) -> SchemaPlan {
     let loaded: Vec<String> = schema
@@ -699,11 +689,11 @@ async fn plan_table_once(
         return plan_files_table(spec, files, options).await;
     }
     let live = live_columns(destination, &spec.destination).await?;
-    if let Some(refusal) = reload_refusal(spec, options) {
+    if let Some(refusal) = write_refusal(spec, live.as_deref(), options) {
         return Ok(TablePlan {
             exists: live.is_some(),
             live,
-            ..blocked_table(spec, vec![refusal.to_owned()])
+            ..blocked_table(spec, vec![refusal])
         });
     }
     let read_columns = match read_columns(spec) {
@@ -742,6 +732,7 @@ async fn plan_table_once(
         rebuild_allowed: options.rebuild_allowed,
         compat: spec.compat,
         cdc: spec.cdc.is_some(),
+        keep_existing: spec.keep_existing_tables,
     };
     let compared = live.as_deref().filter(|_| !options.reload);
     let mut schema = plan_schema(&desired, compared, rules);
@@ -786,7 +777,7 @@ async fn plan_table_once(
     {
         schema = blocked_plan(vec![format!(
             "the table has no {name} column yet, so this load would read every row again and duplicate the rows already there; {}",
-            column_fix(spec.warehouse)
+            column_fix(spec, live.as_deref())
         )]);
     }
     if let Some(problem) = append_problem(spec, cursor_type).filter(|_| schema.blocked.is_none()) {

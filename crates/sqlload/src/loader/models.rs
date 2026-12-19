@@ -179,6 +179,8 @@ pub struct TableSpec {
     pub infer_types: bool,
     /// The target's `json_type = "variant"`: `json` columns are created as DuckDB `VARIANT` and load their values parsed.
     pub variant_json: bool,
+    /// The target's `keep_existing_tables = true`: an existing table SQLLoad didn't create is loaded as it is, as on Postgres, whatever the warehouse.
+    pub keep_existing_tables: bool,
     /// Columns pinned `native("VARIANT")` on a DuckDB or MotherDuck target: read as `json` (kept in `pinned` as `json`), loaded as `VARIANT`.
     pub variants: Vec<String>,
     pub type_change_rebuild: Policy,

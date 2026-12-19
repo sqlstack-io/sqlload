@@ -324,3 +324,51 @@ pub(crate) struct SelectorTestCase {
     pub(crate) expected_selected: &'static [&'static str],
     pub(crate) expected_problems: &'static [&'static str],
 }
+
+/// One load from a DuckDB source's `main.orders` into a DuckDB table `raw.shop__orders` made before it.
+pub(crate) struct ExistingTableTestCase {
+    pub(crate) description: &'static str,
+    /// The statements making the table (and its rows) before the load.
+    pub(crate) table: &'static str,
+    /// Keys added to the target.
+    pub(crate) target: &'static str,
+    /// The table's settings.
+    pub(crate) settings: &'static str,
+    /// Whether the plan, as text and as JSON, shows the table adopted.
+    pub(crate) expected_adopting: bool,
+    /// Text the plan's or load's problems include; empty when the table loads.
+    pub(crate) expected_error: &'static str,
+    /// The table's columns after the load, in order.
+    pub(crate) expected_columns: &'static [&'static str],
+    /// The table's rows after the load, as `id:name:note`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+    /// Whether the load replaced the table by another (a swap): the table's own comment is gone.
+    pub(crate) expected_recreated: bool,
+}
+
+/// What one load into a table made before it showed.
+pub(crate) struct ExistingTableLoad {
+    pub(crate) plan_text: String,
+    pub(crate) plan_json: String,
+    /// The plan's and the load's problems, joined; empty when the table loaded.
+    pub(crate) error: String,
+    pub(crate) columns_before: Vec<String>,
+    pub(crate) columns: Vec<String>,
+    pub(crate) rows: Vec<String>,
+    /// The table's comment after the load (`None` when it has none).
+    pub(crate) comment: Option<String>,
+}
+
+/// One table's write, planned against an existing table, for the refusals before it is read.
+pub(crate) struct WriteRefusalTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    pub(crate) keep_existing_tables: bool,
+    pub(crate) strategy: crate::project::models::WriteStrategy,
+    pub(crate) replace_key: &'static [&'static str],
+    /// The existing table's columns.
+    pub(crate) live: &'static [&'static str],
+    pub(crate) reload: bool,
+    /// Text the refusal includes; empty when the write isn't refused.
+    pub(crate) expected_refusal: &'static str,
+}

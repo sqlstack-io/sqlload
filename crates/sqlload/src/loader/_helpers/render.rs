@@ -24,6 +24,7 @@ use crate::batch_plan::main::read_at_once::read_at_once;
 use crate::column_parse::main::parse_lines::parse_lines;
 use crate::column_types::models::ColumnType;
 use crate::files_source::models::SourceFormat;
+use crate::kept_tables::main::adopting_line::adopting_line;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::publish::{published_once, publishes_once, records_files, send_lines};
 use crate::loader::_helpers::python::{list_choices, unnested_table};
@@ -511,7 +512,9 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
         (None, Some(transform)) => format!("{source}  transform {}", transform.function),
         (None, None) => source,
     };
-    let mut details = vec![detail("source", source)];
+    let mut details: Vec<PlanDetail> = std::iter::once(detail("source", source))
+        .chain(adopting_line(table))
+        .collect();
     details.extend(
         spec.python
             .as_ref()

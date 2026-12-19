@@ -426,6 +426,7 @@ pub(crate) fn build_spec(
         send: layered(&settings.send, &defaults.send).map_or(context.target.send, |(send, _)| send),
         staging_dir: context.target.staging_dir.clone(),
         variant_json: context.target.variant_json,
+        keep_existing_tables: context.target.keep_existing_tables,
         names: LoadedNames::default(),
         name_rules: NameRules::default(),
         listed: None,

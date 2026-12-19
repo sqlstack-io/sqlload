@@ -45,6 +45,7 @@ use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
     FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
 };
+use crate::kept_tables::main::adopts::adopts;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
@@ -69,8 +70,8 @@ use crate::loader::_helpers::specs::{returned_columns, runnable_transform, trans
 use crate::loader::constants::NO_DUCKDB_SOURCE;
 use crate::loader::constants::NO_TRANSFORM_HOST;
 use crate::loader::constants::{
-    DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, LOCALHOST, PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX,
-    SOURCE_BATCH_ROWS,
+    ADOPTED_TABLES_COLUMN_FIX, DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, LOCALHOST,
+    PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX, SOURCE_BATCH_ROWS,
 };
 use crate::loader::errors::LoaderError;
 use crate::loader::models::FilesTransform;
@@ -1192,11 +1193,15 @@ pub(crate) fn live_has(live: Option<&[LiveColumn]>, column: &str) -> bool {
     }
 }
 
-/// How to give a table with rows a column a load needs, on `warehouse`.
-pub(crate) fn column_fix(warehouse: Warehouse) -> &'static str {
-    match sql_adapter(warehouse).keeps_tables() {
-        true => KEPT_TABLES_COLUMN_FIX,
-        false => RELOAD_FIX,
+/// How to give `spec`'s table, which has rows (`live` its columns), a column a load needs: by `--reload`, except on a warehouse that keeps tables or in a table the load adopts, which are never rebuilt.
+pub(crate) fn column_fix(spec: &TableSpec, live: Option<&[LiveColumn]>) -> &'static str {
+    match (
+        sql_adapter(spec.warehouse).keeps_tables(),
+        adopts(spec, live),
+    ) {
+        (true, _) => KEPT_TABLES_COLUMN_FIX,
+        (false, true) => ADOPTED_TABLES_COLUMN_FIX,
+        (false, false) => RELOAD_FIX,
     }
 }
 
