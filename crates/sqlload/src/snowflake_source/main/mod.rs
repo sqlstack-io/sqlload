@@ -1,8 +1,12 @@
 pub mod connect_snowflake_source;
 pub mod count_rows;
+pub mod count_session_rows;
+pub mod describe_session;
 pub mod describe_source;
 pub mod read_catalog;
 pub mod read_columns;
 pub mod select_query;
+pub mod session_catalog;
+pub mod session_unload_rows;
 pub mod unload_files;
 pub mod unload_rows;

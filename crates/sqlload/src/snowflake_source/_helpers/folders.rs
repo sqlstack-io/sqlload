@@ -31,9 +31,7 @@ pub(crate) async fn unload_folder(
 ) -> Result<UnloadFolder, SnowflakeSourceError> {
     let invalid = |reason: String| SnowflakeSourceError::Invalid(reason);
     let Some(stage) = &reader.stage else {
-        return Ok(UnloadFolder::Internal {
-            stage_path: format!("{USER_STAGE_FOLDER}{run}/"),
-        });
+        return Ok(user_stage_folder(run));
     };
     match stage {
         UnloadStage {
@@ -87,6 +85,13 @@ pub(crate) async fn unload_folder(
         _ => Err(invalid(
             "stage takes either url and storage_integration, or name".to_owned(),
         )),
+    }
+}
+
+/// Run `run`'s folder of the user stage, `@~/sqlload_unload/<run>/`.
+pub(crate) fn user_stage_folder(run: &str) -> UnloadFolder {
+    UnloadFolder::Internal {
+        stage_path: format!("{USER_STAGE_FOLDER}{run}/"),
     }
 }
 
@@ -311,14 +316,7 @@ pub(crate) fn destination_folder(
     match folder {
         UnloadFolder::External { folder, .. } => Ok((folder.clone(), None)),
         UnloadFolder::Internal { .. } => {
-            let local = tempfile::Builder::new()
-                .prefix(DOWNLOAD_PREFIX)
-                .tempdir()
-                .map_err(|error| {
-                    SnowflakeSourceError::Invalid(format!(
-                        "cannot create a local temporary folder for the unloaded files: {error}"
-                    ))
-                })?;
+            let local = download_folder()?;
             let location = Location {
                 store: StoreKind::Filesystem {
                     root: local.path().to_string_lossy().into_owned(),
@@ -328,6 +326,18 @@ pub(crate) fn destination_folder(
             Ok((location, Some(local)))
         }
     }
+}
+
+/// A new local temporary folder to download an internal-stage unload's files into, removed when the returned handle drops.
+pub(crate) fn download_folder() -> Result<tempfile::TempDir, SnowflakeSourceError> {
+    tempfile::Builder::new()
+        .prefix(DOWNLOAD_PREFIX)
+        .tempdir()
+        .map_err(|error| {
+            SnowflakeSourceError::Invalid(format!(
+                "cannot create a local temporary folder for the unloaded files: {error}"
+            ))
+        })
 }
 
 /// The keys of `folder`'s files where the destination reads them: in the S3 folder, or as downloaded into `local` from an internal stage.

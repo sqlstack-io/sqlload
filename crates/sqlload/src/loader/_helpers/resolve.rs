@@ -1851,7 +1851,7 @@ pub(crate) async fn found_sources<'a>(
     Ok(found)
 }
 
-/// `planned`, each table blocked whose `where` fails on source `source_name`: the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery, so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
+/// `planned`, each table blocked whose `where` fails on source `source_name`: the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery (through a caller's BigQuery session too), so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
 pub(crate) async fn block_failing_reads(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
@@ -1897,6 +1897,17 @@ async fn failed_count(
                 .err()
                 .map(LoaderError::from)
         }
+        SourceReader::Session(session)
+            if session.connection.kind() == crate::bigquery_source::constants::BIGQUERY_SOURCE =>
+        {
+            crate::bigquery_source::main::dry_count_session::dry_count_session(
+                session,
+                (table, None),
+                filter,
+            )
+            .await
+            .err()
+        }
         reader => count_rows(reader, (table, None), filter).await.err(),
     };
     failed.map(|error| error.to_string())
@@ -1933,7 +1944,7 @@ pub(crate) async fn count_rows(
             crate::duckdb_source::main::count_rows::count_rows(duckdb, (table, sql), filter).await?
         }
         SourceReader::Session(session) => {
-            crate::duckdb_source::main::count_session_rows::count_session_rows(
+            crate::session_source::main::count_session_rows::count_session_rows(
                 session,
                 (table, sql),
                 filter,
@@ -1942,4 +1953,36 @@ pub(crate) async fn count_rows(
         }
         SourceReader::Files(_) | SourceReader::Sheets(..) => return Ok(None),
     }))
+}
+
+/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing), the destination name, first, as `warehouse` resolves table names (see `SqlAdapter::names_one_table`); no `--select` picks every table.
+pub(crate) fn selected(
+    options: &PlanOptions,
+    (source, names, warehouse): (&str, &[String], Option<Warehouse>),
+) -> bool {
+    let picks = |selector: &String| {
+        selector == source
+            || names
+                .iter()
+                .any(|name| !name.is_empty() && name == selector)
+            || names
+                .first()
+                .zip(warehouse)
+                .is_some_and(|(name, warehouse)| {
+                    !name.is_empty() && sql_adapter(warehouse).names_one_table(name, selector)
+                })
+    };
+    (options.select.is_empty() || options.select.iter().any(picks))
+        && !options.exclude.iter().any(picks)
+}
+
+/// Whether `--select` picks `spec`, a table of source `source_name`, and `--exclude` does not (see [`selected`]).
+pub(crate) fn spec_selected(
+    options: &PlanOptions,
+    (source_name, spec): (&str, &TableSpec),
+) -> bool {
+    selected(
+        options,
+        (source_name, &spec_names(spec), Some(spec.warehouse)),
+    )
 }

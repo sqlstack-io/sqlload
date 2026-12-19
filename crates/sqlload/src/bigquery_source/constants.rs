@@ -18,3 +18,6 @@ pub const NUMERIC_DEFAULT: (u8, u8) = (38, 9);
 
 /// BigQuery types SQLLoad's reader converts: records and ranges to JSON, geographies to their WKT text.
 pub const CONVERTED_TYPES: [&str; 3] = ["STRUCT", "RANGE", "GEOGRAPHY"];
+
+/// Characters that make a pattern's dataset part a glob rather than one dataset's name.
+pub const GLOB_CHARACTERS: &[char] = &['*', '?', '[', '{', '\\'];

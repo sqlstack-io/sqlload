@@ -23,3 +23,13 @@ pub(crate) struct CollatedSelectTestCase {
     pub(crate) expected_expression: &'static str,
     pub(crate) expected_query: &'static str,
 }
+
+pub(crate) struct SessionSelectTestCase {
+    pub(crate) description: &'static str,
+    /// The column `v`'s type as `information_schema.columns.full_data_type` writes it.
+    pub(crate) sql_type: &'static str,
+    /// The type `v` is pinned to, if any.
+    pub(crate) pinned: Option<ColumnType>,
+    /// The query a caller's Databricks session reads `v` with.
+    pub(crate) expected_query: &'static str,
+}

@@ -1,8 +1,9 @@
 //! The settings of every selected table, without reading any destination.
 
 use crate::loader::_helpers::python::python_table;
+use crate::loader::_helpers::resolve::selected;
 use crate::loader::_helpers::resolve::{ambiguous_selectors, spec_names, unmatched_selectors};
-use crate::loader::_helpers::sources::{scoped_tables, selected};
+use crate::loader::_helpers::sources::scoped_tables;
 use crate::loader::_helpers::table_plan::{desired_columns, read_columns};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::{PlanOptions, SelectedTable, SelectedTables, TableSpec};

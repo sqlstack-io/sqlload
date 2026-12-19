@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::adapters::session::_helpers::blocking::opened;
 use crate::adapters::session::_helpers::options::parsed;
 use crate::adapters::session::models::{
-    DatabricksSessionOptions, NoSessionOptions, SessionConnection, SessionDestination,
+    BigQuerySessionOptions, DatabricksSessionOptions, NoSessionOptions, SessionConnection,
+    SessionDestination,
 };
 use crate::column_types::models::Warehouse;
 use crate::loader::errors::LoaderError;
@@ -39,6 +40,7 @@ fn check_options(connection: &SessionConnection) -> Result<(), LoaderError> {
     match (connection.warehouse, connection.motherduck) {
         (Warehouse::Snowflake, _) | (Warehouse::DuckDb, true) => Ok(()),
         (Warehouse::Databricks, _) => parsed::<DatabricksSessionOptions>(connection).map(|_| ()),
+        (Warehouse::BigQuery, _) => parsed::<BigQuerySessionOptions>(connection).map(|_| ()),
         _ => parsed::<NoSessionOptions>(connection).map(|_| ()),
     }
 }

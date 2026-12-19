@@ -64,7 +64,7 @@ pub(crate) struct SourceContext<'a> {
     pub(crate) name: &'a str,
     pub(crate) source: &'a SourceConfig,
     pub(crate) target: &'a ResolvedTarget,
-    /// The kind of connection a `session` source reads through, `duckdb` or `motherduck`, as plans name the system; `None` for other sources.
+    /// The kind of connection a `session` source reads through, `duckdb`, `motherduck`, `snowflake`, `bigquery` or `databricks`, as plans name the system; `None` for other sources.
     pub(crate) session_kind: Option<&'static str>,
 }
 
@@ -534,6 +534,14 @@ pub(crate) fn build_spec(
                     SourceKind::BigQuery => BIGQUERY_SOURCE,
                     SourceKind::Databricks => DATABRICKS_SOURCE,
                     SourceKind::DuckDb => DUCKDB_SOURCE,
+                    SourceKind::Session
+                        if matches!(
+                            context.session_kind,
+                            Some(SNOWFLAKE_SOURCE | BIGQUERY_SOURCE | DATABRICKS_SOURCE)
+                        ) =>
+                    {
+                        context.session_kind.unwrap_or(SNOWFLAKE_SOURCE)
+                    }
                     SourceKind::Session if context.session_kind != Some(MOTHERDUCK_SOURCE) => {
                         DUCKDB_SOURCE
                     }

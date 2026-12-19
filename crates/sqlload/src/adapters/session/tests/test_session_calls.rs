@@ -2,7 +2,7 @@ use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{session_calls_cases, session_with_calls};
 use crate::adapters::session::tests::test_types::CallNameTestCase;
 
-/// Every warehouse's session given only its required calls loads, reading files in place only when it has no optional calls; without any required call it is refused; with an optional call it reads files in place. So `SESSION_CALLS` fails when a call it lists stops mattering or the adapters check one it doesn't list.
+/// Every warehouse's session given only its required calls loads, reading files in place (or, on Snowflake, BigQuery and Databricks, a `session` source through it) only when it has no optional calls; without any required call it is refused; with an optional call it takes the route the call enables. So `SESSION_CALLS` fails when a call it lists stops mattering or the adapters check one it doesn't list.
 #[test]
 fn given_a_session_with_some_calls_when_connecting_then_it_loads_and_reads_in_place_as_session_calls_says()
  {
@@ -52,6 +52,16 @@ fn given_each_session_call_when_naming_it_then_the_name_is_its_session_methods()
             description: "volume_files",
             call: Primitive::VolumeFiles,
             expected_name: "volume_files",
+        },
+        CallNameTestCase {
+            description: "stage_files",
+            call: Primitive::StageFiles,
+            expected_name: "stage_files",
+        },
+        CallNameTestCase {
+            description: "query_arrow",
+            call: Primitive::QueryArrow,
+            expected_name: "query_arrow",
         },
         CallNameTestCase {
             description: "the BigQuery API is bigquery_api, not big_query_api",

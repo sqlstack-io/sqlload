@@ -10,13 +10,14 @@ use crate::loader::_helpers::destination::{
     block_shared_destinations, listed_tables, mark_shared_destinations, unknown_sharing,
 };
 use crate::loader::_helpers::python::python_table;
+use crate::loader::_helpers::resolve::spec_selected;
 use crate::loader::_helpers::resolve::{
     admit_tables, ambiguous_selectors, block_failing_reads, destination_names, found_sources,
     planned_into, unmatched_selectors,
 };
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::sources::with_fetch_memory;
-use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends, spec_selected};
+use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends};
 use crate::loader::_helpers::table_plan::{blocked_plan, skip_up_to_date};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;

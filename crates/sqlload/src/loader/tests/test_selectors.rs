@@ -1,6 +1,6 @@
 use crate::column_types::models::Warehouse;
+use crate::loader::_helpers::resolve::selected;
 use crate::loader::_helpers::resolve::{ambiguous_selectors, spec_names};
-use crate::loader::_helpers::sources::selected;
 use crate::loader::models::{PlanOptions, TableSpec};
 use crate::loader::tests::helpers::python_spec;
 use crate::loader::tests::test_types::SelectorTestCase;

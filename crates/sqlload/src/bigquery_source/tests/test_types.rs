@@ -57,3 +57,13 @@ pub(crate) struct SelectProblemTestCase {
     /// Why BigQuery can't select the rows into a BigQuery table itself, if it can't.
     pub(crate) expected_problem: Option<&'static str>,
 }
+
+pub(crate) struct SessionSelectTestCase {
+    pub(crate) description: &'static str,
+    /// The column `v` as `tables.get` describes it.
+    pub(crate) field: serde_json::Value,
+    /// The type `v` is pinned to, if any.
+    pub(crate) pinned: Option<crate::column_types::models::ColumnType>,
+    /// The query a caller's BigQuery session reads `v` with.
+    pub(crate) expected_query: &'static str,
+}

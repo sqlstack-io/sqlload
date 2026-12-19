@@ -181,7 +181,7 @@ async fn run(session: &SessionDestination, statement: String) -> Result<(), ApiE
 
 /// One query's result on the caller's session.
 async fn named(session: &SessionDestination, query: &str) -> Result<SqlRows, ApiError> {
-    query_named(session, query.to_owned())
+    query_named(session, query.to_owned(), ())
         .await
         .map_err(caller_error)
 }

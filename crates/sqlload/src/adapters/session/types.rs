@@ -60,6 +60,22 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         ))
     }
 
+    /// Download every file of Snowflake stage folder `stage_path`, such as `@~/sqlload_unload/<run>/`, into the existing local folder `into`, each under its own name (Snowflake sessions, for a `session` source's unload); SQLLoad removes the stage folder itself afterwards. With snowflake-connector-python: `cursor.execute("GET @~/sqlload_unload/<run>/ file://<into>/")`.
+    fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
+        let _ = (stage_path, into);
+        Err(SessionError::new(
+            "this session cannot download a stage's files",
+        ))
+    }
+
+    /// Run `query` with the client's bulk Arrow read and write its result into the existing local folder `into` as one or more Arrow IPC files (the IPC file format, `pyarrow.ipc.new_file`; uncompressed, LZ4 or Zstandard), even when it has no rows (BigQuery and Databricks sessions, for a `session` source's reads); the files keep the result's Arrow types as the client gives them, and SQLLoad reads every file in `into` by name order, then removes the folder. Stream it batch by batch rather than holding the whole result; a file with no batches reads as no rows, whatever its schema. With google-cloud-bigquery, `batches = client.query(query).result().to_arrow_iterable(bqstorage_client=bigquery_storage.BigQueryReadClient())`, which reads through the Storage Read API; open `writer = pyarrow.ipc.new_file(f"{into}/part-0.arrow", schema)` with the first batch's schema (`pyarrow.schema([])` when there is none), `writer.write_batch(batch)` for each batch, then `writer.close()`. With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`: `cursor.execute(query)`, `table = cursor.fetchmany_arrow(100_000)`, open the writer with `table.schema`, and while `table.num_rows` is not 0, `writer.write_table(table)` and fetch the next with `fetchmany_arrow`; then `writer.close()`.
+    fn query_arrow(&self, query: &str, into: &Path) -> Result<(), SessionError> {
+        let _ = (query, into);
+        Err(SessionError::new(
+            "this session cannot read a query's result as Arrow",
+        ))
+    }
+
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
         let _ = (table, file);

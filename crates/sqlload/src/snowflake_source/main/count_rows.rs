@@ -12,7 +12,7 @@ pub async fn count_rows(
     (table, sql): (&SourceTable, Option<&str>),
     filter: &str,
 ) -> Result<u64, SnowflakeSourceError> {
-    let query = count_query(table, sql, filter);
+    let query = count_query(None, (table, sql), filter);
     let rows = execute_sql(&reader.sql, &query).await?;
     let count = rows
         .rows

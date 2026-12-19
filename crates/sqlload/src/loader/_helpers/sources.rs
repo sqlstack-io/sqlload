@@ -22,7 +22,7 @@ use crate::databricks_source::main::databricks_reader::databricks_reader;
 use crate::databricks_source::main::read_catalog::read_catalog as read_databricks_catalog;
 use crate::databricks_source::main::read_rows::read_rows as read_databricks_rows;
 use crate::databricks_source::models::DatabricksReadRequest;
-use crate::duckdb_source::main::session_catalog::session_catalog;
+use crate::duckdb_source::constants::{DUCKDB_SOURCE, MOTHERDUCK_SOURCE};
 use crate::duckdb_source::main::unloaded_read::unloaded_read;
 #[cfg(feature = "duckdb")]
 use crate::duckdb_source::main::{
@@ -59,7 +59,7 @@ use crate::loader::_helpers::destination::nanosecond_columns;
 use crate::loader::_helpers::python::read_schema;
 use crate::loader::_helpers::python::{fitting_type, python_tables};
 use crate::loader::_helpers::resolve::{
-    display_name, resolve_tables, source_target, spec_names, target_display_name,
+    display_name, resolve_tables, selected, source_target, spec_selected, target_display_name,
 };
 use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
@@ -109,6 +109,8 @@ use crate::python_sources::types::PythonHost;
 use crate::row_batches::main::loaded_batch::loaded_batch;
 use crate::row_batches::main::read_types::read_types;
 use crate::schema_plan::models::LiveColumn;
+use crate::session_source::main::session_rows::session_rows;
+use crate::session_source::main::session_tables::session_tables;
 use crate::sheets_source::constants::{EMPTY_SHEET_COLUMN_KIND, SCOPE, SHEET_COLUMN_KIND};
 use crate::sheets_source::main::a1_width::a1_width;
 use crate::sheets_source::main::duplicate_key::duplicate_key;
@@ -385,7 +387,7 @@ pub(crate) async fn source_tables(
         SourceKind::DuckDb | SourceKind::MotherDuck => {
             Ok(Err(LoaderError::Invalid(NO_DUCKDB_SOURCE.to_owned()).into()))
         }
-        SourceKind::Session => Ok(session_catalog(project, source)
+        SourceKind::Session => Ok(session_tables(project, source)
             .await
             .map(|tables| (tables, None, Vec::new()))
             .map_err(SourceProblem::from)),
@@ -1589,6 +1591,9 @@ async fn read_each(
             let filter = table
                 .spec
                 .read_filter(part.filter.or_else(|| table.source_filter.clone()));
+            if !matches!(session.connection.kind(), DUCKDB_SOURCE | MOTHERDUCK_SOURCE) {
+                return session_rows(session, table, filter.as_deref(), on_batch).await;
+            }
             let (_folder, opened, read) = unloaded_read(session, table, filter.as_deref()).await?;
             let mut on_batch = on_batch;
             let loaded = async |batch: RecordBatch| {
@@ -1728,6 +1733,7 @@ pub(crate) fn unload_request<'a>(
     filter: Option<&'a str>,
 ) -> UnloadRequest<'a> {
     UnloadRequest {
+        database: None,
         table: &table.spec.source_table,
         sql: table.spec.query_sql(),
         columns: &table.read_columns,
@@ -1771,38 +1777,6 @@ pub(crate) async fn source_ends(
         );
     }
     Ok(specs)
-}
-
-/// Whether `--select` picks a table and `--exclude` does not, each by source name or one of the table's `names` (its destination name, the destination's display name, or its source's `schema.table`; empty ones match nothing), the destination name, first, as `warehouse` resolves table names (see `SqlAdapter::names_one_table`); no `--select` picks every table.
-pub(crate) fn selected(
-    options: &PlanOptions,
-    (source, names, warehouse): (&str, &[String], Option<Warehouse>),
-) -> bool {
-    let picks = |selector: &String| {
-        selector == source
-            || names
-                .iter()
-                .any(|name| !name.is_empty() && name == selector)
-            || names
-                .first()
-                .zip(warehouse)
-                .is_some_and(|(name, warehouse)| {
-                    !name.is_empty() && sql_adapter(warehouse).names_one_table(name, selector)
-                })
-    };
-    (options.select.is_empty() || options.select.iter().any(picks))
-        && !options.exclude.iter().any(picks)
-}
-
-/// Whether `--select` picks `spec`, a table of source `source_name`, and `--exclude` does not (see [`selected`]).
-pub(crate) fn spec_selected(
-    options: &PlanOptions,
-    (source_name, spec): (&str, &TableSpec),
-) -> bool {
-    selected(
-        options,
-        (source_name, &spec_names(spec), Some(spec.warehouse)),
-    )
 }
 
 /// Source `source_name`'s tables resolved to their settings, with its files for a files source, or `Err` with its problem when it cannot list them (`None` when out of scope); its problems count only when the selection in `options` takes something from it (see [`source_in_scope`]), and are dropped otherwise.

@@ -1,13 +1,23 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use arrow_array::{ArrayRef, Decimal128Array, RecordBatch};
 use arrow_cast::display::array_value_to_string;
 use arrow_schema::{DataType, Field, Schema};
+use futures_util::StreamExt;
 
-use crate::column_types::models::ColumnType;
+use crate::adapters::dispatch::main::session::open_source_session::open_source_session;
+use crate::adapters::session::tests::helpers::{
+    loaded, on_load_stack, run_sql, runtime, session_project_with, snowflake_source_load,
+    snowflake_source_project, unload_call,
+};
+use crate::adapters::session::tests::test_types::{Calls, SnowflakeSourceCaller};
+use crate::column_types::models::{ColumnType, Warehouse};
 use crate::postgres_source::models::{PgType, ReadColumn, SourceColumn, SourceTable, WireType};
 use crate::snowflake_source::_helpers::convert::{convert_batch, output_schema};
 use crate::snowflake_source::main::connect_snowflake_source::connect_snowflake_source;
+use crate::snowflake_source::main::session_unload_rows::session_unload_rows;
+use crate::snowflake_source::models::UnloadRequest;
 use crate::snowflake_source::tests::test_types::SharedSessionTestCase;
 use crate::sql_api::models::SqlRows;
 use sqlload_auth::auth::models::{AuthConfig, Secret, SnowflakeConfig};
@@ -136,4 +146,102 @@ pub(crate) fn shares_session(test_case: &SharedSessionTestCase) -> bool {
     let second = connect_snowflake_source(source_config(second_user, second_password), None)
         .expect("second");
     Arc::ptr_eq(&first.driver, &second.driver)
+}
+
+/// The calls `calls` recorded, as [`unload_call`] writes each `COPY INTO`, `GET` and `REMOVE` (the run's folder `<run>`, the local folder `<folder>`) and every other call as it is.
+fn recorded(calls: &Calls) -> Result<Vec<String>, String> {
+    let calls = calls.lock().map_err(|_| "poisoned".to_owned())?;
+    Ok(calls
+        .iter()
+        .map(|call| unload_call(call).map_or_else(|| call.clone(), |(call, _)| call))
+        .collect())
+}
+
+/// The `SHOW`, `DESCRIBE` and `COPY INTO` statements one replace load of `SHOP.ORDERS` sends through a fake Snowflake session whose connection names `database`.
+pub(crate) fn session_reads_in(database: Option<&str>) -> Result<Vec<String>, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = SnowflakeSourceCaller {
+        served: vec![(1, "first", "2026-01-01 00:00:00")],
+        database: database.map(str::to_owned),
+        ..SnowflakeSourceCaller::default()
+    };
+    let calls = caller.calls.clone();
+    let project = snowflake_source_project(&target, "write_strategy = \"replace\"");
+    let (outcomes, _) = snowflake_source_load(&project, caller)?;
+    loaded(outcomes)?;
+    Ok(recorded(&calls)?
+        .into_iter()
+        .filter(|call| {
+            ["SHOW TABLES ", "SHOW VIEWS ", "DESCRIBE ", "COPY INTO "]
+                .iter()
+                .any(|start| call.starts_with(start))
+        })
+        .collect())
+}
+
+/// A `session` source read of `SHOP.ORDERS` (no columns) through a fake Snowflake session whose `COPY INTO` takes `copy_stall` and `stage_files` `get_stall`, dropped after `drop_after` if still running: whether it was, and every `COPY INTO` (up to its query), `GET`, `REMOVE` and `returned` marker the session recorded over the whole run, in order. The run waits for a `REMOVE` (ten seconds at most), then half a second more, and ends only once its runtime has shut down and every session call it started has returned, so a late second `REMOVE` would be counted.
+pub(crate) fn dropped_session_read(
+    (copy_stall, get_stall, drop_after): (Duration, Duration, Duration),
+) -> Result<(bool, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let caller = SnowflakeSourceCaller {
+        served: vec![(1, "first", "2026-01-01 00:00:00")],
+        copy_stall,
+        get_stall,
+        ..SnowflakeSourceCaller::default()
+    };
+    let calls = caller.calls.clone();
+    let parsed = session_project_with(
+        &snowflake_source_project(
+            &folder.path().join("warehouse.duckdb"),
+            "write_strategy = \"replace\"",
+        ),
+        (Warehouse::Snowflake, Arc::new(caller)),
+        (None, serde_json::Map::new()),
+    )?;
+    let removed = |calls: &Calls| {
+        recorded(calls).is_ok_and(|calls| calls.iter().any(|call| call.starts_with("REMOVE ")))
+    };
+    let watched = calls.clone();
+    let running = on_load_stack(move || {
+        runtime()?.block_on(async {
+            let session = open_source_session(&parsed, "caller")
+                .await
+                .map_err(|error| error.to_string())?;
+            let table = SourceTable {
+                schema: "SHOP".to_owned(),
+                ..SourceTable::of_columns("ORDERS".to_owned(), Vec::new())
+            };
+            let request = UnloadRequest {
+                database: None,
+                table: &table,
+                sql: None,
+                columns: &[],
+                filter: None,
+                batch_rows: 1024,
+            };
+            let read = session_unload_rows(&session, &request, async |_| Ok(()));
+            let running = tokio::time::timeout(drop_after, read).await.is_err();
+            let _ = futures_util::stream::iter(0..1000)
+                .then(|_| tokio::time::sleep(Duration::from_millis(10)))
+                .filter(|()| std::future::ready(removed(&calls)))
+                .boxed()
+                .next()
+                .await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(running)
+        })
+    })?;
+    let statements = recorded(&watched)?
+        .into_iter()
+        .filter(|call| {
+            ["COPY INTO ", "GET ", "REMOVE ", "returned "]
+                .iter()
+                .any(|start| call.starts_with(start))
+        })
+        .map(|call| call.split(" FROM (").next().unwrap_or_default().to_owned())
+        .collect();
+    Ok((running, statements))
 }

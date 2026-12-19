@@ -20,17 +20,7 @@ pub(crate) async fn catalog_tables(
 ) -> Result<Vec<SourceTable>, BigQuerySourceError> {
     let included = matcher(include)?;
     let excluded = matcher(exclude)?;
-    let datasets = matcher(
-        &include
-            .iter()
-            .map(|pattern| {
-                pattern
-                    .split_once('.')
-                    .map_or(pattern.as_str(), |(dataset, _)| dataset)
-                    .to_owned()
-            })
-            .collect::<Vec<String>>(),
-    )?;
+    let datasets = matcher(&dataset_patterns(include))?;
     let mut names: Vec<(String, String)> = Vec::new();
     for dataset in list_datasets(&reader.client, &reader.project).await? {
         if !datasets.is_match(&dataset) {
@@ -61,8 +51,38 @@ async fn described(
     Ok(found.map(|found| listed_table((dataset, table), &found, reader.client.location())))
 }
 
+/// The dataset part of each `dataset.table` pattern in `include`.
+pub(crate) fn dataset_patterns(include: &[String]) -> Vec<String> {
+    include
+        .iter()
+        .map(|pattern| {
+            pattern
+                .split_once('.')
+                .map_or(pattern.as_str(), |(dataset, _)| dataset)
+                .to_owned()
+        })
+        .collect()
+}
+
+/// Query table `name`, its columns the `fields` a dry run of its query gives; read through a query, so `estimated_bytes` is -1.
+pub(crate) fn query_source_table(name: &str, fields: &[Value]) -> SourceTable {
+    SourceTable {
+        split_pages: None,
+        schema: String::new(),
+        name: name.to_owned(),
+        columns: fields.iter().map(source_column).collect(),
+        primary_key: Vec::new(),
+        indexed_columns: Vec::new(),
+        estimated_rows: -1,
+        estimated_bytes: -1,
+        comment: None,
+        listed_keys: Vec::new(),
+        other_location: None,
+    }
+}
+
 /// One glob set for `dataset.table` patterns, matched exactly.
-fn matcher(patterns: &[String]) -> Result<GlobSet, BigQuerySourceError> {
+pub(crate) fn matcher(patterns: &[String]) -> Result<GlobSet, BigQuerySourceError> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
         let glob = GlobBuilder::new(pattern).build().map_err(|error| {

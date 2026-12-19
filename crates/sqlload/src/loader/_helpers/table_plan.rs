@@ -419,6 +419,9 @@ pub(crate) fn read_columns(spec: &TableSpec) -> Result<Vec<ReadColumn>, Vec<Stri
                 &spec.pinned,
             )
         }
+        (None, None) if system(crate::loader::constants::SNOWFLAKE_SOURCE) => {
+            unload_read_columns(&selected_columns(spec), &spec.pinned)
+        }
         #[cfg(feature = "odbc")]
         (None, None)
             if spec

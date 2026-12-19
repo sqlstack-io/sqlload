@@ -25,7 +25,15 @@ pub struct DatabricksSessionOptions {
     pub volume: Option<String>,
 }
 
-/// The keys a caller's session on DuckDB, BigQuery, ClickHouse or PostgreSQL takes: none.
+/// The keys a caller's BigQuery session takes: `location`, where its project's datasets are listed for a source's `include` pattern whose dataset is a glob, as SQLLoad's own connection lists them there; a session source refuses such a pattern without it, as BigQuery lists one location's datasets at a time.
+#[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BigQuerySessionOptions {
+    #[schemars(extend("x-sqlload-applies-to" = ["sources"]))]
+    pub location: Option<String>,
+}
+
+/// The keys a caller's session on DuckDB, ClickHouse or PostgreSQL takes: none.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoSessionOptions {}
@@ -83,6 +91,10 @@ pub enum Primitive {
     NamedRows,
     /// [`CallerSession::execute`](crate::adapters::session::types::CallerSession::execute) runs Databricks' `PUT '<file>' INTO '/Volumes/...' OVERWRITE` of a file on this machine and `REMOVE '/Volumes/...'`, as a Databricks connector does once it allows local staging (`staging_allowed_local_path` in the Python connector) for SQLLoad's temporary folder.
     VolumeFiles,
+    /// [`CallerSession::stage_files`](crate::adapters::session::types::CallerSession::stage_files) downloads a Snowflake stage folder's files into a local folder, as a Snowflake connector's `GET` does, so a `session` source reads what `COPY INTO @~/...` unloaded.
+    StageFiles,
+    /// [`CallerSession::query_arrow`](crate::adapters::session::types::CallerSession::query_arrow) writes a query's result as Arrow IPC files into a local folder, through the client's bulk read (BigQuery's Storage Read API, Databricks' cloud fetch), so a `session` source reads a BigQuery or Databricks session.
+    QueryArrow,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
     #[serde(rename = "bigquery_api")]
     BigQueryApi,

@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use arrow_array::{
+    ArrayRef, Decimal128Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray,
+};
 
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
@@ -18,13 +20,14 @@ use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::adapters::session::constants::{
     DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SESSION_CALLS, SNOWFLAKE_STAGE_ROUTE,
-    UNSUPPORTED_ROUTES,
+    SOURCE_SESSION_KINDS, UNSUPPORTED_ROUTES,
 };
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
-    Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession,
+    ArrowRow, ArrowSourceCaller, ArrowSourceSession, Calls, DuckDbCaller, DuckDbSession,
+    RecordingCaller, RecordingSession, SnowflakeRow, SnowflakeSourceCaller, SnowflakeSourceSession,
 };
 use crate::adapters::session::tests::test_types::{
     Capability, SessionCallsTestCase, SessionParityTestCase,
@@ -38,6 +41,7 @@ use crate::column_types::models::{ColumnType, Warehouse};
 use crate::databricks_api::models::DatabricksClient;
 use crate::loader::main::apply_project::apply_project;
 use crate::loader::main::connect_targets::connect_targets;
+use crate::loader::main::debug_project::debug_project;
 use crate::loader::main::load_tables::load_tables;
 use crate::loader::main::plan_project::plan_project;
 use crate::loader::main::render_plan::render_plan;
@@ -271,15 +275,24 @@ include = [\"main.orders\"]
 /// `project`'s TOML parsed with a caller's connection attached as `caller`, on `warehouse`.
 fn session_project(
     project: &str,
+    caller: (Warehouse, Arc<dyn CallerConnection>),
+) -> Result<ProjectConfig, String> {
+    session_project_with(project, caller, (None, serde_json::Map::new()))
+}
+
+/// [`session_project`], the attached connection naming `database` and passing `options`.
+pub(crate) fn session_project_with(
+    project: &str,
     (warehouse, caller): (Warehouse, Arc<dyn CallerConnection>),
+    (database, options): (Option<String>, serde_json::Map<String, serde_json::Value>),
 ) -> Result<ProjectConfig, String> {
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {
-            options: serde_json::Map::new(),
+            options,
             warehouse,
             motherduck: false,
-            database: None,
+            database,
             caller,
         },
     )]);
@@ -338,7 +351,7 @@ fn load_through(
 }
 
 /// Whether every table loaded; fails naming the first that did not.
-fn loaded(outcomes: Outcomes) -> Result<(), String> {
+pub(crate) fn loaded(outcomes: Outcomes) -> Result<(), String> {
     outcomes
         .into_iter()
         .map(|(table, outcome)| outcome.map_err(|error| format!("{table}: {error}")))
@@ -512,7 +525,7 @@ pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<S
 }
 
 /// A runtime whose threads have the stack a load needs in a debug build.
-fn runtime() -> Result<tokio::runtime::Runtime, String> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(LOAD_STACK_BYTES)
@@ -521,7 +534,9 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 }
 
 /// `body` run on a thread with the stack a load needs in a debug build, as the command line runs a load.
-fn on_load_stack<T: Send>(body: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
+pub(crate) fn on_load_stack<T: Send>(
+    body: impl FnOnce() -> Result<T, String> + Send,
+) -> Result<T, String> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(LOAD_STACK_BYTES)
@@ -1172,7 +1187,7 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
     cases
 }
 
-/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether nothing refuses its destination reading files in place; `Err` with SQLLoad's refusal when it cannot load.
+/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether nothing refuses its destination reading files in place nor, on a kind a `session` source reads, the source reading through it; `Err` with SQLLoad's refusal when it cannot load.
 pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<bool, String> {
     let (warehouse, motherduck) = every_warehouse()
         .into_iter()
@@ -1204,17 +1219,23 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
         let destination = caller_destination(&no_project()?, session, "")
             .await
             .map_err(|error| error.to_string())?;
+        let source_refused = SOURCE_SESSION_KINDS.contains(&kind)
+            && crate::adapters::dispatch::main::session::_source_refused::source_refused(
+                &connection,
+            )
+            .is_some();
         Ok(
             crate::adapters::dispatch::main::route::in_place_refused::in_place_refused(
                 &destination,
             )
-            .is_none(),
+            .is_none()
+                && !source_refused,
         )
     })
 }
 
 /// A project loading source `shop`, a `session` source with `source` after its kind, into SQLLoad's own DuckDB file at `target`, in schema `raw`.
-fn session_source_project(target: &Path, source: &str) -> String {
+pub(crate) fn session_source_project(target: &Path, source: &str) -> String {
     format!(
         "default_target = \"dev\"
 
@@ -1368,3 +1389,568 @@ pub(crate) fn session_source_types(
 
 /// A load's rows through a caller's session and through a `duckdb` source, each or the error it refused with.
 pub(crate) type SessionAndNative = (Result<Vec<String>, String>, Result<Vec<String>, String>);
+
+impl CallerConnection for SnowflakeSourceCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        Ok(Arc::new(SnowflakeSourceSession {
+            calls: self.calls.clone(),
+            served: self.served.clone(),
+            fail_on: self.fail_on.clone(),
+            copy_stall: self.copy_stall,
+            get_stall: self.get_stall,
+        }))
+    }
+
+    fn describe(&self) -> String {
+        "a fake Snowflake".to_owned()
+    }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        self.supports
+            .as_ref()
+            .is_none_or(|supports| supports.contains(&primitive))
+    }
+}
+
+impl SnowflakeSourceSession {
+    /// Record `call`, failing it when it contains `fail_on`.
+    fn called(&self, call: String) -> Result<(), SessionError> {
+        let refused = self
+            .fail_on
+            .as_deref()
+            .is_some_and(|fail_on| call.contains(fail_on));
+        record(&self.calls, call.clone())?;
+        refused
+            .then(|| SessionError::new(format!("refused for the test: {call}")))
+            .map_or(Ok(()), Err)
+    }
+}
+
+impl CallerSession for SnowflakeSourceSession {
+    fn execute(&self, statement: &str) -> Result<(), SessionError> {
+        self.called(statement.to_owned())
+    }
+
+    fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        self.called(query.to_owned())?;
+        let counts = query.starts_with("SELECT COUNT(*)");
+        Ok(counts
+            .then(|| vec![Some("0".to_owned())])
+            .into_iter()
+            .collect())
+    }
+
+    fn query_named(&self, query: &str) -> Result<SqlRows, SessionError> {
+        self.called(query.to_owned())?;
+        let named = |columns: &[&str], rows: &[&[&str]]| SqlRows {
+            columns: columns.iter().map(|column| (*column).to_owned()).collect(),
+            rows: rows
+                .iter()
+                .map(|row| row.iter().map(|value| Some((*value).to_owned())).collect())
+                .collect(),
+        };
+        let unloaded = self.served.len().to_string();
+        Ok(match query {
+            _ if query.starts_with("SHOW TABLES") => named(
+                &["name", "schema_name", "rows", "bytes", "comment"],
+                &[&["ORDERS", "SHOP", "2", "1024", ""]],
+            ),
+            _ if query.starts_with("DESCRIBE TABLE") => named(
+                &["name", "type", "null?"],
+                &[
+                    &["ID", "NUMBER(18,0)", "N"],
+                    &["NAME", "VARCHAR(16777216)", "Y"],
+                    &["UPDATED_AT", "TIMESTAMP_NTZ(9)", "Y"],
+                ],
+            ),
+            _ if query.starts_with("COPY INTO") => {
+                std::thread::sleep(self.copy_stall);
+                record(&self.calls, "returned COPY INTO".to_owned())?;
+                named(
+                    &["rows_unloaded", "input_bytes", "output_bytes"],
+                    &[&[&unloaded, "0", "0"]],
+                )
+            }
+            _ => SqlRows::default(),
+        })
+    }
+
+    fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
+        self.called(format!("GET {stage_path} file://{}/", into.display()))?;
+        std::thread::sleep(self.get_stall);
+        unloaded_parquet(&self.served, &into.join("data_0_0_0.snappy.parquet"))
+            .map_err(SessionError::new)?;
+        record(&self.calls, "returned GET".to_owned())
+    }
+}
+
+/// Write `rows` to the Parquet file `path` as Snowflake unloads `SHOP.ORDERS` for a `session` source: `id` and `name`, and `updated_at` as whole microseconds.
+fn unloaded_parquet(rows: &[SnowflakeRow], path: &Path) -> Result<(), String> {
+    let micros = rows
+        .iter()
+        .map(|(_, _, updated_at)| {
+            chrono::NaiveDateTime::parse_from_str(updated_at, "%Y-%m-%d %H:%M:%S")
+                .map(|time| time.and_utc().timestamp_micros())
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<i64>, String>>()?;
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        (
+            "id",
+            Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0))),
+        ),
+        (
+            "name",
+            Arc::new(StringArray::from_iter_values(rows.iter().map(|row| row.1))),
+        ),
+        ("updated_at", Arc::new(Int64Array::from(micros))),
+    ];
+    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let mut writer = parquet::arrow::ArrowWriter::try_new(file, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer
+        .close()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// `call` when it is a `session` source's `COPY INTO`, `GET` or `REMOVE` of the user stage, its run's folder written `<run>` and its local folder `<folder>`; with the local folder.
+pub(crate) fn unload_call(call: &str) -> Option<(String, Option<std::path::PathBuf>)> {
+    ["COPY INTO ", "GET ", "REMOVE "]
+        .iter()
+        .any(|start| call.starts_with(start))
+        .then_some(())?;
+    let (before, after) = call.split_once("@~/sqlload_unload/")?;
+    let (_, rest) = after.split_once('/')?;
+    let (rest, folder) = rest.split_once(" file://").map_or_else(
+        || (rest.to_owned(), None),
+        |(head, folder)| {
+            (
+                format!("{head} file://<folder>/"),
+                Some(std::path::PathBuf::from(folder.trim_end_matches('/'))),
+            )
+        },
+    );
+    Some((format!("{before}@~/sqlload_unload/<run>/{rest}"), folder))
+}
+
+/// The project loading `SHOP.ORDERS` of a `session` source on the caller's connection `caller` with `settings`, into SQLLoad's own DuckDB file at `target`.
+pub(crate) fn snowflake_source_project(target: &Path, settings: &str) -> String {
+    session_source_project(
+        target,
+        &format!(
+            "connection = \"caller\"\ninclude = [\"SHOP.ORDERS\"]\n\n[sources.shop.tables.\"SHOP.ORDERS\"]\n{settings}"
+        ),
+    )
+}
+
+/// A `session` source's `COPY INTO`, `GET` and `REMOVE` statements, as [`unload_call`] writes them, each with the local folder it downloaded into.
+type UnloadCalls = Vec<(String, Option<std::path::PathBuf>)>;
+
+/// One load of `project` with `caller` attached as `caller`, on Snowflake: each table's outcome, and the `COPY INTO`, `GET` and `REMOVE` statements its sessions got with the local folders they downloaded into.
+pub(crate) fn snowflake_source_load(
+    project: &str,
+    caller: SnowflakeSourceCaller,
+) -> Result<(Outcomes, UnloadCalls), String> {
+    let (calls, database) = (caller.calls.clone(), caller.database.clone());
+    let parsed = session_project_with(
+        project,
+        (Warehouse::Snowflake, Arc::new(caller)),
+        (database, serde_json::Map::new()),
+    )?;
+    let outcomes = on_load_stack(move || runtime()?.block_on(load(&parsed)))?;
+    let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
+    Ok((
+        outcomes,
+        calls.iter().filter_map(|call| unload_call(call)).collect(),
+    ))
+}
+
+/// Each load's `COPY INTO`, `GET` and `REMOVE` statements, a load of `settings` per entry of `served` through a fake Snowflake session unloading its rows, and the destination table's rows after the last as `id:name:updated_at` by id; fails when a load fails or leaves a local folder behind.
+pub(crate) fn snowflake_source_loads(
+    settings: &str,
+    served: &[&[SnowflakeRow]],
+) -> Result<(Vec<Vec<String>>, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let project = snowflake_source_project(&target, settings);
+    let mut statements: Vec<Vec<String>> = Vec::new();
+    for (load, rows) in served.iter().enumerate() {
+        let caller = SnowflakeSourceCaller {
+            served: rows.to_vec(),
+            ..SnowflakeSourceCaller::default()
+        };
+        let (outcomes, calls) = snowflake_source_load(&project, caller)?;
+        loaded(outcomes).map_err(|error| format!("load {}, {error}", load + 1))?;
+        let left: Vec<&std::path::PathBuf> = calls
+            .iter()
+            .filter_map(|(_, folder)| folder.as_ref())
+            .filter(|folder| folder.exists())
+            .collect();
+        left.is_empty()
+            .then_some(())
+            .ok_or_else(|| format!("load {} left {left:?}", load + 1))?;
+        statements.push(calls.into_iter().map(|(call, _)| call).collect());
+    }
+    let rows = rows_at(
+        &target,
+        "SELECT id, name, updated_at FROM raw.shop__orders ORDER BY id",
+    )?;
+    Ok((statements, rows))
+}
+
+/// One replace load through a fake Snowflake session whose call containing `fail_on` fails: its `COPY INTO`, `GET` and `REMOVE` statements; fails when the load succeeds or leaves a local folder behind.
+pub(crate) fn snowflake_source_failure(fail_on: &str) -> Result<Vec<String>, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = SnowflakeSourceCaller {
+        served: vec![(1, "first", "2026-01-01 00:00:00")],
+        fail_on: Some(fail_on.to_owned()),
+        ..SnowflakeSourceCaller::default()
+    };
+    let project = snowflake_source_project(&target, "write_strategy = \"replace\"");
+    let (outcomes, calls) = snowflake_source_load(&project, caller)?;
+    loaded(outcomes)
+        .is_err()
+        .then_some(())
+        .ok_or("the load succeeded")?;
+    let left: Vec<&std::path::PathBuf> = calls
+        .iter()
+        .filter_map(|(_, folder)| folder.as_ref())
+        .filter(|folder| folder.exists())
+        .collect();
+    left.is_empty()
+        .then_some(())
+        .ok_or_else(|| format!("the load left {left:?}"))?;
+    Ok(calls.into_iter().map(|(call, _)| call).collect())
+}
+
+/// Why `debug` and the plan refuse a `session` source on a fake Snowflake session implementing only `supports`: the `debug` line for the source when it fails, and the plan's problems; `None` for each that passes.
+pub(crate) fn snowflake_source_refusal(
+    supports: &[Primitive],
+) -> Result<(Option<String>, Option<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = SnowflakeSourceCaller {
+        supports: Some(supports.to_vec()),
+        ..SnowflakeSourceCaller::default()
+    };
+    let parsed = session_project(
+        &snowflake_source_project(&target, "write_strategy = \"replace\""),
+        (Warehouse::Snowflake, Arc::new(caller)),
+    )?;
+    on_load_stack(move || {
+        runtime()?.block_on(async {
+            let (lines, _) = debug_project(&parsed, true).await;
+            let checked = lines
+                .into_iter()
+                .find(|line| line.starts_with("fail  source shop"));
+            let destinations = connect_targets(&parsed)
+                .await
+                .map_err(|error| error.to_string())?;
+            let planned = plan_project(&parsed, &destinations, &PlanOptions::default())
+                .await
+                .map_or_else(
+                    |error| Some(error.to_string()),
+                    |plan| Some(plan.problems.join("\n")).filter(|problems| !problems.is_empty()),
+                );
+            Ok((checked, planned))
+        })
+    })
+}
+
+/// The project a fake BigQuery session reads in, as `SELECT @@project_id` answers.
+const PROJECT: &str = "shop-project";
+
+/// The catalog a fake Databricks session reads in, as `SELECT current_catalog()` answers.
+const CATALOG: &str = "main";
+
+impl ArrowSourceCaller {
+    /// A caller's connection on `warehouse` that reads no rows, fails nothing and implements every call.
+    pub(crate) fn on(warehouse: Warehouse) -> Self {
+        Self {
+            warehouse,
+            calls: Default::default(),
+            folders: Default::default(),
+            served: Vec::new(),
+            fail_on: None,
+            supports: None,
+            options: serde_json::Map::new(),
+        }
+    }
+}
+
+impl CallerConnection for ArrowSourceCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        Ok(Arc::new(ArrowSourceSession {
+            warehouse: self.warehouse,
+            calls: self.calls.clone(),
+            folders: self.folders.clone(),
+            served: self.served.clone(),
+            fail_on: self.fail_on.clone(),
+        }))
+    }
+
+    fn describe(&self) -> String {
+        format!("a fake {:?}", self.warehouse)
+    }
+
+    fn supports(&self, primitive: Primitive) -> bool {
+        self.supports
+            .as_ref()
+            .is_none_or(|supports| supports.contains(&primitive))
+    }
+}
+
+impl CallerSession for ArrowSourceSession {
+    fn execute(&self, statement: &str) -> Result<(), SessionError> {
+        record(&self.calls, statement.to_owned())
+    }
+
+    fn query_text(&self, query: &str) -> Result<Vec<Vec<Option<String>>>, SessionError> {
+        record(&self.calls, query.to_owned())?;
+        let rows = |rows: &[&[&str]]| -> Vec<Vec<Option<String>>> {
+            rows.iter()
+                .map(|row| row.iter().map(|value| Some((*value).to_owned())).collect())
+                .collect()
+        };
+        Ok(match query {
+            "SELECT @@project_id" => rows(&[&[PROJECT]]),
+            "SELECT current_catalog()" => rows(&[&[CATALOG]]),
+            "SELECT version()" => rows(&[&["17.3"]]),
+            _ if query.starts_with("SELECT COUNT(*)") => rows(&[&["0"]]),
+            _ if query.contains("INFORMATION_SCHEMA.TABLES") => rows(&[&["orders"]]),
+            _ if query.contains("INFORMATION_SCHEMA.SCHEMATA") => rows(&[&["shop"]]),
+            _ if query.contains("information_schema.tables") => rows(&[&["shop", "orders", ""]]),
+            _ if query.contains("information_schema.columns") => rows(&[
+                &["shop", "orders", "id", "bigint", "NO"],
+                &["shop", "orders", "amount", "decimal(38,9)", "YES"],
+                &["shop", "orders", "updated_at", "timestamp", "YES"],
+            ]),
+            _ => Vec::new(),
+        })
+    }
+
+    fn bigquery_table(&self, table: &TableName) -> Result<Option<serde_json::Value>, SessionError> {
+        record(
+            &self.calls,
+            format!(
+                "tables.get {}.{}.{}",
+                table.database.as_deref().unwrap_or_default(),
+                table.schema,
+                table.table
+            ),
+        )?;
+        Ok(Some(serde_json::json!({
+            "type": "TABLE",
+            "numRows": "2",
+            "numBytes": "1024",
+            "location": "US",
+            "schema": {"fields": [
+                {"name": "id", "type": "INTEGER", "mode": "REQUIRED"},
+                {"name": "amount", "type": "NUMERIC", "mode": "NULLABLE", "precision": "38", "scale": "9"},
+                {"name": "updated_at", "type": "TIMESTAMP", "mode": "NULLABLE"},
+            ]},
+        })))
+    }
+
+    fn bigquery_job(&self, job: &serde_json::Value) -> Result<serde_json::Value, SessionError> {
+        record(&self.calls, format!("job {job}"))?;
+        Ok(serde_json::json!({
+            "jobReference": {"location": "US"},
+            "status": {"state": "DONE"},
+            "statistics": {"query": {"schema": {"fields": []}}},
+        }))
+    }
+
+    fn query_arrow(&self, query: &str, into: &Path) -> Result<(), SessionError> {
+        record(&self.calls, format!("query_arrow {query}"))?;
+        self.folders
+            .lock()
+            .map_err(|_| SessionError::new("the folders' lock is poisoned"))?
+            .push(into.to_path_buf());
+        arrow_file(self.warehouse, &self.served, &into.join("part-0.arrow"))
+            .map_err(SessionError::new)?;
+        match self
+            .fail_on
+            .as_deref()
+            .is_some_and(|fail_on| query.contains(fail_on))
+        {
+            true => Err(SessionError::new(format!(
+                "refused for the test after writing: {query}"
+            ))),
+            false => Ok(()),
+        }
+    }
+}
+
+/// Write `rows` to the Arrow IPC file `path` as `warehouse`'s client gives `shop.orders`: `id` as int64, `amount` as decimal128(38, 9), `updated_at` as microseconds in UTC (BigQuery's `UTC`, the Databricks connector's `Etc/UTC`).
+fn arrow_file(warehouse: Warehouse, rows: &[ArrowRow], path: &Path) -> Result<(), String> {
+    let amounts = rows
+        .iter()
+        .map(|(_, amount, _)| amount.replace('.', "").parse::<i128>())
+        .collect::<Result<Vec<i128>, _>>()
+        .map_err(|error| error.to_string())?;
+    let micros = rows
+        .iter()
+        .map(|(_, _, updated_at)| {
+            chrono::NaiveDateTime::parse_from_str(updated_at, "%Y-%m-%d %H:%M:%S")
+                .map(|time| time.and_utc().timestamp_micros())
+                .map_err(|error| error.to_string())
+        })
+        .collect::<Result<Vec<i64>, String>>()?;
+    let zone = [(Warehouse::BigQuery, "UTC")]
+        .into_iter()
+        .find_map(|(zoned, zone)| (zoned == warehouse).then_some(zone))
+        .unwrap_or("Etc/UTC");
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        (
+            "id",
+            Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0))),
+        ),
+        (
+            "amount",
+            Arc::new(
+                Decimal128Array::from(amounts)
+                    .with_precision_and_scale(38, 9)
+                    .map_err(|error| error.to_string())?,
+            ),
+        ),
+        (
+            "updated_at",
+            Arc::new(TimestampMicrosecondArray::from(micros).with_timezone(zone)),
+        ),
+    ];
+    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let mut writer = arrow_ipc::writer::FileWriter::try_new(file, &batch.schema())
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.finish().map_err(|error| error.to_string())
+}
+
+/// The project loading `shop.orders` of a `session` source on the caller's connection `caller` with `settings`, into SQLLoad's own DuckDB file at `target`.
+fn arrow_source_project(target: &Path, settings: &str) -> String {
+    session_source_project(
+        target,
+        &format!(
+            "connection = \"caller\"\ninclude = [\"shop.orders\"]\n\n[sources.shop.tables.\"shop.orders\"]\n{settings}"
+        ),
+    )
+}
+
+/// One load of `project` with `caller` attached as `caller`: each table's outcome, the queries `query_arrow` got, and the folders it wrote into.
+pub(crate) fn arrow_source_load(
+    project: &str,
+    caller: ArrowSourceCaller,
+) -> Result<(Outcomes, Vec<String>, Vec<PathBuf>), String> {
+    let (calls, folders) = (caller.calls.clone(), caller.folders.clone());
+    let (warehouse, options) = (caller.warehouse, caller.options.clone());
+    let parsed = session_project_with(project, (warehouse, Arc::new(caller)), (None, options))?;
+    let outcomes = on_load_stack(move || runtime()?.block_on(load(&parsed)))?;
+    let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
+    let folders = folders.lock().map_err(|_| "poisoned".to_owned())?.clone();
+    let queries = calls
+        .iter()
+        .filter_map(|call| call.strip_prefix("query_arrow ").map(str::to_owned))
+        .collect();
+    Ok((outcomes, queries, folders))
+}
+
+/// Fails when a folder `query_arrow` wrote into is still there.
+fn no_folder_left(folders: &[PathBuf]) -> Result<(), String> {
+    let left: Vec<&PathBuf> = folders.iter().filter(|folder| folder.exists()).collect();
+    left.is_empty()
+        .then_some(())
+        .ok_or_else(|| format!("left {left:?}"))
+}
+
+/// Each load's `query_arrow` queries, a load of `settings` per entry of `served` through a fake `warehouse` session reading its rows, and the destination table's rows after the last as `id:amount:updated_at` by id; fails when a load fails or leaves a folder behind.
+pub(crate) fn arrow_source_loads(
+    warehouse: Warehouse,
+    settings: &str,
+    served: &[&[ArrowRow]],
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let project = arrow_source_project(&target, settings);
+    let mut queries: Vec<String> = Vec::new();
+    for (load, rows) in served.iter().enumerate() {
+        let caller = ArrowSourceCaller {
+            served: rows.to_vec(),
+            ..ArrowSourceCaller::on(warehouse)
+        };
+        let (outcomes, sent, folders) = arrow_source_load(&project, caller)?;
+        loaded(outcomes).map_err(|error| format!("load {}, {error}", load + 1))?;
+        no_folder_left(&folders).map_err(|error| format!("load {}: {error}", load + 1))?;
+        queries.extend(sent);
+    }
+    let rows = rows_at(
+        &target,
+        "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
+    )?;
+    Ok((queries, rows))
+}
+
+/// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.
+pub(crate) fn arrow_source_failure(warehouse: Warehouse) -> Result<String, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = ArrowSourceCaller {
+        served: vec![(1, "1.000000000", "2026-01-01 00:00:00")],
+        fail_on: Some("SELECT".to_owned()),
+        ..ArrowSourceCaller::on(warehouse)
+    };
+    let project = arrow_source_project(&target, "write_strategy = \"replace\"");
+    let (outcomes, _, folders) = arrow_source_load(&project, caller)?;
+    (!folders.is_empty())
+        .then_some(())
+        .ok_or("query_arrow was never called")?;
+    no_folder_left(&folders)?;
+    loaded(outcomes)
+        .err()
+        .ok_or_else(|| "the load succeeded".to_owned())
+}
+
+/// Why `debug` and the plan refuse a `session` source on a fake `warehouse` session implementing only `supports`: the `debug` line for the source when it fails, and the plan's problems; `None` for each that passes.
+pub(crate) fn arrow_source_refusal(
+    warehouse: Warehouse,
+    supports: &[Primitive],
+) -> Result<(Option<String>, Option<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = ArrowSourceCaller {
+        supports: Some(supports.to_vec()),
+        ..ArrowSourceCaller::on(warehouse)
+    };
+    let parsed = session_project(
+        &arrow_source_project(&target, "write_strategy = \"replace\""),
+        (warehouse, Arc::new(caller)),
+    )?;
+    on_load_stack(move || {
+        runtime()?.block_on(async {
+            let (lines, _) = debug_project(&parsed, true).await;
+            let checked = lines
+                .into_iter()
+                .find(|line| line.starts_with("fail  source shop"));
+            let destinations = connect_targets(&parsed)
+                .await
+                .map_err(|error| error.to_string())?;
+            let planned = plan_project(&parsed, &destinations, &PlanOptions::default())
+                .await
+                .map_or_else(
+                    |error| Some(error.to_string()),
+                    |plan| Some(plan.problems.join("\n")).filter(|problems| !problems.is_empty()),
+                );
+            Ok((checked, planned))
+        })
+    })
+}

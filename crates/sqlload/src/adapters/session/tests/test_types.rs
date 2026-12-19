@@ -244,3 +244,176 @@ pub(crate) struct SessionSourceTypesTestCase {
     /// A fragment of the error each load refuses the table with, when they refuse it.
     pub(crate) expected_error: Option<&'static str>,
 }
+
+/// A row a fake Snowflake session unloads: its `ID`, `NAME` and `UPDATED_AT` (a timestamp without zone, as `YYYY-MM-DD HH:MM:SS`).
+pub(crate) type SnowflakeRow = (i64, &'static str, &'static str);
+
+/// A caller's connection to a fake Snowflake whose only table is `SHOP.ORDERS` (`ID NUMBER(18,0)`, `NAME VARCHAR`, `UPDATED_AT TIMESTAMP_NTZ`): `COPY INTO` reports unloading `served`, a `COUNT(*)` counts none, and `stage_files` writes `served` to the folder it is given as one Parquet file, as Snowflake unloads it. It records every call, `returned COPY INTO` and `returned GET` as those calls return, `stage_files` as the `GET` a connector would run, and fails the first call containing `fail_on`.
+#[derive(Debug, Default)]
+pub(crate) struct SnowflakeSourceCaller {
+    pub(crate) calls: Calls,
+    pub(crate) served: Vec<SnowflakeRow>,
+    pub(crate) fail_on: Option<String>,
+    /// The calls its sessions implement; every call when `None`.
+    pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+    /// The connection's `database`; the session's current one when `None`.
+    pub(crate) database: Option<String>,
+    /// How long a `COPY INTO` takes before it returns.
+    pub(crate) copy_stall: std::time::Duration,
+    /// How long `stage_files` takes before it writes its file.
+    pub(crate) get_stall: std::time::Duration,
+}
+
+/// One session of a [`SnowflakeSourceCaller`].
+#[derive(Debug)]
+pub(crate) struct SnowflakeSourceSession {
+    pub(crate) calls: Calls,
+    pub(crate) served: Vec<SnowflakeRow>,
+    pub(crate) fail_on: Option<String>,
+    pub(crate) copy_stall: std::time::Duration,
+    pub(crate) get_stall: std::time::Duration,
+}
+
+/// A `session` source on a caller's Snowflake session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
+pub(crate) struct SnowflakeSessionSourceTestCase {
+    pub(crate) description: &'static str,
+    /// The settings of `[sources.shop.tables."SHOP.ORDERS"]`.
+    pub(crate) settings: &'static str,
+    /// The rows the session unloads in each load, in order.
+    pub(crate) served: &'static [&'static [SnowflakeRow]],
+    /// The `COPY INTO`, `GET` and `REMOVE` statements of each load, the run's folder written `<run>` and the local folder `<folder>`.
+    pub(crate) expected_statements: &'static [&'static [&'static str]],
+    /// The destination table's rows after the last load, as `id:name:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// One load of a `session` source on a caller's Snowflake session whose call containing `fail_on` fails.
+pub(crate) struct SnowflakeSessionFailureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) fail_on: &'static str,
+    /// The `COPY INTO`, `GET` and `REMOVE` statements the load sent, as in [`SnowflakeSessionSourceTestCase`].
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source on a caller's Snowflake session implementing only some calls, checked by `debug` and planned.
+pub(crate) struct SnowflakeSessionCallsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) supports: &'static [crate::adapters::session::models::Primitive],
+    /// Text of why `debug` and the plan refuse the source; `None` when both pass.
+    pub(crate) expected_problem: Option<&'static str>,
+}
+
+/// A row a fake BigQuery or Databricks session reads: its `id`, its `amount` as `DECIMAL(38, 9)` text, and its `updated_at` (a UTC timestamp, as `YYYY-MM-DD HH:MM:SS`).
+pub(crate) type ArrowRow = (i64, &'static str, &'static str);
+
+/// A caller's connection to a fake BigQuery or Databricks whose only table is `shop.orders` (`id` an integer, `amount` a 38-digit decimal with scale 9, `updated_at` a timestamp), described as each warehouse's catalog describes it: `query_arrow` writes `served` to the folder it is given as one Arrow IPC file, then fails when its query contains `fail_on`, so a folder holding a partial result is left to clean up. It records every call and each folder `query_arrow` got.
+#[derive(Debug)]
+pub(crate) struct ArrowSourceCaller {
+    pub(crate) warehouse: Warehouse,
+    pub(crate) calls: Calls,
+    pub(crate) folders: Arc<Mutex<Vec<std::path::PathBuf>>>,
+    pub(crate) served: Vec<ArrowRow>,
+    pub(crate) fail_on: Option<String>,
+    /// The calls its sessions implement; every call when `None`.
+    pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+    /// The connection's options, as the caller passes them.
+    pub(crate) options: serde_json::Map<String, serde_json::Value>,
+}
+
+/// One session of an [`ArrowSourceCaller`].
+#[derive(Debug)]
+pub(crate) struct ArrowSourceSession {
+    pub(crate) warehouse: Warehouse,
+    pub(crate) calls: Calls,
+    pub(crate) folders: Arc<Mutex<Vec<std::path::PathBuf>>>,
+    pub(crate) served: Vec<ArrowRow>,
+    pub(crate) fail_on: Option<String>,
+}
+
+/// A `session` source on a caller's BigQuery or Databricks session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
+pub(crate) struct ArrowSessionSourceTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    /// The settings of `[sources.shop.tables."shop.orders"]`.
+    pub(crate) settings: &'static str,
+    /// The rows the session reads in each load, in order.
+    pub(crate) served: &'static [&'static [ArrowRow]],
+    /// The query each load sent to `query_arrow`, in order.
+    pub(crate) expected_queries: &'static [&'static str],
+    /// The destination table's rows after the last load, as `id:amount:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// One load of a `session` source on a caller's BigQuery or Databricks session whose `query_arrow` fails after writing its file.
+pub(crate) struct ArrowSessionFailureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    /// Text of why the table failed.
+    pub(crate) expected_error: &'static str,
+}
+
+/// A `session` source on a caller's BigQuery or Databricks session implementing only some calls, checked by `debug` and planned.
+pub(crate) struct ArrowSessionCallsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    pub(crate) supports: &'static [crate::adapters::session::models::Primitive],
+    /// Text of why `debug` and the plan refuse the source; `None` when both pass.
+    pub(crate) expected_problem: Option<&'static str>,
+}
+
+/// A Databricks interval column `iv`, pinned `text`, read once as a caller's session reads it (a day-time interval's total seconds as `decimal128(38, 6)`, a year-month one's total months as `int32`) and once as a `databricks` source gets it from the Statement Execution API (`duration[us]`, `interval_months`).
+pub(crate) struct DatabricksIntervalTestCase {
+    pub(crate) description: &'static str,
+    /// The column's type as `information_schema.columns.full_data_type` writes it.
+    pub(crate) sql_type: &'static str,
+    /// Builders of the column as the session's query selects it and as the Statement Execution API sends it.
+    pub(crate) arrays: (
+        crate::databricks_source::tests::helpers::IntervalArray,
+        crate::databricks_source::tests::helpers::IntervalArray,
+    ),
+    /// Each value in the interval's lower unit, microseconds for a day-time interval and months for a year-month one; `None` for NULL.
+    pub(crate) values: &'static [Option<i64>],
+    /// The text each value loads as, through either read.
+    pub(crate) expected_texts: &'static [Option<&'static str>],
+}
+
+/// A Databricks nested column `iv`, loaded as `json`, read once as a caller's session reads it and once as a `databricks` source does, both sent the same nested Arrow.
+pub(crate) struct DatabricksNestedTestCase {
+    pub(crate) description: &'static str,
+    /// The column's type as `information_schema.columns.full_data_type` writes it.
+    pub(crate) sql_type: &'static str,
+    /// Builds the column as both reads receive it.
+    pub(crate) array: fn() -> Result<arrow_array::ArrayRef, String>,
+    /// The JSON text each value loads as, through either read; `None` for NULL.
+    pub(crate) expected_texts: &'static [Option<&'static str>],
+}
+
+/// A replace load of a `session` source on a caller's Snowflake session whose connection names `database`.
+pub(crate) struct SnowflakeSessionDatabaseTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) database: Option<&'static str>,
+    /// The `SHOW`, `DESCRIBE` and `COPY INTO` statements the session gets, the run's folder written `<run>`.
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source read on a caller's Snowflake session whose `COPY INTO` takes `copy_stall_ms` and whose `stage_files` takes `get_stall_ms`, dropped after `drop_after_ms` if still running.
+pub(crate) struct DroppedSessionReadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) copy_stall_ms: u64,
+    pub(crate) get_stall_ms: u64,
+    pub(crate) drop_after_ms: u64,
+    /// Whether the read was still running when dropped.
+    pub(crate) expected_running: bool,
+    /// Every `COPY INTO` (up to its query), `GET` and `REMOVE` the session gets over the whole run, in order, with `returned COPY INTO` and `returned GET` where those calls return; the run's folder written `<run>` and the local folder `<folder>`.
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A `session` source including `sh*.orders`, a glob dataset, on a caller's BigQuery session whose options name `location`.
+pub(crate) struct BigQueryGlobDatasetTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) location: Option<&'static str>,
+    /// Text of why the load fails; `None` when it loads.
+    pub(crate) expected_error: Option<&'static str>,
+    /// The queries the session lists datasets with.
+    pub(crate) expected_queries: &'static [&'static str],
+}
