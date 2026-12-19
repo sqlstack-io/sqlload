@@ -863,6 +863,8 @@ pub(crate) struct ResolvedTarget {
     pub(crate) variant_json: bool,
     /// A MotherDuck database, which DuckDB reaches but runs statements itself.
     pub(crate) motherduck: bool,
+    /// `keep_existing_tables = true`: an existing table SQLLoad didn't create is loaded as it is.
+    pub(crate) keep_existing_tables: bool,
 }
 
 /// What each table of an `odbc` source reads the primary key its driver reports for: a merge on `unique_key = "{primary_key}"` merges on it; any other merge's plan notes whether it is the same key, a table without a `write_strategy` is suggested one by it, and a ClickHouse table (or one whose target can't be found) is sorted by it unless it sets its own key. Nothing else reads it, so the catalog doesn't ask the driver for it.
@@ -942,6 +944,7 @@ pub(crate) fn source_target(
             staging_dir: target.staging_dir.clone(),
             variant_json: false,
             motherduck: false,
+            keep_existing_tables: false,
         });
     }
     let schema = source
@@ -981,6 +984,7 @@ pub(crate) fn source_target(
         staging_dir: target.staging_dir.clone(),
         variant_json: target.json_type == Some(JsonType::Variant),
         motherduck: matches!(connection, ConnectionConfig::MotherDuck { .. }),
+        keep_existing_tables: target.keep_existing_tables.unwrap_or_default(),
     })
 }
 

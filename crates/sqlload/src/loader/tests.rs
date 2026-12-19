@@ -1,5 +1,8 @@
 #[path = "tests/test_constant_batches.rs"]
 mod constant_batches;
+#[cfg(feature = "duckdb")]
+#[path = "tests/test_existing_tables.rs"]
+mod existing_tables;
 #[path = "tests/helpers.rs"]
 mod helpers;
 #[path = "tests/test_key_nulls.rs"]

@@ -66,6 +66,46 @@ loader_schema = "raw"
 A DuckDB connection's `database` is a file path, or `:memory:`. A Snowflake connection also needs a
 [`load_method`](/docs/targets/snowflake/).
 
+## Tables SQLLoad didn't create
+
+A table SQLLoad creates has a `_sqlload_load_id` column. SQLLoad may alter, widen or rebuild such
+a table, and `replace` swaps a new one in for it. Postgres loads any other table as it is (see
+[Tables SQLLoad didn't create](/docs/targets/postgres/#tables-sqlload-didnt-create)). Set
+`keep_existing_tables = true` on a warehouse target to load existing tables that way on every
+warehouse:
+
+```toml
+[targets.local]
+connection = "warehouse"
+loader_schema = "raw"
+keep_existing_tables = true
+```
+
+An existing table without `_sqlload_load_id` is then loaded as it is:
+
+- It is never altered, widened, rebuilt or swapped, and no `_sqlload_*` columns are added. Its
+  other columns get their defaults.
+- Only the source columns the table has load. `plan` warns about the others, or fails with
+  `on_schema_change = "fail"` or an enforced contract.
+- A source column loads into the column of exactly its name. A column whose type would need
+  widening, or would not hold every value exactly, fails `plan`, naming the column, the table's
+  type and the source's type. Change the column's type, or exclude it.
+- `append` and `merge` load it. `replace`, `delete_insert` (by cursor range or `replace_key`),
+  `--reload` and every load of a `postgres_cdc` source are refused at `plan`, before anything is
+  written.
+- `deletes_from` with `deletes = "hard"` deletes the rows its tombstones name by key.
+  `--sync-deletes` and `deletes = "soft"` mark rows by `_sqlload_*` columns the table lacks, and
+  `unnest` links child rows to their parent by `_sqlload_row_id`, so these are refused at `plan`.
+- On ClickHouse, `append` and `merge` are refused too: a merge, and an append whose rows touch more
+  than one partition, publish by copying the table and swapping the copy in, which would lose rows
+  other writers add meanwhile. Keep `keep_existing_tables` off for ClickHouse tables SQLLoad didn't
+  create.
+
+`plan` shows `adopting existing table <name>` for each such table, on every load, as SQLLoad keeps
+no mark on it. Tables SQLLoad creates, and existing tables that have `_sqlload_load_id`, load as
+they do without the key. On Postgres, the key also refuses `replace` and `delete_insert` into a
+table SQLLoad didn't create, which otherwise load it in place.
+
 ## Sending rows at commit
 
 `send` says when a table's rows reach its target. With `send = "at_commit"`, each commit's rows

@@ -51,6 +51,8 @@ pub struct SchemaRules {
     pub compat: Compat,
     /// The table is a `postgres_cdc` one, which `--reload` never rebuilds.
     pub cdc: bool,
+    /// The target's `keep_existing_tables = true`: a table SQLLoad didn't create is kept as it is, as on a warehouse that keeps tables.
+    pub keep_existing: bool,
 }
 
 /// One change to an existing table.
