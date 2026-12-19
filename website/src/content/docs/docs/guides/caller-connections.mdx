@@ -97,6 +97,9 @@ largest table's result:
 | BigQuery | `CallerSession::query_arrow` runs the query with your client's Storage Read API and writes the result as Arrow IPC files into the folder | `query_text`, `bigquery_job` and `bigquery_table`, and `query_arrow`, declared with `supports` |
 | Databricks | `CallerSession::query_arrow` runs the query with your connector's Arrow results and cloud fetch and writes the result as Arrow IPC files into the folder | `query_text`, and `query_arrow`, declared with `supports` |
 
+Session sources on MotherDuck are untested: they read as DuckDB ones do, but no MotherDuck session
+has run one yet.
+
 With snowflake-connector-python, `stage_files` runs `GET @~/sqlload_unload/<run>/ file://<folder>/`.
 A Snowflake session that doesn't implement it can still be a target, but a session source on it
 fails `debug` and `plan`, naming `stage_files`. A Snowflake session reads in its connection's
