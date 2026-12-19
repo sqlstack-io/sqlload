@@ -847,7 +847,7 @@ const TABLE_ROWS: &str = "SELECT CAST(id AS VARCHAR) || ':' || CAST(name AS VARC
 
 /// The loaded table's rows as `id:name:updated_at` (its date, or `NULL` when it has none or the table has no such column), by id and name.
 #[cfg(feature = "duckdb")]
-const CURSOR_ROWS: &str = "SELECT CAST(t.id AS VARCHAR) || ':' || CAST(t.name AS VARCHAR) || ':' || COALESCE(left(json_extract_string(to_json(t), '$.updated_at'), 10), 'NULL') FROM raw.shop__orders AS t ORDER BY t.id, CAST(t.name AS VARCHAR)";
+const CURSOR_ROWS: &str = "SELECT CAST(t.id AS VARCHAR) || ':' || CAST(t.name AS VARCHAR) || ':' || COALESCE(left(CAST(t.updated_at AS VARCHAR), 10), 'NULL') FROM (SELECT NULL AS updated_at WHERE false UNION ALL BY NAME SELECT * FROM raw.shop__orders) AS t ORDER BY t.id, CAST(t.name AS VARCHAR)";
 
 /// The loaded table's comment.
 #[cfg(feature = "duckdb")]
