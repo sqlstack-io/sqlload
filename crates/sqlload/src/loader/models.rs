@@ -25,6 +25,7 @@ use crate::files_source::models::{
     LoadedFile, PathValues, TextChecks,
 };
 use crate::loader::_helpers::render::problem_item;
+use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::PLANNED_SOURCES;
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
@@ -529,6 +530,43 @@ pub struct SelectedTables {
     pub tables: Vec<SelectedTable>,
     /// Problems with sources, tables' settings or selectors.
     pub problems: Vec<String>,
+}
+
+/// Where one query table of a project loads, as its loads write it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDestination {
+    pub source: String,
+    /// The table's key under `[sources.NAME.tables]`.
+    pub table: String,
+    pub target: String,
+    pub place: DestinationPlace,
+}
+
+/// A table's place in its target: a warehouse table, or a files target's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DestinationPlace {
+    /// The table as the load names it; its warehouse's `names_one_table` tells whether two name one table.
+    Warehouse {
+        connection: String,
+        warehouse: Warehouse,
+        table: TableName,
+    },
+    Files {
+        connection: String,
+        folder: Location,
+    },
+}
+
+impl std::fmt::Display for DestinationPlace {
+    /// The place as `plan` shows a table: `schema.table` as the warehouse displays it, or the folder's URL or path.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Warehouse {
+                warehouse, table, ..
+            } => formatter.write_str(&display_name(*warehouse, table)),
+            Self::Files { folder, .. } => write!(formatter, "{folder}"),
+        }
+    }
 }
 
 /// One selected table and what its source would load.

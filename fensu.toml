@@ -397,6 +397,11 @@ path = "crates/sqlload/src/adapters/session/main/session_calls.rs"
 reason = "Part of sqlload's public library interface: callers such as SQLBuild check the calls their sessions implement against it; its importers are other projects."
 
 [[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/loader/main/resolved_destinations.rs"
+reason = "Part of sqlload's public library interface: callers such as SQLBuild read where a project's tables load, as the loader resolves it, to tell when two of their projects write one table; its importers are other projects."
+
+[[targets.rust.rule_exceptions]]
 rule = "FPRST104"
 path = "crates/sqlload-auth/src/snowflake_session/tests/helpers.rs"
 reason = "Its fakes answer Snowflake's login, token, query and result endpoints as Snowflake does, which is one decision on each request's path and fields; the tests themselves stay case tables."

@@ -24,12 +24,9 @@ use crate::adapters::files::main::newest_load_files::newest_load_files;
 use crate::adapters::files::main::open_writer::open_writer;
 use crate::adapters::files::main::partitions_finished::partitions_finished;
 use crate::adapters::files::main::swap_folder::swap_folder;
-use crate::adapters::files::main::table_path::table_path;
 use crate::adapters::files::main::write_loaded_files::write_loaded_files;
 use crate::adapters::files::main::write_rows::write_rows;
-use crate::adapters::files::models::{
-    FilesDestination, FolderClaim, TableFiles, TablePath, TablePathRequest,
-};
+use crate::adapters::files::models::{FilesDestination, FolderClaim, TableFiles, TablePath};
 use crate::adapters::files::models::{FilesWriter, WriterRequest};
 use crate::adapters::files::models::{PartitionFolder, PendingPhase, PendingRun, ReplacedFiles};
 use crate::batch_plan::main::read_in_order::read_in_order;
@@ -57,6 +54,7 @@ use crate::loader::_helpers::publish::window_filter;
 use crate::loader::_helpers::publish::{staged_columns, write_target};
 use crate::loader::_helpers::resolve::{display_name, source_spelled_table};
 use crate::loader::_helpers::sources::{ReadPart, read_source};
+use crate::loader::_helpers::specs::folder_of;
 use crate::loader::_helpers::table_plan::blocked_plan;
 use crate::loader::_helpers::table_plan::{change_lines, schema_statements};
 use crate::loader::constants::{CATALOG_CONFLICT, CATALOG_CONFLICT_TRIES, COALESCED_BYTES};
@@ -81,7 +79,6 @@ use crate::number_text::main::thousands::thousands;
 use crate::postgres_source::main::end_snapshot::end_snapshot;
 use crate::postgres_source::main::share_snapshot::share_snapshot;
 use crate::postgres_source::models::ReadColumn;
-use crate::project::constants::DEFAULT_DESTINATION_PATH;
 use crate::project::models::{SourceConfig, WriteStrategy};
 use crate::run_log::main::record_object_name::record_object_name;
 use crate::run_log::main::runs_location::runs_location;
@@ -177,17 +174,11 @@ pub(crate) fn table_folder(
     spec: &TableSpec,
     destination: &FilesDestination,
 ) -> Result<TablePath, String> {
-    table_path(&TablePathRequest {
-        template: spec
-            .destination_path
-            .as_deref()
-            .unwrap_or(DEFAULT_DESTINATION_PATH),
-        connection: &destination.connection,
-        store: &destination.store,
-        source: &spec.source_name,
-        schema: &spec.source_table.schema,
-        table: &spec.source_table.name,
-    })
+    folder_of(
+        spec.destination_path.as_deref(),
+        (&spec.source_name, &spec.source_table),
+        (&destination.connection, &destination.store),
+    )
 }
 
 /// The schema of the newest load's files in the newest partition, or why it cannot be read (too many footers, conflicting types).

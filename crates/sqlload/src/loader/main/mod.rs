@@ -15,5 +15,6 @@ pub mod load_tables;
 pub mod plan_project;
 pub mod render_plan;
 pub mod render_tally;
+pub mod resolved_destinations;
 pub mod selected_specs;
 pub mod state_command;

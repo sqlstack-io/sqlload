@@ -1,0 +1,110 @@
+#[cfg(feature = "duckdb")]
+use crate::loader::tests::helpers::resolved_and_loaded;
+use crate::loader::tests::helpers::{postgres_places, resolved_places};
+#[cfg(feature = "duckdb")]
+use crate::loader::tests::test_types::ResolvedDestinationTestCase;
+use crate::loader::tests::test_types::ResolvedNameTestCase;
+
+/// A DuckDB target writing schema `raw`.
+#[cfg(feature = "duckdb")]
+const WAREHOUSE: &str = "connection = \"wh\"\nloader_schema = \"raw\"";
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn given_a_query_table_when_resolving_its_destination_then_it_names_the_place_a_real_load_writes() {
+    let test_cases = [
+        ResolvedDestinationTestCase {
+            description: "the source's table name template is filled in and snake_cased",
+            target: WAREHOUSE,
+            source: "",
+            table: "",
+            expected_place: "raw.shop__daily_orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a table's name loads in snake_case by default",
+            target: WAREHOUSE,
+            source: "",
+            table: "name = \"Orders\"",
+            expected_place: "raw.orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a table's own naming keeps the source's spelling",
+            target: WAREHOUSE,
+            source: "",
+            table: "name = \"Orders\"\nnaming = \"source\"",
+            expected_place: "raw.Orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a target's naming keeps the source's spelling",
+            target: "connection = \"wh\"\nloader_schema = \"raw\"\nnaming = \"source\"",
+            source: "",
+            table: "name = \"Orders\"",
+            expected_place: "raw.Orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a source's destination_schema wins over the target's loader_schema",
+            target: WAREHOUSE,
+            source: "destination_schema = \"serving\"",
+            table: "name = \"orders\"",
+            expected_place: "serving.orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a files target writes the default {source}/{table}/ folder",
+            target: "connection = \"out\"",
+            source: "",
+            table: "",
+            expected_place: "shop/Daily Orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a files target writes its own path",
+            target: "connection = \"out\"\npath = \"exports/{source}_{table}/\"",
+            source: "",
+            table: "",
+            expected_place: "exports/shop_Daily Orders",
+        },
+        ResolvedDestinationTestCase {
+            description: "a table's destination_path wins over the target's path",
+            target: "connection = \"out\"\npath = \"exports/{table}/\"",
+            source: "",
+            table: "destination_path = \"serving/orders/\"",
+            expected_place: "serving/orders",
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            resolved_and_loaded(&test_case),
+            Ok((
+                test_case.expected_place.to_owned(),
+                test_case.expected_place.to_owned(),
+                String::new()
+            )),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_query_tables_on_warehouse_targets_when_resolving_destinations_then_naming_database_and_schema_follow_the_loader()
+ {
+    let test_cases = [
+        ResolvedNameTestCase {
+            description: "Orders and orders load as one snake_case table",
+            project: "default_target = \"pg\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"db\"\ndbname = \"shop\"\nuser = \"loader\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = \"src.duckdb\"\n[targets.pg]\nconnection = \"pg\"\nloader_schema = \"raw\"\n[sources.a]\nkind = \"duckdb\"\nconnection = \"src\"\n[sources.a.tables.a]\nsql = \"SELECT 1\"\nname = \"Orders\"\n[sources.b]\nkind = \"duckdb\"\nconnection = \"src\"\n[sources.b.tables.b]\nsql = \"SELECT 1\"\nname = \"orders\"\n",
+            expected_places: &[("shop", "raw", "orders"), ("shop", "raw", "orders")],
+        },
+        ResolvedNameTestCase {
+            description: "a target's database wins over its connection's",
+            project: "default_target = \"pg\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"db\"\ndbname = \"shop\"\nuser = \"loader\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = \"src.duckdb\"\n[targets.pg]\nconnection = \"pg\"\nloader_schema = \"raw\"\ndatabase = \"analytics\"\n[sources.a]\nkind = \"duckdb\"\nconnection = \"src\"\n[sources.a.tables.a]\nsql = \"SELECT 1\"\nname = \"orders\"\n",
+            expected_places: &[("analytics", "raw", "orders")],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            resolved_places(&test_case),
+            Ok(postgres_places(test_case.expected_places)),
+            "{}",
+            test_case.description
+        );
+    }
+}
