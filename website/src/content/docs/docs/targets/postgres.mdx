@@ -68,7 +68,24 @@ only when the schema doesn't exist yet.
 | `replace` | `DELETE` of every row, then `INSERT`, in one transaction. |
 
 `replace` keeps the table, so its grants, indexes, defaults, triggers and dependent views stay.
-Readers see the old rows until the commit. `--reload` is refused.
+Readers see the old rows until the commit.
+
+### Reloading
+
+`--reload` reloads a table in place rather than dropping and recreating it. It first adds the
+columns the load needs, such as a new source column or a cursor column, with `ALTER TABLE ... ADD
+COLUMN`, as any load does. Then it deletes every row and inserts every row it read, in one
+transaction. The table, its grants, indexes, triggers and dependent views stay, and readers see the
+old rows until the commit.
+
+Reloading in place has costs a rebuild doesn't:
+
+- Row triggers fire for every row deleted and inserted.
+- The deleted rows stay as dead rows until `VACUUM` reclaims them.
+- A table another table references with `ON DELETE CASCADE` is refused at `plan`, as for
+  `replace`.
+- Logical replication subscribers of the table need the new columns before the reload.
+- On a partitioned table, a new column is added to every partition.
 
 `merge` needs a valid, non-deferrable unique index or constraint on exactly the `unique_key`
 columns. SQLLoad creates one on tables it creates; on other tables `plan` fails until one exists. A
@@ -148,8 +165,10 @@ key order nor duplicate keys. Postgres arrays load as `jsonb`.
 
 ## Limitations
 
-- `--reload` is refused. To add a column to a table that has rows, add it with `ALTER TABLE`, then
-  empty the table or fill the column, and load again.
+- `--reload` of a files source's `merge` table is refused, since it would merge every file again
+  into the rows the table holds. Empty the table and load again.
+- SQLLoad doesn't add columns to a table it didn't create. To give one a column a load needs, add
+  it with `ALTER TABLE`, then empty the table or fill the column, and load again.
 - `copy_to_internal_stage` is for Snowflake and is refused here.
 - A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into a Postgres target.
 

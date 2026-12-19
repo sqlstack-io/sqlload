@@ -51,8 +51,8 @@ An `append` or a cursor `delete_insert` from a database or Python source stops a
 table has rows but no cursor value, because every cursor is NULL. Reading everything would load its
 rows again beside them. A `delete_insert` into a table that has rows but no cursor column yet stops
 the same way; into an empty one, it adds the column and loads. `plan` names the fix: run it once
-with `--reload`; on Postgres, which SQLLoad never rebuilds, fill the cursor on the existing rows or
-empty the table; in a table SQLLoad didn't create, fill the cursor or set `cursor_start`.
+with `--reload`, which on Postgres empties and refills the table in place; in a table SQLLoad didn't
+create, fill the cursor or set `cursor_start`.
 `--start-cursor`, `cursor_start` and `lookback_from = "now"` set a start, so they load without
 stopping.
 

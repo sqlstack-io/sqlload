@@ -365,9 +365,10 @@ pub(crate) async fn replan_columns(
                 cdc: spec.cdc.is_some(),
                 keep_existing: spec.keep_existing_tables,
             };
-            let compared = live.as_deref().filter(|_| !options.reload);
+            let rebuilds = rebuilds_on_reload(spec, options);
+            let compared = live.as_deref().filter(|_| !rebuilds);
             let mut schema = plan_schema(&desired, compared, rules);
-            if options.reload && live.is_some() {
+            if rebuilds && live.is_some() {
                 schema.action = TableAction::Recreate;
             }
             schema
@@ -726,9 +727,10 @@ async fn plan_table_once(
         cdc: spec.cdc.is_some(),
         keep_existing: spec.keep_existing_tables,
     };
-    let compared = live.as_deref().filter(|_| !options.reload);
+    let rebuilds = rebuilds_on_reload(spec, options);
+    let compared = live.as_deref().filter(|_| !rebuilds);
     let mut schema = plan_schema(&desired, compared, rules);
-    if options.reload && live.is_some() {
+    if rebuilds && live.is_some() {
         schema.action = TableAction::Recreate;
     }
     let read_columns = match spec.cdc {
@@ -1239,7 +1241,12 @@ pub(crate) struct Window {
     pub(crate) maximum: Option<String>,
 }
 
-/// The write mode of `spec`'s table: `--reload` rebuilds it, except that a files source's merge keeps merging, file by file, into the table it swaps in at the end.
+/// Whether `--reload` rebuilds `spec`'s table: on every warehouse but one that keeps its tables (Postgres), where it empties and refills the table in place, adding the columns the load needs, as `replace` does.
+fn rebuilds_on_reload(spec: &TableSpec, options: &PlanOptions) -> bool {
+    options.reload && !sql_adapter(spec.warehouse).keeps_tables()
+}
+
+/// The write mode of `spec`'s table: `--reload` rebuilds it, or on a warehouse that keeps its tables empties and refills it in one transaction, except that a files source's merge keeps merging, file by file, into the table it swaps in at the end.
 fn write_mode(
     spec: &TableSpec,
     reload: bool,
@@ -1247,7 +1254,9 @@ fn write_mode(
     to: Option<String>,
 ) -> WriteMode {
     let merges_files = spec.files.is_some() && spec.strategy == WriteStrategy::Merge;
+    let keeps_tables = sql_adapter(spec.warehouse).keeps_tables();
     match (reload && !merges_files, spec.strategy) {
+        (true, _) if keeps_tables => WriteMode::Replace,
         (true, _) => WriteMode::Recreate,
         (false, WriteStrategy::Append) => WriteMode::Append,
         (false, WriteStrategy::Replace) => WriteMode::Replace,
