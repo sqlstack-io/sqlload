@@ -47,12 +47,14 @@ The read starts at the first of these that applies, and `plan` shows which on th
 
 ### Tables without a cursor value
 
-A table that has rows but no cursor value, because every cursor is NULL or, under `delete_insert`,
-the table has no cursor column yet, stops an `append` or a cursor `delete_insert` from a database or
-Python source at `plan`. Reading everything would load its rows again beside them. `plan` names the
-fix: run it once with `--reload`, or, in a table SQLLoad didn't create, fill the cursor on the
-existing rows or set `cursor_start`. `--start-cursor`, `cursor_start` and `lookback_from = "now"` set
-a start, so they load without stopping.
+An `append` or a cursor `delete_insert` from a database or Python source stops at `plan` when the
+table has rows but no cursor value, because every cursor is NULL. Reading everything would load its
+rows again beside them. A `delete_insert` into a table that has rows but no cursor column yet stops
+the same way; into an empty one, it adds the column and loads. `plan` names the fix: run it once
+with `--reload`; on Postgres, which SQLLoad never rebuilds, fill the cursor on the existing rows or
+empty the table; in a table SQLLoad didn't create, fill the cursor or set `cursor_start`.
+`--start-cursor`, `cursor_start` and `lookback_from = "now"` set a start, so they load without
+stopping.
 
 Text cursors compare by Unicode code point, so `'B1'` comes before `'a9'`: use keys that increase in
 that order, such as zero-padded numbers, ULIDs or ISO timestamps. On Postgres, index a text cursor
