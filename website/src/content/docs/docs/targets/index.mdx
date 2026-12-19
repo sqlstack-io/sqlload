@@ -91,7 +91,15 @@ An existing table without `_sqlload_load_id` is then loaded as it is:
   widening, or would not hold every value exactly, fails `plan`, naming the column, the table's
   type and the source's type. Change the column's type, or exclude it.
 - `append` and `merge` load it. `replace`, `delete_insert` (by cursor range or `replace_key`),
-  `--reload` and a `postgres_cdc` source are refused at `plan`, before anything is written.
+  `--reload` and every load of a `postgres_cdc` source are refused at `plan`, before anything is
+  written.
+- `deletes_from` with `deletes = "hard"` deletes the rows its tombstones name by key.
+  `--sync-deletes` and `deletes = "soft"` mark rows by `_sqlload_*` columns the table lacks, and
+  `unnest` links child rows to their parent by `_sqlload_row_id`, so these are refused at `plan`.
+- On ClickHouse, `append` and `merge` are refused too: a merge, and an append whose rows touch more
+  than one partition, publish by copying the table and swapping the copy in, which would lose rows
+  other writers add meanwhile. Keep `keep_existing_tables` off for ClickHouse tables SQLLoad didn't
+  create.
 
 `plan` shows `adopting existing table <name>` for each such table, on every load, as SQLLoad keeps
 no mark on it. Tables SQLLoad creates, and existing tables that have `_sqlload_load_id`, load as

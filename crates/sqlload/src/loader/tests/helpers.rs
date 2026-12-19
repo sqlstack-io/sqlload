@@ -975,6 +975,21 @@ pub(crate) fn write_refusal_for(test_case: &WriteRefusalTestCase) -> Result<Stri
             .iter()
             .map(|key| (*key).to_owned())
             .collect(),
+        deletes: test_case
+            .deletes
+            .map(|(apply, scan)| crate::loader::models::DeletesSpec {
+                apply,
+                max_drop: 5,
+                scan,
+                from: None,
+            }),
+        unnest: test_case.unnest.clone(),
+        cdc: test_case.cdc.map(|apply| crate::loader::models::CdcSpec {
+            apply,
+            slot: "sqlload_shop".to_owned(),
+            publication: "sqlload_shop".to_owned(),
+            batch_interval: std::time::Duration::from_secs(1),
+        }),
         ..python_spec("{}")?
     };
     let live: Vec<LiveColumn> = test_case

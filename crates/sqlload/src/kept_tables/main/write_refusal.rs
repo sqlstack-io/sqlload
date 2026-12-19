@@ -2,6 +2,7 @@
 
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::cdc::constants::CDC_RELOAD_PROBLEM;
+use crate::kept_tables::_helpers::unloadable::unloadable;
 use crate::kept_tables::main::adopts::adopts;
 use crate::loader::constants::KEPT_TABLES_RELOAD_PROBLEM;
 use crate::loader::models::{PlanOptions, TableSpec};
@@ -18,7 +19,7 @@ pub fn write_refusal(
         .or_else(|| reload_refusal(spec, options).map(str::to_owned))
 }
 
-/// Why SQLLoad won't load `spec` into the existing table it adopts (see [`adopts`]): every write that would replace its rows or the table itself (`replace`, `delete_insert` by cursor range or `replace_key`, a `postgres_cdc` snapshot, `--reload`) is refused here, the one place, at plan time; `append` and `merge` load it.
+/// Why SQLLoad won't load `spec` into the existing table it adopts (see [`adopts`]), refused here, the one place, at plan time: every write that would replace its rows or the table itself (`replace`, `delete_insert` by cursor range or `replace_key`, any `postgres_cdc` load, `--reload`), and every one that would lose rows other writers add meanwhile or needs `_sqlload_*` columns the table lacks (see [`unloadable`]); `append` and `merge` load it otherwise.
 fn adopted_refusal(
     spec: &TableSpec,
     live: Option<&[LiveColumn]>,
@@ -29,26 +30,26 @@ fn adopted_refusal(
     }
     let (why, fix) = match (options.reload, spec.cdc.is_some(), spec.strategy) {
         (true, _, _) => (
-            "--reload would drop and recreate it",
+            "--reload would drop and recreate it".to_owned(),
             "load it without --reload",
         ),
         (false, true, _) => (
-            "a postgres_cdc table's snapshot would replace all of its rows",
+            "SQLLoad loads no postgres_cdc table into such a table, as its snapshot would replace all of its rows".to_owned(),
             "load it into a table SQLLoad creates",
         ),
         (false, false, WriteStrategy::Replace) => (
-            "write_strategy replace would replace all of its rows",
+            "write_strategy replace would replace all of its rows".to_owned(),
             "load it with write_strategy = \"append\" or \"merge\"",
         ),
         (false, false, WriteStrategy::DeleteInsert) if !spec.replace_key.is_empty() => (
-            "write_strategy delete_insert would replace the rows of every replace_key value it loads",
+            "write_strategy delete_insert would replace the rows of every replace_key value it loads".to_owned(),
             "load it with write_strategy = \"append\" or \"merge\"",
         ),
         (false, false, WriteStrategy::DeleteInsert) => (
-            "write_strategy delete_insert would replace the rows of every cursor range it reads",
+            "write_strategy delete_insert would replace the rows of every cursor range it reads".to_owned(),
             "load it with write_strategy = \"append\" or \"merge\"",
         ),
-        (false, false, WriteStrategy::Append | WriteStrategy::Merge) => return None,
+        (false, false, WriteStrategy::Append | WriteStrategy::Merge) => unloadable(spec)?,
     };
     let name = sql_adapter(spec.warehouse).render_display_name(&spec.destination);
     Some(format!(

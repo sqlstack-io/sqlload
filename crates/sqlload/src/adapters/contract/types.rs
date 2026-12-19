@@ -100,6 +100,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         false
     }
 
+    /// Whether an existing table's `append` or `merge` may publish its rows by copying the table and swapping the copy in, which loses the rows other writers add meanwhile, so it can't load a table the load adopts.
+    fn publishes_by_copy(&self) -> bool {
+        false
+    }
+
     /// Whether the warehouse bills for the time it runs queries, with a minimum or cooldown after the last, so a load sends each commit's rows in one burst (`send = "at_commit"`) unless its target says otherwise.
     fn bills_while_running(&self) -> bool {
         false

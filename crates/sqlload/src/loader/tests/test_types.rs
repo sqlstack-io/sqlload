@@ -369,6 +369,12 @@ pub(crate) struct WriteRefusalTestCase {
     /// The existing table's columns.
     pub(crate) live: &'static [&'static str],
     pub(crate) reload: bool,
+    /// How a `postgres_cdc` table's changes are applied; `None` for another source's table.
+    pub(crate) cdc: Option<crate::adapters::contract::models::ChangeApply>,
+    /// Its `deletes`, and whether the load runs `--sync-deletes`; `None` without `deletes`.
+    pub(crate) deletes: Option<(crate::project::models::Deletes, bool)>,
+    /// The list fields whose items become rows of child tables.
+    pub(crate) unnest: crate::row_batches::models::Unnest,
     /// Text the refusal includes; empty when the write isn't refused.
     pub(crate) expected_refusal: &'static str,
 }

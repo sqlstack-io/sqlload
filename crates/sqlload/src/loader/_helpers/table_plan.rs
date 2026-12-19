@@ -51,6 +51,7 @@ use crate::databricks_source::constants::DATABRICKS_SOURCE;
 use crate::files_source::constants::SOURCE_ROW_COLUMN;
 use crate::files_source::models::FilesRead;
 use crate::files_source::models::{Compression, SourceFormat};
+use crate::kept_tables::main::adopts::adopts;
 use crate::kept_tables::main::write_refusal::write_refusal;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
@@ -648,16 +649,17 @@ fn checked_columns(spec: &TableSpec, schema: SchemaPlan) -> SchemaPlan {
     }
 }
 
-/// `schema` (unless already blocked) with what stops or endangers writing `mode` into the table (`exists` when it does): blocked by its problems, with its warnings added; and the table's layout, marked `relayout` where the live table is laid out otherwise, which only a `reload` may change (it rebuilds the table).
+/// `schema` (unless already blocked) with what stops or endangers writing `mode` into the table (`live` its columns, `None` when it doesn't exist): blocked by its problems, with its warnings added; and the table's layout, marked `relayout` where the live table is laid out otherwise, which only a `reload` may change (it rebuilds the table).
 async fn checked_writes(
     destination: &Destination,
     spec: &TableSpec,
-    (mode, exists, reload): (&WriteMode, bool, bool),
+    (mode, live, reload): (&WriteMode, Option<&[LiveColumn]>, bool),
     mut schema: SchemaPlan,
 ) -> Result<(SchemaPlan, TableLayout), LoaderError> {
     if schema.blocked.is_some() {
         return Ok((schema, spec.layout.clone()));
     }
+    let exists = live.is_some();
     let variants = !spec.variants.is_empty()
         || (spec.variant_json && spec.python.is_some())
         || schema
@@ -667,7 +669,8 @@ async fn checked_writes(
     let (mut problems, warnings) =
         write_problems(destination, &spec.destination, (mode, exists, variants)).await?;
     schema.warnings.extend(warnings);
-    let (drift, relaid) = layout_drift(destination, spec, (exists, reload)).await?;
+    let (drift, relaid) =
+        layout_drift(destination, spec, (exists, reload, adopts(spec, live))).await?;
     problems.extend(drift);
     let layout = TableLayout {
         relayout: relaid.is_some(),
@@ -845,8 +848,13 @@ async fn plan_table_once(
     let mode = captured_mode(spec, mode);
     let exists = live.is_some();
     let schema = checked_columns(spec, schema);
-    let (mut schema, layout) =
-        checked_writes(destination, spec, (&mode, exists, options.reload), schema).await?;
+    let (mut schema, layout) = checked_writes(
+        destination,
+        spec,
+        (&mode, live.as_deref(), options.reload),
+        schema,
+    )
+    .await?;
     let chosen = match &schema.blocked {
         None => {
             let direct_append = mode == WriteMode::Append && !spec.logged;

@@ -38,6 +38,7 @@ use crate::files_source::main::merge_order::merge_order;
 use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FilesOrder, LoadedFile, SourceFormat,
 };
+use crate::kept_tables::main::adopts::adopts;
 use crate::load_naming::models::NumberedName;
 use crate::loader::_helpers::destination::crash_point;
 use crate::loader::_helpers::publish::records_files;
@@ -1640,7 +1641,7 @@ impl Publisher {
         execute_ddl(&self.destination, changes).await
     }
 
-    /// Whether a merge may rebuild its table beside itself: a plain merge (not a change apply) not already building a table, without child tables, whose staged rows' files carried every column (`carries_all`), into a table whose every column it writes, as a rebuilt row holds only what the merge writes and its columns' defaults.
+    /// Whether a merge may rebuild its table beside itself: a plain merge (not a change apply) not already building a table, without child tables, whose staged rows' files carried every column (`carries_all`), into a table whose every column it writes, as a rebuilt row holds only what the merge writes and its columns' defaults, and which the load doesn't adopt (see [`adopts`]), as a table SQLLoad didn't create is never swapped.
     fn rebuilds(&self, carries_all: bool) -> bool {
         let writes = |name: &str| {
             (self.table.schema.write_columns.iter())
@@ -1652,6 +1653,7 @@ impl Publisher {
             && matches!(self.table.mode, WriteMode::Merge { .. })
             && (self.table.live.as_deref().unwrap_or_default().iter())
                 .all(|column| writes(&column.name))
+            && !adopts(&self.table.spec, self.table.live.as_deref())
     }
 
     /// Create the table the merge's commits go into from now on, beside the table, from its own definition (its columns, defaults and constraints), to be swapped in with its indexes and comments at the end of the load ([`Self::copy_kept_rows`] first). Its row group checks start afresh.
