@@ -113,7 +113,8 @@ whose dataset is a glob lists datasets in the location the session's queries run
 session reads in its connection's `database`, else its current catalog. Columns that a client's
 Arrow could give differently are selected as SQLLoad's own source receives them: BigQuery `JSON`
 with `TO_JSON_STRING`, `GEOGRAPHY` with `ST_ASTEXT`, and Databricks `ARRAY`, `MAP` and `STRUCT` with
-`to_json`. A pinned `INTERVAL` is selected as text on both.
+`to_json`. A pinned BigQuery `INTERVAL` is selected as text. A pinned Databricks `INTERVAL` is
+selected as its total seconds or months and loads as it does through a `databricks` source.
 
 A BigQuery or Databricks session without `query_arrow` can still be a target, but a session source
 on it fails `debug` and `plan`, naming `query_arrow`.

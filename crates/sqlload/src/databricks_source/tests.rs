@@ -1,3 +1,5 @@
+#[path = "tests/helpers.rs"]
+pub(crate) mod helpers;
 #[path = "tests/test_select_query.rs"]
 mod select_query;
 #[path = "tests/test_session_select_query.rs"]

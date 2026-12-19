@@ -9,7 +9,7 @@ use crate::databricks_source::tests::test_types::SessionSelectTestCase;
 use crate::postgres_source::models::SourceTable;
 
 #[test]
-fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_the_statement_execution_api_sends_it()
+fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_the_statement_execution_api_sends_it_or_as_a_number_it_converts_back_from()
  {
     let test_cases = [
         SessionSelectTestCase {
@@ -37,10 +37,40 @@ fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_the
             expected_query: "SELECT to_json(`v`) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
-            description: "an INTERVAL pinned as text is its text",
+            description: "a DAY TO SECOND interval pinned as text is its total seconds to the microsecond, arriving as decimal128(38, 6)",
             sql_type: "interval day to second",
             pinned: Some(ColumnType::Text),
-            expected_query: "SELECT CAST(`v` AS STRING) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL SECOND) AS DECIMAL(38,6)) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "an HOUR interval is its total seconds too, whatever its fields",
+            sql_type: "interval hour",
+            pinned: Some(ColumnType::Text),
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL SECOND) AS DECIMAL(38,6)) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "a MINUTE TO SECOND interval is its total seconds",
+            sql_type: "interval minute to second",
+            pinned: Some(ColumnType::Text),
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL SECOND) AS DECIMAL(38,6)) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "a YEAR TO MONTH interval pinned as text is its total months, arriving as int32",
+            sql_type: "interval year to month",
+            pinned: Some(ColumnType::Text),
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL MONTH) AS INT) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "a MONTH interval is its total months",
+            sql_type: "interval month",
+            pinned: Some(ColumnType::Text),
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL MONTH) AS INT) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
+        },
+        SessionSelectTestCase {
+            description: "a YEAR interval is its total months too",
+            sql_type: "interval year",
+            pinned: Some(ColumnType::Text),
+            expected_query: "SELECT CAST(CAST(`v` AS INTERVAL MONTH) AS INT) AS `v` FROM `main`.`sales`.`orders` WHERE `v` IS NOT NULL",
         },
         SessionSelectTestCase {
             description: "a timestamp is selected as it is, arriving as microseconds",

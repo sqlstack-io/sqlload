@@ -7,4 +7,4 @@ pub mod main;
 pub mod models;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

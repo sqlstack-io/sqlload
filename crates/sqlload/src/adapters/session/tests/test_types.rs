@@ -348,3 +348,19 @@ pub(crate) struct ArrowSessionCallsTestCase {
     /// Text of why `debug` and the plan refuse the source; `None` when both pass.
     pub(crate) expected_problem: Option<&'static str>,
 }
+
+/// A Databricks interval column `iv`, pinned `text`, read once as a caller's session reads it (a day-time interval's total seconds as `decimal128(38, 6)`, a year-month one's total months as `int32`) and once as a `databricks` source gets it from the Statement Execution API (`duration[us]`, `interval_months`).
+pub(crate) struct DatabricksIntervalTestCase {
+    pub(crate) description: &'static str,
+    /// The column's type as `information_schema.columns.full_data_type` writes it.
+    pub(crate) sql_type: &'static str,
+    /// Builders of the column as the session's query selects it and as the Statement Execution API sends it.
+    pub(crate) arrays: (
+        crate::databricks_source::tests::helpers::IntervalArray,
+        crate::databricks_source::tests::helpers::IntervalArray,
+    ),
+    /// Each value in the interval's lower unit, microseconds for a day-time interval and months for a year-month one; `None` for NULL.
+    pub(crate) values: &'static [Option<i64>],
+    /// The text each value loads as, through either read.
+    pub(crate) expected_texts: &'static [Option<&'static str>],
+}

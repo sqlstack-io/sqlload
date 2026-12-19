@@ -4,8 +4,12 @@ use crate::adapters::session::tests::helpers::{
 };
 use crate::adapters::session::tests::test_types::{
     ArrowSessionCallsTestCase, ArrowSessionFailureTestCase, ArrowSessionSourceTestCase,
+    DatabricksIntervalTestCase,
 };
 use crate::column_types::models::Warehouse;
+use crate::databricks_source::tests::helpers::{
+    databricks_interval_texts, decimal_seconds, duration_micros, int_months, interval_months,
+};
 
 #[test]
 fn given_a_bigquery_or_databricks_session_source_when_loading_then_each_read_is_one_query_its_client_writes_as_arrow()
@@ -250,5 +254,87 @@ fn given_a_bigquery_or_databricks_session_without_query_arrow_when_checking_or_p
                 test_case.description
             );
         }
+    }
+}
+
+#[test]
+fn given_a_pinned_databricks_interval_when_a_session_reads_it_then_it_loads_as_through_a_databricks_source()
+ {
+    let test_cases = [
+        DatabricksIntervalTestCase {
+            description: "a DAY TO SECOND interval loads as a duration's ISO 8601 text: '1 02:03:04.5', '-0 00:00:01', a negative half second, a microsecond, zero and NULL",
+            sql_type: "interval day to second",
+            arrays: (decimal_seconds, duration_micros),
+            values: &[
+                Some(93_784_500_000),
+                Some(-1_000_000),
+                Some(-1_500_000),
+                Some(1),
+                Some(0),
+                None,
+            ],
+            expected_texts: &[
+                Some("PT93784.5S"),
+                Some("-PT1S"),
+                Some("-PT1.5S"),
+                Some("PT0.000001S"),
+                Some("P0D"),
+                None,
+            ],
+        },
+        DatabricksIntervalTestCase {
+            description: "an HOUR interval loads as its total seconds: '30', '-1' and NULL",
+            sql_type: "interval hour",
+            arrays: (decimal_seconds, duration_micros),
+            values: &[Some(108_000_000_000), Some(-3_600_000_000), None],
+            expected_texts: &[Some("PT108000S"), Some("-PT3600S"), None],
+        },
+        DatabricksIntervalTestCase {
+            description: "a YEAR TO MONTH interval loads as years and months, a negative one with whole years rounded down: '1-2', '-0-1', '-1-0', zero and NULL",
+            sql_type: "interval year to month",
+            arrays: (int_months, interval_months),
+            values: &[Some(14), Some(-1), Some(-12), Some(0), None],
+            expected_texts: &[
+                Some("1 years 2 mons"),
+                Some("-1 years 11 mons"),
+                Some("-1 years 0 mons"),
+                Some("0 years 0 mons"),
+                None,
+            ],
+        },
+        DatabricksIntervalTestCase {
+            description: "a MONTH interval loads as years and months: '30' and NULL",
+            sql_type: "interval month",
+            arrays: (int_months, interval_months),
+            values: &[Some(30), None],
+            expected_texts: &[Some("2 years 6 mons"), None],
+        },
+        DatabricksIntervalTestCase {
+            description: "a YEAR interval loads as years and months: '3'",
+            sql_type: "interval year",
+            arrays: (int_months, interval_months),
+            values: &[Some(36)],
+            expected_texts: &[Some("3 years 0 mons")],
+        },
+    ];
+    for test_case in test_cases {
+        let (through_session, native) =
+            databricks_interval_texts(test_case.sql_type, test_case.values, test_case.arrays)
+                .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (
+                through_session
+                    .iter()
+                    .map(Option::as_deref)
+                    .collect::<Vec<_>>(),
+                native.iter().map(Option::as_deref).collect::<Vec<_>>()
+            ),
+            (
+                test_case.expected_texts.to_vec(),
+                test_case.expected_texts.to_vec()
+            ),
+            "{}",
+            test_case.description
+        );
     }
 }

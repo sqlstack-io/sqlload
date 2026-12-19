@@ -3,7 +3,9 @@
 use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::session::models::SessionDestination;
 use crate::databricks_source::_helpers::query::{select_query, subquery};
-use crate::databricks_source::constants::{INTERVAL, NESTED_TYPES};
+use crate::databricks_source::constants::{
+    INTERVAL, INTERVAL_SECONDS_SCALE, NESTED_TYPES, YEAR_MONTH_INTERVALS,
+};
 use crate::databricks_source::models::DatabricksReadRequest;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
@@ -56,7 +58,7 @@ pub(crate) fn described_columns(rows: &[Vec<Option<String>>]) -> Vec<(String, St
         .collect()
 }
 
-/// The query a caller's session reads `request` with through its client: `select_query`'s, with each `ARRAY`, `MAP` and `STRUCT` column selected as its JSON text (`to_json`), and each `INTERVAL`, which loads only pinned, as its text (`CAST(... AS STRING)`), under its own name, as the Statement Execution API sends them, where a connector's Arrow results may send nested Arrow or Arrow intervals. Decimals (`DECIMAL(38, s)` included) and timestamps arrive as decimal128 and microseconds either way, which the source's conversion casts exactly.
+/// The query a caller's session reads `request` with through its client: `select_query`'s, with each `ARRAY`, `MAP` and `STRUCT` column, which a connector's Arrow results may send as nested Arrow, selected as its JSON text (`to_json`), as the Statement Execution API sends it, and each `INTERVAL`, which loads only pinned and which a connector sends as text, selected as a number under its own name: a day-time one as its total seconds to the microsecond (`CAST(CAST(... AS INTERVAL SECOND) AS DECIMAL(38,6))`), a year-month one as its total months (`CAST(CAST(... AS INTERVAL MONTH) AS INT)`), which [`session_intervals`](crate::databricks_source::_helpers::convert::session_intervals) turns back into the `duration[us]` and `interval_months` the Statement Execution API sends. Decimals (`DECIMAL(38, s)` included) and timestamps arrive as decimal128 and microseconds either way, which the source's conversion casts exactly.
 pub(crate) fn session_select_query(catalog: &str, request: &DatabricksReadRequest<'_>) -> String {
     let mut columns: Vec<ReadColumn> = Vec::with_capacity(request.columns.len());
     for column in request.columns {
@@ -64,7 +66,14 @@ pub(crate) fn session_select_query(catalog: &str, request: &DatabricksReadReques
         let nested = NESTED_TYPES.iter().any(|start| held.starts_with(start));
         let selected = match (nested, held.starts_with(INTERVAL)) {
             (true, _) => format!("to_json({0}) AS {0}", column.expression),
-            (false, true) => format!("CAST({0} AS STRING) AS {0}", column.expression),
+            (false, true) if year_month(held) => format!(
+                "CAST(CAST({0} AS INTERVAL MONTH) AS INT) AS {0}",
+                column.expression
+            ),
+            (false, true) => format!(
+                "CAST(CAST({0} AS INTERVAL SECOND) AS DECIMAL(38,{INTERVAL_SECONDS_SCALE})) AS {0}",
+                column.expression
+            ),
             (false, false) => column.expression.clone(),
         };
         columns.push(ReadColumn {
@@ -89,4 +98,11 @@ fn held_type<'a>(table: &'a SourceTable, name: &str) -> &'a str {
         }
     }
     ""
+}
+
+/// Whether the upper-cased Databricks type `held` is a year-month interval (`INTERVAL YEAR`, `INTERVAL YEAR TO MONTH` or `INTERVAL MONTH`) rather than a day-time one or no interval.
+pub(crate) fn year_month(held: &str) -> bool {
+    YEAR_MONTH_INTERVALS
+        .iter()
+        .any(|start| held.starts_with(start))
 }
