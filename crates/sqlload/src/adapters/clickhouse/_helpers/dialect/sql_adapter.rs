@@ -51,6 +51,11 @@ impl SqlAdapter for ClickHouseSql {
         Some(255)
     }
 
+    /// A merge publishes its partitions, and an append touching more than one partition publishes them, through a copy of the table swapped in.
+    fn publishes_by_copy(&self) -> bool {
+        true
+    }
+
     /// Published by partitions, as a merge is: ClickHouse deletes rows in place only by mutations, which no swap protects.
     fn render_clear_rows(
         &self,

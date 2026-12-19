@@ -163,6 +163,11 @@ pub(crate) fn target_problems(
                     "{place} writes files, so it takes no loader_schema or database; set path instead"
                 ));
             }
+            if target.keep_existing_tables.is_some() {
+                problems.push(format!(
+                    "{place} keep_existing_tables is for warehouse targets; a files target writes files, not tables"
+                ));
+            }
             if target.max_footer_reads == Some(0) {
                 problems.push(format!("{place} max_footer_reads must be at least 1"));
             }

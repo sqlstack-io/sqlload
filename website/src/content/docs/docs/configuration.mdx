@@ -314,6 +314,7 @@ http  shop  rate_limit 10/s, max_in_flight 4, retries 5, auth bearer
 | [`send`](/docs/targets/#sending-rows-at-commit) | warehouses | `at_commit` (default on Snowflake, Databricks, MotherDuck) or `per_batch` (elsewhere). |
 | `staging_dir` | warehouses | Where `at_commit` holds rows. Default: the system's temporary folder. |
 | [`json_type`](/docs/targets/duckdb/#variant-columns) | DuckDB, MotherDuck | `json` (default) or `variant`. |
+| [`keep_existing_tables`](/docs/targets/#tables-sqlload-didnt-create) | warehouses | `true` loads existing tables SQLLoad didn't create as they are, never altering or replacing them. Default `false`. |
 
 A source or table may override `naming`, `compat` and `send`.
 

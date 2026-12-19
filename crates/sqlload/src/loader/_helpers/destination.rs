@@ -50,6 +50,7 @@ use crate::files_source::main::read_footers::read_footers;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{DataFile, LoadedFile};
 use crate::files_source::models::{FileColumn, SourceFormat, StoredRead};
+use crate::kept_tables::main::adopts::adopts;
 use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::models::MetadataRole;
 use crate::loader::_helpers::publish::window_filter;
@@ -1294,6 +1295,13 @@ impl Publisher {
         if self.table.spec.checks.is_some() && !self.builds {
             return Cuts::Never(
                 "a table with checks commits whole, so they cover every row of the commit before it publishes any",
+            );
+        }
+        if self.table.mode == WriteMode::Append
+            && adopts(&self.table.spec, self.table.live.as_deref())
+        {
+            return Cuts::Never(
+                "an append into a table SQLLoad didn't create commits whole, as the table has no _sqlload_load_id to remove a stopped load's rows by",
             );
         }
         match &self.table.mode {

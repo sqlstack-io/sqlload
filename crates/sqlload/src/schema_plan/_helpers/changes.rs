@@ -273,7 +273,7 @@ fn mismatch(column: &DesiredColumn, live: &LiveColumn) -> String {
     )
 }
 
-/// The decision for `column`, given the live table's column of its name (`None` when it lacks one); `kept_as_is` when the table is one SQLLoad did not create on a warehouse that keeps such tables as they are.
+/// The decision for `column`, given the live table's column of its name (`None` when it lacks one); `kept_as_is` when the table is one SQLLoad did not create, on a warehouse that keeps such tables as they are or under the target's `keep_existing_tables = true`.
 pub(crate) fn column_decision(
     column: &DesiredColumn,
     (existing, kept_as_is): (Option<&LiveColumn>, bool),
