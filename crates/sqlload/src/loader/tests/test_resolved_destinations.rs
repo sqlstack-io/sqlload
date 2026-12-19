@@ -63,6 +63,20 @@ fn given_a_query_table_when_resolving_its_destination_then_it_names_the_place_a_
             expected_place: "exports/shop_Daily Orders",
         },
         ResolvedDestinationTestCase {
+            description: "a source's destination_path wins over the target's path",
+            target: "connection = \"out\"\npath = \"exports/{table}/\"",
+            source: "destination_path = \"serving/{source}/\"",
+            table: "",
+            expected_place: "serving/shop",
+        },
+        ResolvedDestinationTestCase {
+            description: "a query table has no schema, so {schema} renders empty",
+            target: "connection = \"out\"\npath = \"exports/{schema}{table}/\"",
+            source: "",
+            table: "",
+            expected_place: "exports/Daily Orders",
+        },
+        ResolvedDestinationTestCase {
             description: "a table's destination_path wins over the target's path",
             target: "connection = \"out\"\npath = \"exports/{table}/\"",
             source: "",

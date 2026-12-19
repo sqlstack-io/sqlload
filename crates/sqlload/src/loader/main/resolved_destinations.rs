@@ -7,7 +7,7 @@ use crate::postgres_source::models::SourceTable;
 use crate::project::models::ProjectConfig;
 use crate::store_paths::main::connection_store::connection_store;
 
-/// Each table `project` declares with `sql`, which no catalog names, with the table or folder its loads write, resolved as the loader resolves it; or the first source whose target does not resolve.
+/// Each table `project` declares with `sql`, which no catalog names, with the table or folder its loads write, resolved as the loader resolves it before connecting; or the first source whose target does not resolve. A warehouse load can still move into an existing table the warehouse lists under the source's own spelling, such as `BATCH2FTOTALS` for `batch2_f_totals`, which only a connection can see.
 pub fn resolved_destinations(project: &ProjectConfig) -> Result<Vec<ResolvedDestination>, String> {
     let mut found: Vec<ResolvedDestination> = Vec::new();
     for (source_name, source) in &project.sources {
