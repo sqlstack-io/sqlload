@@ -420,3 +420,23 @@ pub(crate) struct WriteRefusalTestCase {
     /// Text the refusal includes; empty when the write isn't refused.
     pub(crate) expected_refusal: &'static str,
 }
+
+pub(crate) struct ResolvedDestinationTestCase {
+    pub(crate) description: &'static str,
+    /// The keys of target `dev` after its `connection`, `wh` (DuckDB) or `out` (a folder).
+    pub(crate) target: &'static str,
+    /// The keys of source `shop` after its kind and connection.
+    pub(crate) source: &'static str,
+    /// The keys of its query table `Daily Orders` after its `sql`.
+    pub(crate) table: &'static str,
+    /// Where the table loads: `schema.table` in the warehouse, or the folder below the connection's root.
+    pub(crate) expected_place: &'static str,
+}
+
+pub(crate) struct ResolvedNameTestCase {
+    pub(crate) description: &'static str,
+    /// The project, with no files or database behind it.
+    pub(crate) project: &'static str,
+    /// Each query table's `(database, schema, table)` on Postgres connection `pg`.
+    pub(crate) expected_places: &'static [(&'static str, &'static str, &'static str)],
+}

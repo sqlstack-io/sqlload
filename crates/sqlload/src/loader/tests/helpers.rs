@@ -17,15 +17,19 @@ use crate::loader::_helpers::resolve::resolve_tables;
 use crate::loader::_helpers::specs::declared_fields;
 use crate::loader::_helpers::table_plan::reader_offer;
 use crate::loader::errors::LoaderError;
-use crate::loader::models::{FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform};
+use crate::loader::models::{
+    DestinationPlace, FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform,
+};
 use crate::loader::tests::test_types::{
     BigQueryReaderTestCase, ChildPathsTestCase, CursorlessFixTestCase, DeclaredProblemsTestCase,
     GcsReaderTestCase, InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
-    SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase, WriteRefusalTestCase,
+    ResolvedNameTestCase, SelectedReaderTestCase, SourceSpellingTestCase, TransformReaderTestCase,
+    WriteRefusalTestCase,
 };
 #[cfg(feature = "duckdb")]
 use crate::loader::tests::test_types::{
     ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase,
+    ResolvedDestinationTestCase,
 };
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::project::main::parse_python_project::parse_python_project;
@@ -1060,9 +1064,15 @@ async fn plan_and_load(
         .iter()
         .map(|statement| (*statement).to_owned())
         .collect();
-    crate::adapters::dispatch::main::session::execute::execute(&destinations["dev"], between)
+    // One run of every statement in `between`, or none when it is empty, as a files target runs no SQL.
+    for statements in between.chunks(between.len().max(1)) {
+        crate::adapters::dispatch::main::session::execute::execute(
+            &destinations["dev"],
+            statements.to_vec(),
+        )
         .await
         .map_err(|error| error.to_string())?;
+    }
     let run = LoadRun {
         project: parsed,
         destinations: &destinations,
@@ -1136,4 +1146,117 @@ pub(crate) fn write_refusal_for(test_case: &WriteRefusalTestCase) -> Result<Stri
         &options,
     )
     .unwrap_or_default())
+}
+
+/// The place `resolved_destinations` gives the query table of `test_case`'s project, the place a real plan and load of it into a DuckDB file or a folder writes, each as [`ResolvedDestinationTestCase::expected_place`] has it, and the load's problems.
+#[cfg(feature = "duckdb")]
+pub(crate) fn resolved_and_loaded(
+    test_case: &ResolvedDestinationTestCase,
+) -> Result<(String, String, String), String> {
+    use crate::loader::main::resolved_destinations::resolved_destinations;
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (warehouse, out) = (folder.path().join("wh.duckdb"), folder.path().join("out"));
+    std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
+    duckdb::Connection::open(folder.path().join("src.duckdb"))
+        .map_err(|error| error.to_string())?;
+    let project = format!(
+        "default_target = \"dev\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.out]\nkind = \"filesystem\"\nroot = {:?}\n[targets.dev]\n{}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"src\"\n{}\n[sources.shop.tables.\"Daily Orders\"]\nsql = \"SELECT 1 AS id\"\nwrite_strategy = \"replace\"\n{}\n",
+        folder.path().join("src.duckdb").display().to_string(),
+        warehouse.display().to_string(),
+        out.display().to_string(),
+        test_case.target,
+        test_case.source,
+        test_case.table
+    );
+    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    let root = format!("{}/", out.display());
+    let resolved: Vec<String> = resolved_destinations(&parsed)?
+        .into_iter()
+        .map(|found| {
+            let place = found.place.to_string();
+            place
+                .trim_start_matches(&root)
+                .trim_end_matches('/')
+                .to_owned()
+        })
+        .collect();
+    let (_, _, problems) = on_large_stack(|| plan_and_load(&parsed, &[]))?;
+    let written: Vec<String> = duckdb_texts(&warehouse, LOADED_TABLES)?
+        .into_iter()
+        .flatten()
+        .chain(parquet_folders(&out, &out)?)
+        .collect();
+    Ok((resolved.join(", "), written.join(", "), problems))
+}
+
+/// The user tables a load made in a DuckDB file, as `schema.table`, leaving out SQLLoad's own.
+#[cfg(feature = "duckdb")]
+const LOADED_TABLES: &str = "SELECT table_schema || '.' || table_name FROM information_schema.tables WHERE table_name NOT LIKE '\\_sqlload%' ESCAPE '\\' ORDER BY 1";
+
+/// Each folder at or below `folder` holding Parquet files, relative to `root` with `/` between its parts on every platform, leaving out hidden ones.
+#[cfg(feature = "duckdb")]
+fn parquet_folders(
+    root: &std::path::Path,
+    folder: &std::path::Path,
+) -> Result<Vec<String>, String> {
+    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(folder)
+        .map_err(|error| error.to_string())?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())?;
+    entries.sort();
+    let here: Option<String> = (entries.iter())
+        .any(|path| path.extension().is_some_and(|suffix| suffix == "parquet"))
+        .then(|| {
+            folder.strip_prefix(root).map(|path| {
+                (path.components())
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+        })
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let below: Vec<Vec<String>> = (entries.iter())
+        .filter(|path| path.is_dir())
+        .filter(|path| {
+            !path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        })
+        .map(|path| parquet_folders(root, path))
+        .collect::<Result<_, _>>()?;
+    Ok(here
+        .into_iter()
+        .chain(below.into_iter().flatten())
+        .collect())
+}
+
+/// Each query table's place `resolved_destinations` gives in `test_case`'s project, or why it gives none.
+pub(crate) fn resolved_places(
+    test_case: &ResolvedNameTestCase,
+) -> Result<Vec<DestinationPlace>, String> {
+    use crate::loader::main::resolved_destinations::resolved_destinations;
+    let parsed = crate::project::main::parse_project::parse_project(test_case.project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    Ok(resolved_destinations(&parsed)?
+        .into_iter()
+        .map(|found| found.place)
+        .collect())
+}
+
+/// `places`, each `(database, schema, table)` on connection `pg`, as Postgres places.
+pub(crate) fn postgres_places(places: &[(&str, &str, &str)]) -> Vec<DestinationPlace> {
+    (places.iter())
+        .map(|(database, schema, table)| DestinationPlace::Warehouse {
+            connection: "pg".to_owned(),
+            warehouse: crate::column_types::models::Warehouse::Postgres,
+            table: crate::adapters::contract::models::TableName {
+                database: Some((*database).to_owned()),
+                schema: (*schema).to_owned(),
+                table: (*table).to_owned(),
+            },
+        })
+        .collect()
 }

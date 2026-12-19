@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use crate::adapters::files::models::{PartitionBy, TablePath};
+use crate::adapters::files::main::table_path::table_path;
+use crate::adapters::files::models::{PartitionBy, TablePath, TablePathRequest};
 use crate::project::models::{FilesFormat, OutputEncoding};
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema};
@@ -40,6 +41,7 @@ use crate::loader::models::{SourceReader, TablePlan};
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::postgres_source::models::{ReadColumn, WireType};
+use crate::project::constants::DEFAULT_DESTINATION_PATH;
 use crate::project::models::{
     NullCursor, NullKeys, PathsSetting, ProjectConfig, SourceConfig, SourceKind, StateMode,
     TableOverride, TableSettings, UnloadStage, WriteStrategy,
@@ -55,8 +57,10 @@ use crate::sheets_source::models::SheetRead;
 use crate::similar_names::main::close_name::close_name;
 use crate::similar_names::main::nearest_name::nearest_name;
 use crate::snowflake_source::constants::USER_STAGE_FOLDER;
+use crate::store_paths::models::StoreKind;
 use crate::table_options::main::layered::layered;
 use crate::table_options::main::placeholder_problem::placeholder_problem;
+use crate::table_options::main::table_naming::table_naming;
 use crate::table_options::main::table_options::table_options;
 use crate::table_options::main::table_strategy::table_strategy;
 use crate::table_options::models::{OptionContext, OptionTarget, TableOptions, TableStrategy};
@@ -398,27 +402,13 @@ pub(crate) fn build_spec(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let name = table_name(
-        (context.name, context.source),
-        overrides.name.as_deref(),
-        (
-            table,
-            (
-                nesting.naming,
-                sql_adapter(context.target.warehouse).max_identifier_length(),
-            ),
-        ),
-    );
+    let (destination, destination_path) = table_destination(context, table, overrides);
     Ok(TableSpec {
         setting_problems: Vec::new(),
         source_name: context.name.to_owned(),
         source_table: table.clone(),
         target: context.target.name.clone(),
-        destination: TableName {
-            database: context.target.database.clone(),
-            schema: context.target.schema.clone(),
-            table: name,
-        },
+        destination,
         description: description.unwrap_or_default().to_owned(),
         warehouse: context.target.warehouse,
         strategy,
@@ -511,13 +501,7 @@ pub(crate) fn build_spec(
         new_tables: context.source.new_tables,
         checks,
         files: None,
-        destination_path: context.target.path.as_ref().map(|target_path| {
-            overrides
-                .destination_path
-                .clone()
-                .or_else(|| context.source.destination_path.clone())
-                .unwrap_or_else(|| target_path.clone())
-        }),
+        destination_path,
         python: None,
         sheet: (context.source.kind == SourceKind::GoogleSheets).then(|| SheetRead {
             range: context.source.ranges.get(&table.name).cloned(),
@@ -769,6 +753,54 @@ pub(crate) fn apply_column_rules(
 fn excluded_by(name: &str, exclude: &[(&String, GlobMatcher)]) -> Option<(String, String)> {
     let (pattern, _) = exclude.iter().find(|(_, matcher)| matcher.is_match(name))?;
     Some((name.to_owned(), format!("exclude_columns {pattern}")))
+}
+
+/// Where `table` of `context`'s source loads under `overrides`: its table in the target, named under the table's naming, and in a files target its folder template: the table's `destination_path`, else the source's, else the target's `path`.
+pub(crate) fn table_destination(
+    context: &SourceContext<'_>,
+    table: &SourceTable,
+    overrides: &TableOverride,
+) -> (TableName, Option<String>) {
+    let rule = (
+        table_naming(
+            (&overrides.settings, &context.source.defaults),
+            context.target.naming,
+        ),
+        sql_adapter(context.target.warehouse).max_identifier_length(),
+    );
+    let destination = TableName {
+        database: context.target.database.clone(),
+        schema: context.target.schema.clone(),
+        table: table_name(
+            (context.name, context.source),
+            overrides.name.as_deref(),
+            (table, rule),
+        ),
+    };
+    let path = context.target.path.as_ref().map(|target_path| {
+        overrides
+            .destination_path
+            .clone()
+            .or_else(|| context.source.destination_path.clone())
+            .unwrap_or_else(|| target_path.clone())
+    });
+    (destination, path)
+}
+
+/// The folder and partition folder that `template`, else `{source}/{table}/`, gives table `table` of source `source` in connection `connection`'s `store`; no I/O.
+pub(crate) fn folder_of(
+    template: Option<&str>,
+    (source, table): (&str, &SourceTable),
+    (connection, store): (&str, &StoreKind),
+) -> Result<TablePath, String> {
+    table_path(&TablePathRequest {
+        template: template.unwrap_or(DEFAULT_DESTINATION_PATH),
+        connection,
+        store,
+        source,
+        schema: &table.schema,
+        table: &table.name,
+    })
 }
 
 /// The destination table name of `table` from source `source_name`: `name` (its `name` setting) when it has no placeholder, else that template (or the source's) filled in, in lower case under `naming = "source"`; as it loads under `rule`.

@@ -20,6 +20,8 @@ mod python_columns;
 mod refused_bounds;
 #[path = "tests/test_render_tally.rs"]
 mod render_tally;
+#[path = "tests/test_resolved_destinations.rs"]
+mod resolved_destinations;
 #[path = "tests/test_retryable_errors.rs"]
 mod retryable_errors;
 #[path = "tests/test_selectors.rs"]
