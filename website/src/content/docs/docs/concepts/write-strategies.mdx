@@ -231,6 +231,11 @@ loaded  raw.erp__stock_item  1,204 rows (tombstones: 12 rows soft-deleted)  2.1s
 key, so it suits keyless tables and `lookback` windows. A row updated after it loaded is loaded
 again beside its old version unless the old one is in the range.
 
+When the table has no cursor value to start from, as when it is empty or every cursor is NULL, the
+range starts at the smallest cursor the load sends. The table's NULL-cursor rows are replaced only
+when the load sends NULL-cursor rows itself, and only those when it sends nothing else. Other rows
+stay.
+
 ```toml
 [sources.app.tables."public.page_views"]
 description = "Page views, one row per view."
