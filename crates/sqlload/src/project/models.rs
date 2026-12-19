@@ -942,7 +942,7 @@ pub enum SourceKind {
     /// Tables, views and queries of a MotherDuck database, read as Arrow through the MotherDuck bridge.
     #[serde(rename = "motherduck")]
     MotherDuck,
-    /// Tables, views and queries read through a connection the caller attaches as a session (DuckDB, MotherDuck or Snowflake), which unloads each read to Parquet files that SQLLoad reads on this machine; SQLLoad signs in to nothing for it.
+    /// Tables, views and queries read through a connection the caller attaches as a session (DuckDB, MotherDuck, Snowflake, BigQuery or Databricks), which writes each read to Parquet or Arrow files that SQLLoad reads on this machine; SQLLoad signs in to nothing for it.
     Session,
     /// Declared in Python with `sl.source` or `@sl.table`; never written in `sqlload.toml`.
     Python,

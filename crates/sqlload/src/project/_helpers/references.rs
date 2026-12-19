@@ -273,7 +273,7 @@ fn source_problems(project: &ProjectConfig, name: &str, source: &SourceConfig) -
             if source.kind == SourceKind::Session && !kinds.contains(&session.kind()) =>
         {
             problems.push(format!(
-                "{place} connection {:?}: a {} session can't be read as a source yet; a session source reads a duckdb, motherduck or snowflake session",
+                "{place} connection {:?}: a {} session can't be read as a source yet; a session source reads a duckdb, motherduck, snowflake, bigquery or databricks session",
                 source.connection,
                 session.kind()
             ));

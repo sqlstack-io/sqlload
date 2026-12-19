@@ -25,3 +25,9 @@ pub const TIMESTAMP_DIGITS: u32 = 6;
 /// How a column type names its collation, and the byte-order one cursor filters compare text in.
 pub const COLLATE: &str = " COLLATE ";
 pub const BINARY_COLLATION: &str = "UTF8_BINARY";
+
+/// How the nested types Databricks sends as JSON text through the Statement Execution API start, as the catalog writes them.
+pub const NESTED_TYPES: &[&str] = &["ARRAY<", "MAP<", "STRUCT<"];
+
+/// How an interval type starts, as the catalog writes it; the Statement Execution API sends one as text.
+pub const INTERVAL: &str = "INTERVAL";

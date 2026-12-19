@@ -1,3 +1,5 @@
+#[path = "tests/test_arrow_session_sources.rs"]
+mod arrow_session_sources;
 #[path = "tests/helpers.rs"]
 mod helpers;
 #[path = "tests/test_session_calls.rs"]

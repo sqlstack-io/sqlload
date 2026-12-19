@@ -1847,7 +1847,7 @@ pub(crate) async fn found_sources<'a>(
     Ok(found)
 }
 
-/// `planned`, each table blocked whose `where` fails on source `source_name`: the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery, so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
+/// `planned`, each table blocked whose `where` fails on source `source_name`: the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery (through a caller's BigQuery session too), so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
 pub(crate) async fn block_failing_reads(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
@@ -1892,6 +1892,17 @@ async fn failed_count(
                 .await
                 .err()
                 .map(LoaderError::from)
+        }
+        SourceReader::Session(session)
+            if session.connection.kind() == crate::bigquery_source::constants::BIGQUERY_SOURCE =>
+        {
+            crate::bigquery_source::main::dry_count_session::dry_count_session(
+                session,
+                (table, None),
+                filter,
+            )
+            .await
+            .err()
         }
         reader => count_rows(reader, (table, None), filter).await.err(),
     };

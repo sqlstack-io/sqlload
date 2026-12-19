@@ -150,16 +150,22 @@ fn given_a_session_source_on_another_warehouse_or_an_unattached_connection_when_
             expected_problem: None,
         },
         SessionSourceRefusalTestCase {
-            description: "a BigQuery session is refused, naming its kind",
+            description: "a BigQuery session is read",
             warehouse: (Warehouse::BigQuery, false),
             connection: "caller",
-            expected_problem: Some("a bigquery session can't be read as a source yet"),
+            expected_problem: None,
         },
         SessionSourceRefusalTestCase {
-            description: "a Databricks session is refused, naming its kind",
+            description: "a Databricks session is read",
             warehouse: (Warehouse::Databricks, false),
             connection: "caller",
-            expected_problem: Some("a databricks session can't be read as a source yet"),
+            expected_problem: None,
+        },
+        SessionSourceRefusalTestCase {
+            description: "a ClickHouse session is refused, naming its kind",
+            warehouse: (Warehouse::ClickHouse, false),
+            connection: "caller",
+            expected_problem: Some("a clickhouse session can't be read as a source yet"),
         },
         SessionSourceRefusalTestCase {
             description: "a Postgres session is refused, naming its kind",

@@ -1,9 +1,8 @@
 //! Discover a BigQuery source's tables: tables and views matching `include`, and query tables described by a dry run.
 
 use crate::bigquery_api::main::query_schema::query_schema;
-use crate::bigquery_source::_helpers::catalog::catalog_tables;
+use crate::bigquery_source::_helpers::catalog::{catalog_tables, query_source_table};
 use crate::bigquery_source::_helpers::query::subquery;
-use crate::bigquery_source::_helpers::type_map::source_column;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;
 use crate::postgres_source::models::SourceTable;
@@ -26,19 +25,7 @@ pub async fn read_catalog(
         )
         .await
         .map_err(|error| BigQuerySourceError::Invalid(format!("query table {name}: {error}")))?;
-        tables.push(SourceTable {
-            split_pages: None,
-            schema: String::new(),
-            name: name.clone(),
-            columns: fields.iter().map(source_column).collect(),
-            primary_key: Vec::new(),
-            indexed_columns: Vec::new(),
-            estimated_rows: -1,
-            estimated_bytes: -1,
-            comment: None,
-            listed_keys: Vec::new(),
-            other_location: None,
-        });
+        tables.push(query_source_table(name, &fields));
     }
     Ok(tables)
 }

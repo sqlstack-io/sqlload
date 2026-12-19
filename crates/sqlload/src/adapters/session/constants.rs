@@ -30,10 +30,16 @@ pub const UNSUPPORTED_ROUTES: &[UnsupportedRoute] = &[
     },
 ];
 
-/// The connection kinds, as [`SessionConnection::kind`](crate::adapters::session::models::SessionConnection::kind) spells them, whose caller's sessions a `session` source reads: DuckDB and MotherDuck unload a query to Parquet files on this machine with `COPY ... TO`; Snowflake unloads it to the user stage with `COPY INTO @~/...`, and the session downloads the files here (`stage_files`).
-pub const SOURCE_SESSION_KINDS: &[&str] = &["duckdb", "motherduck", "snowflake"];
+/// The connection kinds, as [`SessionConnection::kind`](crate::adapters::session::models::SessionConnection::kind) spells them, whose caller's sessions a `session` source reads: DuckDB and MotherDuck unload a query to Parquet files on this machine with `COPY ... TO`; Snowflake unloads it to the user stage with `COPY INTO @~/...`, and the session downloads the files here (`stage_files`); BigQuery and Databricks sessions read it with their client's bulk Arrow read and write it here as Arrow files (`query_arrow`).
+pub const SOURCE_SESSION_KINDS: &[&str] = &[
+    "duckdb",
+    "motherduck",
+    "snowflake",
+    "bigquery",
+    "databricks",
+];
 
-/// The route a Snowflake session takes when a `session` source reads through it.
+/// The route a Snowflake, BigQuery or Databricks session takes when a `session` source reads through it.
 pub const SESSION_SOURCE_ROUTE: &str = "sources read through the session";
 
 /// The route a ClickHouse or DuckDB session takes when its destination reads a files source's files from S3 itself.
@@ -59,12 +65,12 @@ pub const SESSION_CALLS: &[SessionCalls] = &[
     SessionCalls {
         warehouse: "databricks",
         required: &[Primitive::NamedRows, Primitive::VolumeFiles],
-        optional: &[],
+        optional: &[(Primitive::QueryArrow, SESSION_SOURCE_ROUTE)],
     },
     SessionCalls {
         warehouse: "bigquery",
         required: &[Primitive::LoadParquet, Primitive::BigQueryApi],
-        optional: &[],
+        optional: &[(Primitive::QueryArrow, SESSION_SOURCE_ROUTE)],
     },
     SessionCalls {
         warehouse: "clickhouse",

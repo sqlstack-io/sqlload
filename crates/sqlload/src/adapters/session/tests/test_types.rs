@@ -292,3 +292,59 @@ pub(crate) struct SnowflakeSessionCallsTestCase {
     /// Text of why `debug` and the plan refuse the source; `None` when both pass.
     pub(crate) expected_problem: Option<&'static str>,
 }
+
+/// A row a fake BigQuery or Databricks session reads: its `id`, its `amount` as `DECIMAL(38, 9)` text, and its `updated_at` (a UTC timestamp, as `YYYY-MM-DD HH:MM:SS`).
+pub(crate) type ArrowRow = (i64, &'static str, &'static str);
+
+/// A caller's connection to a fake BigQuery or Databricks whose only table is `shop.orders` (`id` an integer, `amount` a 38-digit decimal with scale 9, `updated_at` a timestamp), described as each warehouse's catalog describes it: `query_arrow` writes `served` to the folder it is given as one Arrow IPC file, then fails when its query contains `fail_on`, so a folder holding a partial result is left to clean up. It records every call and each folder `query_arrow` got.
+#[derive(Debug)]
+pub(crate) struct ArrowSourceCaller {
+    pub(crate) warehouse: Warehouse,
+    pub(crate) calls: Calls,
+    pub(crate) folders: Arc<Mutex<Vec<std::path::PathBuf>>>,
+    pub(crate) served: Vec<ArrowRow>,
+    pub(crate) fail_on: Option<String>,
+    /// The calls its sessions implement; every call when `None`.
+    pub(crate) supports: Option<Vec<crate::adapters::session::models::Primitive>>,
+}
+
+/// One session of an [`ArrowSourceCaller`].
+#[derive(Debug)]
+pub(crate) struct ArrowSourceSession {
+    pub(crate) warehouse: Warehouse,
+    pub(crate) calls: Calls,
+    pub(crate) folders: Arc<Mutex<Vec<std::path::PathBuf>>>,
+    pub(crate) served: Vec<ArrowRow>,
+    pub(crate) fail_on: Option<String>,
+}
+
+/// A `session` source on a caller's BigQuery or Databricks session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
+pub(crate) struct ArrowSessionSourceTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    /// The settings of `[sources.shop.tables."shop.orders"]`.
+    pub(crate) settings: &'static str,
+    /// The rows the session reads in each load, in order.
+    pub(crate) served: &'static [&'static [ArrowRow]],
+    /// The query each load sent to `query_arrow`, in order.
+    pub(crate) expected_queries: &'static [&'static str],
+    /// The destination table's rows after the last load, as `id:amount:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// One load of a `session` source on a caller's BigQuery or Databricks session whose `query_arrow` fails after writing its file.
+pub(crate) struct ArrowSessionFailureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    /// Text of why the table failed.
+    pub(crate) expected_error: &'static str,
+}
+
+/// A `session` source on a caller's BigQuery or Databricks session implementing only some calls, checked by `debug` and planned.
+pub(crate) struct ArrowSessionCallsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: Warehouse,
+    pub(crate) supports: &'static [crate::adapters::session::models::Primitive],
+    /// Text of why `debug` and the plan refuse the source; `None` when both pass.
+    pub(crate) expected_problem: Option<&'static str>,
+}

@@ -68,6 +68,14 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         ))
     }
 
+    /// Run `query` with the client's bulk Arrow read and write its result into the existing local folder `into` as one or more Arrow IPC files (the IPC file format, `pyarrow.ipc.new_file`; uncompressed, LZ4 or Zstandard), even when it has no rows (BigQuery and Databricks sessions, for a `session` source's reads); the files keep the result's Arrow types as the client gives them, and SQLLoad reads every file in `into` by name order, then removes the folder. Write record batch by record batch rather than holding the whole result. With google-cloud-bigquery: `client.query(query).to_arrow(create_bqstorage_client=True)`, which reads through the Storage Read API. With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`: `cursor.execute(query)`, then `cursor.fetchall_arrow()` (or `fetchmany_arrow` in a loop). Then `pyarrow.ipc.new_file(f"{into}/part-0.arrow", table.schema)` and `write_table`.
+    fn query_arrow(&self, query: &str, into: &Path) -> Result<(), SessionError> {
+        let _ = (query, into);
+        Err(SessionError::new(
+            "this session cannot read a query's result as Arrow",
+        ))
+    }
+
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
         let _ = (table, file);

@@ -1,5 +1,9 @@
 pub mod count_rows;
+pub mod count_session_rows;
 pub mod databricks_reader;
+pub mod describe_session;
 pub mod read_catalog;
 pub mod read_columns;
 pub mod read_rows;
+pub mod session_catalog;
+pub mod session_read_rows;

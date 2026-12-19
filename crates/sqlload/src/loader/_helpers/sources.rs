@@ -22,6 +22,7 @@ use crate::databricks_source::main::databricks_reader::databricks_reader;
 use crate::databricks_source::main::read_catalog::read_catalog as read_databricks_catalog;
 use crate::databricks_source::main::read_rows::read_rows as read_databricks_rows;
 use crate::databricks_source::models::DatabricksReadRequest;
+use crate::duckdb_source::constants::{DUCKDB_SOURCE, MOTHERDUCK_SOURCE};
 use crate::duckdb_source::main::unloaded_read::unloaded_read;
 #[cfg(feature = "duckdb")]
 use crate::duckdb_source::main::{
@@ -70,7 +71,6 @@ use crate::loader::_helpers::specs::{returned_columns, runnable_transform, trans
 #[cfg(not(feature = "duckdb"))]
 use crate::loader::constants::NO_DUCKDB_SOURCE;
 use crate::loader::constants::NO_TRANSFORM_HOST;
-use crate::loader::constants::SNOWFLAKE_SOURCE;
 use crate::loader::constants::{
     DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, LOCALHOST, PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX,
     SOURCE_BATCH_ROWS,
@@ -108,6 +108,7 @@ use crate::python_sources::types::PythonHost;
 use crate::row_batches::main::loaded_batch::loaded_batch;
 use crate::row_batches::main::read_types::read_types;
 use crate::schema_plan::models::LiveColumn;
+use crate::session_source::main::session_rows::session_rows;
 use crate::session_source::main::session_tables::session_tables;
 use crate::sheets_source::constants::{EMPTY_SHEET_COLUMN_KIND, SCOPE, SHEET_COLUMN_KIND};
 use crate::sheets_source::main::a1_width::a1_width;
@@ -123,7 +124,6 @@ use crate::sheets_source::main::user_sheets_client::user_sheets_client;
 use crate::sheets_source::models::{Grid, HeaderRule, KeySource, SheetsClient};
 use crate::snowflake_source::main::connect_snowflake_source::connect_snowflake_source;
 use crate::snowflake_source::main::read_catalog::read_catalog as read_snowflake_catalog;
-use crate::snowflake_source::main::session_unload_rows::session_unload_rows;
 use crate::snowflake_source::main::unload_files::unload_files;
 use crate::snowflake_source::main::unload_rows::unload_rows;
 use crate::snowflake_source::models::{UnloadRequest, UnloadedFiles};
@@ -1586,9 +1586,8 @@ async fn read_each(
             let filter = table
                 .spec
                 .read_filter(part.filter.or_else(|| table.source_filter.clone()));
-            if session.connection.kind() == SNOWFLAKE_SOURCE {
-                let request = unload_request(table, filter.as_deref());
-                return session_unload_rows(session, &request, on_batch).await;
+            if !matches!(session.connection.kind(), DUCKDB_SOURCE | MOTHERDUCK_SOURCE) {
+                return session_rows(session, table, filter.as_deref(), on_batch).await;
             }
             let (_folder, opened, read) = unloaded_read(session, table, filter.as_deref()).await?;
             let mut on_batch = on_batch;

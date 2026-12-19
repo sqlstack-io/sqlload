@@ -85,6 +85,8 @@ pub enum Primitive {
     VolumeFiles,
     /// [`CallerSession::stage_files`](crate::adapters::session::types::CallerSession::stage_files) downloads a Snowflake stage folder's files into a local folder, as a Snowflake connector's `GET` does, so a `session` source reads what `COPY INTO @~/...` unloaded.
     StageFiles,
+    /// [`CallerSession::query_arrow`](crate::adapters::session::types::CallerSession::query_arrow) writes a query's result as Arrow IPC files into a local folder, through the client's bulk read (BigQuery's Storage Read API, Databricks' cloud fetch), so a `session` source reads a BigQuery or Databricks session.
+    QueryArrow,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
     #[serde(rename = "bigquery_api")]
     BigQueryApi,
