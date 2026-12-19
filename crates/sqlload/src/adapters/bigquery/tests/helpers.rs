@@ -1,4 +1,6 @@
+use crate::adapters::bigquery::models::BigQuerySql;
 use crate::adapters::contract::models::TableName;
+use crate::adapters::contract::types::SqlAdapter;
 
 /// `` `p`.`raw`.`orders` ``'s name.
 pub(crate) fn orders() -> TableName {
@@ -163,4 +165,113 @@ pub(crate) fn merge_on(key: &[&str]) -> crate::adapters::contract::models::Write
         not_null_keys: Vec::new(),
         dedupe: None,
     }
+}
+
+/// `raw.<table>`, named without a project as a target without `database` names it.
+fn raw(table: &str) -> TableName {
+    TableName {
+        database: None,
+        schema: "raw".to_owned(),
+        table: table.to_owned(),
+    }
+}
+
+/// The cursor probe the adapter renders for cursor `column` of `column_type` on `raw.<table>`, partitioned by `day` with `require_partition_filter`.
+pub(crate) fn cursor_probe(
+    table: &str,
+    column: &str,
+    column_type: &crate::column_types::models::ColumnType,
+) -> String {
+    let probe = BigQuerySql.render_max_cursor(&crate::adapters::contract::models::CursorQuery {
+        table: &raw(table),
+        column,
+        coalesce: &[],
+        column_type,
+        lookback: None,
+        scope: &[],
+        layout: &layout_of("day", &[], true),
+    });
+    probe.map(|read| read.sql).unwrap_or_default()
+}
+
+/// The row check alone the adapter renders for `raw.orders`, laid out as [`cursor_probe`]'s tables are.
+pub(crate) fn rows_probe() -> String {
+    BigQuerySql.render_table_rows(&raw("orders"), (&[], &layout_of("day", &[], true)))
+}
+
+/// Run `body` to completion on a fresh runtime.
+pub(crate) fn block_on<T>(
+    body: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(body)
+}
+
+/// A fake BigQuery project holding `raw.orders` (three rows whose `day`, `id` and `loaded_at` are greatest in different rows), `raw.blank` (a row whose cursors are NULL) and an empty `raw.empty`, each partitioned by `day` with `require_partition_filter`; and a client signed in to it.
+pub(crate) async fn probed_project() -> Result<
+    (
+        sqlload_testkit::fake_bigquery::models::FakeBigQuery,
+        crate::bigquery_api::models::BigQueryClient,
+    ),
+    String,
+> {
+    let fake =
+        sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery().await?;
+    let rows = [
+        (
+            "raw.orders",
+            vec![
+                serde_json::json!({ "id": "9", "day": "2026-01-03", "loaded_at": "2026-01-01T00:00:00Z" }),
+                serde_json::json!({ "id": "10", "day": "2026-01-10", "loaded_at": "2026-01-01T12:00:00Z" }),
+                serde_json::json!({ "id": "2", "day": "2026-01-02", "loaded_at": "2026-01-02T00:00:00Z" }),
+            ],
+        ),
+        (
+            "raw.blank",
+            vec![serde_json::json!({ "id": "1", "day": null, "loaded_at": null })],
+        ),
+        ("raw.empty", Vec::new()),
+    ];
+    for (table, placed) in rows {
+        fake.place_table(
+            table,
+            &[("id", "INT64"), ("day", "DATE"), ("loaded_at", "TIMESTAMP")],
+        );
+        fake.lay_out(
+            table,
+            "PARTITION BY `day` OPTIONS (require_partition_filter = TRUE)",
+        );
+        fake.place_rows(table, &placed);
+    }
+    let client = crate::bigquery_api::models::BigQueryClient::new(
+        sqlload_auth::http::main::http_client::build_http_client(
+            &sqlload_auth::http::models::ConnectionCounter::default(),
+        )
+        .map_err(|error| error.to_string())?,
+        ("fake-project", Some("EU")),
+        sqlload_auth::google_identity::main::google_credentials::google_credentials(
+            Some(&sqlload_auth::auth::models::Secret(fake.key_json.clone())),
+            None,
+            &|_| None,
+        )?,
+        (Some(&fake.base_url), Some(&fake.storage_url)),
+    );
+    Ok((fake, client))
+}
+
+/// `statement`'s answer from BigQuery, its values joined by `;`, or the error it fails with.
+pub(crate) async fn fake_answer(
+    client: &crate::bigquery_api::models::BigQueryClient,
+    statement: &str,
+) -> Result<String, String> {
+    crate::bigquery_api::main::run_query::run_query(client, statement)
+        .await
+        .map(|rows| {
+            let values: Vec<String> = rows.rows.into_iter().flatten().flatten().collect();
+            values.join(";")
+        })
+        .map_err(|error| error.to_string())
 }

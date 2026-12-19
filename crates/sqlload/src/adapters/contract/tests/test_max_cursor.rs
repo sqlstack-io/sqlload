@@ -1,6 +1,8 @@
 use crate::adapters::contract::models::CursorQuery;
 use crate::adapters::contract::tests::helpers::{accounts, columns};
-use crate::adapters::contract::tests::test_types::{MaxCursorTestCase, StagedMinimumTestCase};
+use crate::adapters::contract::tests::test_types::{
+    MaxCursorTestCase, PartitionFilterProbeTestCase, StagedMinimumTestCase,
+};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_types::models::{ColumnType, Warehouse};
 
@@ -109,6 +111,61 @@ fn given_staged_rows_when_rendering_their_smallest_cursor_query_then_it_reads_ba
         let query = sql_adapter(test_case.warehouse).render_staged_minimum(&accounts(), &column);
         assert_eq!(
             query.sql, test_case.expected_query,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_bigquery_table_that_requires_a_partition_filter_when_rendering_its_probes_then_every_read_filters_on_the_partition_column()
+ {
+    let test_cases = [
+        PartitionFilterProbeTestCase {
+            description: "require_partition_filter: the cursor probe's row check and maximum, and the row check alone, each filter on day",
+            filtered: true,
+            expected_probe: "SELECT `__sqlload_rows` || COALESCE(',' || `__sqlload_maximum`, '') FROM (SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM (SELECT 1 AS `__sqlload_one` FROM `raw`.`app__accounts` WHERE (`day` IS NOT NULL OR `day` IS NULL) LIMIT 1) AS `__sqlload_first`) AS `__sqlload_counted`, (SELECT FORMAT_DATE('%F', MAX(`day`)) AS `__sqlload_maximum` FROM `raw`.`app__accounts` WHERE (`day` IS NOT NULL OR `day` IS NULL)) AS `__sqlload_maximal`",
+            expected_rows: "SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM (SELECT 1 AS `__sqlload_one` FROM `raw`.`app__accounts` WHERE (`day` IS NOT NULL OR `day` IS NULL) LIMIT 1) AS `__sqlload_first`",
+        },
+        PartitionFilterProbeTestCase {
+            description: "a partitioned table without the setting is probed unfiltered",
+            filtered: false,
+            expected_probe: "SELECT `__sqlload_rows` || COALESCE(',' || `__sqlload_maximum`, '') FROM (SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM (SELECT 1 AS `__sqlload_one` FROM `raw`.`app__accounts` LIMIT 1) AS `__sqlload_first`) AS `__sqlload_counted`, (SELECT FORMAT_DATE('%F', MAX(`day`)) AS `__sqlload_maximum` FROM `raw`.`app__accounts`) AS `__sqlload_maximal`",
+            expected_rows: "SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM (SELECT 1 AS `__sqlload_one` FROM `raw`.`app__accounts` LIMIT 1) AS `__sqlload_first`",
+        },
+    ];
+    let adapter = sql_adapter(Warehouse::BigQuery);
+    for test_case in test_cases {
+        let layout = crate::loader::models::TableLayout {
+            partition_by: Some("day".to_owned()),
+            table_settings: test_case
+                .filtered
+                .then(|| {
+                    (
+                        "require_partition_filter".to_owned(),
+                        crate::project::models::LayoutSetting::Bool(true),
+                    )
+                })
+                .into_iter()
+                .collect(),
+            ..crate::loader::models::TableLayout::default()
+        };
+        let probe = adapter.render_max_cursor(&CursorQuery {
+            table: &accounts(),
+            column: "day",
+            coalesce: &[],
+            column_type: &ColumnType::Date,
+            lookback: None,
+            scope: &[],
+            layout: &layout,
+        });
+        let rows = adapter.render_table_rows(&accounts(), (&[], &layout));
+        assert_eq!(
+            (probe.map(|read| read.sql), rows),
+            (
+                Some(test_case.expected_probe.to_owned()),
+                test_case.expected_rows.to_owned()
+            ),
             "{}",
             test_case.description
         );

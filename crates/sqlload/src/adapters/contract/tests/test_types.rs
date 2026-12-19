@@ -179,6 +179,17 @@ pub(crate) struct StagedMinimumTestCase {
     pub(crate) expected_query: &'static str,
 }
 
+/// A BigQuery table's probes for its rows and cursor, under a layout that may require a partition filter.
+pub(crate) struct PartitionFilterProbeTestCase {
+    pub(crate) description: &'static str,
+    /// Whether `table_settings.require_partition_filter` is set on the table partitioned by `day`.
+    pub(crate) filtered: bool,
+    /// The cursor probe on DATE cursor `day`.
+    pub(crate) expected_probe: &'static str,
+    /// The row check alone.
+    pub(crate) expected_rows: &'static str,
+}
+
 pub(crate) struct MaxCursorTestCase {
     pub(crate) description: &'static str,
     pub(crate) warehouse: Warehouse,
