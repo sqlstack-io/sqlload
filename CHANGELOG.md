@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.108.0](https://github.com/sqlstack-io/sqlload/compare/v0.107.0...v0.108.0) (2026-12-19)
+
+
+### Features
+
+* **load:** load tables SQLLoad didn't create as they are ([#478](https://github.com/sqlstack-io/sqlload/issues/478)) ([ad182de](https://github.com/sqlstack-io/sqlload/commit/ad182de58f00f14eb8275501cec8f9ef34ea9f83))
+* **session:** read a source through a caller's session ([#476](https://github.com/sqlstack-io/sqlload/issues/476)) ([5403b61](https://github.com/sqlstack-io/sqlload/commit/5403b61a115d9625c7ccc1a59c49c164fa719bb7))
+* **session:** read Snowflake, BigQuery and Databricks session sources ([#477](https://github.com/sqlstack-io/sqlload/issues/477)) ([61080fb](https://github.com/sqlstack-io/sqlload/commit/61080fb9673b8dd98eafc91491fd4158963e71e2))
+
+
+### Bug Fixes
+
+* **snowflake:** say which credentials an external stage was listed with and how to change them ([#474](https://github.com/sqlstack-io/sqlload/issues/474)) ([42348db](https://github.com/sqlstack-io/sqlload/commit/42348db6234b5548fb924cda1e1d42194d712f41))
+
+
+### Documentation
+
+* **session:** MotherDuck session sources are untested ([#479](https://github.com/sqlstack-io/sqlload/issues/479)) ([2f4d3a3](https://github.com/sqlstack-io/sqlload/commit/2f4d3a3e6a277a9dea0aa569befca4248e8d6343))
+
 ## [0.107.0](https://github.com/sqlstack-io/sqlload/compare/v0.106.0...v0.107.0) (2026-12-18)
 
 
