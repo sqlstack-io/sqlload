@@ -241,6 +241,8 @@ pub(crate) struct SessionSourceTypesTestCase {
     pub(crate) select: &'static str,
     /// The loaded rows, each value as DuckDB writes it as text, joined by `:`, by id; `None` when both loads refuse the table.
     pub(crate) expected_rows: Option<&'static [&'static str]>,
+    /// A fragment of the error each load refuses the table with, when they refuse it.
+    pub(crate) expected_error: Option<&'static str>,
 }
 
 /// A row a fake Snowflake session unloads: its `ID`, `NAME` and `UPDATED_AT` (a timestamp without zone, as `YYYY-MM-DD HH:MM:SS`).
