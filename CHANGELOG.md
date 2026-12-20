@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.111.1](https://github.com/sqlstack-io/sqlload/compare/v0.111.0...v0.111.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* add Postgres columns in their own short transaction before a reload refills the table ([#491](https://github.com/sqlstack-io/sqlload/issues/491)) ([6dcf65a](https://github.com/sqlstack-io/sqlload/commit/6dcf65a2e3941e943315f77f04776bb229ea5e29))
+
 ## [0.111.0](https://github.com/sqlstack-io/sqlload/compare/v0.110.0...v0.111.0) (2026-12-20)
 
 
