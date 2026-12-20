@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.112.1](https://github.com/sqlstack-io/sqlload/compare/v0.112.0...v0.112.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **duckdb:** checkpoint before a merge rebuild reads row ids ([#498](https://github.com/sqlstack-io/sqlload/issues/498)) ([cca43e6](https://github.com/sqlstack-io/sqlload/commit/cca43e6814aa33f8dac1ec8c26ecbf8a097be256))
+
 ## [0.112.0](https://github.com/sqlstack-io/sqlload/compare/v0.111.1...v0.112.0) (2026-12-20)
 
 
