@@ -37,3 +37,9 @@ pub const CHAIN_SECRET_REFRESH: std::time::Duration = std::time::Duration::from_
 
 /// In a test build, the value of `SQLLOAD_TEST_MERGE_ROUTE` that rebuilds a merge's table beside itself wherever it may be.
 pub const REBUILT_MERGE_ROUTE: &str = "rebuild";
+
+/// The settings a load's memory share changes on a DuckDB database SQLLoad opened, which it gets back once the last share on it ends.
+pub const SHARE_SETTINGS: [&str; 3] = ["memory_limit", "threads", "checkpoint_threshold"];
+
+/// DuckDB's `memory_limit`, as it prints it.
+pub const MEMORY_LIMIT_QUERY: &str = "SELECT current_setting('memory_limit')";

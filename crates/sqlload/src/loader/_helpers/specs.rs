@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use crate::adapters::files::main::table_path::table_path;
 use crate::adapters::files::models::{PartitionBy, TablePath, TablePathRequest};
+use crate::loader::_helpers::resolve::found_sources;
+use crate::loader::models::FoundSources;
+use crate::memory_budget::main::memory_problem::memory_problem;
 use crate::project::models::{FilesFormat, OutputEncoding};
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema};
@@ -1540,4 +1543,20 @@ pub(crate) fn inclusive_append_warning(spec: &TableSpec) -> Option<String> {
             cursor.column
         )
     })
+}
+
+/// [`found_sources`](crate::loader::_helpers::resolve::found_sources), with the run's memory line, whether it asks, and why its memory fails the plan (see [`memory_problem`]) on its plan.
+pub(crate) async fn found_plan<'a>(
+    project: &'a ProjectConfig,
+    destinations: &BTreeMap<String, Destination>,
+    options: &PlanOptions,
+) -> Result<FoundSources<'a>, LoaderError> {
+    let mut found = found_sources(project, destinations, options).await?;
+    found.plan.memory = project.memory.line.clone();
+    found.plan.memory_asks = project.memory.asks;
+    found
+        .plan
+        .problems
+        .extend(memory_problem(project, (destinations, options)).await);
+    Ok(found)
 }

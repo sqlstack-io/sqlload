@@ -63,6 +63,8 @@ pub enum BudgetOrigin {
     Flag,
     /// A share of the limit the OS sets.
     Detected,
+    /// A reservation of `reserved` bytes from a [`SharedBudget`] the process's concurrent loads share, at most the project's `memory_limit` (`cap`) when it sets one.
+    Shared { cap: Option<u64>, reserved: u64 },
 }
 
 /// What a run's budget is worked out from.
@@ -151,6 +153,162 @@ pub struct RunMemory {
     pub problem: Option<String>,
     /// The watchdog keeping a load under the budget, started when the load starts.
     pub guard: Option<std::sync::Arc<MemoryGuard>>,
+    /// The run's part of a [`SharedBudget`], held until the last clone of the run's project drops; `None` without a shared budget.
+    pub reservation: Option<std::sync::Arc<MemoryReservation>>,
+}
+
+/// A memory budget the process's concurrent loads reserve their plans from, watched by one watchdog against its bytes (see [`SharedBudget::new`]). Clones share it; two are equal when they are clones of one.
+#[derive(Debug, Clone)]
+pub struct SharedBudget {
+    pub(crate) pool: std::sync::Arc<SharedPool>,
+}
+
+/// What a [`SharedBudget`]'s clones share.
+#[derive(Debug)]
+pub(crate) struct SharedPool {
+    /// The budget, in bytes.
+    pub(crate) bytes: u64,
+    /// The budget as a refusal names it, with where it came from: `the 4 GiB shared memory budget (80% of the 5 GiB container limit)`.
+    pub(crate) source: String,
+    pub(crate) state: std::sync::Mutex<SharedState>,
+    /// Wakes the runs waiting for memory when a reservation is released.
+    pub(crate) freed: std::sync::Condvar,
+    /// The guards of the loads reserving from it, which its watchdog reads together.
+    pub(crate) runs: std::sync::Mutex<Vec<std::sync::Weak<MemoryGuard>>>,
+    /// What the process holds now (the overhead).
+    pub(crate) measure: fn() -> Result<u64, String>,
+}
+
+/// A [`SharedBudget`]'s accounts.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SharedState {
+    pub(crate) overhead: u64,
+    pub(crate) reserved: u64,
+    pub(crate) peak_reserved: u64,
+    pub(crate) peak_committed: u64,
+    /// The reservations dropped to none since the overhead was measured, so the next reservation measures it again.
+    pub(crate) stale: bool,
+}
+
+/// A [`SharedBudget`]'s accounts at one moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedBudgetSnapshot {
+    /// The budget.
+    pub bytes: u64,
+    /// What the process held when the overhead was last measured: at the start, and at the first reservation after every reservation was released.
+    pub overhead: u64,
+    /// What the runs loading now have reserved.
+    pub reserved: u64,
+    /// The most ever reserved at once.
+    pub peak_reserved: u64,
+    /// The most the overhead and the reservations ever came to at once.
+    pub peak_committed: u64,
+}
+
+/// A run's reservation from a [`SharedBudget`], released when dropped, however the run ends. Public as [`RunMemory::reservation`] holds it; a caller reads its size with [`MemoryReservation::bytes`].
+#[derive(Debug)]
+pub struct MemoryReservation {
+    pub(crate) shared: SharedBudget,
+    /// The bytes reserved: the run's DuckDB shares and its tables' shares.
+    pub(crate) bytes: u64,
+}
+
+impl MemoryReservation {
+    /// The bytes reserved: the run's DuckDB shares and its tables' shares.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+}
+
+/// A run's wait for memory from a [`SharedBudget`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoryWait {
+    /// The run starts waiting: it needs `needed` bytes (its DuckDB shares and one table's 64 MiB) and `free` are unreserved.
+    Waiting { needed: u64, free: u64 },
+    /// The run got its reservation after waiting `waited`.
+    Resumed { waited: std::time::Duration },
+}
+
+/// What a run calls when it starts waiting for memory from a [`SharedBudget`] and when it resumes, never while holding the budget's lock. Two are equal when they are clones of one.
+#[derive(Clone)]
+pub struct MemoryWaitCallback(pub std::sync::Arc<dyn Fn(MemoryWait) + Send + Sync>);
+
+impl std::fmt::Debug for MemoryWaitCallback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("MemoryWaitCallback")
+    }
+}
+
+impl PartialEq for MemoryWaitCallback {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for MemoryWaitCallback {}
+
+impl PartialEq for SharedBudget {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.pool, &other.pool)
+    }
+}
+
+impl Eq for SharedBudget {}
+
+impl SharedBudget {
+    /// A budget of `bytes` for the process's loads to share. What the process holds now is measured as their shared overhead. Fails when what is left past it is less than one table's 64 MiB and one DuckDB target's least share (a `memory_limit` of 256MB, and what DuckDB holds past it), or when the process's memory can't be read.
+    pub fn new(bytes: u64) -> Result<SharedBudget, String> {
+        crate::memory_budget::_helpers::reservations::shared_budget(
+            (bytes, None),
+            crate::memory_budget::_helpers::reservations::held_now,
+        )
+    }
+
+    /// The budget [`default_budget`](crate::memory_budget::main::default_budget::default_budget) gives, shared; `None` when the OS gives no memory limit. Fails as `default_budget` and [`SharedBudget::new`] do.
+    pub fn detected() -> Result<Option<SharedBudget>, String> {
+        let Some(limit) = crate::memory_budget::_helpers::limit::memory_limit()? else {
+            return Ok(None);
+        };
+        let bytes = crate::memory_budget::_helpers::plan_budget::detected_share(limit);
+        crate::memory_budget::_helpers::reservations::shared_budget(
+            (bytes, Some(limit)),
+            crate::memory_budget::_helpers::reservations::held_now,
+        )
+        .map(Some)
+    }
+
+    /// The budget's accounts now.
+    pub fn snapshot(&self) -> SharedBudgetSnapshot {
+        let state = *self
+            .pool
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        SharedBudgetSnapshot {
+            bytes: self.pool.bytes,
+            overhead: state.overhead,
+            reserved: state.reserved,
+            peak_reserved: state.peak_reserved,
+            peak_committed: state.peak_committed,
+        }
+    }
+}
+
+impl Drop for MemoryReservation {
+    fn drop(&mut self) {
+        let mut state = self
+            .shared
+            .pool
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.reserved = state.reserved.saturating_sub(self.bytes);
+        if state.reserved == 0 {
+            state.stale = true;
+        }
+        drop(state);
+        self.shared.pool.freed.notify_all();
+    }
 }
 
 /// A load's watch over its memory: the budget, the tables loading and what each holds, the bridge processes counted with the process, and how close to the budget it is.
@@ -170,6 +328,8 @@ pub struct MemoryGuard {
     pub run_stop: std::sync::Mutex<Option<String>>,
     /// Cancelled when the watchdog stops the whole run.
     pub run_stopped: tokio_util::sync::CancellationToken,
+    /// The load reserves from a [`SharedBudget`], whose watchdog reads it with the other loads: its stop doesn't mark the process stopped, and its messages name the shared budget.
+    pub(crate) shared: bool,
 }
 
 /// One loading table, as the watchdog sees it.

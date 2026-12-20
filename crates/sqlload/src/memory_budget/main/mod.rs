@@ -1,11 +1,17 @@
 pub mod clear_run_stop;
 pub mod copied_vectors;
+pub mod default_budget;
 pub mod large_values;
+pub(crate) mod memory_problem;
+pub(crate) mod memory_shape;
 pub mod merge_route;
 pub mod needed_budget;
+pub(crate) mod opened_duckdb;
+pub(crate) mod reserve_memory;
 pub mod run_memory;
 pub mod run_stopped;
 pub mod start_watchdog;
 pub mod table_memory;
 pub mod watch_child;
+pub(crate) mod watch_shared_load;
 pub mod watch_table;

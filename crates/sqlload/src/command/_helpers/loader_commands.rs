@@ -30,7 +30,6 @@ use crate::load_events::main::emit::emit;
 use crate::load_events::main::listen::listen;
 use crate::load_events::main::take_timings::take_timings;
 use crate::load_events::models::{EventKind, LoadEvent};
-use crate::loader::constants::DEFAULT_THREADS;
 use crate::loader::constants::{NO_PYTHON_HOST, NO_RENAME_HOST, NO_TRANSFORM_HOST};
 use crate::loader::main::apply_project::apply_project;
 use crate::loader::main::connect_targets::connect_targets;
@@ -45,18 +44,16 @@ use crate::loader::models::{
     LoadRun, PlanOptions, ProjectPlan, RangeFlags, RunReport, StateKind, StateRequest,
     TableOutcome, TablePlan, TypedCursors,
 };
+use crate::memory_budget::main::memory_shape::memory_shape;
 use crate::memory_budget::main::run_memory::run_memory;
 use crate::memory_budget::main::run_stopped::run_stopped;
-use crate::memory_budget::models::BudgetOrigin;
 use crate::number_text::main::thousands::thousands;
 use crate::peak_memory::constants::MEMORY_PER_TABLE_NEEDS_LINUX;
 use crate::peak_memory::main::run_peak_bytes::run_peak_bytes;
 use crate::project::main::config_lines::config_lines;
 use crate::project::main::parse_project::parse_project;
 use crate::project::main::parse_python_project::parse_python_project;
-use crate::project::models::{
-    ConnectionConfig, ProjectConfig, RenameSetting, SourceKind, TableSettings,
-};
+use crate::project::models::{ProjectConfig, RenameSetting, SourceKind, TableSettings};
 use crate::python_sources::types::PythonHost;
 use crate::schema_plan::models::Blocked;
 use sqlload_auth::auth::main::allow_sign_in::allow_sign_in;
@@ -137,33 +134,17 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
         sync_deletes: args.sync_deletes,
         fail_fast: args.fail_fast,
         memory_per_table: args.memory_per_table,
+        shared_budget: None,
+        on_memory_wait: None,
         batch_bytes: args
             .batch_bytes
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX)),
     })
 }
 
-/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets) and no Postgres server picked yet, so each load picks again.
+/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets) and no Postgres server picked yet, so each load picks again. The command path never takes a shared memory budget: [`options`] builds its `PlanOptions` from the command line, which has none; a program sharing one runs its loads through `load_tables`, which reserves from it.
 fn with_memory(project: &ProjectConfig, options: &PlanOptions) -> ProjectConfig {
-    let set = match (options.memory_limit, project.memory_limit) {
-        (Some(bytes), _) => Some((bytes, BudgetOrigin::Flag)),
-        (None, Some(setting)) => Some((setting, BudgetOrigin::Setting)),
-        (None, None) => None,
-    };
-    let duckdb = project
-        .targets
-        .values()
-        .filter(|target| {
-            matches!(
-                project.connections.get(&target.connection),
-                Some(ConnectionConfig::DuckDb { .. } | ConnectionConfig::MotherDuck { .. })
-            )
-        })
-        .count();
-    let concurrency = options
-        .concurrency
-        .or(project.concurrency)
-        .unwrap_or(DEFAULT_THREADS);
+    let (set, duckdb, concurrency) = memory_shape(project, options);
     ProjectConfig {
         memory: run_memory(set, duckdb, concurrency),
         postgres_servers: Default::default(),

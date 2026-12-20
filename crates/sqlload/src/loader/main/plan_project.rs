@@ -12,12 +12,13 @@ use crate::loader::_helpers::destination::{
 use crate::loader::_helpers::python::python_table;
 use crate::loader::_helpers::resolve::spec_selected;
 use crate::loader::_helpers::resolve::{
-    admit_tables, ambiguous_selectors, block_failing_reads, destination_names, found_sources,
-    planned_into, unmatched_selectors,
+    admit_tables, ambiguous_selectors, block_failing_reads, destination_names, planned_into,
+    unmatched_selectors,
 };
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::sources::with_fetch_memory;
 use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends};
+use crate::loader::_helpers::specs::found_plan;
 use crate::loader::_helpers::table_plan::{blocked_plan, skip_up_to_date};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;
@@ -30,18 +31,15 @@ use crate::project::models::SourceKind;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::row_deletes::main::link_tombstones::link_tombstones;
 
-/// The plan: what `apply` would change and what `load` would move, read fresh from every system.
+/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts.
 pub async fn plan_project(
     project: &ProjectConfig,
     destinations: &BTreeMap<String, Destination>,
     options: &PlanOptions,
 ) -> Result<ProjectPlan, LoaderError> {
     PLANNED_SOURCES.store(0, Ordering::Relaxed);
-    let found = found_sources(project, destinations, options).await?;
+    let found = found_plan(project, destinations, options).await?;
     let (mut plan, claims, configured) = (found.plan, found.claims, found.configured);
-    plan.memory = project.memory.line.clone();
-    plan.memory_asks = project.memory.asks;
-    plan.problems.extend(project.memory.problem.clone());
     let (unresolved, drained) = (found.unresolved, found.drained);
     PLANNED_SOURCES.store(
         project.sources.len() - found.sources.len(),

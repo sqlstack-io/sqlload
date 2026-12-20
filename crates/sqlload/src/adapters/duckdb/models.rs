@@ -79,6 +79,147 @@ impl Drop for WrittenFile {
     }
 }
 
+/// A load's share held on a DuckDB database SQLLoad opened itself, which loads running at once through the same database share (see [`hold`](InstanceShare::hold)): while any is held, the database's `memory_limit` and threads are the sum of the shares held on it, and it checkpoints only when SQLLoad says; dropping the last restores what the database had before the first.
+#[cfg(feature = "duckdb")]
+#[derive(Debug)]
+pub struct InstanceShare {
+    pub(crate) connection: Arc<Mutex<duckdb::Connection>>,
+    /// This share among those held on the database.
+    pub(crate) id: u64,
+}
+
+/// The shares held on one DuckDB database, the next one's id, and each of its [`SHARE_SETTINGS`](crate::adapters::duckdb::constants::SHARE_SETTINGS) before the first, as DuckDB prints them.
+#[cfg(feature = "duckdb")]
+#[derive(Debug, Default)]
+pub struct HeldShares {
+    pub(crate) shares: std::collections::BTreeMap<u64, crate::memory_budget::models::DuckDbShare>,
+    pub(crate) next: u64,
+    pub(crate) before: Vec<(&'static str, String)>,
+}
+
+#[cfg(feature = "duckdb")]
+impl InstanceShare {
+    /// The shares held on each database, by its shared connection's address, which stays its own while a share holds the connection.
+    fn databases() -> &'static Mutex<std::collections::HashMap<usize, HeldShares>> {
+        static DATABASES: std::sync::OnceLock<Mutex<std::collections::HashMap<usize, HeldShares>>> =
+            std::sync::OnceLock::new();
+        DATABASES.get_or_init(Mutex::default)
+    }
+
+    /// Hold `share` on the database `connection` shares: with the shares already held on it, its `memory_limit` and threads become their sum and it checkpoints only when SQLLoad says; on the first, its settings from before are kept to restore, and what an earlier run left in its write-ahead log, which DuckDB read back into memory as it opened and holds until a checkpoint, is checkpointed within the new limit, as a budgeted open does (a checkpoint DuckDB refuses, as another load's transaction is open, is logged, and the load's own checkpoints write it later). Fails when DuckDB refuses the settings, holding nothing.
+    pub fn hold(
+        connection: &Arc<Mutex<duckdb::Connection>>,
+        share: crate::memory_budget::models::DuckDbShare,
+    ) -> Result<Self, crate::adapters::duckdb::errors::DuckDbError> {
+        let mut databases = Self::databases()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let database = connection
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = Arc::as_ptr(connection) as usize;
+        let first = !databases.contains_key(&key);
+        let held = match databases.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let before: Result<
+                    Vec<(&'static str, String)>,
+                    crate::adapters::duckdb::errors::DuckDbError,
+                > = (crate::adapters::duckdb::constants::SHARE_SETTINGS.into_iter())
+                    .map(|name| Ok((name, HeldShares::setting(&database, name)?)))
+                    .collect();
+                entry.insert(HeldShares {
+                    before: before?,
+                    ..HeldShares::default()
+                })
+            }
+        };
+        let id = held.next;
+        held.next += 1;
+        held.shares.insert(id, share);
+        if let Err(error) = held.settle(&database) {
+            held.shares.remove(&id);
+            if let Err(restore) = held.settle(&database) {
+                tracing::warn!(%restore, "DuckDB refused its settings back after a load's memory share failed");
+            }
+            databases.retain(|_, held| !held.shares.is_empty());
+            return Err(error);
+        }
+        if first
+            && let Err(error) =
+                database.execute_batch(crate::adapters::duckdb::constants::CHECKPOINT_STATEMENT)
+        {
+            tracing::warn!(%error, "DuckDB couldn't checkpoint what it held as the load's memory share started; the load's own checkpoints write it");
+        }
+        drop(database);
+        Ok(Self {
+            connection: connection.clone(),
+            id,
+        })
+    }
+}
+
+#[cfg(feature = "duckdb")]
+impl HeldShares {
+    /// Set `database` to the sum of the shares held on it, or, with none, back to what it had before the first: each setting reset to DuckDB's default when that is what it had, else set to it as DuckDB printed it.
+    fn settle(
+        &self,
+        database: &duckdb::Connection,
+    ) -> Result<(), crate::adapters::duckdb::errors::DuckDbError> {
+        if self.shares.is_empty() {
+            for (name, before) in &self.before {
+                database.execute_batch(&format!("RESET {name}"))?;
+                if Self::setting(database, name)? != *before {
+                    database.execute_batch(&format!("SET {name} = '{before}'"))?;
+                }
+            }
+            return Ok(());
+        }
+        let memory_limit: u64 = self.shares.values().map(|share| share.memory_limit).sum();
+        let threads: u64 = self.shares.values().map(|share| share.threads).sum();
+        Ok(database.execute_batch(&format!(
+            "{}; SET memory_limit = '{}KiB'; SET threads = {threads}",
+            crate::adapters::duckdb::constants::NO_AUTOCHECKPOINT,
+            memory_limit / 1024
+        ))?)
+    }
+
+    /// `database`'s setting `name` as DuckDB prints it.
+    fn setting(
+        database: &duckdb::Connection,
+        name: &str,
+    ) -> Result<String, crate::adapters::duckdb::errors::DuckDbError> {
+        Ok(database.query_row(
+            &format!("SELECT current_setting('{name}')::VARCHAR"),
+            [],
+            |row| row.get(0),
+        )?)
+    }
+}
+
+/// The load's share no longer counts: the database takes the sum of the shares still held on it, or, after the last, its settings from before the first; a database refusing them is logged.
+#[cfg(feature = "duckdb")]
+impl Drop for InstanceShare {
+    fn drop(&mut self) {
+        let mut databases = Self::databases()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let database = self
+            .connection
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = Arc::as_ptr(&self.connection) as usize;
+        let Some(held) = databases.get_mut(&key) else {
+            return;
+        };
+        held.shares.remove(&self.id);
+        if let Err(error) = held.settle(&database) {
+            tracing::warn!(%error, "DuckDB refused its settings back after a load's memory share ended");
+        }
+        databases.retain(|_, held| !held.shares.is_empty());
+    }
+}
+
 /// Where a MotherDuck target's `external_stage` writes each chunk as zstd Parquet, which MotherDuck's servers read in the commit.
 #[derive(Debug)]
 pub struct ExternalStage {

@@ -16,7 +16,9 @@ pub fn run_memory(
         Some((MemorySetting::Off, origin)) => {
             let setting = match origin {
                 BudgetOrigin::Flag => "--memory-limit",
-                BudgetOrigin::Setting | BudgetOrigin::Detected => "memory_limit",
+                BudgetOrigin::Setting | BudgetOrigin::Detected | BudgetOrigin::Shared { .. } => {
+                    "memory_limit"
+                }
             };
             return RunMemory {
                 budget: None,
@@ -26,6 +28,7 @@ pub fn run_memory(
                 asks: true,
                 problem: None,
                 guard: None,
+                reservation: None,
             };
         }
         Some((MemorySetting::Limit(bytes), origin)) => Some((bytes, origin)),
@@ -44,6 +47,7 @@ pub fn run_memory(
                 asks: true,
                 problem: None,
                 guard: None,
+                reservation: None,
             };
         }
     };
@@ -68,6 +72,7 @@ pub fn run_memory(
             budget,
             problem: None,
             guard: None,
+            reservation: None,
         },
         Err(problem) => RunMemory {
             budget: None,
@@ -75,6 +80,7 @@ pub fn run_memory(
             asks: false,
             problem: Some(problem),
             guard: None,
+            reservation: None,
         },
     }
 }

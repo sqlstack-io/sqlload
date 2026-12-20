@@ -7,7 +7,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
-use crate::adapters::dispatch::models::Destination;
+use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
+use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
@@ -24,7 +25,11 @@ use crate::loader::errors::LoaderError;
 use crate::loader::main::_load_python::load_python;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
+use crate::memory_budget::main::memory_shape::memory_shape;
+use crate::memory_budget::main::opened_duckdb::opened_duckdb;
+use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::main::start_watchdog::start_watchdog;
+use crate::memory_budget::main::watch_shared_load::watch_shared_load;
 use crate::memory_budget::main::watch_table::watch_table;
 use crate::memory_budget::models::MemoryGuard;
 use crate::peak_memory::main::with_table_peak::with_table_peak;
@@ -50,6 +55,82 @@ pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
         Some(budget) => concurrency.min(budget.tables_at_once.max(1)),
         None => concurrency,
     }
+}
+
+/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at their shares (those SQLLoad can't give a share, at the more of their shares and what they opened with), waiting until it fits (see [`reserve_memory`]); a wait ends, without the load resuming, once the returned future is dropped. `None` without a shared budget or with one reserved. Fails when the run can never reserve.
+pub(crate) async fn shared_project(
+    run: &LoadRun<'_>,
+    plan: &ProjectPlan,
+) -> Option<Result<ProjectConfig, String>> {
+    let shared = run.options.shared_budget.clone()?;
+    if run.project.memory.reservation.is_some() {
+        return None;
+    }
+    let tables = (plan.tables.iter())
+        .filter(|table| table.spec.cdc.is_none() && table.schema.blocked.is_none())
+        .count();
+    let (set, _, concurrency) = memory_shape(run.project, run.options);
+    let opened = opened_duckdb(run.project, run.destinations).await;
+    let on_wait = run.options.on_memory_wait.clone();
+    let cancel = CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
+    let reserved = tokio::task::spawn_blocking(move || {
+        reserve_memory(
+            &shared,
+            set,
+            (&opened, concurrency, tables),
+            (on_wait.as_ref(), Some(&cancel)),
+        )
+    })
+    .await;
+    Some(match reserved {
+        Ok(memory) => match memory.problem.clone() {
+            Some(problem) => Err(problem),
+            None => Ok(ProjectConfig {
+                memory,
+                ..run.project.clone()
+            }),
+        },
+        Err(error) => Err(format!("the load's memory reservation failed: {error}")),
+    })
+}
+
+/// `destinations` with each DuckDB target of `project` SQLLoad opened itself under the DuckDB share of the project's reserved budget, with the shares' holds, which the load keeps until it ends: its `memory_limit`, threads and checkpoints set now (they opened before the load reserved, at DuckDB's own), summed with those of other loads running through the same database, and its writers cutting commits by the share; once the last hold on a database drops, it has its settings back (see [`with_memory_share`]). Targets whose settings SQLLoad can't change (a MotherDuck database, a caller's connection) stay as they opened, counted in the reservation at what they opened with. Fails when DuckDB refuses the settings, holding none.
+pub(crate) fn shared_destinations(
+    project: &ProjectConfig,
+    destinations: &BTreeMap<String, Destination>,
+) -> Result<(BTreeMap<String, Destination>, Vec<MemoryShareHold>), String> {
+    let mut shared = destinations.clone();
+    let mut held: Vec<MemoryShareHold> = Vec::new();
+    let Some(share) = project.memory.budget.and_then(|budget| budget.duckdb) else {
+        return Ok((shared, held));
+    };
+    for (name, destination) in &mut shared {
+        if let Some((limited, hold)) = with_memory_share(destination, share)
+            .map_err(|error| format!("target {name:?}: {error}"))?
+        {
+            *destination = limited;
+            held.push(hold);
+        }
+    }
+    Ok((shared, held))
+}
+
+/// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`).
+pub(crate) fn unreserved(plan: &ProjectPlan, problem: &str) -> Vec<TableOutcome> {
+    (plan.tables.iter())
+        .filter(|table| table.schema.blocked.is_none())
+        .map(|table| TableOutcome {
+            table: table.outcome_name(),
+            origin: Some(table.origin()),
+            loaded: Err(problem.to_owned()),
+            retryable: false,
+            elapsed: std::time::Duration::ZERO,
+            skipped: true,
+            peak_memory_bytes: None,
+        })
+        .inspect(emit_outcome)
+        .collect()
 }
 
 /// What every table's thread needs, owned, with the load's memory `guard`.
@@ -442,9 +523,13 @@ impl<'a> TableQueue<'a> {
     }
 }
 
-/// The watchdog over the load's memory budget, counting the MotherDuck bridges' memory with the process's; `None` without a budget.
+/// The watchdog over the load's memory budget, counting the MotherDuck bridges' memory with the process's: its own, or, for a load reserving from a shared budget, the budget's one watchdog; `None` without a budget.
 pub(crate) fn watch_load(run: &LoadRun<'_>) -> Option<Arc<MemoryGuard>> {
-    let guard = run.project.memory.budget.map(start_watchdog)?;
+    let budget = run.project.memory.budget?;
+    let guard = match &run.project.memory.reservation {
+        Some(reservation) => watch_shared_load(budget, reservation),
+        None => start_watchdog(budget),
+    };
     let helpers = run.destinations.values().filter_map(helper_process);
     guard
         .children
