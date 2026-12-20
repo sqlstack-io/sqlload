@@ -1,0 +1,67 @@
+name: Version Guard
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  # Checks out the merge group's head, so the version that would land on main is the one checked.
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  block-1-0:
+    name: Block automatic 1.0 releases
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # Release Please writes the version to its manifest and to each extra file's
+      # `x-release-please-version` lines; every one of them must stay below 1.0.0.
+      - name: Reject versions at or above 1.0.0
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+
+          with open("release-please-config.json") as config_file:
+              config = json.load(config_file)
+          with open(".release-please-manifest.json") as manifest_file:
+              manifest = json.load(manifest_file)
+
+          versions = [(".release-please-manifest.json", version) for version in manifest.values()]
+          for package in config["packages"].values():
+              for extra in package.get("extra-files", []):
+                  path = extra["path"] if isinstance(extra, dict) else extra
+                  with open(path) as extra_file:
+                      for line in extra_file:
+                          if "x-release-please-version" in line:
+                              found = re.search(r"\d+\.\d+\.\d+[^\"'\s]*", line)
+                              versions.append((path, found.group(0) if found else line.strip()))
+
+          refused = []
+          for path, version in versions:
+              major = version.split(".")[0]
+              if not major.isdigit():
+                  refused.append(f"{path}: invalid version {version}")
+              elif int(major) >= 1:
+                  refused.append(f"{path}: {version}")
+
+          if refused:
+              print(
+                  "Refusing automatic release version at or above 1.0.0; crossing to 1.0.0 "
+                  "requires an explicit manual decision:",
+                  *refused,
+                  sep="\n  ",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          print(f"All {len(versions)} release versions are below 1.0.0: {versions[0][1]}.")
+          PY
