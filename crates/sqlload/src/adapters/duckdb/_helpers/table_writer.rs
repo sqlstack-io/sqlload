@@ -115,7 +115,7 @@ impl TableWriter for DuckDbWriter {
         self.destination.own_limit
     }
 
-    /// DuckDB updates a merge's matched rows by reading back, outside its `memory_limit`, the strings of every row of their vectors ([`merge_route`]); a rebuild is refused where the load's start couldn't checkpoint the database ([`DuckDbDestination::unvacuumed`](crate::adapters::duckdb::models::DuckDbDestination::unvacuumed)); in a test build, `SQLLOAD_TEST_MERGE_ROUTE = "rebuild"` rebuilds the table wherever it may be, so a test compares both routes on a small table.
+    /// DuckDB updates a merge's matched rows by reading back, outside its `memory_limit`, the strings of every row of their vectors ([`merge_route`]); in a test build, `SQLLOAD_TEST_MERGE_ROUTE = "rebuild"` rebuilds the table wherever it may be, so a test compares both routes on a small table.
     async fn merge_route(
         &mut self,
         query: Option<String>,
@@ -134,13 +134,7 @@ impl TableWriter for DuckDbWriter {
             true => DuckDbShare { bytes: 0, ..share },
             false => share,
         };
-        let route = merge_route(table, &text, (&share, rebuilds)).map_err(LoaderError::Invalid)?;
-        if matches!(route, MergeRoute::Rebuild { .. }) && self.destination.unvacuumed {
-            return Err(LoaderError::Invalid(format!(
-                "{table}: the merge would rebuild the table beside itself, copying its rows by row id, but DuckDB couldn't checkpoint the database as the load started, so deletes an earlier run committed could renumber them mid-copy; the table keeps the commits before this one, and a later load whose start can checkpoint the database merges again"
-            )));
-        }
-        Ok(route)
+        merge_route(table, &text, (&share, rebuilds)).map_err(LoaderError::Invalid)
     }
 
     async fn checkpoint(&mut self, force: bool) -> Result<(), LoaderError> {

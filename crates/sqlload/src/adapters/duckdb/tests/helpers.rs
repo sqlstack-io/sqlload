@@ -132,7 +132,6 @@ pub(crate) fn pulled_unloaded(reported: u64, with_files: bool) -> Result<(String
             secrets: Arc::default(),
             stage: None,
             written: None,
-            unvacuumed: false,
         },
         open_transaction: false,
         staged: Default::default(),

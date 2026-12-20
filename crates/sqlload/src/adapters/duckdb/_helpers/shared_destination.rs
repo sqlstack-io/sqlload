@@ -21,6 +21,5 @@ pub(in crate::adapters::duckdb) fn shared_destination(
         secrets: Arc::default(),
         stage: None,
         written: None,
-        unvacuumed: false,
     })
 }

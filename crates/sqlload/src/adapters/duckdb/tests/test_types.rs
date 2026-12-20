@@ -178,11 +178,3 @@ pub(crate) struct WrittenFileTestCase {
     /// Whether the first load is alone on its file while the second is open.
     pub(crate) expected_alone_beside: bool,
 }
-
-pub(crate) struct UnvacuumedRebuildTestCase {
-    pub(crate) description: &'static str,
-    /// What another connection runs before a first load's share starts, then before a second one's while the first is still held: an open transaction updating rows makes DuckDB refuse a share's checkpoint.
-    pub(crate) other: (&'static str, &'static str),
-    /// Part of each share's merge route, or of its error.
-    pub(crate) expected_routes: (&'static str, &'static str),
-}
