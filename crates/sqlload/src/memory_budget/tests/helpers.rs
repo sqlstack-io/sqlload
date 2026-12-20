@@ -7,7 +7,9 @@ use crate::memory_budget::_helpers::reservations::{
     new_guard, reserve, shared_budget, shared_problem,
 };
 use crate::memory_budget::_helpers::watch::read_once;
-use crate::memory_budget::constants::{LIMIT_SHARE_PERCENT, MACHINE_SHARE_PERCENT};
+use crate::memory_budget::constants::{
+    DUCKDB_FOOTPRINT, LIMIT_SHARE_PERCENT, MACHINE_SHARE_PERCENT,
+};
 use crate::memory_budget::main::default_budget::default_budget;
 use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::models::{
@@ -15,9 +17,9 @@ use crate::memory_budget::models::{
     MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, TableWatch,
 };
 use crate::memory_budget::tests::test_types::{
-    CallbackSnapshotTestCase, CappedTestCase, ConflictTestCase, DefaultBudgets, ImpossibleTestCase,
-    ReleaseTestCase, RemeasureTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase,
-    WaitTestCase,
+    CallbackSnapshotTestCase, CappedTestCase, ConflictTestCase, DefaultBudgets, GraceWatchTestCase,
+    ImpossibleTestCase, ReleaseTestCase, RemeasureTestCase, ReserveTestCase, SettableShareTestCase,
+    SharedWatchTestCase, StepsTestCase, WaitTestCase,
 };
 
 pub(crate) const MIB: u64 = 1024 * 1024;
@@ -287,21 +289,29 @@ pub(crate) fn step_readings(test_case: &StepsTestCase) -> Vec<(usize, u64, u64, 
     readings
 }
 
-/// A run's guard under a shared budget of 1000 bytes, with one table holding `held` of a plan of one table's `share`.
-fn watched_run((held, share): (u64, u64)) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
-    let guard = new_guard(
+/// A run's guard under a shared budget of 1000 bytes, its plan of one table of `reserved` bytes, all its reservation holds, with no table registered.
+fn watched_guard(reserved: u64) -> Arc<MemoryGuard> {
+    new_guard(
         MemoryBudget {
             bytes: 1000,
-            origin: BudgetOrigin::Shared { cap: None },
+            origin: BudgetOrigin::Shared {
+                cap: None,
+                reserved,
+            },
             limit: None,
             overhead: 0,
             duckdb: None,
             duckdb_targets: 0,
-            table_share: share,
+            table_share: reserved,
             tables_at_once: 1,
         },
         true,
-    );
+    )
+}
+
+/// A run's guard under a shared budget of 1000 bytes, with one table holding `held` of a plan of one table's `share`.
+fn watched_run((held, share): (u64, u64)) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
+    let guard = watched_guard(share);
     let table = Arc::new(TableWatch {
         name: format!("table_{held}"),
         held: AtomicU64::new(held),
@@ -310,6 +320,38 @@ fn watched_run((held, share): (u64, u64)) -> (Arc<MemoryGuard>, Arc<TableWatch>)
     });
     (guard.tables.lock().unwrap_or_else(PoisonError::into_inner)).push(table.clone());
     (guard, table)
+}
+
+/// For each of the case's two runs, which have no table registered, whether it stopped after the shared watchdog's readings.
+pub(crate) fn grace_watch(test_case: &GraceWatchTestCase) -> [bool; 2] {
+    let guards = [test_case.reserved.0, test_case.reserved.1].map(watched_guard);
+    let mut counts = (0, 0);
+    for held in &test_case.readings {
+        counts = read_once(&guards, (*held, 1000), counts);
+    }
+    guards.map(|guard| guard.run_stopped.is_cancelled())
+}
+
+/// The case's run's plan: the share each target SQLLoad gives one takes, what DuckDB holds at the `memory_limit` set for it (twice it), what the reservation counts each such target at (past the tables and the opened targets), and what the targets at what they hold and the tables commit in all.
+pub(crate) fn settable_share(
+    test_case: &SettableShareTestCase,
+) -> Result<(u64, u64, u64, u64), String> {
+    let shared = shared_budget((test_case.budget, None), no_overhead)?;
+    let (plan, reservation) = reserve(&shared, (test_case.opened, 1, 1), (None, None, None))?;
+    let share = plan.duckdb.ok_or("no DuckDB share")?;
+    let tables = plan.table_share * plan.tables_at_once as u64;
+    let opened: u64 = test_case.opened.iter().sum();
+    let settable = (test_case.opened.iter())
+        .filter(|opened| **opened == 0)
+        .count() as u64;
+    let counted = (reservation.bytes - tables - opened) / settable.max(1);
+    let committed = opened + share.bytes * settable + tables;
+    Ok((
+        share.bytes,
+        share.memory_limit * DUCKDB_FOOTPRINT,
+        counted,
+        committed,
+    ))
 }
 
 /// For each of the case's two runs after the shared watchdog's readings: whether no table starts, whether its table stopped, and whether the run stopped; and why each table and run stopped, as they say it.
@@ -321,9 +363,9 @@ pub(crate) fn shared_watch(
         watched_run((test_case.held.1, test_case.shares.1)),
     ];
     let guards = [runs[0].0.clone(), runs[1].0.clone()];
-    let mut over = 0;
+    let mut counts = (0, 0);
     for held in &test_case.readings {
-        over = read_once(&guards, (*held, 1000), over);
+        counts = read_once(&guards, (*held, 1000), counts);
     }
     let reasons = (runs.iter())
         .flat_map(|(guard, table)| {
@@ -376,8 +418,20 @@ pub(crate) fn remeasured_wait(test_case: &RemeasureTestCase) -> Vec<String> {
     trace
 }
 
-/// What a run waiting for a shared budget of 1 GiB that another holds reads from the budget's snapshot in its callback, as it waits and as it resumes, or that it read nothing in time.
+/// What a run waiting for a shared budget of 1 GiB that another holds reads from the budget's snapshot in its callback, as it waits and as it resumes. The runs reserve on a thread of their own, watched from the test's: when they haven't finished in time, which they never do when the callback deadlocks reading the snapshot under the budget's lock, it panics, rather than hanging on them.
 pub(crate) fn snapshots_in_callback(test_case: &CallbackSnapshotTestCase) -> Vec<String> {
+    let run = test_case.second;
+    let (done, finished) = channel();
+    std::thread::spawn(move || {
+        let _ = done.send(callback_snapshots(run));
+    });
+    finished.recv_timeout(STUCK).unwrap_or_else(|error| {
+        panic!("the runs never finished ({error}): the callback deadlocks reading the snapshot under the budget's lock")
+    })
+}
+
+/// [`snapshots_in_callback`]'s runs, the second with these DuckDB targets, concurrency and tables, on the calling thread.
+fn callback_snapshots(run: (usize, usize, usize)) -> Vec<String> {
     let shared = plain_budget();
     let (_, first) = reserved(&shared, (0, 1, 1));
     let (sender, seen) = channel();
@@ -389,13 +443,12 @@ pub(crate) fn snapshots_in_callback(test_case: &CallbackSnapshotTestCase) -> Vec
             .send(format!("{} sees {reserved} reserved", wait_text(Ok(wait))));
     }));
     let second = {
-        let (shared, run) = (shared.clone(), test_case.second);
+        let shared = shared.clone();
         std::thread::spawn(move || reserve_run(&shared, run, Some(&callback)).map(|_| ()))
     };
-    let mut trace =
-        vec![(seen.recv_timeout(STUCK)).unwrap_or_else(|error| format!("nothing: {error}"))];
+    let mut trace = vec![(seen.recv()).unwrap_or_else(|error| format!("nothing: {error}"))];
     drop(first);
-    trace.push((seen.recv_timeout(STUCK)).unwrap_or_else(|error| format!("nothing: {error}")));
+    trace.push((seen.recv()).unwrap_or_else(|error| format!("nothing: {error}")));
     trace.push(format!("{:?}", second.join().map_err(|_| "panicked")));
     trace
 }
@@ -442,25 +495,42 @@ pub(crate) mod loads {
     use crate::project::models::ProjectConfig;
 
     /// A shared budget past what the process holds so far above what any test here holds that its watchdog never holds, stops a table or stops a run, whatever other tests load beside it.
-    const OUT_OF_REACH: u64 = 256 * GIB;
+    pub(super) const OUT_OF_REACH: u64 = 256 * GIB;
 
     /// DuckDB's `memory_limit`, as it prints it.
     const MEMORY_LIMIT_QUERY: &str = "SELECT current_setting('memory_limit')";
 
     /// The stack a load's threads get, as the command gives them: a debug build's load outgrows tokio's 2 MiB.
-    const LOAD_STACK_BYTES: usize = 8 * 1024 * 1024;
+    pub(super) const LOAD_STACK_BYTES: usize = 8 * 1024 * 1024;
 
     /// A project loading the CSV files under `folder`'s `orders/` into the DuckDB file `name` in it, with `top` at its top and `end` at its end.
     fn orders_project(folder: &Path, name: &str, (top, end): (&str, &str)) -> String {
+        orders_into(folder, (&folder.join(name), "raw"), (top, end))
+    }
+
+    /// A project loading the CSV files under `folder`'s `orders/` into `schema` of the DuckDB file `database`, with `top` at its top and `end` at its end.
+    pub(super) fn orders_into(
+        folder: &Path,
+        (database, schema): (&Path, &str),
+        (top, end): (&str, &str),
+    ) -> String {
         format!(
-            "{top}\n[connections.files]\nkind = \"filesystem\"\nroot = {root:?}\n[connections.warehouse]\nkind = \"duckdb\"\ndatabase = {database:?}\n[targets.local]\nconnection = \"warehouse\"\nloader_schema = \"raw\"\n[sources.orders]\nkind = \"files\"\nconnection = \"files\"\npath = \"orders/\"\nformat = \"csv\"\ndescription = \"Orders.\"\nwrite_strategy = \"replace\"\n{end}",
+            "{top}\n[connections.files]\nkind = \"filesystem\"\nroot = {root:?}\n[connections.warehouse]\nkind = \"duckdb\"\ndatabase = {database:?}\n[targets.local]\nconnection = \"warehouse\"\nloader_schema = {schema:?}\n[sources.orders]\nkind = \"files\"\nconnection = \"files\"\npath = \"orders/\"\nformat = \"csv\"\ndescription = \"Orders.\"\nwrite_strategy = \"replace\"\n{end}",
             root = folder.display().to_string(),
-            database = folder.join(name).display().to_string(),
+            database = database.display().to_string(),
+        )
+    }
+
+    /// A project loading the CSV files under `folder`'s `orders/` into schema `raw` through the caller's connection attached as `caller`.
+    pub(super) fn caller_project(folder: &Path) -> String {
+        format!(
+            "default_target = \"dev\"\n[connections.files]\nkind = \"filesystem\"\nroot = {root:?}\n[targets.dev]\nconnection = \"caller\"\nloader_schema = \"raw\"\n[sources.orders]\nkind = \"files\"\nconnection = \"files\"\npath = \"orders/\"\nformat = \"csv\"\ndescription = \"Orders.\"\nwrite_strategy = \"replace\"\n",
+            root = folder.display().to_string(),
         )
     }
 
     /// A folder of `rows` orders in one CSV file.
-    fn orders_folder(rows: usize) -> Result<tempfile::TempDir, String> {
+    pub(super) fn orders_folder(rows: usize) -> Result<tempfile::TempDir, String> {
         let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
         std::fs::create_dir_all(folder.path().join("orders")).map_err(|error| error.to_string())?;
         let lines: String = (1..=rows).map(|id| format!("{id},{}\n", id * 10)).collect();
@@ -473,51 +543,67 @@ pub(crate) mod loads {
     }
 
     /// The rows each table's load committed, or why it failed; or why the load didn't start.
-    type Loaded = Result<Vec<Result<u64, String>>, String>;
+    pub(super) type Loaded = Result<Vec<Result<u64, String>>, String>;
 
     /// Plan, apply and load `text` with `options` through the library, on a runtime of its own, as an embedding program runs one load.
     fn run_load(text: &str, options: &PlanOptions, committed: CommittedRows) -> Loaded {
-        run_load_setting(text, options, committed).0
+        let project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
+        load_runtime()?.block_on(async {
+            let destinations = connect_targets(&project)
+                .await
+                .map_err(|error| error.to_string())?;
+            loaded(&project, &destinations, options, committed).await
+        })
     }
 
-    /// [`run_load`], and DuckDB's `memory_limit` on its `local` target once the load is done, as `current_setting('memory_limit')` prints it.
-    fn run_load_setting(
-        text: &str,
-        options: &PlanOptions,
-        committed: CommittedRows,
-    ) -> (Loaded, Option<String>) {
+    /// [`run_load`], and DuckDB's `memory_limit` on its `local` target as `current_setting('memory_limit')` prints it, read while the load is held at its first commit; `None` when it never commits.
+    fn run_load_setting(text: &str, options: &PlanOptions) -> (Loaded, Option<String>) {
         let project = match parse_project(text, &|_| None) {
             Ok(project) => project,
             Err(error) => return (Err(error.to_string()), None),
         };
-        let runtime = match tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_stack_size(LOAD_STACK_BYTES)
-            .enable_all()
-            .build()
-        {
+        let runtime = match load_runtime() {
             Ok(runtime) => runtime,
-            Err(error) => return (Err(error.to_string()), None),
+            Err(error) => return (Err(error), None),
         };
         runtime.block_on(async {
             let destinations = match connect_targets(&project).await {
                 Ok(destinations) => destinations,
                 Err(error) => return (Err(error.to_string()), None),
             };
-            let loaded = loaded(&project, &destinations, options, committed).await;
-            let setting = match destinations.get("local") {
-                Some(local) => single_text(local, MEMORY_LIMIT_QUERY.to_owned())
+            let (loading, loads) = channel();
+            let (go, held) = channel();
+            let committed = held_at_first_commit(loading, held);
+            let read = async {
+                let committed = tokio::task::spawn_blocking(move || loads.recv_timeout(STUCK))
                     .await
-                    .ok()
-                    .flatten(),
-                None => None,
+                    .is_ok_and(|heard| heard.is_ok());
+                let setting = match (committed, destinations.get("local")) {
+                    (true, Some(local)) => single_text(local, MEMORY_LIMIT_QUERY.to_owned())
+                        .await
+                        .ok()
+                        .flatten(),
+                    _ => None,
+                };
+                let _ = go.send(());
+                setting
             };
-            (loaded, setting)
+            tokio::join!(loaded(&project, &destinations, options, committed), read)
         })
     }
 
+    /// A runtime as a load gets one.
+    pub(super) fn load_runtime() -> Result<tokio::runtime::Runtime, String> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_stack_size(LOAD_STACK_BYTES)
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())
+    }
+
     /// Plan, apply and load `project` into `destinations` with `options`.
-    async fn loaded(
+    pub(super) async fn loaded(
         project: &ProjectConfig,
         destinations: &BTreeMap<String, Destination>,
         options: &PlanOptions,
@@ -546,7 +632,7 @@ pub(crate) mod loads {
     }
 
     /// `body` on a thread of its own with the command's stack, as a load gets.
-    fn on_load_thread<T: Send + 'static>(
+    pub(super) fn on_load_thread<T: Send + 'static>(
         body: impl FnOnce() -> T + Send + 'static,
     ) -> std::thread::JoinHandle<T> {
         std::thread::Builder::new()
@@ -565,7 +651,7 @@ pub(crate) mod loads {
     }
 
     /// A committed-rows callback that, at its load's first commit, says so on `loading`, then holds the load until `go` says it may go on (or [`STUCK`] passes).
-    fn held_at_first_commit(loading: Sender<()>, go: Receiver<()>) -> CommittedRows {
+    pub(super) fn held_at_first_commit(loading: Sender<()>, go: Receiver<()>) -> CommittedRows {
         let first = Mutex::new(Some((loading, go)));
         Arc::new(move |_| {
             let taken = first.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -641,10 +727,18 @@ pub(crate) mod loads {
 
     /// DuckDB's `memory_limit` of the share `shared` gives a run alone with one DuckDB target, at most `cap`, as DuckDB prints it.
     fn share_setting(shared: &SharedBudget, cap: Option<u64>) -> Result<String, String> {
+        printed(share_limit(shared, cap)?)
+    }
+
+    /// The `memory_limit` of the share `shared` gives a run alone with one DuckDB target, at most `cap`, in bytes.
+    pub(super) fn share_limit(shared: &SharedBudget, cap: Option<u64>) -> Result<u64, String> {
         let snapshot = shared.snapshot();
         let room = (snapshot.bytes - snapshot.overhead).min(cap.unwrap_or(u64::MAX));
         let request = BudgetRequest {
-            set: Some((snapshot.overhead + room, BudgetOrigin::Shared { cap })),
+            set: Some((
+                snapshot.overhead + room,
+                BudgetOrigin::Shared { cap, reserved: 0 },
+            )),
             limit: None,
             overhead: snapshot.overhead,
             duckdb: 1,
@@ -654,19 +748,21 @@ pub(crate) mod loads {
         let share = (plan_budget(&request)?)
             .and_then(|budget| budget.duckdb)
             .ok_or("no DuckDB share")?;
+        Ok(share.memory_limit)
+    }
+
+    /// A `memory_limit` of `bytes`, set as SQLLoad sets it, in KiB, as DuckDB prints it.
+    pub(super) fn printed(bytes: u64) -> Result<String, String> {
         let connection = duckdb::Connection::open_in_memory().map_err(|error| error.to_string())?;
         connection
-            .execute_batch(&format!(
-                "SET memory_limit = '{}KiB'",
-                share.memory_limit / 1024
-            ))
+            .execute_batch(&format!("SET memory_limit = '{}KiB'", bytes / 1024))
             .map_err(|error| error.to_string())?;
         connection
             .query_row(MEMORY_LIMIT_QUERY, [], |row| row.get(0))
             .map_err(|error| error.to_string())
     }
 
-    /// The case's load of one row through the library into a DuckDB file, which `connect_targets` opens at DuckDB's own `memory_limit`: the rows it loaded, or why it failed; whether the most reserved at once stays within the project's `memory_limit`, else the budget past what the process held; and whether DuckDB's `memory_limit` after the load is the reserved share's.
+    /// The case's load of one row through the library into a DuckDB file, which `connect_targets` opens at DuckDB's own `memory_limit`: the rows it loaded, or why it failed; whether the most reserved at once stays within the project's `memory_limit`, else the budget past what the process held; and whether DuckDB's `memory_limit` while it loads is the reserved share's.
     pub(crate) fn library_load(
         test_case: &LibraryLoadTestCase,
     ) -> Result<(Result<u64, String>, bool, bool), String> {
@@ -679,10 +775,9 @@ pub(crate) mod loads {
         let folder = orders_folder(1)?;
         let top = cap.map_or(String::new(), |cap| format!("memory_limit = {cap}"));
         let text = orders_project(folder.path(), "capped.duckdb", (&top, ""));
-        let (loaded, setting) =
-            on_load_thread(move || run_load_setting(&text, &options, Arc::new(|_| {})))
-                .join()
-                .map_err(|_| "the load panicked".to_owned())?;
+        let (loaded, setting) = on_load_thread(move || run_load_setting(&text, &options))
+            .join()
+            .map_err(|_| "the load panicked".to_owned())?;
         let rows = loaded.and_then(|outcomes| outcomes.into_iter().sum::<Result<u64, String>>());
         let within = shared.snapshot().peak_reserved <= cap.unwrap_or(budget);
         let share = rows.is_ok() && setting == Some(share_setting(&shared, cap)?);
@@ -797,5 +892,240 @@ pub(crate) mod loads {
             .and_then(|loaded| loaded);
         let reserved = shared.snapshot().peak_reserved;
         loaded.and_then(|loaded| Err(format!("loaded {loaded:?}, reserving {reserved}")))
+    }
+}
+
+#[cfg(feature = "duckdb")]
+pub(crate) use loads_through::{after_shared, caller_load, same_destination};
+
+/// Loads through the library sharing a budget, through a caller's DuckDB connection, or two through one DuckDB destination.
+#[cfg(feature = "duckdb")]
+mod loads_through {
+    use std::collections::BTreeMap;
+    use std::sync::mpsc::channel;
+    use std::sync::{Arc, Mutex};
+
+    use crate::adapters::dispatch::main::session::execute::execute;
+    use crate::adapters::dispatch::main::session::single_text::single_text;
+    use crate::adapters::dispatch::models::Destination;
+    use crate::adapters::session::tests::helpers::session_project_with;
+    use crate::adapters::session::tests::test_types::{Calls, DuckDbCaller};
+    use crate::column_types::models::Warehouse;
+    use crate::committed_rows::types::CommittedRows;
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::models::PlanOptions;
+    use crate::memory_budget::main::opened_duckdb::opened_duckdb;
+    use crate::memory_budget::models::SharedBudget;
+    use crate::memory_budget::tests::helpers::STUCK;
+    use crate::memory_budget::tests::helpers::loads::{
+        Loaded, OUT_OF_REACH, caller_project, held_at_first_commit, load_runtime, loaded,
+        on_load_thread, orders_folder, orders_into, printed, share_limit,
+    };
+    use crate::memory_budget::tests::test_types::{
+        AfterSharedTestCase, CallerLoadTestCase, SameDestinationTestCase,
+    };
+    use crate::peak_memory::main::held_bytes::held_bytes;
+    use crate::project::main::parse_project::parse_project;
+    use crate::project::models::ProjectConfig;
+
+    /// What each of two loads committed in all, or why it failed.
+    type LoadedPair = (Result<u64, String>, Result<u64, String>);
+
+    /// What a load through a caller's connection counts its target at, what it committed in all or why it failed, and the most its budget reserved at once.
+    type CallerLoaded = (Vec<u64>, Result<u64, String>, u64);
+
+    /// The rows the load committed in all, or why it failed.
+    fn rows(loaded: Loaded) -> Result<u64, String> {
+        loaded.and_then(|outcomes| outcomes.into_iter().sum())
+    }
+
+    /// The case's load through a caller's DuckDB connection to a file, opened at the case's `memory_limit`: what the load counts its target at, the rows it loads, or why it fails, and the most the budget reserved at once.
+    pub(crate) fn caller_load(test_case: &CallerLoadTestCase) -> Result<CallerLoaded, String> {
+        let folder = orders_folder(1)?;
+        let connection = duckdb::Connection::open(folder.path().join("caller.duckdb"))
+            .map_err(|error| error.to_string())?;
+        connection
+            .execute_batch(&format!("SET memory_limit = '{}'", test_case.memory_limit))
+            .map_err(|error| error.to_string())?;
+        let caller = Arc::new(DuckDbCaller {
+            connection: Mutex::new(connection),
+            calls: Calls::default(),
+            fail_on: None,
+        });
+        let project = session_project_with(
+            &caller_project(folder.path()),
+            (Warehouse::DuckDb, caller),
+            (None, serde_json::Map::new()),
+        )?;
+        let shared = SharedBudget::new(held_bytes(None)? + test_case.budget)?;
+        let options = PlanOptions {
+            shared_budget: Some(shared.clone()),
+            ..PlanOptions::default()
+        };
+        let (opened, loaded) = on_load_thread(move || {
+            load_runtime()?.block_on(async {
+                let destinations = connect_targets(&project)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let opened = opened_duckdb(&project, &destinations).await;
+                let loaded = loaded(&project, &destinations, &options, Arc::new(|_| {})).await;
+                Ok::<_, String>((opened, rows(loaded)))
+            })
+        })
+        .join()
+        .map_err(|_| "the load panicked".to_owned())??;
+        Ok((opened, loaded, shared.snapshot().peak_reserved))
+    }
+
+    /// `project`'s load into `destinations` with `options`, on a thread and runtime of its own, calling `committed` at each commit.
+    fn load_into(
+        project: &ProjectConfig,
+        destinations: &BTreeMap<String, Destination>,
+        options: &PlanOptions,
+        committed: CommittedRows,
+    ) -> std::thread::JoinHandle<Result<u64, String>> {
+        let (project, destinations, options) =
+            (project.clone(), destinations.clone(), options.clone());
+        on_load_thread(move || {
+            rows(load_runtime()?.block_on(loaded(&project, &destinations, &options, committed)))
+        })
+    }
+
+    /// What `query` answers on the `local` destination of `destinations`.
+    fn answer(
+        runtime: &tokio::runtime::Runtime,
+        destinations: &BTreeMap<String, Destination>,
+        query: &str,
+    ) -> Result<String, String> {
+        let local = destinations.get("local").ok_or("no local destination")?;
+        runtime
+            .block_on(single_text(local, query.to_owned()))
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| format!("{query} answered NULL"))
+    }
+
+    /// DuckDB's `memory_limit`, as it prints it.
+    const MEMORY_LIMIT_QUERY: &str = "SELECT current_setting('memory_limit')";
+
+    /// Two loads sharing a budget at concurrency 4, from folders of 3 and 5 orders into two schemas of one DuckDB file, run at once through one connection to it, each held at its first commit until let go, the first first: DuckDB's `memory_limit` before they load, while both do, once the first is done, and once both are, each named as what it equals; and the rows each loaded.
+    pub(crate) fn same_destination(
+        _test_case: &SameDestinationTestCase,
+    ) -> Result<([String; 4], LoadedPair), String> {
+        let shared = SharedBudget::new(held_bytes(None)? + OUT_OF_REACH)?;
+        let options = PlanOptions {
+            concurrency: Some(4),
+            shared_budget: Some(shared.clone()),
+            ..PlanOptions::default()
+        };
+        let folders = (orders_folder(3)?, orders_folder(5)?);
+        let database = folders.0.path().join("shared.duckdb");
+        let parsed = |folder: &std::path::Path, schema: &str| {
+            parse_project(&orders_into(folder, (&database, schema), ("", "")), &|_| {
+                None
+            })
+            .map_err(|error| error.to_string())
+        };
+        let projects = (
+            parsed(folders.0.path(), "raw_a")?,
+            parsed(folders.1.path(), "raw_b")?,
+        );
+        let runtime = load_runtime()?;
+        let destinations = runtime
+            .block_on(connect_targets(&projects.0))
+            .map_err(|error| error.to_string())?;
+        let limit = || answer(&runtime, &destinations, MEMORY_LIMIT_QUERY);
+        let own = limit()?;
+        let ((first_loading, first_loads), (second_loading, second_loads)) = (channel(), channel());
+        let ((first_go, first_held), (second_go, second_held)) = (channel(), channel());
+        let first = load_into(
+            &projects.0,
+            &destinations,
+            &options,
+            held_at_first_commit(first_loading, first_held),
+        );
+        first_loads
+            .recv_timeout(STUCK)
+            .map_err(|error| format!("the first never committed: {error}"))?;
+        let second = load_into(
+            &projects.1,
+            &destinations,
+            &options,
+            held_at_first_commit(second_loading, second_held),
+        );
+        second_loads
+            .recv_timeout(STUCK)
+            .map_err(|error| format!("the second never committed: {error}"))?;
+        let both = limit()?;
+        let _ = first_go.send(());
+        let first = first
+            .join()
+            .map_err(|_| "the first load panicked".to_owned())?;
+        let one = limit()?;
+        let _ = second_go.send(());
+        let second = second
+            .join()
+            .map_err(|_| "the second load panicked".to_owned())?;
+        let after = limit()?;
+        let share = share_limit(&shared, None)?;
+        let names = [
+            (own.clone(), "its own"),
+            (printed(share)?, "one share"),
+            (printed(2 * share)?, "both shares"),
+        ];
+        let named = [own, both, one, after].map(|limit| {
+            (names.iter())
+                .find(|(text, _)| *text == limit)
+                .map_or(limit.clone(), |(_, name)| (*name).to_owned())
+        });
+        Ok((named, (first, second)))
+    }
+
+    /// The write-ahead log a checkpoint leaves at most: past the few commits after it, far under the orders a load writes.
+    const CHECKPOINTED_WAL: u64 = 16 * 1024;
+
+    /// The case's loads of 20000 orders into one DuckDB file, its checkpoint threshold set first: one sharing a budget, then one not, through the same connection: the rows each loads, DuckDB's checkpoint threshold after both, and whether the unshared one's commits were checkpointed, leaving the write-ahead log under 16 KiB.
+    pub(crate) fn after_shared(
+        test_case: &AfterSharedTestCase,
+    ) -> Result<(LoadedPair, String, bool), String> {
+        let folder = orders_folder(20_000)?;
+        let database = folder.path().join("after.duckdb");
+        let project = parse_project(
+            &orders_into(folder.path(), (&database, "raw"), ("", "")),
+            &|_| None,
+        )
+        .map_err(|error| error.to_string())?;
+        let runtime = load_runtime()?;
+        let destinations = runtime
+            .block_on(connect_targets(&project))
+            .map_err(|error| error.to_string())?;
+        let local = destinations.get("local").ok_or("no local destination")?;
+        runtime
+            .block_on(execute(
+                local,
+                vec![format!(
+                    "SET checkpoint_threshold = '{}'",
+                    test_case.threshold
+                )],
+            ))
+            .map_err(|error| error.to_string())?;
+        let shared = PlanOptions {
+            shared_budget: Some(SharedBudget::new(held_bytes(None)? + OUT_OF_REACH)?),
+            ..PlanOptions::default()
+        };
+        let quiet: CommittedRows = Arc::new(|_| {});
+        let first = load_into(&project, &destinations, &shared, quiet.clone()).join();
+        let second = load_into(&project, &destinations, &PlanOptions::default(), quiet).join();
+        let loads = (
+            first.map_err(|_| "the shared load panicked".to_owned())?,
+            second.map_err(|_| "the unshared load panicked".to_owned())?,
+        );
+        let threshold = answer(
+            &runtime,
+            &destinations,
+            "SELECT current_setting('checkpoint_threshold')",
+        )?;
+        let wal =
+            std::fs::metadata(format!("{}.wal", database.display())).map_or(0, |file| file.len());
+        Ok((loads, threshold, wal < CHECKPOINTED_WAL))
     }
 }

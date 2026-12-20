@@ -3,11 +3,10 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
-use crate::memory_budget::_helpers::budget_line::reserved_bytes;
 use crate::memory_budget::constants::{
     HOLD_PERCENT, RUN_STOP_GRACE, RUN_STOP_PERCENT, STOP_PERCENT,
 };
-use crate::memory_budget::models::MemoryGuard;
+use crate::memory_budget::models::{BudgetOrigin, MemoryGuard};
 use crate::number_text::main::memory_text::memory_text;
 use crate::peak_memory::main::held_bytes::held_bytes;
 
@@ -54,8 +53,12 @@ pub(crate) fn held_with(children: &[u32]) -> Result<u64, String> {
     Ok(held)
 }
 
-/// One reading of `held` bytes against `budget`, for the loads `guards` watch together (one, or every load sharing a [`SharedBudget`](crate::memory_budget::models::SharedBudget)), with `over` readings since memory reached 95% without coming back under 90%: from 80% no table starts in any of them, from 90% the table holding the most large values across them stops, and from 95% (see [`run_stop_due`]) the load owning the table stopping, else the largest, stops. Returns the count after this reading: 0 once a load stops, so the next one stops only after the grace again.
-pub(crate) fn read_once(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u64), over: u32) -> u32 {
+/// One reading of `held` bytes against `budget`, for the loads `guards` watch together (one, or every load sharing a [`SharedBudget`](crate::memory_budget::models::SharedBudget)), with `over` readings since memory reached 95% without coming back under 90%, and `grace` readings left of the grace after a load stopped: from 80% no table starts in any of them, from 90% the table holding the most large values across them stops, and from 95% (see [`run_stop_due`]) one load stops (see [`run_to_stop`]). Returns the counts after this reading: once a load stops, `over` is 0 and the next [`RUN_STOP_GRACE`] readings count as a table stopping, as the stopped load's memory comes down, so the next load stops only after the grace again, whether or not the stopped one still has tables.
+pub(crate) fn read_once(
+    guards: &[Arc<MemoryGuard>],
+    (held, budget): (u64, u64),
+    (over, grace): (u32, u32),
+) -> (u32, u32) {
     let percent = u128::from(held) * 100 / u128::from(budget.max(1));
     let holding = percent >= u128::from(HOLD_PERCENT);
     for guard in guards {
@@ -64,28 +67,20 @@ pub(crate) fn read_once(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u64),
             guard.released.notify_waiters();
         }
     }
-    let stopping = percent >= u128::from(STOP_PERCENT) && stop_largest(guards, (held, budget));
+    let stopping =
+        (percent >= u128::from(STOP_PERCENT) && stop_largest(guards, (held, budget))) || grace > 0;
     let (over, stops) = run_stop_due(percent, over, stopping);
     match stops.then(|| run_to_stop(guards)).flatten() {
-        Some(owner) => {
-            stop_run(owner, (held, budget), stopping);
-            0
+        Some((owner, picked)) => {
+            stop_run(owner, (held, budget), (stopping, picked));
+            (0, RUN_STOP_GRACE)
         }
-        None => over,
+        None => (over, grace.saturating_sub(1)),
     }
 }
 
-/// The load a run stop stops among `guards`, skipping those stopped already: the one owning a table stopping, else the one owning the table holding the most, else the one whose plan reserves the most.
-fn run_to_stop(guards: &[Arc<MemoryGuard>]) -> Option<&MemoryGuard> {
-    let running = || {
-        guards.iter().filter(|guard| {
-            guard
-                .run_stop
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_none()
-        })
-    };
+/// The load a run stop stops among `guards`, skipping those stopped already, and why it was picked: the one owning a table stopping, else the one owning the table holding the most, else the one whose reservation from its shared budget holds the most.
+fn run_to_stop(guards: &[Arc<MemoryGuard>]) -> Option<(&MemoryGuard, &'static str)> {
     let holds = |guard: &MemoryGuard| {
         let tables = guard.tables.lock().unwrap_or_else(PoisonError::into_inner);
         let stopping = tables.iter().any(|table| {
@@ -100,12 +95,29 @@ fn run_to_stop(guards: &[Arc<MemoryGuard>]) -> Option<&MemoryGuard> {
             .map(|table| table.held.load(Ordering::Relaxed))
             .max()
             .unwrap_or_default();
-        (stopping, most, reserved_bytes(&guard.budget))
+        let reserved = match guard.budget.origin {
+            BudgetOrigin::Shared { reserved, .. } => reserved,
+            _ => 0,
+        };
+        (stopping, most, reserved)
     };
-    running()
-        .max_by_key(|guard| holds(guard))
-        .or_else(|| running().next())
-        .map(AsRef::as_ref)
+    let (guard, (stopping, most, _)) = guards
+        .iter()
+        .filter(|guard| {
+            guard
+                .run_stop
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_none()
+        })
+        .map(|guard| (guard, holds(guard)))
+        .max_by_key(|(_, holds)| *holds)?;
+    let picked = match (stopping, most) {
+        (true, _) => "the load owning the table stopping",
+        (false, 0) => "the load whose reservation holds the most",
+        (false, _) => "the load whose table holds the most",
+    };
+    Some((guard.as_ref(), picked))
 }
 
 /// Stop the table holding the most large values in memory across the loads `guards` watch, unless one stopped already is still ending: say why, and interrupt its statements. A table holding none is never stopped, since stopping it frees nothing the budget counts on. Returns whether a table is stopping, so whether memory may still come down.
@@ -185,8 +197,12 @@ pub(crate) fn run_stop_due(percent: u128, over: u32, stopping: bool) -> (u32, bo
     (over, past_run_stop && (!stopping || over > RUN_STOP_GRACE))
 }
 
-/// Stop the whole run, once: say why (`held` of `budget`), mark every table stopped so none writes or commits again, interrupt their statements (rolling them back), and wake the queue, which fails the tables running and starts no other; the command then reports and exits, so a table busy in its source (a Python function building a list) doesn't hold the run. A MotherDuck bridge ends with the process, rolling back what it had open.
-pub(crate) fn stop_run(guard: &MemoryGuard, (held, budget): (u64, u64), stopping: bool) {
+/// Stop the whole run, once: say why (`held` of `budget`, whether a table stopped at 90% is still `stopping`, and, under a shared budget, why this load was `picked`), mark every table stopped so none writes or commits again, interrupt their statements (rolling them back), and wake the queue, which fails the tables running and starts no other; the command then reports and exits, so a table busy in its source (a Python function building a list) doesn't hold the run. A MotherDuck bridge ends with the process, rolling back what it had open.
+pub(crate) fn stop_run(
+    guard: &MemoryGuard,
+    (held, budget): (u64, u64),
+    (stopping, picked): (bool, &str),
+) {
     let mut reason = guard
         .run_stop
         .lock()
@@ -203,7 +219,7 @@ pub(crate) fn stop_run(guard: &MemoryGuard, (held, budget): (u64, u64), stopping
     };
     let text = match guard.shared {
         true => format!(
-            "stopped: the loads sharing the {} shared memory budget held {} of it ({percent}%), and from {RUN_STOP_PERCENT}% the load whose table holds the most stops, here this one, as {why}; raise the shared memory budget, or lower concurrency",
+            "stopped: the loads sharing the {} shared memory budget held {} of it ({percent}%), and from {RUN_STOP_PERCENT}% one of them stops, here this one, {picked}, as {why}; raise the shared memory budget, or lower concurrency",
             memory_text(budget),
             memory_text(held)
         ),

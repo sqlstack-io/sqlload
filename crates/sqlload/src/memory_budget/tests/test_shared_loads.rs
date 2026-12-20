@@ -2,9 +2,10 @@ use crate::memory_budget::models::MemorySetting;
 use crate::memory_budget::tests::helpers::loads::{
     cancelled_load, library_load, refused_load, shared_loads,
 };
-use crate::memory_budget::tests::helpers::{GIB, MIB};
+use crate::memory_budget::tests::helpers::{GIB, MIB, after_shared, caller_load, same_destination};
 use crate::memory_budget::tests::test_types::{
-    CancelledLoadTestCase, LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
+    AfterSharedTestCase, CallerLoadTestCase, CancelledLoadTestCase, LibraryLoadTestCase,
+    RefusedLoadTestCase, SameDestinationTestCase, SharedLoadsTestCase,
 };
 
 #[test]
@@ -156,6 +157,99 @@ fn given_a_load_waiting_for_a_shared_budget_when_its_future_is_dropped_then_it_s
         assert_eq!(
             cancelled_load(&test_case)?,
             test_case.expected_trace,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_callers_duckdb_connection_opened_at_its_own_memory_limit_when_loading_under_a_shared_budget_then_the_reservation_counts_what_it_may_hold()
+-> Result<(), String> {
+    let test_cases = [
+        CallerLoadTestCase {
+            description: "opened at 1 GiB, above its 1.2 GiB share of a 4 GiB budget once DuckDB holds twice it: counted at 2 GiB, and the load loads",
+            memory_limit: "1GiB",
+            budget: 4 * GIB,
+            expected_opened: 2 * GIB,
+            expected_outcome: Ok(1),
+        },
+        CallerLoadTestCase {
+            description: "opened at 3 GiB: the 6 GiB it may hold is past the 4 GiB budget, so the plan fails at once",
+            memory_limit: "3GiB",
+            budget: 4 * GIB,
+            expected_opened: 6 * GIB,
+            expected_outcome: Err("can't hold this load even alone"),
+        },
+    ];
+    for test_case in test_cases {
+        let (opened, outcome, peak) = caller_load(&test_case)?;
+        assert_eq!(
+            opened,
+            vec![test_case.expected_opened],
+            "{}",
+            test_case.description
+        );
+        assert!(
+            match test_case.expected_outcome {
+                Ok(rows) => outcome == Ok(rows) && peak >= test_case.expected_opened,
+                Err(phrase) => outcome
+                    .as_ref()
+                    .is_err_and(|problem| problem.contains(phrase)),
+            },
+            "{}: {outcome:?}, {peak} reserved at most",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_two_shared_loads_through_one_duckdb_destination_when_they_run_at_once_then_its_memory_limit_is_their_shares_sum_and_its_own_after_both()
+-> Result<(), String> {
+    let test_cases = [SameDestinationTestCase {
+        description: "both held at their first commit, then the first let go, then the second",
+        expected_limits: ["its own", "both shares", "one share", "its own"],
+        expected_rows: (3, 5),
+    }];
+    for test_case in test_cases {
+        let (limits, (first, second)) = same_destination(&test_case)?;
+        assert_eq!(
+            limits.each_ref().map(String::as_str),
+            test_case.expected_limits,
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            (first, second),
+            (Ok(test_case.expected_rows.0), Ok(test_case.expected_rows.1)),
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_shared_load_through_a_duckdb_destination_when_an_unshared_load_follows_through_it_then_the_destination_has_its_settings_back_and_checkpoints()
+-> Result<(), String> {
+    let test_cases = [AfterSharedTestCase {
+        description: "a 16 KiB checkpoint threshold, which the shared load sets aside while it loads",
+        threshold: "16KiB",
+        expected_outcome: ((20_000, 20_000), "16.0 KiB", true),
+    }];
+    for test_case in test_cases {
+        let (loads, threshold, checkpointed) = after_shared(&test_case)?;
+        assert_eq!(
+            (loads.0?, loads.1?),
+            test_case.expected_outcome.0,
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            (threshold.as_str(), checkpointed),
+            (test_case.expected_outcome.1, test_case.expected_outcome.2),
             "{}",
             test_case.description
         );

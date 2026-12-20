@@ -5,14 +5,15 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use tokio_util::sync::CancellationToken;
 
 use crate::memory_budget::_helpers::budget_line::limit_text;
-use crate::memory_budget::_helpers::plan_budget::{plan_budget, setting_text};
+use crate::memory_budget::_helpers::plan_budget::{plan_budget, setting_text, share_of};
 use crate::memory_budget::_helpers::watch::{held_with, read_once};
 use crate::memory_budget::constants::{
     DUCKDB_FOOTPRINT, MIN_DUCKDB_MEMORY_LIMIT, MIN_TABLE_SHARE, RESERVE_CHECK, WATCH_INTERVAL,
 };
 use crate::memory_budget::models::{
-    BudgetOrigin, BudgetRequest, MemoryBudget, MemoryGuard, MemoryLimit, MemoryReservation,
-    MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, SharedPool, SharedState,
+    BudgetOrigin, BudgetRequest, DuckDbShare, MemoryBudget, MemoryGuard, MemoryLimit,
+    MemoryReservation, MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, SharedPool,
+    SharedState,
 };
 use crate::number_text::main::memory_text::memory_text;
 use crate::peak_memory::main::held_bytes::held_bytes;
@@ -124,6 +125,13 @@ pub(crate) fn reserve(
             .saturating_sub(state.reserved);
         if let Some(budget) = fitted(plan, (held, free)) {
             let bytes = held.saturating_add(budget.table_share * budget.tables_at_once as u64);
+            let budget = MemoryBudget {
+                origin: BudgetOrigin::Shared {
+                    cap,
+                    reserved: bytes,
+                },
+                ..budget
+            };
             state.reserved = state.reserved.saturating_add(bytes);
             state.peak_reserved = state.peak_reserved.max(state.reserved);
             state.peak_committed = (state.peak_committed).max(state.overhead + state.reserved);
@@ -184,7 +192,7 @@ pub(crate) fn shared_problem(
     run_plan(&shared.pool, overhead, (duckdb, 1), cap).err()
 }
 
-/// The plan of a run alone under `pool` past `overhead`, within `cap` when set, with a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened), and what its targets hold: each the more of its share and what it opened with (but the shares of those opened under them no more than leave one table, never under their least), the tables sharing the rest. Fails, naming the budget's source and the `memory_limit` it needs, when the targets at their least and one table don't fit, and naming both when they don't fit `cap`.
+/// The plan of a run alone under `pool` past `overhead`, within `cap` when set, with a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened), and what its targets hold (see [`duckdb_held`]), the tables sharing the rest. Fails, naming the budget's source and the `memory_limit` it needs, when the targets at their least and one table don't fit, and naming both when they don't fit `cap`.
 fn run_plan(
     pool: &SharedPool,
     overhead: u64,
@@ -231,7 +239,7 @@ fn run_plan(
     }
     let room = (pool.bytes - overhead).min(cap.unwrap_or(u64::MAX));
     let request = BudgetRequest {
-        set: Some((overhead + room, BudgetOrigin::Shared { cap })),
+        set: Some((overhead + room, BudgetOrigin::Shared { cap, reserved: 0 })),
         limit: None,
         overhead,
         duckdb: duckdb.len(),
@@ -239,10 +247,7 @@ fn run_plan(
         cores: cores(),
     };
     let plan = plan_budget(&request)?.ok_or_else(|| format!("{} has no plan", pool.source))?;
-    let share = plan.duckdb.map_or(0, |share| share.bytes);
-    let held = (duckdb.iter().map(|opened| (*opened).max(share)))
-        .sum::<u64>()
-        .min(room - MIN_TABLE_SHARE);
+    let (share, held) = duckdb_held(plan.duckdb, duckdb, (room - MIN_TABLE_SHARE, request.cores));
     let tables = room - held;
     let tables_at_once = plan
         .tables_at_once
@@ -250,11 +255,35 @@ fn run_plan(
         .max(1);
     let plan = MemoryBudget {
         bytes: pool.bytes,
+        duckdb: share,
         table_share: tables / tables_at_once as u64,
         tables_at_once,
         ..plan
     };
     Ok((plan, held))
+}
+
+/// The share each DuckDB target SQLLoad gives one (those of `opened` at 0) takes, and what all of them hold, within `room` on a machine of `cores`: each target at the more of `share` and what it opened with, when that fits; else the targets opened under a limit SQLLoad can't change each at the more of what they opened with and their least share, and those it gives one splitting what they leave, at most `share` and never under their least (which the run's least plan checked fits), so the share SQLLoad sets on them is the share counted.
+fn duckdb_held(
+    share: Option<DuckDbShare>,
+    opened: &[u64],
+    (room, cores): (u64, u64),
+) -> (Option<DuckDbShare>, u64) {
+    let Some(share) = share else {
+        return (None, 0);
+    };
+    let full: u64 = opened.iter().map(|opened| (*opened).max(share.bytes)).sum();
+    if full <= room {
+        return (Some(share), full);
+    }
+    let least_share = MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT;
+    let fixed: u64 = (opened.iter())
+        .filter(|opened| **opened > 0)
+        .map(|opened| (*opened).max(least_share))
+        .sum();
+    let settable = opened.iter().filter(|opened| **opened == 0).count() as u64;
+    let each = (room.saturating_sub(fixed) / settable.max(1)).clamp(least_share, share.bytes);
+    (Some(share_of(each, cores)), fixed + each * settable)
 }
 
 /// `plan` cut to `free` bytes past what its DuckDB targets hold (`held`): all its tables when they fit, else as many as fit at its share, else one table of what is left, when at least 64 MiB; `None` when not even that fits.
@@ -287,9 +316,9 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A shared budget's watchdog: every interval until the budget is gone, what the process and every reserving load's bridges hold, against the budget, read for all the loads together (see [`read_once`]). `over` counts the readings since memory reached 95% without coming back under 90%. A reading that fails warns once, until one works again, and the watchdog reads on.
+/// A shared budget's watchdog: every interval until the budget is gone, what the process and every reserving load's bridges hold, against the budget, read for all the loads together (see [`read_once`]). `over` counts the readings since memory reached 95% without coming back under 90%, and `grace` the readings left of the grace after a load stopped, during which the next load doesn't stop even when the stopped one has no table left to bring memory down. A reading that fails warns once, until one works again, and the watchdog reads on.
 fn watch_shared(watched: &Weak<SharedPool>) {
-    let mut over: u32 = 0;
+    let mut counts: (u32, u32) = (0, 0);
     let mut unreadable = false;
     loop {
         std::thread::sleep(WATCH_INTERVAL);
@@ -302,7 +331,7 @@ fn watch_shared(watched: &Weak<SharedPool>) {
             runs.iter().filter_map(Weak::upgrade).collect()
         };
         if guards.is_empty() {
-            over = 0;
+            counts = (0, 0);
             continue;
         }
         let mut children: Vec<u32> = guards
@@ -329,6 +358,6 @@ fn watch_shared(watched: &Weak<SharedPool>) {
             .iter()
             .find_map(|guard| crate::memory_budget::_helpers::watch::forced_trip(guard))
             .unwrap_or(held);
-        over = read_once(&guards, (held, pool.bytes), over);
+        counts = read_once(&guards, (held, pool.bytes), counts);
     }
 }

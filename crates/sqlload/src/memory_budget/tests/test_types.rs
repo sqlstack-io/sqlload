@@ -125,7 +125,7 @@ pub(crate) struct LibraryLoadTestCase {
     pub(crate) budget: (u64, Option<u64>),
     /// The rows it loads, or a phrase of why its plan fails.
     pub(crate) expected_outcome: Result<u64, &'static str>,
-    /// Whether the most reserved at once stays within the cap or the budget, and whether DuckDB's `memory_limit` after the load is the reserved share's.
+    /// Whether the most reserved at once stays within the cap or the budget, and whether DuckDB's `memory_limit` while it loads is the reserved share's.
     pub(crate) expected_held: (bool, bool),
 }
 
@@ -200,4 +200,50 @@ pub(crate) struct RefusedLoadTestCase {
     /// The budget past what the process holds now.
     pub(crate) budget: u64,
     pub(crate) expected_problem: &'static str,
+}
+
+/// A run reserving alone from a shared budget of `budget` bytes with no overhead, at concurrency 1 for one table, with a DuckDB target for each of `opened` (what it may hold as opened, 0 for one SQLLoad gives a share).
+pub(crate) struct SettableShareTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) budget: u64,
+    pub(crate) opened: &'static [u64],
+    /// The share each target SQLLoad gives one takes, which it sets on it.
+    pub(crate) expected_share: u64,
+}
+
+/// Two runs sharing a budget of 1000 bytes, each with no table registered, whose plans reserve `reserved` bytes each, and the watchdog's readings of the process.
+pub(crate) struct GraceWatchTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) reserved: (u64, u64),
+    pub(crate) readings: Vec<u64>,
+    /// For each run after the last reading: whether it stopped.
+    pub(crate) expected_stopped: [bool; 2],
+}
+
+/// A load of one row through the library into a caller's DuckDB connection, opened at `memory_limit` (as `SET memory_limit` takes it), sharing a budget of `budget` past what the process holds.
+pub(crate) struct CallerLoadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) memory_limit: &'static str,
+    pub(crate) budget: u64,
+    /// What the load counts the caller's target at.
+    pub(crate) expected_opened: u64,
+    /// The rows it loads, or a phrase of why its plan fails.
+    pub(crate) expected_outcome: Result<u64, &'static str>,
+}
+
+/// Two loads sharing a budget, run at once through the same DuckDB destination, each held at its first commit until the case lets it go, the first let go first.
+pub(crate) struct SameDestinationTestCase {
+    pub(crate) description: &'static str,
+    /// DuckDB's `memory_limit` before the loads, while both load, once the first is done, and once both are, each named as what it equals: `its own` (before the loads), `one share` or `both shares`; else as DuckDB prints it.
+    pub(crate) expected_limits: [&'static str; 4],
+    /// The rows each load loads.
+    pub(crate) expected_rows: (u64, u64),
+}
+
+/// A shared load, then an unshared one, through the same DuckDB destination, opened at a checkpoint threshold of `threshold`.
+pub(crate) struct AfterSharedTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) threshold: &'static str,
+    /// The rows each load loads, DuckDB's checkpoint threshold after both, and whether the unshared load's commits were checkpointed, leaving the write-ahead log empty.
+    pub(crate) expected_outcome: ((u64, u64), &'static str, bool),
 }

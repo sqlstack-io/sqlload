@@ -50,12 +50,12 @@ async fn load_counted(
     }
     let reserved = match shared_project(run, plan).await {
         Some(Ok(project)) => shared_destinations(&project, run.destinations)
-            .map(|destinations| Some((project, destinations))),
+            .map(|(destinations, held)| Some((project, destinations, held))),
         Some(Err(problem)) => Err(problem),
         None => Ok(None),
     };
     match reserved {
-        Ok(Some((project, destinations))) => {
+        Ok(Some((project, destinations, _held))) => {
             let reserved = LoadRun {
                 project: &project,
                 destinations: &destinations,

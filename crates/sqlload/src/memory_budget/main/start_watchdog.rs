@@ -20,9 +20,9 @@ pub fn start_watchdog(budget: MemoryBudget) -> Arc<MemoryGuard> {
     guard
 }
 
-/// Read the memory every interval until the guard is gone. `over` counts the readings since memory reached 95% without coming back under 90%.
+/// Read the memory every interval until the guard is gone. `over` counts the readings since memory reached 95% without coming back under 90%, and `grace` the readings left of the grace after the run stopped (see [`read_once`]).
 fn watch(watched: &Weak<MemoryGuard>) {
-    let mut over: u32 = 0;
+    let mut counts: (u32, u32) = (0, 0);
     loop {
         std::thread::sleep(WATCH_INTERVAL);
         let Some(guard) = watched.upgrade() else {
@@ -38,6 +38,6 @@ fn watch(watched: &Weak<MemoryGuard>) {
         #[cfg(feature = "container-tests")]
         let held = crate::memory_budget::_helpers::watch::forced_trip(&guard).unwrap_or(held);
         let budget = guard.budget.bytes;
-        over = read_once(&[guard], (held, budget), over);
+        counts = read_once(&[guard], (held, budget), counts);
     }
 }

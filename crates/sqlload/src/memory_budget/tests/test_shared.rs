@@ -3,14 +3,15 @@ use crate::memory_budget::_helpers::plan_budget::detected_share;
 use crate::memory_budget::constants::RUN_STOP_GRACE;
 use crate::memory_budget::models::{BudgetOrigin, LimitOrigin, MemoryLimit, MemorySetting};
 use crate::memory_budget::tests::helpers::{
-    GIB, MIB, capped_plan, conflicting_memory, default_budgets, fails, impossible_run, panics,
-    release_trace, remeasured_wait, reserved_plan, share_of, shared_watch, snapshots_in_callback,
-    step_readings, wait_trace,
+    GIB, MIB, capped_plan, conflicting_memory, default_budgets, fails, grace_watch, impossible_run,
+    panics, release_trace, remeasured_wait, reserved_plan, settable_share, share_of, shared_watch,
+    snapshots_in_callback, step_readings, wait_trace,
 };
 use crate::memory_budget::tests::test_types::{
     CallbackSnapshotTestCase, CappedTestCase, ConflictTestCase, DefaultBudgetTestCase,
-    DetectedShareTestCase, ImpossibleTestCase, ReleaseTestCase, RemeasureTestCase, ReserveTestCase,
-    SharedWatchTestCase, StepsTestCase, WaitTestCase,
+    DetectedShareTestCase, GraceWatchTestCase, ImpossibleTestCase, ReleaseTestCase,
+    RemeasureTestCase, ReserveTestCase, SettableShareTestCase, SharedWatchTestCase, StepsTestCase,
+    WaitTestCase,
 };
 
 /// Why a run setting `--memory-limit` can't share a budget.
@@ -552,6 +553,7 @@ fn given_runs_sharing_a_budget_when_memory_passes_80_90_and_95_percent_of_it_the
             expected_runs: [(true, true, true), (true, false, false)],
             expected_phrases: &[
                 "stopped: the loads sharing the 1000 bytes shared memory budget held 960 bytes of it (96%)",
+                "here this one, the load whose reservation holds the most, as no table held large values to stop",
                 "; raise the shared memory budget, or lower concurrency",
             ],
         },
@@ -677,6 +679,84 @@ fn given_this_machines_limit_when_reading_the_default_budget_then_it_and_the_det
                 .unzip(),
             "{}",
             test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_load_stopped_by_the_shared_watchdog_with_no_tables_left_when_memory_stays_at_96_percent_then_the_next_load_stops_only_after_the_grace()
+ {
+    let test_cases = [
+        GraceWatchTestCase {
+            description: "the grace's readings after the first stop: only the load reserving the most stopped",
+            reserved: (300, 100),
+            readings: vec![960; RUN_STOP_GRACE as usize + 1],
+            expected_stopped: [true, false],
+        },
+        GraceWatchTestCase {
+            description: "one reading past the grace: the other load stops too",
+            reserved: (300, 100),
+            readings: vec![960; RUN_STOP_GRACE as usize + 2],
+            expected_stopped: [true, true],
+        },
+        GraceWatchTestCase {
+            description: "the second load reserving the most stops first",
+            reserved: (100, 300),
+            readings: vec![960; RUN_STOP_GRACE as usize + 1],
+            expected_stopped: [false, true],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            grace_watch(&test_case),
+            test_case.expected_stopped,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_duckdb_targets_opened_above_their_shares_beside_one_sqlload_sets_when_a_run_reserves_then_the_set_share_is_the_share_counted_and_all_fit_the_budget()
+-> Result<(), String> {
+    let test_cases = [
+        SettableShareTestCase {
+            description: "one target opened at 3482 MiB and one local target in 4 GiB: the local one takes the 550 MiB the other and one table leave",
+            budget: 4 * GIB,
+            opened: &[3482 * MIB, 0],
+            expected_share: 550 * MIB,
+        },
+        SettableShareTestCase {
+            description: "one target opened at 1 GiB and one local target in 4 GiB: both fit at their shares, the local one at its whole 15%",
+            budget: 4 * GIB,
+            opened: &[GIB, 0],
+            expected_share: 644_245_094,
+        },
+        SettableShareTestCase {
+            description: "a local target alone in 4 GiB: its whole 30%",
+            budget: 4 * GIB,
+            opened: &[0],
+            expected_share: 1_288_490_188,
+        },
+    ];
+    for test_case in test_cases {
+        let (share, set, counted, committed) = settable_share(&test_case)?;
+        assert_eq!(
+            (share, set, counted),
+            (
+                test_case.expected_share,
+                test_case.expected_share,
+                test_case.expected_share
+            ),
+            "{}: the share, what DuckDB holds at the memory_limit set, and what is counted",
+            test_case.description
+        );
+        assert!(
+            committed <= test_case.budget,
+            "{}: {committed} committed past the {} budget",
+            test_case.description,
+            test_case.budget
         );
     }
     Ok(())

@@ -63,8 +63,8 @@ pub enum BudgetOrigin {
     Flag,
     /// A share of the limit the OS sets.
     Detected,
-    /// A reservation from a [`SharedBudget`] the process's concurrent loads share, at most the project's `memory_limit` (`cap`) when it sets one.
-    Shared { cap: Option<u64> },
+    /// A reservation of `reserved` bytes from a [`SharedBudget`] the process's concurrent loads share, at most the project's `memory_limit` (`cap`) when it sets one.
+    Shared { cap: Option<u64>, reserved: u64 },
 }
 
 /// What a run's budget is worked out from.

@@ -6,6 +6,13 @@ use crate::adapters::files::models::{FilesDestination, ParquetFiles};
 use crate::adapters::postgres::models::{PostgresDestination, PostgresWriter};
 use crate::adapters::snowflake::models::{SnowflakeDestination, SnowflakeWriter};
 
+/// A load's memory share held on a destination given one (see [`with_memory_share`](crate::adapters::dispatch::main::session::with_memory_share::with_memory_share)): dropping it ends the share.
+#[derive(Debug)]
+pub struct MemoryShareHold {
+    #[cfg(feature = "duckdb")]
+    pub(crate) _held: crate::adapters::duckdb::models::InstanceShare,
+}
+
 /// An open destination.
 #[derive(Debug, Clone)]
 pub enum Destination {

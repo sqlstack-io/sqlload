@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
 use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
-use crate::adapters::dispatch::models::Destination;
+use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
@@ -70,7 +70,7 @@ pub(crate) async fn shared_project(
         .filter(|table| table.spec.cdc.is_none() && table.schema.blocked.is_none())
         .count();
     let (set, _, concurrency) = memory_shape(run.project, run.options);
-    let opened = opened_duckdb(run.project, run.destinations);
+    let opened = opened_duckdb(run.project, run.destinations).await;
     let on_wait = run.options.on_memory_wait.clone();
     let cancel = CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
@@ -95,23 +95,25 @@ pub(crate) async fn shared_project(
     })
 }
 
-/// `destinations` with each DuckDB target of `project` SQLLoad opened itself under the DuckDB share of the project's reserved budget: its `memory_limit`, threads and checkpoints set now (they opened before the load reserved, at DuckDB's own), and its writers cutting commits by the share. Targets whose settings SQLLoad can't change (a MotherDuck database, a caller's connection) stay as they opened, counted in the reservation at what they opened with. Fails when DuckDB refuses the settings.
+/// `destinations` with each DuckDB target of `project` SQLLoad opened itself under the DuckDB share of the project's reserved budget, with the shares' holds, which the load keeps until it ends: its `memory_limit`, threads and checkpoints set now (they opened before the load reserved, at DuckDB's own), summed with those of other loads running through the same database, and its writers cutting commits by the share; once the last hold on a database drops, it has its settings back (see [`with_memory_share`]). Targets whose settings SQLLoad can't change (a MotherDuck database, a caller's connection) stay as they opened, counted in the reservation at what they opened with. Fails when DuckDB refuses the settings, holding none.
 pub(crate) fn shared_destinations(
     project: &ProjectConfig,
     destinations: &BTreeMap<String, Destination>,
-) -> Result<BTreeMap<String, Destination>, String> {
+) -> Result<(BTreeMap<String, Destination>, Vec<MemoryShareHold>), String> {
     let mut shared = destinations.clone();
+    let mut held: Vec<MemoryShareHold> = Vec::new();
     let Some(share) = project.memory.budget.and_then(|budget| budget.duckdb) else {
-        return Ok(shared);
+        return Ok((shared, held));
     };
     for (name, destination) in &mut shared {
-        if let Some(limited) = with_memory_share(destination, share)
+        if let Some((limited, hold)) = with_memory_share(destination, share)
             .map_err(|error| format!("target {name:?}: {error}"))?
         {
             *destination = limited;
+            held.push(hold);
         }
     }
-    Ok(shared)
+    Ok((shared, held))
 }
 
 /// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`).

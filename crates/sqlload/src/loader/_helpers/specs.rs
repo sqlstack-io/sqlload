@@ -1557,6 +1557,6 @@ pub(crate) async fn found_plan<'a>(
     found
         .plan
         .problems
-        .extend(memory_problem(project, (destinations, options)));
+        .extend(memory_problem(project, (destinations, options)).await);
     Ok(found)
 }

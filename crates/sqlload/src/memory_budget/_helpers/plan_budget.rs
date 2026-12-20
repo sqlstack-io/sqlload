@@ -78,6 +78,11 @@ pub(crate) fn detected_share(limit: MemoryLimit) -> u64 {
 fn duckdb_share(available: u64, (targets, cores): (u64, u64)) -> DuckDbShare {
     let bytes = (percent_of(available, DUCKDB_SHARE_PERCENT) / targets.max(1))
         .max(MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT);
+    share_of(bytes, cores)
+}
+
+/// A DuckDB database's share of `bytes` on a machine of `cores`: its `memory_limit` half of them (DuckDB holds up to twice it), its threads as many as that holds, and the commits and checkpoints its writers cut by.
+pub(crate) fn share_of(bytes: u64, cores: u64) -> DuckDbShare {
     let memory_limit = bytes / DUCKDB_FOOTPRINT;
     DuckDbShare {
         bytes,

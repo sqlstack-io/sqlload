@@ -222,10 +222,16 @@ let options = PlanOptions {
   `Waiting` when the load starts waiting and `Resumed` when it gets its memory.
 - `connect_targets` opens a local DuckDB target before the load reserves, at DuckDB's own
   `memory_limit`. When the load reserves, it gives each such target its reserved share: its
-  `memory_limit`, threads and checkpoints, as a run with its own budget sets them. A MotherDuck
-  target and a DuckDB connection you attach keep the settings they opened with, as SQLLoad can't
-  change them once open. Such a target counts its share, or the share it opened with when that
-  is more. Its own `memory_limit` isn't read, so keep it within its share yourself.
+  `memory_limit`, threads and checkpoints, as a run with its own budget sets them. Loads running
+  at once through the same opened target add up: its `memory_limit` and threads are the sum of
+  their shares, and each load cuts its commits and checkpoints by its own share. When the last of
+  them ends, the target gets back the `memory_limit`, threads and `checkpoint_threshold` it had
+  before the first, even when a load fails.
+- A MotherDuck target and a DuckDB connection you attach keep the settings they opened with, as
+  SQLLoad can't change them once open. Such a target counts its share, or what it may hold at
+  the `memory_limit` it reports (twice it) when that is more. When that leaves the targets SQLLoad
+  sets too little for their full shares, they split what is left, down to their least share, and
+  each is set to exactly what it counts.
 - The project's `memory_limit` caps the load's part of the shared budget: it reserves at most that
   much. `memory_limit = "off"` caps nothing.
 - A load fails its plan at once, and never waits, when its least plan doesn't fit: one table of
@@ -238,8 +244,8 @@ let options = PlanOptions {
 - One watchdog reads the process's memory against the whole budget for all the loads sharing it.
   From 80% no table starts in any of them, from 90% the table holding the most large values across
   them stops, and from 95% the load that table belongs to stops. With no table to stop, the load
-  whose plan reserves the most stops. After a load stops, the next one stops only if memory stays
-  at 95% for another half second. The messages name the shared budget and say to raise it.
+  whose reservation holds the most stops. After a load stops, the next one stops only if memory
+  stays at 95% for another half second, even when the stopped load had no table left. The messages name the shared budget and say to raise it.
 - A load releases its memory when it ends, whether it loads, fails or panics.
 - `shared.snapshot()` gives the budget, the overhead, what is reserved now, and the most ever
   reserved and committed (overhead and reservations) at once.
