@@ -272,7 +272,7 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                 expected_result: "1@11-01,2@11-02 1,2 true 1 true",
             },
             PostgresTargetTestCase {
-                description: "a --reload whose refill fails adds no column: the ALTER, the DELETE and the INSERT are one transaction, so the table keeps its rows and columns",
+                description: "a --reload whose refill fails keeps the column it added first, in its own transaction, and the old rows, which the failed refill's DELETE and INSERT leave untouched",
                 source_change: "ALTER TABLE public.visits ADD COLUMN note text; INSERT INTO public.visits VALUES (3, '2026-11-03 09:00:00+00', 'late'); ALTER TABLE mart.visits ADD CONSTRAINT visits_small CHECK (visit_id < 3);",
                 options: PlanOptions {
                     select: vec!["visits".to_owned()],
@@ -280,8 +280,20 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                     ..PlanOptions::default()
                 },
                 expected_load: "violates check constraint",
-                check_query: "SELECT (SELECT count(*) FROM mart.visits) || ' ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'visits' AND column_name = 'note')",
-                expected_result: "2 0",
+                check_query: "SELECT (SELECT string_agg(visit_id || '@' || to_char(at AT TIME ZONE 'UTC', 'MM-DD'), ',' ORDER BY visit_id) FROM mart.visits) || ' ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'visits' AND column_name = 'note')",
+                expected_result: "1@11-01,2@11-02 1",
+            },
+            PostgresTargetTestCase {
+                description: "a retry of the --reload once the refill can succeed reloads every row into the column already added",
+                source_change: "ALTER TABLE mart.visits DROP CONSTRAINT visits_small;",
+                options: PlanOptions {
+                    select: vec!["visits".to_owned()],
+                    reload: true,
+                    ..PlanOptions::default()
+                },
+                expected_load: "ok",
+                check_query: "SELECT string_agg(visit_id || '@' || coalesce(note, 'none'), ',' ORDER BY visit_id) FROM mart.visits",
+                expected_result: "1@none,2@none,3@late",
             },
             PostgresTargetTestCase {
                 description: "a text cursor compares by code point on both sides whatever their collations ('B1' < 'a9'): an ICU source column is filtered bytewise, and an ICU target column's maximum is read bytewise, so neither append reads a row again",
@@ -315,6 +327,39 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                 test_case.description
             );
         }
+        // A table SQLLoad created waits for its lock only briefly too: behind a long reader the new column's ALTER times out by name and changes nothing.
+        client
+            .batch_execute("ALTER TABLE public.visits ADD COLUMN extra int;")
+            .await
+            .map_err(|error| error.to_string())?;
+        let reader = connect(&postgres).await?;
+        reader
+            .batch_execute("BEGIN; SELECT count(*) FROM mart.visits;")
+            .await
+            .map_err(|error| error.to_string())?;
+        let visits = PlanOptions {
+            select: vec!["visits".to_owned()],
+            ..PlanOptions::default()
+        };
+        let blocked = load_once(&project, &destinations, &visits)
+            .await
+            .unwrap_or_else(|error| error);
+        let columns = "SELECT CAST(count(*) AS text) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'visits' AND column_name = 'extra'";
+        let blocked_columns = text(&client, columns).await?;
+        reader
+            .batch_execute("COMMIT;")
+            .await
+            .map_err(|error| error.to_string())?;
+        assert_eq!(
+            (
+                words(&blocked).contains(&words(
+                    "SQLLoad waited 5s for the lock on mart.visits, owned by role sqlload, to add columns, but sessions of role sqlload (pid"
+                )),
+                blocked_columns,
+            ),
+            (true, "0".to_owned()),
+            "the lock timeout on a table SQLLoad created: {blocked}"
+        );
         Ok(())
     })
 }
