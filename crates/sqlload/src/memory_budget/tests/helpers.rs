@@ -12,11 +12,11 @@ use crate::memory_budget::main::default_budget::default_budget;
 use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::models::{
     BudgetOrigin, LimitOrigin, MemoryBudget, MemoryGuard, MemoryLimit, MemoryReservation,
-    MemoryWait, MemoryWaitCallback, SharedBudget, TableWatch,
+    MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, TableWatch,
 };
 use crate::memory_budget::tests::test_types::{
-    ConflictTestCase, DefaultBudgets, ImpossibleTestCase, ReleaseTestCase, ReserveTestCase,
-    SharedWatchTestCase, StepsTestCase, WaitTestCase,
+    CappedTestCase, ConflictTestCase, DefaultBudgets, ImpossibleTestCase, ReleaseTestCase,
+    ReserveTestCase, SharedWatchTestCase, StepsTestCase, WaitTestCase,
 };
 
 pub(crate) const MIB: u64 = 1024 * 1024;
@@ -49,12 +49,40 @@ fn plain_budget() -> SharedBudget {
     shared_budget((GIB, None), no_overhead).expect("a shared budget")
 }
 
+/// A reservation from `shared` of a run with this many DuckDB targets, none opened yet, this concurrency and these tables, calling `on_wait` as it waits.
+fn reserve_run(
+    shared: &SharedBudget,
+    (duckdb, concurrency, tables): (usize, usize, usize),
+    on_wait: Option<&MemoryWaitCallback>,
+) -> Result<(MemoryBudget, MemoryReservation), String> {
+    let unopened = vec![0; duckdb];
+    reserve(shared, (&unopened, concurrency, tables), (None, on_wait))
+}
+
 /// A reservation from `shared` of a run with these DuckDB targets, concurrency and tables, which must not wait.
 fn reserved(
     shared: &SharedBudget,
     run: (usize, usize, usize),
 ) -> (MemoryBudget, MemoryReservation) {
-    reserve(shared, run, None).expect("a reservation")
+    reserve_run(shared, run, None).expect("a reservation")
+}
+
+/// Each table's share, how many load at once and what a run reserves, or why it can't.
+type Reserved = Result<(u64, usize, u64), String>;
+
+/// The plan the case's run reserves alone from its shared budget with no overhead (each table's share, how many load at once, and what it reserves), or why it can't, and why plan says it can't.
+pub(crate) fn capped_plan(test_case: &CappedTestCase) -> (Reserved, Option<String>) {
+    let shared = shared_budget((test_case.budget, None), no_overhead).expect("a shared budget");
+    let (concurrency, tables) = test_case.run;
+    let reserved = reserve(
+        &shared,
+        (test_case.opened, concurrency, tables),
+        (test_case.cap, None),
+    )
+    .map(|(plan, held)| (plan.table_share, plan.tables_at_once, held.bytes));
+    let set = (test_case.cap).map(|cap| (MemorySetting::Limit(cap), BudgetOrigin::Setting));
+    let planned = shared_problem(&shared, set, test_case.opened);
+    (reserved, planned)
 }
 
 /// A callback sending each wait it hears to the returned receiver.
@@ -105,7 +133,7 @@ pub(crate) fn wait_trace(test_case: &WaitTestCase) -> Vec<String> {
     let second = {
         let (shared, run) = (shared.clone(), test_case.second);
         std::thread::spawn(move || {
-            let reservation = reserve(&shared, run, Some(&callback));
+            let reservation = reserve_run(&shared, run, Some(&callback));
             let _ = sender.send(
                 reservation.map(|(plan, held)| (plan.table_share, plan.tables_at_once, held)),
             );
@@ -144,7 +172,7 @@ pub(crate) fn release_trace(test_case: &ReleaseTestCase) -> Vec<String> {
     let holder = {
         let (shared, go, end) = (shared.clone(), go.clone(), test_case.end);
         std::thread::spawn(move || {
-            let (_plan, _reservation) = reserve(&shared, (0, 1, 1), None)?;
+            let (_plan, _reservation) = reserve_run(&shared, (0, 1, 1), None)?;
             let _ = holding.send(());
             go.wait();
             end()
@@ -158,7 +186,7 @@ pub(crate) fn release_trace(test_case: &ReleaseTestCase) -> Vec<String> {
     let waiting = {
         let shared = shared.clone();
         std::thread::spawn(move || {
-            reserve(&shared, (0, 1, 1), Some(&callback)).map(|(_, held)| held.bytes)
+            reserve_run(&shared, (0, 1, 1), Some(&callback)).map(|(_, held)| held.bytes)
         })
     };
     trace.push(wait_text(waits.recv_timeout(STUCK)));
@@ -202,14 +230,14 @@ pub(crate) fn impossible_run(
     let run = {
         let (shared, duckdb) = (shared.clone(), test_case.duckdb);
         std::thread::spawn(move || {
-            let _ = sender.send(reserve(&shared, (duckdb, 4, 4), Some(&callback)).map(|_| ()));
+            let _ = sender.send(reserve_run(&shared, (duckdb, 4, 4), Some(&callback)).map(|_| ()));
         })
     };
     let answer =
         (answers.recv_timeout(STUCK)).unwrap_or_else(|error| Err(format!("no answer: {error}")));
     let _ = run.join();
     let waited = waits.try_recv().is_ok();
-    let planned = shared_problem(&shared, None, test_case.duckdb);
+    let planned = shared_problem(&shared, None, &vec![0; test_case.duckdb]);
     ((answer, waited), planned)
 }
 
@@ -218,9 +246,9 @@ pub(crate) fn conflicting_memory(
     test_case: &ConflictTestCase,
 ) -> ((Option<String>, Option<String>, u64), Option<String>) {
     let shared = plain_budget();
-    let memory = reserve_memory(&shared, test_case.set, (0, 4, 4), None);
+    let memory = reserve_memory(&shared, test_case.set, (&[], 4, 4), None);
     let reserved = shared.snapshot().reserved;
-    let planned = shared_problem(&shared, test_case.set.map(|(_, origin)| origin), 0);
+    let planned = shared_problem(&shared, test_case.set, &[]);
     ((memory.problem, memory.line, reserved), planned)
 }
 
@@ -259,7 +287,7 @@ fn watched_run(held: u64) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
     let guard = new_guard(
         MemoryBudget {
             bytes: 1000,
-            origin: BudgetOrigin::Shared,
+            origin: BudgetOrigin::Shared { cap: None },
             limit: None,
             overhead: 0,
             duckdb: None,
@@ -322,9 +350,12 @@ pub(crate) mod loads {
     use crate::loader::main::load_tables::load_tables;
     use crate::loader::main::plan_project::plan_project;
     use crate::loader::models::{LoadRun, PlanOptions};
+    use crate::memory_budget::constants::DUCKDB_FOOTPRINT;
     use crate::memory_budget::models::{MemoryWaitCallback, SharedBudget};
     use crate::memory_budget::tests::helpers::{GIB, STUCK, wait_text};
-    use crate::memory_budget::tests::test_types::{RefusedLoadTestCase, SharedLoadsTestCase};
+    use crate::memory_budget::tests::test_types::{
+        LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
+    };
     use crate::peak_memory::main::held_bytes::held_bytes;
     use crate::project::main::parse_project::parse_project;
 
@@ -428,7 +459,8 @@ pub(crate) mod loads {
 
     /// The case's two loads run at once as it describes: what each load reports, the rows in each DuckDB file, what the second heard as it reserved, and the most reserved at once over the first load's reservation.
     pub(crate) fn shared_loads(test_case: &SharedLoadsTestCase) -> Result<SharedLoads, String> {
-        let shared = SharedBudget::new(2 * held_bytes(None)? + 2 * GIB)?;
+        let opened = duckdb_footprint()?;
+        let shared = SharedBudget::new(2 * held_bytes(None)? + 4 * opened + 2 * GIB)?;
         let folders = (
             orders_folder(test_case.rows.0)?,
             orders_folder(test_case.rows.1)?,
@@ -484,6 +516,42 @@ pub(crate) mod loads {
             .chain([format!("reserved at the end: {}", snapshot.reserved)])
             .collect();
         Ok((outcomes, rows, trace, peak_runs))
+    }
+
+    /// What a DuckDB database opened without a share may hold here: twice the `memory_limit` DuckDB sets itself, as `connect_targets` opens a target before a load reserves.
+    fn duckdb_footprint() -> Result<u64, String> {
+        let connection = duckdb::Connection::open_in_memory().map_err(|error| error.to_string())?;
+        let text: String = connection
+            .query_row("SELECT current_setting('memory_limit')", [], |row| {
+                row.get(0)
+            })
+            .map_err(|error| error.to_string())?;
+        let limit = crate::config::_helpers::units::parse_byte_size(&text)?;
+        Ok(limit * DUCKDB_FOOTPRINT)
+    }
+
+    /// The case's load of one row through the library into a DuckDB file, which `connect_targets` opens at DuckDB's own `memory_limit`: the rows it loaded, or why it failed; and whether the most reserved at once covers DuckDB as it opened and stays within the project's `memory_limit`, else the budget past what the process held.
+    pub(crate) fn library_load(
+        test_case: &LibraryLoadTestCase,
+    ) -> Result<(Result<u64, String>, bool), String> {
+        let opened = duckdb_footprint()?;
+        let (budget, cap) = (test_case.budget)(opened);
+        let overhead = held_bytes(None)?;
+        let shared = SharedBudget::new(overhead + budget)?;
+        let options = PlanOptions {
+            shared_budget: Some(shared.clone()),
+            ..PlanOptions::default()
+        };
+        let folder = orders_folder(1)?;
+        let top = cap.map_or(String::new(), |cap| format!("memory_limit = {cap}"));
+        let text = orders_project(folder.path(), "capped.duckdb", (&top, ""));
+        let loaded = on_load_thread(move || run_load(&text, &options, Arc::new(|_| {})))
+            .join()
+            .map_err(|_| "the load panicked".to_owned())?;
+        let rows = loaded.and_then(|outcomes| outcomes.into_iter().sum::<Result<u64, String>>());
+        let peak = shared.snapshot().peak_reserved;
+        let covered = peak >= opened && peak <= cap.unwrap_or(budget);
+        Ok((rows, covered))
     }
 
     /// Why the case's load fails before it loads (or what it loaded).

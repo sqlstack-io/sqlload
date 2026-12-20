@@ -127,7 +127,8 @@ Memory  1.1 GiB budget (--memory-limit); 39.8 MiB held before loading; DuckDB 48
 | Per table | The tables share the rest, as many at once as get 64 MiB each, up to `concurrency`; when fewer fit, the line says so: `1 at once (concurrency 8 doesn't fit)`. Each source keeps a quarter of its table's share to read ahead, such as an ODBC [fetch buffer](/docs/sources/odbc/#memory). |
 
 A program embedding the `sqlload` crate that runs several loads at once can give them one budget
-to share instead: see [Sharing one memory budget](/docs/guides/caller-connections/#sharing-one-memory-budget).
+to share instead. The project's `memory_limit` then caps each load's part of it: see
+[Sharing one memory budget](/docs/guides/caller-connections/#sharing-one-memory-budget).
 
 `memory_limit = "off"` (or `--memory-limit off`) turns the budget off: no watchdog and no pieces,
 DuckDB keeps its own `memory_limit` (80% of the machine's memory) and threads, and an ODBC fetch

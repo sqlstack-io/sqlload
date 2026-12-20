@@ -220,10 +220,17 @@ let options = PlanOptions {
   than it has. When memory is short it takes fewer tables, down to one of at least 64 MiB.
   When not even that fits, it waits until another load releases memory. `on_memory_wait` hears
   `Waiting` when the load starts waiting and `Resumed` when it gets its memory.
-- A load whose DuckDB targets at their least share (a `memory_limit` of 256MB each) and one
-  table of 64 MiB need more than the budget leaves past the overhead fails its plan at once and
-  never waits.
-- Setting `memory_limit` (in the project or as `PlanOptions::memory_limit`) as well fails the plan.
+- A local DuckDB target counts at least what it may hold as `connect_targets` opened it: twice the
+  `memory_limit` DuckDB set itself, since it opens before the load reserves. DuckDB's own default
+  is 80% of the machine's memory, which is more than a detected budget, so such a load needs a
+  budget past twice that.
+- The project's `memory_limit` caps the load's part of the shared budget: it reserves at most that
+  much. `memory_limit = "off"` caps nothing.
+- A load fails its plan at once, and never waits, when its least plan doesn't fit: one table of
+  64 MiB and each DuckDB target at the more of its least share (a `memory_limit` of 256MB) and what
+  it opened with. That happens when the least plan is more than the budget leaves past the overhead,
+  or more than the project's `memory_limit`. The message names both numbers.
+- Setting `PlanOptions::memory_limit` (`--memory-limit`) as well fails the plan.
 - One watchdog reads the process's memory against the whole budget for all the loads sharing it.
   From 80% no table starts in any of them, from 90% the table holding the most large values across
   them stops, and from 95% the load that table belongs to stops.
@@ -232,7 +239,7 @@ let options = PlanOptions {
   reserved and committed (overhead and reservations) at once.
 
 A DuckDB target opened by `connect_targets` before the load reserves its memory keeps the
-`memory_limit` it opened with.
+`memory_limit` it opened with. A MotherDuck target counts its share only: its `memory_limit` isn't read.
 
 ## What changes
 

@@ -25,6 +25,7 @@ use crate::loader::main::_load_python::load_python;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
 use crate::memory_budget::main::memory_shape::memory_shape;
+use crate::memory_budget::main::opened_duckdb::opened_duckdb;
 use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::main::start_watchdog::start_watchdog;
 use crate::memory_budget::main::watch_shared_load::watch_shared_load;
@@ -55,7 +56,7 @@ pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
     }
 }
 
-/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, waiting until it fits (see [`reserve_memory`]); `None` without a shared budget or with one reserved. Fails when the run can never reserve.
+/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at the more of their shares and what `connect_targets` opened them with (DuckDB's own `memory_limit`, as they opened before the reservation), waiting until it fits (see [`reserve_memory`]); `None` without a shared budget or with one reserved. Fails when the run can never reserve.
 pub(crate) async fn shared_project(
     run: &LoadRun<'_>,
     plan: &ProjectPlan,
@@ -67,12 +68,18 @@ pub(crate) async fn shared_project(
     let tables = (plan.tables.iter())
         .filter(|table| table.spec.cdc.is_none() && table.schema.blocked.is_none())
         .count();
-    let (set, duckdb, concurrency) = memory_shape(run.project, run.options);
-    let shape = (duckdb, concurrency, tables);
+    let (set, _, concurrency) = memory_shape(run.project, run.options);
+    let opened = opened_duckdb(run.project, run.destinations);
     let on_wait = run.options.on_memory_wait.clone();
-    let reserved =
-        tokio::task::spawn_blocking(move || reserve_memory(&shared, set, shape, on_wait.as_ref()))
-            .await;
+    let reserved = tokio::task::spawn_blocking(move || {
+        reserve_memory(
+            &shared,
+            set,
+            (&opened, concurrency, tables),
+            on_wait.as_ref(),
+        )
+    })
+    .await;
     Some(match reserved {
         Ok(memory) => match memory.problem.clone() {
             Some(problem) => Err(problem),

@@ -6,6 +6,7 @@ pub(crate) mod memory_problem;
 pub(crate) mod memory_shape;
 pub mod merge_route;
 pub mod needed_budget;
+pub(crate) mod opened_duckdb;
 pub(crate) mod reserve_memory;
 pub mod run_memory;
 pub mod run_stopped;

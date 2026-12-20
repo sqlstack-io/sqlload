@@ -16,7 +16,7 @@ pub fn run_memory(
         Some((MemorySetting::Off, origin)) => {
             let setting = match origin {
                 BudgetOrigin::Flag => "--memory-limit",
-                BudgetOrigin::Setting | BudgetOrigin::Detected | BudgetOrigin::Shared => {
+                BudgetOrigin::Setting | BudgetOrigin::Detected | BudgetOrigin::Shared { .. } => {
                     "memory_limit"
                 }
             };

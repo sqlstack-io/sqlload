@@ -1554,6 +1554,9 @@ pub(crate) async fn found_plan<'a>(
     let mut found = found_sources(project, destinations, options).await?;
     found.plan.memory = project.memory.line.clone();
     found.plan.memory_asks = project.memory.asks;
-    found.plan.problems.extend(memory_problem(project, options));
+    found
+        .plan
+        .problems
+        .extend(memory_problem(project, (destinations, options)));
     Ok(found)
 }

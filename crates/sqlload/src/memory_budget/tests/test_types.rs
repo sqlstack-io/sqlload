@@ -106,6 +106,29 @@ pub(crate) struct StepsTestCase {
     pub(crate) expected_readings: &'static [(usize, u64, u64, u64, u64)],
 }
 
+/// A run reserving alone from a shared budget of `budget` bytes with no overhead, with a DuckDB or MotherDuck target for each of `opened` (the most it may hold as opened, 0 when not opened yet), at most `cap` (its project's `memory_limit`).
+pub(crate) struct CappedTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) budget: u64,
+    pub(crate) opened: &'static [u64],
+    pub(crate) cap: Option<u64>,
+    /// Its concurrency and the tables it loads.
+    pub(crate) run: (usize, usize),
+    /// Each table's share, how many load at once and what it reserves; or why it, and plan, fail.
+    pub(crate) expected_plan: Result<(u64, usize, u64), &'static str>,
+}
+
+/// A load of one row through the library into a DuckDB file, which opens at DuckDB's own `memory_limit`, sharing a budget.
+pub(crate) struct LibraryLoadTestCase {
+    pub(crate) description: &'static str,
+    /// From what DuckDB may hold as it opened here (twice its own `memory_limit`): the shared budget past what the process holds, and the project's `memory_limit` when it sets one.
+    pub(crate) budget: fn(u64) -> (u64, Option<u64>),
+    /// The rows it loads, or a phrase of why its plan fails.
+    pub(crate) expected_outcome: Result<u64, &'static str>,
+    /// Whether the most reserved at once covers DuckDB as it opened, within the cap or the budget.
+    pub(crate) expected_covered: bool,
+}
+
 /// Two runs sharing a budget of 1000 bytes, each with one table holding `held` bytes, and the watchdog's readings of the process.
 pub(crate) struct SharedWatchTestCase {
     pub(crate) description: &'static str,

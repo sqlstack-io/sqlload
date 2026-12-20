@@ -3,19 +3,20 @@ use crate::memory_budget::_helpers::plan_budget::detected_share;
 use crate::memory_budget::constants::RUN_STOP_GRACE;
 use crate::memory_budget::models::{BudgetOrigin, LimitOrigin, MemoryLimit, MemorySetting};
 use crate::memory_budget::tests::helpers::{
-    GIB, MIB, conflicting_memory, default_budgets, fails, impossible_run, panics, release_trace,
-    reserved_plan, share_of, shared_watch, step_readings, wait_trace,
+    GIB, MIB, capped_plan, conflicting_memory, default_budgets, fails, impossible_run, panics,
+    release_trace, reserved_plan, share_of, shared_watch, step_readings, wait_trace,
 };
 use crate::memory_budget::tests::test_types::{
-    ConflictTestCase, DefaultBudgetTestCase, DetectedShareTestCase, ImpossibleTestCase,
-    ReleaseTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase, WaitTestCase,
+    CappedTestCase, ConflictTestCase, DefaultBudgetTestCase, DetectedShareTestCase,
+    ImpossibleTestCase, ReleaseTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase,
+    WaitTestCase,
 };
 
-/// Why a run setting `memory_limit` can't share a budget.
-const SETTING_CONFLICT: &str = "memory_limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together";
-
 /// Why a run setting `--memory-limit` can't share a budget.
-const FLAG_CONFLICT: &str = "--memory-limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together";
+const FLAG_CONFLICT: &str = "--memory-limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together, and the project's memory_limit caps the load's part of it";
+
+/// Why a run whose project's `memory_limit` is 32 MiB can't reserve from a budget of 1 GiB.
+const UNDER_LEAST: &str = "the project's 32 MiB memory_limit caps this load's part of the 1 GiB shared memory budget under the 64 MiB it needs at the least: one table's 64 MiB; raise memory_limit to at least 64MiB";
 
 #[test]
 fn given_runs_reserving_from_a_shared_budget_when_memory_is_short_then_a_run_takes_fewer_tables_down_to_one_of_what_is_left()
@@ -203,21 +204,49 @@ fn given_a_run_whose_least_plan_exceeds_the_shared_budget_when_it_reserves_then_
 }
 
 #[test]
-fn given_a_shared_budget_when_the_run_sets_memory_limit_too_then_its_plan_fails_and_it_reserves_nothing()
+fn given_a_shared_budget_when_the_project_sets_memory_limit_or_the_run_sets_the_flag_then_the_project_caps_its_part_and_the_flag_fails_the_plan()
  {
     let test_cases = [
         ConflictTestCase {
-            description: "the project's memory_limit",
-            set: Some((MemorySetting::Limit(GIB), BudgetOrigin::Setting)),
-            expected_memory: (Some(SETTING_CONFLICT), None, 0),
+            description: "the project's memory_limit of 512 MiB caps the run's part: 4 tables of 128 MiB, and the line says so",
+            set: Some((MemorySetting::Limit(512 * MIB), BudgetOrigin::Setting)),
+            expected_memory: (
+                None,
+                Some(
+                    "1 GiB budget (shared with this process's other loads, 512 MiB of it reserved for this one, at most its memory_limit of 512 MiB); 0 bytes held before loading; 128 MiB per table, 4 at once",
+                ),
+                512 * MIB,
+            ),
         },
         ConflictTestCase {
-            description: "the project's memory_limit = \"off\"",
+            description: "a memory_limit above the shared budget caps nothing: the run reserves all of it",
+            set: Some((MemorySetting::Limit(4 * GIB), BudgetOrigin::Setting)),
+            expected_memory: (
+                None,
+                Some(
+                    "1 GiB budget (shared with this process's other loads, 1 GiB of it reserved for this one, at most its memory_limit of 4 GiB); 0 bytes held before loading; 256 MiB per table, 4 at once",
+                ),
+                GIB,
+            ),
+        },
+        ConflictTestCase {
+            description: "a memory_limit under one table's 64 MiB fails the plan, naming both",
+            set: Some((MemorySetting::Limit(32 * MIB), BudgetOrigin::Setting)),
+            expected_memory: (Some(UNDER_LEAST), None, 0),
+        },
+        ConflictTestCase {
+            description: "the project's memory_limit = \"off\" caps nothing",
             set: Some((MemorySetting::Off, BudgetOrigin::Setting)),
-            expected_memory: (Some(SETTING_CONFLICT), None, 0),
+            expected_memory: (
+                None,
+                Some(
+                    "1 GiB budget (shared with this process's other loads, 1 GiB of it reserved for this one); 0 bytes held before loading; 256 MiB per table, 4 at once",
+                ),
+                GIB,
+            ),
         },
         ConflictTestCase {
-            description: "--memory-limit",
+            description: "--memory-limit fails the plan and reserves nothing",
             set: Some((MemorySetting::Limit(GIB), BudgetOrigin::Flag)),
             expected_memory: (Some(FLAG_CONFLICT), None, 0),
         },
@@ -248,6 +277,144 @@ fn given_a_shared_budget_when_the_run_sets_memory_limit_too_then_its_plan_fails_
         assert_eq!(
             planned,
             test_case.expected_memory.0.map(str::to_owned),
+            "{}: plan names it too",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_duckdb_target_opened_above_its_share_when_a_run_reserves_then_the_reservation_counts_what_it_opened_with()
+ {
+    let test_cases = [
+        CappedTestCase {
+            description: "not opened yet: its share, 30% of the budget, and one table of a quarter of the rest",
+            budget: 4 * GIB,
+            opened: &[0],
+            cap: None,
+            run: (4, 1),
+            expected_plan: Ok((751_619_277, 1, 1_288_490_188 + 751_619_277)),
+        },
+        CappedTestCase {
+            description: "opened at 1 GiB, under its 1.2 GiB share: its share",
+            budget: 4 * GIB,
+            opened: &[GIB],
+            cap: None,
+            run: (4, 1),
+            expected_plan: Ok((751_619_277, 1, 1_288_490_188 + 751_619_277)),
+        },
+        CappedTestCase {
+            description: "opened at 2 GiB, above its share: 2 GiB, and the tables share the other 2 GiB",
+            budget: 4 * GIB,
+            opened: &[2 * GIB],
+            cap: None,
+            run: (4, 1),
+            expected_plan: Ok((512 * MIB, 1, 2 * GIB + 512 * MIB)),
+        },
+        CappedTestCase {
+            description: "opened at 3.5 GiB: 4 tables share the 512 MiB left",
+            budget: 4 * GIB,
+            opened: &[3584 * MIB],
+            cap: None,
+            run: (4, 4),
+            expected_plan: Ok((128 * MIB, 4, 4 * GIB)),
+        },
+        CappedTestCase {
+            description: "two targets, one opened at 2 GiB: it counts 2 GiB, the other its share",
+            budget: 4 * GIB,
+            opened: &[2 * GIB, 0],
+            cap: None,
+            run: (4, 1),
+            expected_plan: Ok((375_809_638, 1, 2 * GIB + 644_245_094 + 375_809_638)),
+        },
+        CappedTestCase {
+            description: "opened at the whole budget: no table fits, and the run fails at once, saying what it opened with",
+            budget: 4 * GIB,
+            opened: &[4 * GIB],
+            cap: None,
+            run: (4, 1),
+            expected_plan: Err(
+                "the 4 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its DuckDB targets' 4 GiB (the more of each one's least 488 MiB and what it opened with); raise memory_limit to at least 4.1GiB",
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        let (reserved, planned) = capped_plan(&test_case);
+        assert_eq!(
+            reserved,
+            test_case.expected_plan.map_err(str::to_owned),
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            planned,
+            test_case.expected_plan.err().map(str::to_owned),
+            "{}: plan names it too",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_project_memory_limit_under_a_shared_budget_when_a_run_reserves_then_it_reserves_at_most_that_and_fails_only_under_its_least()
+ {
+    let test_cases = [
+        CappedTestCase {
+            description: "a cap of 1 GiB: 4 tables of 256 MiB, not of 1 GiB",
+            budget: 4 * GIB,
+            opened: &[],
+            cap: Some(GIB),
+            run: (4, 4),
+            expected_plan: Ok((256 * MIB, 4, GIB)),
+        },
+        CappedTestCase {
+            description: "a cap above the budget: the budget",
+            budget: 4 * GIB,
+            opened: &[],
+            cap: Some(8 * GIB),
+            run: (4, 4),
+            expected_plan: Ok((GIB, 4, 4 * GIB)),
+        },
+        CappedTestCase {
+            description: "a cap of 1 GiB with a DuckDB target: its least 512MB share, the tables the rest",
+            budget: 4 * GIB,
+            opened: &[0],
+            cap: Some(GIB),
+            run: (4, 4),
+            expected_plan: Ok((140_435_456, 4, GIB)),
+        },
+        CappedTestCase {
+            description: "a cap under one table's 64 MiB fails, naming both",
+            budget: 4 * GIB,
+            opened: &[],
+            cap: Some(32 * MIB),
+            run: (4, 4),
+            expected_plan: Err(
+                "the project's 32 MiB memory_limit caps this load's part of the 4 GiB shared memory budget under the 64 MiB it needs at the least: one table's 64 MiB; raise memory_limit to at least 64MiB",
+            ),
+        },
+        CappedTestCase {
+            description: "a cap of 1 GiB under a DuckDB target opened at 2 GiB fails, naming both",
+            budget: 4 * GIB,
+            opened: &[2 * GIB],
+            cap: Some(GIB),
+            run: (4, 4),
+            expected_plan: Err(
+                "the project's 1 GiB memory_limit caps this load's part of the 4 GiB shared memory budget under the 2.1 GiB it needs at the least: one table's 64 MiB and its DuckDB targets' 2 GiB (the more of each one's least 488 MiB and what it opened with); raise memory_limit to at least 2.1GiB",
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        let (reserved, planned) = capped_plan(&test_case);
+        assert_eq!(
+            reserved,
+            test_case.expected_plan.map_err(str::to_owned),
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            planned,
+            test_case.expected_plan.err().map(str::to_owned),
             "{}: plan names it too",
             test_case.description
         );

@@ -91,7 +91,7 @@ fn duckdb_share(available: u64, (targets, cores): (u64, u64)) -> DuckDbShare {
 }
 
 /// The least budget a run holding `overhead` fits in: one table's 64 MiB, and each of `duckdb` targets' 256MB `memory_limit` with what DuckDB holds past it.
-pub(crate) fn least_budget(overhead: u64, duckdb: usize) -> u64 {
+fn least_budget(overhead: u64, duckdb: usize) -> u64 {
     overhead + MIN_TABLE_SHARE + MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT * duckdb as u64
 }
 

@@ -22,10 +22,15 @@ pub(crate) fn budget_line(
         (BudgetOrigin::Flag, _) => "--memory-limit".to_owned(),
         (BudgetOrigin::Detected, Some(limit)) => limit_text(limit),
         (BudgetOrigin::Detected, None) => "detected".to_owned(),
-        (BudgetOrigin::Shared, _) => format!(
-            "shared with this process's other loads, {} of it reserved for this one",
-            memory_text(reserved_bytes(budget))
-        ),
+        (BudgetOrigin::Shared { cap }, _) => {
+            let capped = cap.map_or(String::new(), |cap| {
+                format!(", at most its memory_limit of {}", memory_text(cap))
+            });
+            format!(
+                "shared with this process's other loads, {} of it reserved for this one{capped}",
+                memory_text(reserved_bytes(budget))
+            )
+        }
     };
     let mut parts = vec![
         format!("{} budget ({origin})", memory_text(budget.bytes)),
@@ -76,7 +81,7 @@ pub(crate) fn limit_text(limit: MemoryLimit) -> String {
 }
 
 /// What a run's plan takes of its budget: its DuckDB shares and its tables' shares.
-pub(crate) fn reserved_bytes(budget: &MemoryBudget) -> u64 {
+fn reserved_bytes(budget: &MemoryBudget) -> u64 {
     let duckdb = budget.duckdb.map_or(0, |share| {
         share.bytes.saturating_mul(budget.duckdb_targets as u64)
     });

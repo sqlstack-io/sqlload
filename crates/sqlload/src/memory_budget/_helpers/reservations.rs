@@ -2,15 +2,15 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
-use crate::memory_budget::_helpers::budget_line::{limit_text, reserved_bytes};
-use crate::memory_budget::_helpers::plan_budget::{least_budget, plan_budget, setting_text};
+use crate::memory_budget::_helpers::budget_line::limit_text;
+use crate::memory_budget::_helpers::plan_budget::{plan_budget, setting_text};
 use crate::memory_budget::_helpers::watch::{held_with, read_once};
 use crate::memory_budget::constants::{
     DUCKDB_FOOTPRINT, MIN_DUCKDB_MEMORY_LIMIT, MIN_TABLE_SHARE, WATCH_INTERVAL,
 };
 use crate::memory_budget::models::{
     BudgetOrigin, BudgetRequest, MemoryBudget, MemoryGuard, MemoryLimit, MemoryReservation,
-    MemoryWait, MemoryWaitCallback, SharedBudget, SharedPool, SharedState,
+    MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, SharedPool, SharedState,
 };
 use crate::number_text::main::memory_text::memory_text;
 use crate::peak_memory::main::held_bytes::held_bytes;
@@ -82,11 +82,11 @@ pub(crate) fn new_guard(budget: MemoryBudget, shared: bool) -> Arc<MemoryGuard> 
     })
 }
 
-/// Reserve the plan of a run with `duckdb` DuckDB or MotherDuck targets and `concurrency` tables at once: its DuckDB shares and its tables' shares as it would plan them alone, against the budget past the overhead (measured again first when every reservation was released since), but no more tables than the `tables` it loads, from what isn't reserved, with fewer tables when they don't all fit, down to one of at least 64 MiB. When not even that fits, wait for runs to release theirs, calling `on_wait` once as the wait starts and once when the run resumes, never while holding the budget's lock. Fails at once, never waiting, when the run's least plan exceeds the budget past the overhead even with nothing reserved.
+/// Reserve the plan of a run with a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened, 0 when not opened yet) and `concurrency` tables at once, at most `cap` (the project's `memory_limit`) when set: its DuckDB shares and its tables' shares as it would plan them alone, against the budget past the overhead (measured again first when every reservation was released since), each target counted at the more of its share and what it opened with, but no more tables than the `tables` it loads, from what isn't reserved, with fewer tables when they don't all fit, down to one of at least 64 MiB. When not even that fits, wait for runs to release theirs, calling `on_wait` once as the wait starts and once when the run resumes, never while holding the budget's lock. Fails at once, never waiting, when the run's least plan exceeds the budget past the overhead even with nothing reserved, or its cap.
 pub(crate) fn reserve(
     shared: &SharedBudget,
-    (duckdb, concurrency, tables): (usize, usize, usize),
-    on_wait: Option<&MemoryWaitCallback>,
+    (duckdb, concurrency, tables): (&[u64], usize, usize),
+    (cap, on_wait): (Option<u64>, Option<&MemoryWaitCallback>),
 ) -> Result<(MemoryBudget, MemoryReservation), String> {
     let pool = &shared.pool;
     let mut waiting: Option<std::time::Instant> = None;
@@ -101,14 +101,14 @@ pub(crate) fn reserve(
             }
             state.stale = false;
         }
-        let mut plan = run_plan(pool, state.overhead, (duckdb, concurrency))?;
+        let (mut plan, held) = run_plan(pool, state.overhead, (duckdb, concurrency), cap)?;
         plan.tables_at_once = plan.tables_at_once.min(tables.max(1));
         let free = pool
             .bytes
             .saturating_sub(state.overhead)
             .saturating_sub(state.reserved);
-        if let Some(budget) = fitted(plan, free) {
-            let bytes = reserved_bytes(&budget);
+        if let Some(budget) = fitted(plan, (held, free)) {
+            let bytes = held.saturating_add(budget.table_share * budget.tables_at_once as u64);
             state.reserved = state.reserved.saturating_add(bytes);
             state.peak_reserved = state.peak_reserved.max(state.reserved);
             state.peak_committed = (state.peak_committed).max(state.overhead + state.reserved);
@@ -129,7 +129,7 @@ pub(crate) fn reserve(
             drop(state);
             if let Some(on_wait) = on_wait {
                 (on_wait.0)(MemoryWait::Waiting {
-                    needed: duckdb_bytes(&plan).saturating_add(MIN_TABLE_SHARE),
+                    needed: held.saturating_add(MIN_TABLE_SHARE),
                     free,
                 });
             }
@@ -143,60 +143,107 @@ pub(crate) fn reserve(
     }
 }
 
-/// Why a run with `set` (where its `memory_limit` or `--memory-limit` came from, when set) and `duckdb` DuckDB or MotherDuck targets can never reserve from `shared`: the setting conflicts with it, or the run's least plan (its DuckDB targets at their least shares and one table) exceeds the budget past the overhead even with nothing reserved. `None` when it can, once memory is free.
-pub(crate) fn shared_problem(
-    shared: &SharedBudget,
-    set: Option<BudgetOrigin>,
-    duckdb: usize,
-) -> Option<String> {
-    if let Some(origin) = set {
-        return Some(conflict(origin));
+/// The cap a run reserving from a shared budget takes from `set`, where its own budget came from: the project's `memory_limit` caps it (`off` doesn't); `--memory-limit` fails, as it would set the run's budget apart from the shared one.
+pub(crate) fn shared_cap(
+    set: Option<(MemorySetting, BudgetOrigin)>,
+) -> Result<Option<u64>, String> {
+    match set {
+        Some((_, BudgetOrigin::Flag)) => Err("--memory-limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together, and the project's memory_limit caps the load's part of it".to_owned()),
+        Some((MemorySetting::Limit(bytes), _)) => Ok(Some(bytes)),
+        Some((MemorySetting::Off, _)) | None => Ok(None),
     }
-    let overhead = lock(&shared.pool.state).overhead;
-    run_plan(&shared.pool, overhead, (duckdb, 1)).err()
 }
 
-/// The plan of a run alone under `pool` past `overhead`; fails, naming the budget's source and the `memory_limit` it needs, when its DuckDB targets at their least shares and one table don't fit.
+/// Why a run with `set` (where its `memory_limit` or `--memory-limit` came from, when set) and a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened, 0 when not opened yet) can never reserve from `shared`: `--memory-limit` conflicts with it, or the run's least plan (one table, and each target at the more of its least share and what it opened with) exceeds the budget past the overhead even with nothing reserved, or the project's `memory_limit`. `None` when it can, once memory is free.
+pub(crate) fn shared_problem(
+    shared: &SharedBudget,
+    set: Option<(MemorySetting, BudgetOrigin)>,
+    duckdb: &[u64],
+) -> Option<String> {
+    let cap = match shared_cap(set) {
+        Ok(cap) => cap,
+        Err(problem) => return Some(problem),
+    };
+    let overhead = lock(&shared.pool.state).overhead;
+    run_plan(&shared.pool, overhead, (duckdb, 1), cap).err()
+}
+
+/// The plan of a run alone under `pool` past `overhead`, within `cap` when set, with a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened), and what its targets hold: each the more of its share and what it opened with (but the shares of those opened under them no more than leave one table, never under their least), the tables sharing the rest. Fails, naming the budget's source and the `memory_limit` it needs, when the targets at their least and one table don't fit, and naming both when they don't fit `cap`.
 fn run_plan(
     pool: &SharedPool,
     overhead: u64,
-    (duckdb, concurrency): (usize, usize),
-) -> Result<MemoryBudget, String> {
-    let least = least_budget(overhead, duckdb);
-    if least > pool.bytes {
-        let targets = match duckdb {
-            0 => String::new(),
-            1 => format!(
-                " and its DuckDB target's {}",
-                memory_text(MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT)
-            ),
-            targets => format!(
-                " and its {targets} DuckDB targets' {} each",
-                memory_text(MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT)
-            ),
-        };
+    (duckdb, concurrency): (&[u64], usize),
+    cap: Option<u64>,
+) -> Result<(MemoryBudget, u64), String> {
+    let least_share = MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT;
+    let least_duckdb: u64 = duckdb.iter().map(|opened| (*opened).max(least_share)).sum();
+    let least = MIN_TABLE_SHARE.saturating_add(least_duckdb);
+    let targets = match (
+        duckdb.len(),
+        duckdb.iter().any(|opened| *opened > least_share),
+    ) {
+        (0, _) => String::new(),
+        (_, true) => format!(
+            " and its DuckDB targets' {} (the more of each one's least {} and what it opened with)",
+            memory_text(least_duckdb),
+            memory_text(least_share)
+        ),
+        (1, false) => format!(" and its DuckDB target's {}", memory_text(least_share)),
+        (targets, false) => format!(
+            " and its {targets} DuckDB targets' {} each",
+            memory_text(least_share)
+        ),
+    };
+    if overhead.saturating_add(least) > pool.bytes {
         return Err(format!(
             "{} can't hold this load even alone: past the {} SQLLoad holds, it needs at the least one table's {}{targets}; raise memory_limit to at least {}",
             pool.source,
             memory_text(overhead),
             memory_text(MIN_TABLE_SHARE),
+            setting_text(overhead.saturating_add(least))
+        ));
+    }
+    if let Some(cap) = cap.filter(|cap| *cap < least) {
+        return Err(format!(
+            "the project's {} memory_limit caps this load's part of {} under the {} it needs at the least: one table's {}{targets}; raise memory_limit to at least {}",
+            memory_text(cap),
+            pool.source,
+            memory_text(least),
+            memory_text(MIN_TABLE_SHARE),
             setting_text(least)
         ));
     }
+    let room = (pool.bytes - overhead).min(cap.unwrap_or(u64::MAX));
     let request = BudgetRequest {
-        set: Some((pool.bytes, BudgetOrigin::Shared)),
+        set: Some((overhead + room, BudgetOrigin::Shared { cap })),
         limit: None,
         overhead,
-        duckdb,
+        duckdb: duckdb.len(),
         concurrency,
         cores: cores(),
     };
-    plan_budget(&request)?.ok_or_else(|| format!("{} has no plan", pool.source))
+    let plan = plan_budget(&request)?.ok_or_else(|| format!("{} has no plan", pool.source))?;
+    let share = plan.duckdb.map_or(0, |share| share.bytes);
+    let held = (duckdb.iter().map(|opened| (*opened).max(share)))
+        .sum::<u64>()
+        .min(room - MIN_TABLE_SHARE);
+    let tables = room - held;
+    let tables_at_once = plan
+        .tables_at_once
+        .min(usize::try_from(tables / MIN_TABLE_SHARE).unwrap_or(usize::MAX))
+        .max(1);
+    let plan = MemoryBudget {
+        bytes: pool.bytes,
+        table_share: tables / tables_at_once as u64,
+        tables_at_once,
+        ..plan
+    };
+    Ok((plan, held))
 }
 
-/// `plan` cut to `free` bytes: all its tables when they fit, else as many as fit at its share, else one table of what its DuckDB shares leave, when at least 64 MiB; `None` when not even that fits.
-fn fitted(plan: MemoryBudget, free: u64) -> Option<MemoryBudget> {
-    let tables = free.checked_sub(duckdb_bytes(&plan))?;
+/// `plan` cut to `free` bytes past what its DuckDB targets hold (`held`): all its tables when they fit, else as many as fit at its share, else one table of what is left, when at least 64 MiB; `None` when not even that fits.
+fn fitted(plan: MemoryBudget, (held, free): (u64, u64)) -> Option<MemoryBudget> {
+    let tables = free.checked_sub(held)?;
     if tables < MIN_TABLE_SHARE {
         return None;
     }
@@ -212,24 +259,6 @@ fn fitted(plan: MemoryBudget, free: u64) -> Option<MemoryBudget> {
             ..plan
         },
     })
-}
-
-/// All the DuckDB and MotherDuck targets of `plan` hold.
-fn duckdb_bytes(plan: &MemoryBudget) -> u64 {
-    plan.duckdb.map_or(0, |share| {
-        share.bytes.saturating_mul(plan.duckdb_targets as u64)
-    })
-}
-
-/// Why a run setting its own budget (`origin`) can't reserve from a shared one.
-pub(crate) fn conflict(origin: BudgetOrigin) -> String {
-    let setting = match origin {
-        BudgetOrigin::Flag => "--memory-limit",
-        BudgetOrigin::Setting | BudgetOrigin::Detected | BudgetOrigin::Shared => "memory_limit",
-    };
-    format!(
-        "{setting} and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together"
-    )
 }
 
 /// The machine's cores.

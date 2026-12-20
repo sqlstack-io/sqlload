@@ -15,6 +15,7 @@ pub mod live_columns;
 #[cfg(feature = "duckdb")]
 pub mod open_source_bridge;
 pub mod open_source_session;
+pub mod opened_memory;
 pub mod query_arrow_files;
 pub mod recover_unfinished;
 pub mod single_text;

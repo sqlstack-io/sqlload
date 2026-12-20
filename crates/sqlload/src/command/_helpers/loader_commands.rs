@@ -143,12 +143,13 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
     })
 }
 
-/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets; or its reservation from `options`' shared budget, waited for until it fits) and no Postgres server picked yet, so each load picks again.
+/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets; or its reservation from `options`' shared budget, at most its `memory_limit`, waited for until it fits, which its DuckDB and MotherDuck targets then open within) and no Postgres server picked yet, so each load picks again.
 fn with_memory(project: &ProjectConfig, options: &PlanOptions) -> ProjectConfig {
     let (set, duckdb, concurrency) = memory_shape(project, options);
     let memory = match &options.shared_budget {
         Some(shared) => tokio::task::block_in_place(|| {
-            let shape = (duckdb, concurrency, concurrency);
+            let unopened = vec![0; duckdb];
+            let shape = (unopened.as_slice(), concurrency, concurrency);
             reserve_memory(shared, set, shape, options.on_memory_wait.as_ref())
         }),
         None => run_memory(set, duckdb, concurrency),
