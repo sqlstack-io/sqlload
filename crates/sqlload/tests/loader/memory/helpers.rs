@@ -452,10 +452,26 @@ fn stopped_load(
     Ok((output.status.success(), error.to_owned(), moved))
 }
 
+/// The table's row groups as its storage records them.
+const ROW_GROUPS: &str =
+    "SELECT CAST(count(DISTINCT row_group_id) AS VARCHAR) FROM pragma_storage_info('raw.wide')";
+
+/// `query`'s one text value on the DuckDB file `database`, read without the checkpoint DuckDB runs as a connection closes, so deletes a case left waiting in the write-ahead log still wait for the load.
+fn unwritten_text(database: &std::path::Path, query: &str) -> Result<String, String> {
+    let connection = duckdb::Connection::open(database).map_err(|error| error.to_string())?;
+    connection
+        .execute_batch("PRAGMA disable_checkpoint_on_shutdown")
+        .map_err(|error| error.to_string())?;
+    connection
+        .query_row(query, [], |row| row.get::<_, Option<String>>(0))
+        .map(Option::unwrap_or_default)
+        .map_err(|error| format!("{query}: {error}"))
+}
+
 /// The table's rows, distinct ids and rows holding the new value, `rows:ids:changed`.
 const MERGED_ROWS: &str = "SELECT count(*) || ':' || count(DISTINCT id) || ':' || count(*) FILTER (WHERE v = 'b') FROM raw.wide";
 
-/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case moving rows assumes: the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
+/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case assumes: the table's row groups just before the faulted load (read without checkpointing), then the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
 pub(crate) fn run_rebuild_fault(
     test_case: &RebuildFaultTestCase,
 ) -> Result<(String, String), String> {
@@ -475,13 +491,15 @@ pub(crate) fn run_rebuild_fault(
     let changed: String = (0..10).map(|row| format!("{row},b\n")).collect();
     std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
         .map_err(|error| error.to_string())?;
-    let before = duckdb_text(&database, SNAPSHOT_CHECK)?;
+    let before = unwritten_text(&database, SNAPSHOT_CHECK)?;
+    let groups = unwritten_text(&database, ROW_GROUPS)?;
     let faulting: Vec<(&str, &str)> = REBUILT
         .iter()
         .chain(test_case.environment)
         .copied()
         .collect();
     let (succeeded, error, moved) = stopped_load(&config, &faulting)?;
+    let moved = format!("{groups} row groups before the load; {moved}");
     let unchanged = duckdb_text(&database, SNAPSHOT_CHECK)? == before;
     let (tables, merged) = (
         duckdb_text(&database, TABLES_CHECK)?,

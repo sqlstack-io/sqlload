@@ -42,6 +42,7 @@ pub(in crate::adapters) fn connect_caller(
         secrets: Arc::default(),
         stage: None,
         written: None,
+        unvacuumed: false,
         connection: DuckDbConnection::Caller(Box::new(session)),
     })
 }

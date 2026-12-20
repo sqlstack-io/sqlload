@@ -56,5 +56,6 @@ pub(in crate::adapters) fn own_connection(
         secrets: destination.secrets.clone(),
         stage: destination.stage.clone(),
         written: destination.written.clone(),
+        unvacuumed: destination.unvacuumed,
     })
 }

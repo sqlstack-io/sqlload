@@ -675,7 +675,7 @@ fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "after-copied-piece")],
             expected_result: (
-                "",
+                "1 row groups before the load; ",
                 "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -685,7 +685,7 @@ fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "before-rebuild-swap")],
             expected_result: (
-                "",
+                "1 row groups before the load; ",
                 "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -715,7 +715,7 @@ fn given_a_table_holding_a_key_twice_when_a_merge_would_rebuild_it_then_it_is_re
         prepare: "INSERT INTO raw.wide SELECT * FROM raw.wide WHERE rowid = (SELECT min(rowid) FROM raw.wide WHERE id >= 10)",
         environment: &[],
         expected_result: (
-            "",
+            "2 row groups before the load; ",
             "false|the table holds a key more than once|true|raw.wide,raw._sqlload_runs|40001:40000:0|failed|40001:40000:0|raw.wide,raw._sqlload_runs",
         ),
     }];
@@ -745,7 +745,7 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
             prepare: "",
             environment: &[("SQLLOAD_TEST_MOVE_ROWS", "id < 10")],
             expected_result: (
-                "10 rows at row ids 40000..40009 of 2 row groups",
+                "1 row groups before the load; 10 rows at row ids 40000..40009 of 2 row groups",
                 "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -758,7 +758,7 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "rowid >= 2048 AND rowid < 2058 AND id >= 10",
             )],
             expected_result: (
-                "10 rows at row ids 40000..40009 of 2 row groups",
+                "1 row groups before the load; 10 rows at row ids 40000..40009 of 2 row groups",
                 "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -771,8 +771,18 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "(rowid >= 2048 AND rowid < 2058 AND id >= 10) OR (rowid >= 33000 AND rowid < 33960)",
             )],
             expected_result: (
-                "970 rows at row ids 40000..40969 of 2 row groups",
+                "1 row groups before the load; 970 rows at row ids 40000..40969 of 2 row groups",
                 "false|the rebuilt table holds other rows than the merge leaves in the table (kept|true|raw.wide,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
+        },
+        RebuildFaultTestCase {
+            description: "deletes an earlier run committed wait in the write-ahead log, thinning the first two row groups: the load's start checkpoints them away before the copy reads row ids, so the checkpoint after its first piece moves no row and the table merges (without that first checkpoint, it renumbers the rows mid-copy and the load fails)",
+            rows: 300_000,
+            prepare: "PRAGMA disable_checkpoint_on_shutdown; SET checkpoint_threshold = '1TB'; DELETE FROM raw.wide WHERE rowid < 245760 AND rowid % 122880 < 100000 AND id >= 10",
+            environment: &[("SQLLOAD_TEST_MOVE_ROWS", "false")],
+            expected_result: (
+                "3 row groups before the load; 0 rows at row ids -1..-1 of 1 row groups",
+                "true||false|raw.wide,raw._sqlload_runs|100010:100010:10||100010:100010:10|raw.wide,raw._sqlload_runs",
             ),
         },
     ];

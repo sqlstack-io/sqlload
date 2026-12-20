@@ -26,6 +26,8 @@ pub struct DuckDbDestination {
     pub stage: Option<Arc<ExternalStage>>,
     /// A local DuckDB file, counted among the files this process's loads write while any clone of the destination lives; `None` for `:memory:`, MotherDuck and a caller's session.
     pub written: Option<Arc<WrittenFile>>,
+    /// DuckDB refused the checkpoint a load's memory share starts with, so deletes an earlier run committed may wait for a later checkpoint, which renumbers the row ids after them: a merge can't rebuild its table beside itself, as that copies rows by row id.
+    pub unvacuumed: bool,
 }
 
 /// A local DuckDB file a load writes, counted among the files this process's loads write until it is dropped (see [`claim`](WrittenFile::claim)).
@@ -86,6 +88,8 @@ pub struct InstanceShare {
     pub(crate) connection: Arc<Mutex<duckdb::Connection>>,
     /// This share among those held on the database.
     pub(crate) id: u64,
+    /// This share's start couldn't checkpoint the database (see [`DuckDbDestination::unvacuumed`]).
+    pub(crate) unvacuumed: bool,
 }
 
 /// The shares held on one DuckDB database, the next one's id, and each of its [`SHARE_SETTINGS`](crate::adapters::duckdb::constants::SHARE_SETTINGS) before the first, as DuckDB prints them.
@@ -95,6 +99,8 @@ pub struct HeldShares {
     pub(crate) shares: std::collections::BTreeMap<u64, crate::memory_budget::models::DuckDbShare>,
     pub(crate) next: u64,
     pub(crate) before: Vec<(&'static str, String)>,
+    /// The last checkpoint a share's start tried failed, so the next share tries again (see [`DuckDbDestination::unvacuumed`]).
+    pub(crate) unvacuumed: bool,
 }
 
 #[cfg(feature = "duckdb")]
@@ -106,7 +112,7 @@ impl InstanceShare {
         DATABASES.get_or_init(Mutex::default)
     }
 
-    /// Hold `share` on the database `connection` shares: with the shares already held on it, its `memory_limit` and threads become their sum and it checkpoints only when SQLLoad says; on the first, its settings from before are kept to restore, and what an earlier run left in its write-ahead log, which DuckDB read back into memory as it opened and holds until a checkpoint, is checkpointed within the new limit, as a budgeted open does (a checkpoint DuckDB refuses, as another load's transaction is open, is logged, and the load's own checkpoints write it later). Fails when DuckDB refuses the settings, holding nothing.
+    /// Hold `share` on the database `connection` shares: with the shares already held on it, its `memory_limit` and threads become their sum and it checkpoints only when SQLLoad says; on the first, its settings from before are kept to restore, and what an earlier run left in its write-ahead log, which DuckDB read back into memory as it opened and holds until a checkpoint, is checkpointed within the new limit, as a budgeted open does. A checkpoint DuckDB refuses, as another load's transaction is open, is logged, and the load's own checkpoints write it later; until a later share's checkpoint succeeds, each share tries again, and a share whose start couldn't checkpoint the database rebuilds no table beside itself. Fails when DuckDB refuses the settings, holding nothing.
     pub fn hold(
         connection: &Arc<Mutex<duckdb::Connection>>,
         share: crate::memory_budget::models::DuckDbShare,
@@ -145,16 +151,18 @@ impl InstanceShare {
             databases.retain(|_, held| !held.shares.is_empty());
             return Err(error);
         }
-        if first
-            && let Err(error) =
-                database.execute_batch(crate::adapters::duckdb::constants::CHECKPOINT_STATEMENT)
-        {
-            tracing::warn!(%error, "DuckDB couldn't checkpoint what it held as the load's memory share started; the load's own checkpoints write it");
+        if first || held.unvacuumed {
+            held.unvacuumed = database
+                .execute_batch(crate::adapters::duckdb::constants::CHECKPOINT_STATEMENT)
+                .inspect_err(|error| tracing::warn!(%error, "DuckDB couldn't checkpoint what it held as the load's memory share started; the load's own checkpoints write it, and its merges don't rebuild a table beside itself"))
+                .is_err();
         }
+        let unvacuumed = held.unvacuumed;
         drop(database);
         Ok(Self {
             connection: connection.clone(),
             id,
+            unvacuumed,
         })
     }
 }

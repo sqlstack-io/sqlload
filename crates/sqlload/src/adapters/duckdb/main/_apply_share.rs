@@ -17,6 +17,7 @@ pub(in crate::adapters) fn apply_share(
         DuckDbDestination {
             memory: Some(share),
             own_limit: None,
+            unvacuumed: held.unvacuumed,
             ..destination.clone()
         },
         held,
