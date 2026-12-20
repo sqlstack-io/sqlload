@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.112.0](https://github.com/sqlstack-io/sqlload/compare/v0.111.1...v0.112.0) (2026-12-20)
+
+
+### Features
+
+* share one memory budget across concurrent loads ([#495](https://github.com/sqlstack-io/sqlload/issues/495)) ([c149240](https://github.com/sqlstack-io/sqlload/commit/c1492407b42ecd64bf878f95ec8245114bc25560))
+
 ## [0.111.1](https://github.com/sqlstack-io/sqlload/compare/v0.111.0...v0.111.1) (2026-12-20)
 
 
