@@ -69,10 +69,11 @@ A DuckDB connection's `database` is a file path, or `:memory:`. A Snowflake conn
 ## Tables SQLLoad didn't create
 
 A table SQLLoad creates has a `_sqlload_load_id` column. SQLLoad may alter, widen or rebuild such
-a table, and `replace` swaps a new one in for it. Postgres loads any other table as it is (see
+a table, and `replace` swaps a new one in for it. Postgres loads any other table as it is but for
+the source's new columns, which it adds (see
 [Tables SQLLoad didn't create](/docs/targets/postgres/#tables-sqlload-didnt-create)). Set
-`keep_existing_tables = true` on a warehouse target to load existing tables that way on every
-warehouse:
+`keep_existing_tables = true` on a warehouse target to load existing tables as they are on every
+warehouse, adding no columns, Postgres included:
 
 ```toml
 [targets.local]

@@ -316,10 +316,19 @@ fn existing_as_is(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules)
     }
 }
 
-/// The decision for a column a table SQLLoad did not create lacks: never added; the `_sqlload_*` columns are left out quietly, a source column with a warning, unless the contract or `on_schema_change = "fail"` needs it; a constant column always fails, since rows without it could not be told apart.
+/// The decision for a column a table SQLLoad did not create lacks. The `_sqlload_*` columns are never added and are left out quietly. On a warehouse that keeps tables (Postgres), under `on_schema_change = "append_new_columns"`, any other column is added as on a table SQLLoad created. Otherwise none is added: a source column is left out with a warning unless the contract or `on_schema_change = "fail"` needs it, and a constant column always fails, since rows without it could not be told apart.
 fn missing_as_is(column: &DesiredColumn, rules: SchemaRules) -> ColumnDecision {
+    let adds = rules.on_schema_change == OnSchemaChange::AppendNewColumns;
+    if adds && !rules.keep_existing && column.origin != ColumnOrigin::Metadata {
+        return missing_column(column, rules);
+    }
+    let kept = match (rules.keep_existing, rules.on_schema_change) {
+        (true, _) | (false, OnSchemaChange::AppendNewColumns) => "does not alter",
+        (false, OnSchemaChange::Ignore) => "on_schema_change = \"ignore\" keeps as it is",
+        (false, OnSchemaChange::Fail) => "on_schema_change = \"fail\" keeps as it is",
+    };
     let place = format!(
-        "{} is not in the table, which SQLLoad did not create and does not alter",
+        "{} is not in the table, which SQLLoad did not create and {kept}",
         column.name
     );
     match (column.origin, rules.contract, rules.on_schema_change) {
