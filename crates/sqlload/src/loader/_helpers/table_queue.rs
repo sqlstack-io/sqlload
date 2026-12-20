@@ -24,7 +24,10 @@ use crate::loader::errors::LoaderError;
 use crate::loader::main::_load_python::load_python;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
+use crate::memory_budget::main::memory_shape::memory_shape;
+use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::main::start_watchdog::start_watchdog;
+use crate::memory_budget::main::watch_shared_load::watch_shared_load;
 use crate::memory_budget::main::watch_table::watch_table;
 use crate::memory_budget::models::MemoryGuard;
 use crate::peak_memory::main::with_table_peak::with_table_peak;
@@ -50,6 +53,53 @@ pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
         Some(budget) => concurrency.min(budget.tables_at_once.max(1)),
         None => concurrency,
     }
+}
+
+/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, waiting until it fits (see [`reserve_memory`]); `None` without a shared budget or with one reserved. Fails when the run can never reserve.
+pub(crate) async fn shared_project(
+    run: &LoadRun<'_>,
+    plan: &ProjectPlan,
+) -> Option<Result<ProjectConfig, String>> {
+    let shared = run.options.shared_budget.clone()?;
+    if run.project.memory.reservation.is_some() {
+        return None;
+    }
+    let tables = (plan.tables.iter())
+        .filter(|table| table.spec.cdc.is_none() && table.schema.blocked.is_none())
+        .count();
+    let (set, duckdb, concurrency) = memory_shape(run.project, run.options);
+    let shape = (duckdb, concurrency, tables);
+    let on_wait = run.options.on_memory_wait.clone();
+    let reserved =
+        tokio::task::spawn_blocking(move || reserve_memory(&shared, set, shape, on_wait.as_ref()))
+            .await;
+    Some(match reserved {
+        Ok(memory) => match memory.problem.clone() {
+            Some(problem) => Err(problem),
+            None => Ok(ProjectConfig {
+                memory,
+                ..run.project.clone()
+            }),
+        },
+        Err(error) => Err(format!("the load's memory reservation failed: {error}")),
+    })
+}
+
+/// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`).
+pub(crate) fn unreserved(plan: &ProjectPlan, problem: &str) -> Vec<TableOutcome> {
+    (plan.tables.iter())
+        .filter(|table| table.schema.blocked.is_none())
+        .map(|table| TableOutcome {
+            table: table.outcome_name(),
+            origin: Some(table.origin()),
+            loaded: Err(problem.to_owned()),
+            retryable: false,
+            elapsed: std::time::Duration::ZERO,
+            skipped: true,
+            peak_memory_bytes: None,
+        })
+        .inspect(emit_outcome)
+        .collect()
 }
 
 /// What every table's thread needs, owned, with the load's memory `guard`.
@@ -442,9 +492,13 @@ impl<'a> TableQueue<'a> {
     }
 }
 
-/// The watchdog over the load's memory budget, counting the MotherDuck bridges' memory with the process's; `None` without a budget.
+/// The watchdog over the load's memory budget, counting the MotherDuck bridges' memory with the process's: its own, or, for a load reserving from a shared budget, the budget's one watchdog; `None` without a budget.
 pub(crate) fn watch_load(run: &LoadRun<'_>) -> Option<Arc<MemoryGuard>> {
-    let guard = run.project.memory.budget.map(start_watchdog)?;
+    let budget = run.project.memory.budget?;
+    let guard = match &run.project.memory.reservation {
+        Some(reservation) => watch_shared_load(budget, reservation),
+        None => start_watchdog(budget),
+    };
     let helpers = run.destinations.values().filter_map(helper_process);
     guard
         .children

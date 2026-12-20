@@ -879,6 +879,10 @@ pub struct PlanOptions {
     pub fail_fast: bool,
     /// `--memory-per-table` (Linux): one table at a time, each table's peak memory measured.
     pub memory_per_table: bool,
+    /// A memory budget this process's concurrent loads share: the run reserves its plan from it, waiting while it doesn't fit, and the budget's one watchdog keeps all of them under it. Setting `memory_limit` (here or in the project) too fails the plan.
+    pub shared_budget: Option<crate::memory_budget::models::SharedBudget>,
+    /// Called when the run starts waiting for memory from `shared_budget`, and when it resumes.
+    pub on_memory_wait: Option<crate::memory_budget::models::MemoryWaitCallback>,
 }
 
 /// The typed cursor range flags, as given.

@@ -1,0 +1,427 @@
+use crate::memory_budget::_helpers::limit::memory_limit;
+use crate::memory_budget::_helpers::plan_budget::detected_share;
+use crate::memory_budget::constants::RUN_STOP_GRACE;
+use crate::memory_budget::models::{BudgetOrigin, LimitOrigin, MemoryLimit, MemorySetting};
+use crate::memory_budget::tests::helpers::{
+    GIB, MIB, conflicting_memory, default_budgets, fails, impossible_run, panics, release_trace,
+    reserved_plan, share_of, shared_watch, step_readings, wait_trace,
+};
+use crate::memory_budget::tests::test_types::{
+    ConflictTestCase, DefaultBudgetTestCase, DetectedShareTestCase, ImpossibleTestCase,
+    ReleaseTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase, WaitTestCase,
+};
+
+/// Why a run setting `memory_limit` can't share a budget.
+const SETTING_CONFLICT: &str = "memory_limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together";
+
+/// Why a run setting `--memory-limit` can't share a budget.
+const FLAG_CONFLICT: &str = "--memory-limit and a shared memory budget both set this load's budget; set only one: the shared budget keeps the process's loads within it together";
+
+#[test]
+fn given_runs_reserving_from_a_shared_budget_when_memory_is_short_then_a_run_takes_fewer_tables_down_to_one_of_what_is_left()
+ {
+    let test_cases = [
+        ReserveTestCase {
+            description: "alone, a run of 4 tables at concurrency 4 takes the whole budget",
+            before: &[],
+            run: (0, 4, 4),
+            expected_plan: (256 * MIB, 4, GIB),
+        },
+        ReserveTestCase {
+            description: "a run of one table reserves one table's share, not its concurrency's",
+            before: &[],
+            run: (0, 4, 1),
+            expected_plan: (256 * MIB, 1, 256 * MIB),
+        },
+        ReserveTestCase {
+            description: "with 768 MiB reserved, a run of 4 tables gets the one share left",
+            before: &[(0, 4, 3)],
+            run: (0, 4, 4),
+            expected_plan: (256 * MIB, 1, 256 * MIB),
+        },
+        ReserveTestCase {
+            description: "with 896 MiB reserved, a run whose share is 512 MiB gets one table of the 128 MiB left",
+            before: &[(0, 8, 7)],
+            run: (0, 2, 2),
+            expected_plan: (128 * MIB, 1, 128 * MIB),
+        },
+        ReserveTestCase {
+            description: "with 960 MiB reserved, the last 64 MiB still holds one table",
+            before: &[(0, 16, 15)],
+            run: (0, 1, 1),
+            expected_plan: (64 * MIB, 1, 64 * MIB),
+        },
+        ReserveTestCase {
+            description: "a DuckDB target's least share of 512MB comes first, the tables share the rest",
+            before: &[],
+            run: (1, 4, 4),
+            expected_plan: (140_435_456, 4, GIB),
+        },
+        ReserveTestCase {
+            description: "with 256 MiB reserved, the DuckDB share and 2 of 4 tables fit",
+            before: &[(0, 4, 1)],
+            run: (1, 4, 4),
+            expected_plan: (140_435_456, 2, 512_000_000 + 2 * 140_435_456),
+        },
+    ];
+    for test_case in test_cases {
+        let before: u64 = (test_case.before.iter())
+            .map(|(_, concurrency, tables)| GIB / *concurrency as u64 * *tables as u64)
+            .sum();
+        assert_eq!(
+            reserved_plan(&test_case),
+            (test_case.expected_plan, before + test_case.expected_plan.2),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_two_runs_sharing_a_budget_too_small_for_both_when_the_second_reserves_then_it_waits_and_resumes_once_the_first_releases()
+ {
+    let test_cases = [
+        WaitTestCase {
+            description: "a run of one table waits for its 64 MiB, then plans the whole budget",
+            second: (0, 1, 1),
+            expected_trace: &[
+                "Waiting { needed: 67108864, free: 0 }",
+                "reserved while the first holds: false",
+                "the first released",
+                "Resumed",
+                "the second reserved Ok(Ok((1073741824, 1, 1073741824)))",
+                "heard more: false",
+                "reserved at the end: 0",
+            ],
+        },
+        WaitTestCase {
+            description: "a run with a DuckDB target waits for its 512MB share and one table",
+            second: (1, 4, 4),
+            expected_trace: &[
+                "Waiting { needed: 579108864, free: 0 }",
+                "reserved while the first holds: false",
+                "the first released",
+                "Resumed",
+                "the second reserved Ok(Ok((140435456, 4, 1073741824)))",
+                "heard more: false",
+                "reserved at the end: 0",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            wait_trace(&test_case),
+            test_case.expected_trace,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_run_holding_a_reservation_when_it_fails_or_panics_then_the_reservation_is_released_and_a_waiting_run_resumes()
+ {
+    let test_cases = [
+        ReleaseTestCase {
+            description: "the holding run returns an error",
+            end: fails,
+            expected_trace: &[
+                "the holder reserved: Ok(())",
+                "Waiting { needed: 67108864, free: 0 }",
+                "the holder ended: Ok(Err(\"the load failed\"))",
+                "Resumed",
+                "the waiting run reserved Ok(Ok(1073741824))",
+                "reserved at the end: 0",
+            ],
+        },
+        ReleaseTestCase {
+            description: "the holding run panics",
+            end: panics,
+            expected_trace: &[
+                "the holder reserved: Ok(())",
+                "Waiting { needed: 67108864, free: 0 }",
+                "the holder ended: Err(\"panicked\")",
+                "Resumed",
+                "the waiting run reserved Ok(Ok(1073741824))",
+                "reserved at the end: 0",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            release_trace(&test_case),
+            test_case.expected_trace,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_run_whose_least_plan_exceeds_the_shared_budget_when_it_reserves_then_it_fails_at_once_without_waiting()
+ {
+    let test_cases = [
+        ImpossibleTestCase {
+            description: "two DuckDB targets' least shares and a table, while another run holds the whole budget",
+            duckdb: 2,
+            others: 1,
+            expected_failure: (
+                Err(
+                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 2 DuckDB targets' 488 MiB each; raise memory_limit to at least 1.1GiB",
+                ),
+                false,
+            ),
+        },
+        ImpossibleTestCase {
+            description: "three DuckDB targets, with nothing reserved",
+            duckdb: 3,
+            others: 0,
+            expected_failure: (
+                Err(
+                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 3 DuckDB targets' 488 MiB each; raise memory_limit to at least 1.5GiB",
+                ),
+                false,
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        let ((failure, waited), planned) = impossible_run(&test_case);
+        let expected = test_case.expected_failure.0.map_err(str::to_owned);
+        assert_eq!(
+            (&failure, waited),
+            (&expected, test_case.expected_failure.1),
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            planned,
+            expected.err(),
+            "{}: plan names the same problem before the load",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_shared_budget_when_the_run_sets_memory_limit_too_then_its_plan_fails_and_it_reserves_nothing()
+ {
+    let test_cases = [
+        ConflictTestCase {
+            description: "the project's memory_limit",
+            set: Some((MemorySetting::Limit(GIB), BudgetOrigin::Setting)),
+            expected_memory: (Some(SETTING_CONFLICT), None, 0),
+        },
+        ConflictTestCase {
+            description: "the project's memory_limit = \"off\"",
+            set: Some((MemorySetting::Off, BudgetOrigin::Setting)),
+            expected_memory: (Some(SETTING_CONFLICT), None, 0),
+        },
+        ConflictTestCase {
+            description: "--memory-limit",
+            set: Some((MemorySetting::Limit(GIB), BudgetOrigin::Flag)),
+            expected_memory: (Some(FLAG_CONFLICT), None, 0),
+        },
+        ConflictTestCase {
+            description: "neither: the run reserves, and plan's line says from what",
+            set: None,
+            expected_memory: (
+                None,
+                Some(
+                    "1 GiB budget (shared with this process's other loads, 1 GiB of it reserved for this one); 0 bytes held before loading; 256 MiB per table, 4 at once",
+                ),
+                GIB,
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        let (memory, planned) = conflicting_memory(&test_case);
+        assert_eq!(
+            memory,
+            (
+                test_case.expected_memory.0.map(str::to_owned),
+                test_case.expected_memory.1.map(str::to_owned),
+                test_case.expected_memory.2
+            ),
+            "{}",
+            test_case.description
+        );
+        assert_eq!(
+            planned,
+            test_case.expected_memory.0.map(str::to_owned),
+            "{}: plan names it too",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_reservations_taken_and_released_when_reading_the_snapshot_then_its_peaks_are_the_most_held_at_once()
+ {
+    let test_cases = [
+        StepsTestCase {
+            description: "two at once, one replacing the first, then all released: the peaks stay",
+            steps: &[
+                (&[], Some(1), 100 * MIB),
+                (&[], Some(2), 100 * MIB),
+                (&[0], Some(1), 100 * MIB),
+                (&[1, 2], None, 100 * MIB),
+            ],
+            expected_readings: &[
+                (1, 100 * MIB, 256 * MIB, 256 * MIB, 356 * MIB),
+                (1, 100 * MIB, 768 * MIB, 768 * MIB, 868 * MIB),
+                (1, 100 * MIB, 768 * MIB, 768 * MIB, 868 * MIB),
+                (1, 100 * MIB, 0, 768 * MIB, 868 * MIB),
+            ],
+        },
+        StepsTestCase {
+            description: "one at a time: the peak is the largest alone, not their sum",
+            steps: &[
+                (&[], Some(2), 100 * MIB),
+                (&[0], Some(1), 100 * MIB),
+                (&[1], None, 100 * MIB),
+            ],
+            expected_readings: &[
+                (1, 100 * MIB, 512 * MIB, 512 * MIB, 612 * MIB),
+                (2, 100 * MIB, 256 * MIB, 512 * MIB, 612 * MIB),
+                (2, 100 * MIB, 0, 512 * MIB, 612 * MIB),
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            step_readings(&test_case),
+            test_case.expected_readings,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_shared_budget_when_runs_reserve_and_release_then_the_overhead_is_measured_again_only_at_the_first_reservation_after_none_is_held()
+ {
+    let test_cases = [StepsTestCase {
+        description: "held reservations keep the overhead, a release doesn't measure, and the first reservation after none is held measures once",
+        steps: &[
+            (&[], Some(1), 100 * MIB),
+            (&[], Some(1), 100 * MIB),
+            (&[0], Some(1), 150 * MIB),
+            (&[1, 2], None, 200 * MIB),
+            (&[], Some(1), 200 * MIB),
+            (&[], Some(1), 250 * MIB),
+        ],
+        expected_readings: &[
+            (1, 100 * MIB, 256 * MIB, 256 * MIB, 356 * MIB),
+            (1, 100 * MIB, 512 * MIB, 512 * MIB, 612 * MIB),
+            (1, 100 * MIB, 512 * MIB, 512 * MIB, 612 * MIB),
+            (1, 100 * MIB, 0, 512 * MIB, 612 * MIB),
+            (2, 200 * MIB, 231 * MIB, 512 * MIB, 612 * MIB),
+            (2, 200 * MIB, 462 * MIB, 512 * MIB, 662 * MIB),
+        ],
+    }];
+    for test_case in test_cases {
+        assert_eq!(
+            step_readings(&test_case),
+            test_case.expected_readings,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_runs_sharing_a_budget_when_memory_passes_80_90_and_95_percent_of_it_then_every_run_holds_the_largest_table_across_them_stops_and_then_its_run()
+ {
+    let test_cases = [
+        SharedWatchTestCase {
+            description: "at 85% of the shared budget no table starts in either run",
+            held: (10, 20),
+            readings: vec![850],
+            expected_runs: [(true, false, false), (true, false, false)],
+        },
+        SharedWatchTestCase {
+            description: "at 91% the largest table across the runs stops, here the second run's",
+            held: (10, 20),
+            readings: vec![910],
+            expected_runs: [(true, false, false), (true, true, false)],
+        },
+        SharedWatchTestCase {
+            description: "at 91% with the first run's table the largest, it stops",
+            held: (30, 20),
+            readings: vec![910],
+            expected_runs: [(true, true, false), (true, false, false)],
+        },
+        SharedWatchTestCase {
+            description: "at 96% past the grace, the run owning the stopping table stops, and the other loads on",
+            held: (10, 20),
+            readings: vec![960; RUN_STOP_GRACE as usize + 1],
+            expected_runs: [(true, false, false), (true, true, true)],
+        },
+        SharedWatchTestCase {
+            description: "back under 80%, both runs start tables again",
+            held: (10, 20),
+            readings: vec![850, 500],
+            expected_runs: [(false, false, false), (false, false, false)],
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            shared_watch(&test_case),
+            test_case.expected_runs,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_limits_the_os_sets_when_working_out_the_default_budget_then_it_is_80_percent_of_a_container_or_job_limit_and_50_percent_of_the_machine()
+ {
+    let test_cases = [
+        DetectedShareTestCase {
+            description: "a container's limit",
+            limit: (2 * GIB, LimitOrigin::Container),
+            expected_budget: 1_717_986_918,
+        },
+        DetectedShareTestCase {
+            description: "a job object's limit",
+            limit: (4 * GIB, LimitOrigin::JobObject),
+            expected_budget: 3_435_973_836,
+        },
+        DetectedShareTestCase {
+            description: "the machine's memory",
+            limit: (16 * GIB, LimitOrigin::Machine),
+            expected_budget: 8 * GIB,
+        },
+    ];
+    for test_case in test_cases {
+        let (bytes, origin) = test_case.limit;
+        assert_eq!(
+            detected_share(MemoryLimit { bytes, origin }),
+            test_case.expected_budget,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_this_machines_limit_when_reading_the_default_budget_then_it_and_the_detected_shared_budget_are_its_share_of_the_limit_read()
+-> Result<(), String> {
+    let test_cases = [DefaultBudgetTestCase {
+        description: "default_budget and SharedBudget::detected agree with the limit read here",
+        budgets: default_budgets,
+        expected_limit: memory_limit,
+    }];
+    for test_case in test_cases {
+        assert_eq!(
+            (test_case.budgets)()?,
+            (test_case.expected_limit)()?
+                .map(|limit| (share_of(limit), share_of(limit)))
+                .unzip(),
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}

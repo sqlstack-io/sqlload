@@ -188,6 +188,52 @@ tables that hash a masked column, are still read by SQLLoad.
 Only `external_stage` with an existing stage's `name` works on a session; any other `load_method`,
 or one on a warehouse other than Snowflake, fails when the target connects.
 
+## Sharing one memory budget
+
+Loads run through `load_tables` have no memory budget of their own. To run several at once in one
+process and keep them all under one budget, give each the same `SharedBudget` in its `PlanOptions`:
+
+```rust
+use std::sync::Arc;
+use sqlload::loader::models::PlanOptions;
+use sqlload::memory_budget::models::{MemoryWait, MemoryWaitCallback, SharedBudget};
+
+// SharedBudget::new(8 * 1024 * 1024 * 1024) for a budget of your own.
+let shared = SharedBudget::detected()?.ok_or("this OS gives no memory limit")?;
+let options = PlanOptions {
+    shared_budget: Some(shared.clone()),
+    on_memory_wait: Some(MemoryWaitCallback(Arc::new(|wait| match wait {
+        MemoryWait::Waiting { needed, free } => eprintln!("waiting for {needed} bytes, {free} free"),
+        MemoryWait::Resumed { waited } => eprintln!("resumed after {waited:?}"),
+    }))),
+    ..PlanOptions::default()
+};
+```
+
+- `SharedBudget::detected()` takes `sqlload::memory_budget::main::default_budget::default_budget()`:
+  80% of the container's or Windows job object's limit, else 50% of the machine's memory, as a
+  run's default budget is. It is `None` where the OS gives neither.
+- What the process holds when the budget is made is its overhead. It is measured again at the
+  first load to reserve after every load has released its memory.
+- As it starts, each load reserves the plan it would make alone: its DuckDB and MotherDuck
+  targets' shares, and a share for each table loading at once. It loads no more tables at once
+  than it has. When memory is short it takes fewer tables, down to one of at least 64 MiB.
+  When not even that fits, it waits until another load releases memory. `on_memory_wait` hears
+  `Waiting` when the load starts waiting and `Resumed` when it gets its memory.
+- A load whose DuckDB targets at their least share (a `memory_limit` of 256MB each) and one
+  table of 64 MiB need more than the budget leaves past the overhead fails its plan at once and
+  never waits.
+- Setting `memory_limit` (in the project or as `PlanOptions::memory_limit`) as well fails the plan.
+- One watchdog reads the process's memory against the whole budget for all the loads sharing it.
+  From 80% no table starts in any of them, from 90% the table holding the most large values across
+  them stops, and from 95% the load that table belongs to stops.
+- A load releases its memory when it ends, whether it loads, fails or panics.
+- `shared.snapshot()` gives the budget, the overhead, what is reserved now, and the most ever
+  reserved and committed (overhead and reservations) at once.
+
+A DuckDB target opened by `connect_targets` before the load reserves its memory keeps the
+`memory_limit` it opened with.
+
 ## What changes
 
 Write strategies, schema changes, checks and cursors work as on SQLLoad's own connection, except:

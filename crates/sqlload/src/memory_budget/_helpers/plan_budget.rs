@@ -6,7 +6,7 @@ use crate::memory_budget::constants::{
     MIN_DUCKDB_MEMORY_LIMIT, MIN_DUCKDB_THREADS, MIN_TABLE_SHARE,
 };
 use crate::memory_budget::models::{
-    BudgetOrigin, BudgetRequest, DuckDbShare, LimitOrigin, MemoryBudget,
+    BudgetOrigin, BudgetRequest, DuckDbShare, LimitOrigin, MemoryBudget, MemoryLimit,
 };
 use crate::number_text::constants::{BINARY_UNIT, TENTHS};
 use crate::number_text::main::memory_text::memory_text;
@@ -15,13 +15,7 @@ use crate::number_text::main::memory_text::memory_text;
 pub(crate) fn plan_budget(request: &BudgetRequest) -> Result<Option<MemoryBudget>, String> {
     let (bytes, origin) = match (request.set, request.limit) {
         (Some(set), _) => set,
-        (None, Some(limit)) => {
-            let percent = match limit.origin {
-                LimitOrigin::Container | LimitOrigin::JobObject => LIMIT_SHARE_PERCENT,
-                LimitOrigin::Machine => MACHINE_SHARE_PERCENT,
-            };
-            (percent_of(limit.bytes, percent), BudgetOrigin::Detected)
-        }
+        (None, Some(limit)) => (detected_share(limit), BudgetOrigin::Detected),
         (None, None) => return Ok(None),
     };
     let least = least_budget(request.overhead, request.duckdb);
@@ -71,6 +65,15 @@ pub(crate) fn plan_budget(request: &BudgetRequest) -> Result<Option<MemoryBudget
     }))
 }
 
+/// The budget a run takes of the OS's `limit` when `memory_limit` is unset: 80% of a container's or job object's limit, 50% of the machine's memory.
+pub(crate) fn detected_share(limit: MemoryLimit) -> u64 {
+    let percent = match limit.origin {
+        LimitOrigin::Container | LimitOrigin::JobObject => LIMIT_SHARE_PERCENT,
+        LimitOrigin::Machine => MACHINE_SHARE_PERCENT,
+    };
+    percent_of(limit.bytes, percent)
+}
+
 /// Each of `targets` DuckDB databases' part of `available`, the budget after the overhead, on a machine of `cores`: 30% of it shared between them, but never a `memory_limit` under 256MB.
 fn duckdb_share(available: u64, (targets, cores): (u64, u64)) -> DuckDbShare {
     let bytes = (percent_of(available, DUCKDB_SHARE_PERCENT) / targets.max(1))
@@ -88,7 +91,7 @@ fn duckdb_share(available: u64, (targets, cores): (u64, u64)) -> DuckDbShare {
 }
 
 /// The least budget a run holding `overhead` fits in: one table's 64 MiB, and each of `duckdb` targets' 256MB `memory_limit` with what DuckDB holds past it.
-fn least_budget(overhead: u64, duckdb: usize) -> u64 {
+pub(crate) fn least_budget(overhead: u64, duckdb: usize) -> u64 {
     overhead + MIN_TABLE_SHARE + MIN_DUCKDB_MEMORY_LIMIT * DUCKDB_FOOTPRINT * duckdb as u64
 }
 

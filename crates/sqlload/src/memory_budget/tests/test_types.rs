@@ -1,4 +1,4 @@
-use crate::memory_budget::models::{BudgetOrigin, LimitOrigin};
+use crate::memory_budget::models::{BudgetOrigin, LimitOrigin, MemoryLimit, MemorySetting};
 
 pub(crate) struct PlanBudgetTestCase {
     pub(crate) description: &'static str,
@@ -54,4 +54,102 @@ pub(crate) struct WatchedChildTestCase {
     pub(crate) pids: &'static [u32],
     pub(crate) dropped: usize,
     pub(crate) expected_counted: &'static [u32],
+}
+
+/// A run reserving from a shared budget of 1 GiB with no overhead, after other runs reserved, each as its DuckDB targets, concurrency and tables to load.
+pub(crate) struct ReserveTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) before: &'static [(usize, usize, usize)],
+    pub(crate) run: (usize, usize, usize),
+    /// Each table's share, how many load at once, and what the run reserves.
+    pub(crate) expected_plan: (u64, usize, u64),
+}
+
+/// A run holding all of a shared budget of 1 GiB, as one table at concurrency 1, and a second run reserving after it, as its DuckDB targets, concurrency and tables.
+pub(crate) struct WaitTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) second: (usize, usize, usize),
+    /// What happens, in order: what the second run hears, and what it holds.
+    pub(crate) expected_trace: &'static [&'static str],
+}
+
+/// A run holding all of a shared budget of 1 GiB that ends by `end` once a second run waits for it.
+pub(crate) struct ReleaseTestCase {
+    pub(crate) description: &'static str,
+    /// How the holding run ends: an error it returns, or a panic.
+    pub(crate) end: fn() -> Result<(), String>,
+    pub(crate) expected_trace: &'static [&'static str],
+}
+
+/// A run with `duckdb` DuckDB targets reserving from a shared budget of 1 GiB with no overhead, with `others` runs of one table at concurrency 1 holding all of it, or none.
+pub(crate) struct ImpossibleTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) duckdb: usize,
+    pub(crate) others: usize,
+    /// Why it fails, and whether it ever said it waits.
+    pub(crate) expected_failure: (Result<(), &'static str>, bool),
+}
+
+/// A run setting its own budget, or not, reserving from a shared budget of 1 GiB with no overhead, as one of 4 tables at concurrency 4.
+pub(crate) struct ConflictTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) set: Option<(MemorySetting, BudgetOrigin)>,
+    /// Why the plan fails, or the plan's memory line, and what is reserved for the run.
+    pub(crate) expected_memory: (Option<&'static str>, Option<&'static str>, u64),
+}
+
+/// Steps on a shared budget of 1 GiB past an overhead, each releasing the reservations of the steps it names (by index), then reserving for a run of that many tables at concurrency 4, with the overhead measured at it set first.
+pub(crate) struct StepsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) steps: &'static [(&'static [usize], Option<usize>, u64)],
+    /// After each step: how many times the overhead was measured, and the snapshot's overhead, reserved, peak reserved and peak committed.
+    pub(crate) expected_readings: &'static [(usize, u64, u64, u64, u64)],
+}
+
+/// Two runs sharing a budget of 1000 bytes, each with one table holding `held` bytes, and the watchdog's readings of the process.
+pub(crate) struct SharedWatchTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) held: (u64, u64),
+    pub(crate) readings: Vec<u64>,
+    /// For each run after the last reading: whether no table starts, whether its table stopped, and whether the run stopped.
+    pub(crate) expected_runs: [(bool, bool, bool); 2],
+}
+
+/// A limit the OS sets and the budget a run takes of it when `memory_limit` is unset.
+pub(crate) struct DetectedShareTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) limit: (u64, LimitOrigin),
+    pub(crate) expected_budget: u64,
+}
+
+/// `default_budget`'s budget and the detected shared budget's bytes, as read on this machine.
+pub(crate) type DefaultBudgets = Result<(Option<u64>, Option<u64>), String>;
+
+/// The limit this machine sets, read, and the default budgets taken of it, which must be its share of it.
+pub(crate) struct DefaultBudgetTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) budgets: fn() -> DefaultBudgets,
+    pub(crate) expected_limit: fn() -> Result<Option<MemoryLimit>, String>,
+}
+
+/// Two loads of a CSV file of `rows` into DuckDB files, through the library, sharing a budget of the process's memory twice over and 2 GiB more, each at `concurrency`: the first held at its first commit until the second waits for memory or commits too.
+pub(crate) struct SharedLoadsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) rows: (usize, usize),
+    pub(crate) concurrency: usize,
+    /// Each load's rows, and what the second heard as it reserved.
+    pub(crate) expected_loads: ((i64, i64), &'static [&'static str]),
+    /// The most reserved at once, in reservations of the first load's size.
+    pub(crate) expected_peak_runs: u64,
+}
+
+/// A load sharing a budget whose plan fails before it loads.
+pub(crate) struct RefusedLoadTestCase {
+    pub(crate) description: &'static str,
+    /// Lines at the top of its project, and lines added at its end.
+    pub(crate) project: (&'static str, &'static str),
+    pub(crate) memory_limit: Option<MemorySetting>,
+    /// The budget past what the process holds now.
+    pub(crate) budget: u64,
+    pub(crate) expected_problem: &'static str,
 }

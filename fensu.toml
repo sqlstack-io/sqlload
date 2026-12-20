@@ -398,6 +398,17 @@ reason = "Part of sqlload's public library interface: callers such as SQLBuild c
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSL105"
+path = "crates/sqlload/src/memory_budget/main/default_budget.rs"
+reason = "Part of sqlload's public library interface: a program running several loads at once in one process reads the budget a run would take of the machine, to size the memory budget they share; its importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSS201"
+path = "crates/sqlload/src/memory_budget/models.rs"
+symbols = ["MemoryWaitCallback"]
+reason = "MemoryWaitCallback wraps the caller's callback, a dyn Fn that implements no Debug; it implements Debug by hand, naming itself."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
 path = "crates/sqlload/src/loader/main/resolved_destinations.rs"
 reason = "Part of sqlload's public library interface: callers such as SQLBuild read where a project's tables load, as the loader resolves it, to tell when two of their projects write one table; its importers are other projects."
 
