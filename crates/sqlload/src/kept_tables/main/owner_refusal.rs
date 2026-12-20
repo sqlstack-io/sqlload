@@ -8,7 +8,7 @@ use crate::loader::models::TableSpec;
 use crate::schema_plan::main::owned_table::owned_table;
 use crate::schema_plan::models::{Blocked, ColumnChange, LiveColumn, SchemaPlan, TableAction};
 
-/// Why `schema`'s new columns can't be added to `spec`'s table on a warehouse that keeps tables (Postgres), a table SQLLoad didn't create (`live` its columns): `ALTER TABLE` needs the table's owner, and the load's role neither is it nor has its privileges. Asked before anything is read, so the load fails naming the owner instead of at its first commit. `None` when the role may add them, or when nothing is added.
+/// Why `schema`'s new columns can't be added to `spec`'s table on a warehouse that keeps tables (Postgres), a table SQLLoad didn't create (`live` its columns): `ALTER TABLE` needs the table's owner, and the load's role neither is it nor has its privileges. Asked at plan, before any rows are loaded, so the load fails naming the owner instead of at its first commit. `None` when the role may add them, or when nothing is added.
 async fn owner_refusal(
     spec: &TableSpec,
     (destination, live): (&Destination, Option<&[LiveColumn]>),
