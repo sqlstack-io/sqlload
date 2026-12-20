@@ -426,7 +426,10 @@ pub(crate) fn wide_merge_outcome(
 }
 
 /// Whether `sqlload load` of `config` under a 1.1 GiB budget, with `environment` set, succeeded (a table failing, or a load stopping itself, doesn't), and its table's error after the table's name, up to its first comma (none from a load that stopped itself).
-fn stopped_load(config: &Path, environment: &[(&str, &str)]) -> Result<(bool, String), String> {
+fn stopped_load(
+    config: &Path,
+    environment: &[(&str, &str)],
+) -> Result<(bool, String, String), String> {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_sqlload"))
         .arg("--config")
         .arg(config)
@@ -440,14 +443,22 @@ fn stopped_load(config: &Path, environment: &[(&str, &str)]) -> Result<(bool, St
         .and_then(|error| error.split(',').next())
         .and_then(|error| error.split_once("wide: "))
         .map_or("", |(_, error)| error);
-    Ok((output.status.success(), error.to_owned()))
+    let moved = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find_map(|line| line.split_once("SQLLOAD_TEST_MOVE_ROWS moved "))
+        .map(|(_, moved)| moved)
+        .unwrap_or_default()
+        .to_owned();
+    Ok((output.status.success(), error.to_owned(), moved))
 }
 
 /// The table's rows, distinct ids and rows holding the new value, `rows:ids:changed`.
 const MERGED_ROWS: &str = "SELECT count(*) || ':' || count(DISTINCT id) || ':' || count(*) FILTER (WHERE v = 'b') FROM raw.wide";
 
-/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables).
-pub(crate) fn run_rebuild_fault(test_case: &RebuildFaultTestCase) -> Result<String, String> {
+/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case moving rows assumes: the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
+pub(crate) fn run_rebuild_fault(
+    test_case: &RebuildFaultTestCase,
+) -> Result<(String, String), String> {
     let root = tempfile::tempdir().map_err(|error| error.to_string())?;
     let config = local_project(
         root.path(),
@@ -470,18 +481,21 @@ pub(crate) fn run_rebuild_fault(test_case: &RebuildFaultTestCase) -> Result<Stri
         .chain(test_case.environment)
         .copied()
         .collect();
-    let (succeeded, error) = stopped_load(&config, &faulting)?;
+    let (succeeded, error, moved) = stopped_load(&config, &faulting)?;
     let unchanged = duckdb_text(&database, SNAPSHOT_CHECK)? == before;
     let (tables, merged) = (
         duckdb_text(&database, TABLES_CHECK)?,
         duckdb_text(&database, MERGED_ROWS)?,
     );
     let report = local_load(&config, "1.1GiB", REBUILT)?;
-    Ok(format!(
-        "{succeeded}|{error}|{unchanged}|{tables}|{merged}|{}|{}|{}",
-        report["tables"][0]["status"].as_str().unwrap_or_default(),
-        duckdb_text(&database, MERGED_ROWS)?,
-        duckdb_text(&database, TABLES_CHECK)?
+    Ok((
+        moved,
+        format!(
+            "{succeeded}|{error}|{unchanged}|{tables}|{merged}|{}|{}|{}",
+            report["tables"][0]["status"].as_str().unwrap_or_default(),
+            duckdb_text(&database, MERGED_ROWS)?,
+            duckdb_text(&database, TABLES_CHECK)?
+        ),
     ))
 }
 

@@ -674,20 +674,31 @@ fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the
             rows: 40_000,
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "after-copied-piece")],
-            expected_result: "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            expected_result: (
+                "",
+                "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
         },
         RebuildFaultTestCase {
             description: "killed with every row copied, just before the swap: the same",
             rows: 40_000,
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "before-rebuild-swap")],
-            expected_result: "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            expected_result: (
+                "",
+                "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
         },
     ];
     for test_case in &test_cases {
+        let (preconditions, result) = run_rebuild_fault(test_case)?;
         assert_eq!(
-            run_rebuild_fault(test_case)?,
-            test_case.expected_result,
+            preconditions, test_case.expected_result.0,
+            "{}: the case didn't form (the load gave {result})",
+            test_case.description
+        );
+        assert_eq!(
+            result, test_case.expected_result.1,
             "{}",
             test_case.description
         );
@@ -703,12 +714,20 @@ fn given_a_table_holding_a_key_twice_when_a_merge_would_rebuild_it_then_it_is_re
         rows: 40_000,
         prepare: "INSERT INTO raw.wide SELECT * FROM raw.wide WHERE rowid = (SELECT min(rowid) FROM raw.wide WHERE id >= 10)",
         environment: &[],
-        expected_result: "false|the table holds a key more than once|true|raw.wide,raw._sqlload_runs|40001:40000:0|failed|40001:40000:0|raw.wide,raw._sqlload_runs",
+        expected_result: (
+            "",
+            "false|the table holds a key more than once|true|raw.wide,raw._sqlload_runs|40001:40000:0|failed|40001:40000:0|raw.wide,raw._sqlload_runs",
+        ),
     }];
     for test_case in &test_cases {
+        let (preconditions, result) = run_rebuild_fault(test_case)?;
         assert_eq!(
-            run_rebuild_fault(test_case)?,
-            test_case.expected_result,
+            preconditions, test_case.expected_result.0,
+            "{}: the case didn't form (the load gave {result})",
+            test_case.description
+        );
+        assert_eq!(
+            result, test_case.expected_result.1,
             "{}",
             test_case.description
         );
@@ -725,7 +744,10 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
             rows: 40_000,
             prepare: "",
             environment: &[("SQLLOAD_TEST_MOVE_ROWS", "id < 10")],
-            expected_result: "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+            expected_result: (
+                "10 rows at row ids 40000..40009 of 2 row groups",
+                "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
         },
         RebuildFaultTestCase {
             description: "ten rows of the second group of 2,048, which the first piece copied, move into the last piece's range: the copy skips their keys, which the build table holds, and the table holds each row once",
@@ -735,7 +757,10 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "SQLLOAD_TEST_MOVE_ROWS",
                 "rowid >= 2048 AND rowid < 2058 AND id >= 10",
             )],
-            expected_result: "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+            expected_result: (
+                "10 rows at row ids 40000..40009 of 2 row groups",
+                "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
         },
         RebuildFaultTestCase {
             description: "ten rows the first piece copied, then 960 it hasn't, move to the end, the last ten past the last piece's range: the copy skips the ten copied, the count before the swap finds the ten past it missing, so the table fails and stays row for row as it was, and the next load merges the file",
@@ -745,13 +770,21 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "SQLLOAD_TEST_MOVE_ROWS",
                 "(rowid >= 2048 AND rowid < 2058 AND id >= 10) OR (rowid >= 33000 AND rowid < 33960)",
             )],
-            expected_result: "false|the rebuilt table holds other rows than the merge leaves in the table (kept|true|raw.wide,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            expected_result: (
+                "970 rows at row ids 40000..40969 of 2 row groups",
+                "false|the rebuilt table holds other rows than the merge leaves in the table (kept|true|raw.wide,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
         },
     ];
     for test_case in &test_cases {
+        let (preconditions, result) = run_rebuild_fault(test_case)?;
         assert_eq!(
-            run_rebuild_fault(test_case)?,
-            test_case.expected_result,
+            preconditions, test_case.expected_result.0,
+            "{}: the case didn't form (the load gave {result})",
+            test_case.description
+        );
+        assert_eq!(
+            result, test_case.expected_result.1,
             "{}",
             test_case.description
         );
