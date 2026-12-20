@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.111.0](https://github.com/sqlstack-io/sqlload/compare/v0.110.0...v0.111.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* add new source columns to Postgres tables SQLLoad didn't create ([#488](https://github.com/sqlstack-io/sqlload/issues/488))
+
+### Features
+
+* add new source columns to Postgres tables SQLLoad didn't create ([#488](https://github.com/sqlstack-io/sqlload/issues/488)) ([a0a5a19](https://github.com/sqlstack-io/sqlload/commit/a0a5a19660ea31b12e1ff2ff2c325051384cf67e))
+
+
+### Bug Fixes
+
+* name the table and lock holders on a Postgres ALTER lock timeout, and check partition owners ([#490](https://github.com/sqlstack-io/sqlload/issues/490)) ([c028dda](https://github.com/sqlstack-io/sqlload/commit/c028dda16f49828c320e28d7ee6cb94c46085e09))
+
 ## [0.110.0](https://github.com/sqlstack-io/sqlload/compare/v0.109.0...v0.110.0) (2026-12-19)
 
 
