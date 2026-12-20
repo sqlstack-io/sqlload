@@ -1781,12 +1781,18 @@ impl Publisher {
         }
     }
 
-    /// In a test build, after the first piece is copied, delete the table's rows `SQLLOAD_TEST_MOVE_ROWS` (a condition on them) chooses and insert them again in their order, so their row ids move past the others'.
+    /// In a test build, after the first piece is copied, delete the table's rows `SQLLOAD_TEST_MOVE_ROWS` (a condition on them) chooses and insert them again in their order, so their row ids move past the others', then checkpoint (failing if DuckDB refuses), so a checkpoint that renumbers them does so before the next piece, and log how many rows the table then holds from its row id past its last before the move, their row ids and the table's row groups, for the test to check that the move put them where it means to.
     async fn move_rows(&self, piece: usize) -> Result<(), LoaderError> {
         #[cfg(feature = "container-tests")]
         if let (0, Ok(condition)) = (piece, std::env::var("SQLLOAD_TEST_MOVE_ROWS")) {
             let table = sql_adapter(self.table.spec.warehouse)
                 .render_qualified_name(&self.table.spec.destination);
+            let end = single_text(
+                &self.destination,
+                format!("SELECT CAST(coalesce(max(rowid) + 1, 0) AS VARCHAR) FROM {table}"),
+            )
+            .await?
+            .unwrap_or_default();
             let rows = format!("FROM {table} WHERE {condition}");
             let statements = [
                 "BEGIN".to_owned(),
@@ -1801,6 +1807,17 @@ impl Publisher {
                 "COMMIT".to_owned(),
             ];
             execute(&self.destination, statements.to_vec()).await?;
+            execute(&self.destination, vec!["CHECKPOINT".to_owned()]).await?;
+            let moved = single_text(
+                &self.destination,
+                format!(
+                    "SELECT count(*) || ' rows at row ids ' || coalesce(min(rowid), -1) || '..' || coalesce(max(rowid), -1) || ' of ' || (SELECT count(DISTINCT row_group_id) FROM pragma_storage_info('{}')) || ' row groups' FROM {table} WHERE rowid >= {end}",
+                    table.replace('\'', "''")
+                ),
+            )
+            .await?
+            .unwrap_or_default();
+            tracing::info!("SQLLOAD_TEST_MOVE_ROWS moved {moved}");
         }
         #[cfg(not(feature = "container-tests"))]
         let _ = piece;
