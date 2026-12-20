@@ -85,6 +85,12 @@ GRANT \"Loader Team\" TO sqlload;
 ALTER TABLE mart.shops OWNER TO owner_team;
 GRANT SELECT, INSERT, DELETE ON mart.shops TO \"Loader Team\";
 GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";
+CREATE TABLE public.orders (id int8, region text, note text);
+INSERT INTO public.orders VALUES (1, 'north', 'a');
+CREATE TABLE mart.orders (id int8, region text) PARTITION BY LIST (region);
+CREATE TABLE mart.orders_north PARTITION OF mart.orders FOR VALUES IN ('north');
+ALTER TABLE mart.orders OWNER TO \"Loader Team\";
+ALTER TABLE mart.orders_north OWNER TO owner_team;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\";
 ";
 
@@ -427,25 +433,40 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
                 "dbname = \"app\"\nrole = \"Loader Team\"\n",
                 1,
             );
-        let sources = "[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"public.shops\"]\ntable_name = \"{table}\"\nwrite_strategy = \"replace\"\n";
+        let sources = "[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"public.shops\", \"public.orders\"]\ntable_name = \"{table}\"\nwrite_strategy = \"replace\"\n";
         let project = described_project(&format!("{connection}{sources}")).await?;
         let destinations = connect_targets(&project)
             .await
             .map_err(|error| error.to_string())?;
         let shops = "SELECT (SELECT string_agg(concat_ws('@', code, city, region, size), ',' ORDER BY code) FROM (SELECT to_jsonb(s) ->> 'code' AS code, to_jsonb(s) ->> 'city' AS city, to_jsonb(s) ->> 'region' AS region, to_jsonb(s) ->> 'size' AS size FROM mart.shops s) t) || ' / ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'shops' AND column_name NOT LIKE '\\_sqlload\\_%')";
+        let shops_only = || PlanOptions {
+            select: vec!["shops".to_owned()],
+            ..PlanOptions::default()
+        };
         let test_cases = [
+            PostgresTargetTestCase {
+                description: "a role that owns a partitioned table but not one of its partitions can't add the source's new column, so the plan refuses, naming the partition and its owner",
+                source_change: "",
+                options: PlanOptions {
+                    select: vec!["orders".to_owned()],
+                    ..PlanOptions::default()
+                },
+                expected_load: "the load's role is not a member of role owner_team, which owns mart.orders_north;",
+                check_query: "SELECT CAST(count(*) AS text) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name IN ('orders', 'orders_north')",
+                expected_result: "4",
+            },
             PostgresTargetTestCase {
                 description: "a role that isn't the table's owner can't add the source's new column, so the plan refuses, naming the owner, and the table keeps its rows and columns",
                 source_change: "",
-                options: PlanOptions::default(),
-                expected_load: "the table lacks region, which this load adds, and SQLLoad didn't create it: adding a column needs the table's owner, role owner_team",
+                options: shops_only(),
+                expected_load: "the table lacks region, which this load adds, and SQLLoad didn't create it: adding a column needs the owner of the table and of each of its partitions, and the load's role is not a member of role owner_team, which owns mart.shops;",
                 check_query: shops,
                 expected_result: "OLD@Nowhere / 2",
             },
             PostgresTargetTestCase {
                 description: "once the role is a member of the owner, replace adds the new column as nullable and refills the table, adding no _sqlload_* columns",
                 source_change: "GRANT owner_team TO \"Loader Team\";",
-                options: PlanOptions::default(),
+                options: shops_only(),
                 expected_load: "ok",
                 check_query: shops,
                 expected_result: "L1@Leeds@North / 3",
@@ -471,7 +492,7 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
                 test_case.description
             );
         }
-        // Behind a long reader the new column waits for the table's lock only briefly: the load fails on the lock timeout and changes nothing, then adds the column once the reader is done.
+        // Behind a long reader the new column waits for the table's lock only briefly: the load fails on the lock timeout, naming the table, its owner and the reader's role, and changes nothing, then adds the column once the reader is done.
         client
             .batch_execute(
                 "ALTER TABLE public.shops ADD COLUMN size int; UPDATE public.shops SET size = 7;",
@@ -483,7 +504,7 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
             .batch_execute("BEGIN; SELECT count(*) FROM mart.shops;")
             .await
             .map_err(|error| error.to_string())?;
-        let blocked = load_once(&project, &destinations, &PlanOptions::default())
+        let blocked = load_once(&project, &destinations, &shops_only())
             .await
             .unwrap_or_else(|error| error);
         let blocked_rows = text(&client, shops).await?;
@@ -491,12 +512,12 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
             .batch_execute("COMMIT;")
             .await
             .map_err(|error| error.to_string())?;
-        let loaded = load_once(&project, &destinations, &PlanOptions::default())
+        let loaded = load_once(&project, &destinations, &shops_only())
             .await
             .unwrap_or_else(|error| error);
         assert_eq!(
             (
-                words(&blocked).contains(&words("lock timeout")),
+                words(&blocked).contains(&words("SQLLoad waited 5s for the lock on mart.shops, owned by role owner_team, to add columns, but sessions of role sqlload (pid")),
                 blocked_rows,
                 loaded,
                 text(&client, shops).await?
@@ -508,6 +529,31 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
                 "L1@Leeds@North@7 / 4".to_owned()
             ),
             "the lock timeout behind a long reader: {blocked}"
+        );
+        // A reader of one partition holds up adding the column to the partitioned table, and the error names that partition.
+        reader
+            .batch_execute("BEGIN; SELECT count(*) FROM mart.orders_north;")
+            .await
+            .map_err(|error| error.to_string())?;
+        let partition = load_once(
+            &project,
+            &destinations,
+            &PlanOptions {
+                select: vec!["orders".to_owned()],
+                ..PlanOptions::default()
+            },
+        )
+        .await
+        .unwrap_or_else(|error| error);
+        reader
+            .batch_execute("COMMIT;")
+            .await
+            .map_err(|error| error.to_string())?;
+        assert!(
+            words(&partition).contains(&words(
+                "SQLLoad waited 5s for the lock on mart.orders, owned by role \"Loader Team\", to add columns, but sessions of role sqlload (pid"
+            )) && partition.contains(") on mart.orders_north"),
+            "the lock timeout behind a reader of a partition: {partition}"
         );
         Ok(())
     })

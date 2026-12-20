@@ -129,11 +129,13 @@ A table with no `_sqlload_load_id` column keeps its own columns as they are:
   `on_schema_change = "append_new_columns"`, as for a table SQLLoad created. With
   `on_schema_change = "ignore"` `plan` warns and leaves it out; with `"fail"` `plan` fails. The
   table's other columns get their defaults.
-- Adding a column needs the table's owner. When the load's role neither is the owner nor is a
-  member of it, the load fails naming the owner: at `plan`, before any rows are loaded, or for a
-  Python or files source whose new columns only its data shows, when it sees them.
+- Adding a column needs the owner of the table and of each of its partitions. When the load's role
+  is not a member of one of those owners, the load fails naming each owner and what it owns: at
+  `plan`, before any rows are loaded, or for a Python or files source whose new columns only its
+  data shows, when it sees them.
 - Adding a column waits at most 5 seconds for the table's lock, so a long query on the table fails
-  the load instead of queueing other sessions behind the `ALTER`. Load again once it is done.
+  the load instead of queueing other sessions behind the `ALTER`. The error names the table, its
+  owner and the roles of the sessions holding its lock. Load again once their queries finish.
 - `replace` and `--reload` add the columns inside the transaction that refills the table, so a
   failed refill leaves the table as it was. Queries on the table wait until that transaction
   commits.
