@@ -353,7 +353,7 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
         assert_eq!(
             (
                 words(&blocked).contains(&words(
-                    "SQLLoad waited 5s for the lock on mart.visits, owned by role sqlload, to add columns, but sessions of role sqlload (pid"
+                    "SQLLoad waited 5s for the lock on mart.visits, owned by role sqlload, to change its columns, but sessions of role sqlload (pid"
                 )),
                 blocked_columns,
             ),
@@ -562,7 +562,7 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
             .unwrap_or_else(|error| error);
         assert_eq!(
             (
-                words(&blocked).contains(&words("SQLLoad waited 5s for the lock on mart.shops, owned by role owner_team, to add columns, but sessions of role sqlload (pid")),
+                words(&blocked).contains(&words("SQLLoad waited 5s for the lock on mart.shops, owned by role owner_team, to change its columns, but sessions of role sqlload (pid")),
                 blocked_rows,
                 loaded,
                 text(&client, shops).await?
@@ -596,7 +596,7 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
             .map_err(|error| error.to_string())?;
         assert!(
             words(&partition).contains(&words(
-                "SQLLoad waited 5s for the lock on mart.orders, owned by role \"Loader Team\", to add columns, but sessions of role sqlload (pid"
+                "SQLLoad waited 5s for the lock on mart.orders, owned by role \"Loader Team\", to change its columns, but sessions of role sqlload (pid"
             )) && partition.contains(") on mart.orders_north"),
             "the lock timeout behind a reader of a partition: {partition}"
         );

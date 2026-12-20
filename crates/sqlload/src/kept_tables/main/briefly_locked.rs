@@ -40,7 +40,7 @@ fn named_timeout(target: &str, alters: Vec<String>) -> Vec<String> {
          WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
          AND l.granted AND l.pid <> pg_backend_pid(); \
          RAISE EXCEPTION USING ERRCODE = 'lock_not_available', MESSAGE = format(\
-         'SQLLoad waited {ALTER_LOCK_TIMEOUT} for the lock on %s, owned by role %s, to add columns, but %s hold a lock on it; load again once their queries finish, or have them ended', \
+         'SQLLoad waited {ALTER_LOCK_TIMEOUT} for the lock on %s, owned by role %s, to change its columns, but %s hold a lock on it; load again once their queries finish, or have them ended', \
          shown, owner, coalesce('sessions of ' || holders, 'other sessions')); END {BLOCK_QUOTE}",
         alters.join("; ")
     )]

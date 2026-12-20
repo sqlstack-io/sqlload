@@ -88,10 +88,10 @@ use crate::loader::_helpers::sources::unarchived;
 use crate::loader::_helpers::sources::{unload_request, unload_source};
 use crate::loader::_helpers::specs::checked_key;
 use crate::loader::_helpers::specs::{null_cursor_problem, null_cursor_rows};
+use crate::loader::_helpers::table_plan::{change_lines, replan_columns, schema_statements};
 use crate::loader::_helpers::table_plan::{
     cursor_binding, source_cursor, source_filter, with_null_cursors,
 };
-use crate::loader::_helpers::table_plan::{replan_columns, schema_statements};
 use crate::loader::constants::EXCLUSIVE_BOUND;
 use crate::loader::constants::INCLUSIVE_BOUND;
 use crate::loader::constants::MERGE_PUBLISHED_ONCE;
@@ -1547,6 +1547,7 @@ impl Publisher {
         let rebuilding = self.rebuild.as_ref().is_some_and(|rebuild| rebuild.keeps);
         if let Some(statements) = schema_statements(&replanned).filter(|_| !rebuilding) {
             execute_ddl(&self.destination, statements).await?;
+            self.changes.extend(change_lines(&replanned));
         }
         if let Some(staging) = &self.staging {
             let changes = sql_adapter(replanned.spec.warehouse).render_staging_changes(

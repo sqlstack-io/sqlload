@@ -70,8 +70,9 @@ only when the schema doesn't exist yet.
 `replace` keeps the table, so its grants, indexes, defaults, triggers and dependent views stay.
 Readers see the old rows until the commit.
 
-Adding a column, to any table, runs in a short transaction of its own before the load and waits at
-most 5 seconds for the table's lock, so a long query on the table fails the load instead of
+Adding or widening a column, on any table, runs in a short transaction of its own, before the load
+or when a Python or files source's data first shows the column, and waits at most 5 seconds for the
+table's lock, so a long query on the table fails the load instead of
 queueing other sessions behind the `ALTER`. The error names the table, its owner and the roles of
 the sessions holding its lock. Load again once their queries finish.
 
