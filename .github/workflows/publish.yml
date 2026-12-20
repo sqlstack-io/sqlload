@@ -570,7 +570,7 @@ jobs:
           skip-existing: true
 
       - name: Publish sqlload-cli to PyPI
-        if: success() || steps.sqlload.outcome == 'failure'
+        if: ${{ !cancelled() && (success() || steps.sqlload.outcome == 'failure') }}
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist-cli
