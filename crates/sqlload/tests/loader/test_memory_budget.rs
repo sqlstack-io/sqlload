@@ -5,7 +5,8 @@ use crate::memory_helpers::{
     BUDGET, FEW_WIDE_ROWS, KILLED, LOAD, NEW_BODY, NEW_BODY_KILLED, NEW_BODY_LATER,
     NEW_BODY_TRIPPED, OFF, OFF_DUCKDB_2TB, OFF_DUCKDB_256MB, OFF_PLAN, OFF_TRIPPED, OLDER_MARKER,
     PLAN, REBUILT, REPEATED_KEY, SMALL_ROWS, WIDE_THEN_SMALL, expected_loads, missing_phrases,
-    run_merge_route, run_peak_memory, run_rebuild_fault, run_wide_load, wide_postgres,
+    run_merge_route, run_peak_memory, run_rebuild_fault, run_shared_case, run_wide_load,
+    shared_rebuild_result, wide_postgres,
 };
 use crate::test_types::RebuildFaultTestCase;
 use crate::test_types::{
@@ -675,7 +676,7 @@ fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "after-copied-piece")],
             expected_result: (
-                "",
+                "40000 rows below row id 40000 before the load; ",
                 "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -685,7 +686,7 @@ fn given_a_merge_rebuilding_its_table_when_it_is_killed_before_its_swap_then_the
             prepare: "",
             environment: &[("SQLLOAD_TEST_CRASH_AT", "before-rebuild-swap")],
             expected_result: (
-                "",
+                "40000 rows below row id 40000 before the load; ",
                 "false||true|raw.wide,raw.wide__sqlload_staging_*,raw.wide__sqlload_staging_*,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -715,7 +716,7 @@ fn given_a_table_holding_a_key_twice_when_a_merge_would_rebuild_it_then_it_is_re
         prepare: "INSERT INTO raw.wide SELECT * FROM raw.wide WHERE rowid = (SELECT min(rowid) FROM raw.wide WHERE id >= 10)",
         environment: &[],
         expected_result: (
-            "",
+            "40001 rows below row id 40001 before the load; ",
             "false|the table holds a key more than once|true|raw.wide,raw._sqlload_runs|40001:40000:0|failed|40001:40000:0|raw.wide,raw._sqlload_runs",
         ),
     }];
@@ -745,7 +746,7 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
             prepare: "",
             environment: &[("SQLLOAD_TEST_MOVE_ROWS", "id < 10")],
             expected_result: (
-                "10 rows at row ids 40000..40009 of 2 row groups",
+                "40000 rows below row id 40000 before the load; 10 rows at row ids 40000..40009 of 2 row groups",
                 "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -758,7 +759,7 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "rowid >= 2048 AND rowid < 2058 AND id >= 10",
             )],
             expected_result: (
-                "10 rows at row ids 40000..40009 of 2 row groups",
+                "40000 rows below row id 40000 before the load; 10 rows at row ids 40000..40009 of 2 row groups",
                 "true||false|raw.wide,raw._sqlload_runs|40000:40000:10||40000:40000:10|raw.wide,raw._sqlload_runs",
             ),
         },
@@ -771,8 +772,18 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
                 "(rowid >= 2048 AND rowid < 2058 AND id >= 10) OR (rowid >= 33000 AND rowid < 33960)",
             )],
             expected_result: (
-                "970 rows at row ids 40000..40969 of 2 row groups",
+                "40000 rows below row id 40000 before the load; 970 rows at row ids 40000..40969 of 2 row groups",
                 "false|the rebuilt table holds other rows than the merge leaves in the table (kept|true|raw.wide,raw._sqlload_runs|40000:40000:0|loaded|40000:40000:10|raw.wide,raw._sqlload_runs",
+            ),
+        },
+        RebuildFaultTestCase {
+            description: "deletes an earlier run committed wait in the write-ahead log, thinning the first two row groups: the load checkpoints them away before the copy reads row ids, so the checkpoint after its first piece moves no row and the table merges (without those checkpoints, it renumbers the rows mid-copy and the load fails)",
+            rows: 300_000,
+            prepare: "PRAGMA disable_checkpoint_on_shutdown; SET checkpoint_threshold = '1TB'; DELETE FROM raw.wide WHERE rowid < 245760 AND rowid % 122880 < 100000 AND id >= 10",
+            environment: &[("SQLLOAD_TEST_MOVE_ROWS", "false")],
+            expected_result: (
+                "100010 rows below row id 300000 before the load; 0 rows at row ids -1..-1 of 1 row groups",
+                "true||false|raw.wide,raw._sqlload_runs|100010:100010:10||100010:100010:10|raw.wide,raw._sqlload_runs",
             ),
         },
     ];
@@ -781,6 +792,52 @@ fn given_a_merge_rebuilding_its_table_when_the_tables_row_ids_move_between_its_p
         assert_eq!(
             preconditions, test_case.expected_result.0,
             "{}: the case didn't form (the load gave {result})",
+            test_case.description
+        );
+        assert_eq!(
+            result, test_case.expected_result.1,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_loads_sharing_a_duckdb_database_when_one_rebuilds_a_table_after_another_deleted_from_it_then_the_rebuild_checkpoints_before_reading_row_ids()
+-> Result<(), String> {
+    let test_cases = [
+        RebuildFaultTestCase {
+            description: "B deletes rows thinning the first two row groups after A's start checkpointed, and C's start doesn't: C checkpoints before its copy reads row ids, so the checkpoint after its first piece moves no row and the table merges (without it, that checkpoint renumbers the rows mid-copy and C fails)",
+            rows: 300_000,
+            prepare: "DELETE FROM raw.wide WHERE rowid < 245760 AND rowid % 122880 < 100000",
+            environment: &[
+                ("SQLLOAD_TEST_MERGE_ROUTE", "rebuild"),
+                ("SQLLOAD_TEST_MOVE_ROWS", "false"),
+            ],
+            expected_result: (
+                "100000 rows below row id 300000 before the load",
+                "true||100000:100000:10|waited false",
+            ),
+        },
+        RebuildFaultTestCase {
+            description: "B leaves a transaction open that updates another table, so every checkpoint is refused: C's checkpoint before its copy waits, then is left, and C still merges",
+            rows: 300_000,
+            prepare: "CREATE TABLE raw.other AS SELECT 1 AS a; BEGIN; UPDATE raw.other SET a = 2",
+            environment: &[("SQLLOAD_TEST_MERGE_ROUTE", "rebuild")],
+            expected_result: (
+                "300000 rows below row id 300000 before the load",
+                "true||300000:300000:10|waited true",
+            ),
+        },
+    ];
+    let name = "test_memory_budget::given_loads_sharing_a_duckdb_database_when_one_rebuilds_a_table_after_another_deleted_from_it_then_the_rebuild_checkpoints_before_reading_row_ids";
+    run_shared_case(&test_cases)?;
+    for test_case in &test_cases {
+        let (preconditions, result) = shared_rebuild_result(name, test_case)?;
+        assert_eq!(
+            preconditions, test_case.expected_result.0,
+            "{}: the case didn't form (C gave {result})",
             test_case.description
         );
         assert_eq!(

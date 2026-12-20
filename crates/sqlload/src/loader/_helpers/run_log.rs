@@ -1722,7 +1722,7 @@ impl Publisher {
         Ok(())
     }
 
-    /// Before a merge rebuilding its table beside itself swaps it in: copy into it the table's rows whose key it lacks, which the merge leaves, in pieces of up to [`COPIED_VECTORS`] vectors whose strings one commit holds, each piece's rows found by a query of their keys alone and the build table's last row group checked before it commits (the copied strings counted as this load's), DuckDB checkpointing once the pieces copied as many strings as its share checkpoints at. Every vector is checked first ([`copied_vectors`]), so where one doesn't fit the table stops before anything is copied, and stays as it was.
+    /// Before a merge rebuilding its table beside itself swaps it in: checkpoint first, so deletes any load committed (a load beside it on the same database too) are vacuumed before a row id is read, as vacuuming them renumbers the rows after them (a checkpoint other transactions keep refusing is left, and [`Self::check_copied`] stops a copy whose row ids moved); then copy into it the table's rows whose key it lacks, which the merge leaves, in pieces of up to [`COPIED_VECTORS`] vectors whose strings one commit holds, each piece's rows found by a query of their keys alone and the build table's last row group checked before it commits (the copied strings counted as this load's), DuckDB checkpointing once the pieces copied as many strings as its share checkpoints at. Every vector is checked first ([`copied_vectors`]), so where one doesn't fit the table stops before anything is copied, and stays as it was.
     pub(in crate::loader) async fn copy_kept_rows(&mut self) -> Result<(), LoaderError> {
         let Some(build) = (self.rebuild.as_ref())
             .filter(|rebuild| rebuild.keeps)
@@ -1740,6 +1740,7 @@ impl Publisher {
                 "{table}: the rebuilt table's rows can't be copied without DuckDB's memory share"
             )));
         };
+        self.writer.checkpoint(true).await?;
         let text = (single_text(&self.destination, query).await?).unwrap_or_default();
         let (merged, text) = text.split_once(',').unwrap_or_default();
         let merged = (merged.parse::<u64>()).map_err(|error| {

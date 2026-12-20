@@ -452,10 +452,26 @@ fn stopped_load(
     Ok((output.status.success(), error.to_owned(), moved))
 }
 
+/// The table's rows and the row id past its last: fewer rows than that while deletes no checkpoint has vacuumed yet leave gaps.
+const UNVACUUMED: &str =
+    "SELECT count(*) || ' rows below row id ' || coalesce(max(rowid) + 1, 0) FROM raw.wide";
+
+/// `query`'s one text value on the DuckDB file `database`, read without the checkpoint DuckDB runs as a connection closes, so deletes a case left waiting in the write-ahead log still wait for the load.
+fn unwritten_text(database: &std::path::Path, query: &str) -> Result<String, String> {
+    let connection = duckdb::Connection::open(database).map_err(|error| error.to_string())?;
+    connection
+        .execute_batch("PRAGMA disable_checkpoint_on_shutdown")
+        .map_err(|error| error.to_string())?;
+    connection
+        .query_row(query, [], |row| row.get::<_, Option<String>>(0))
+        .map(Option::unwrap_or_default)
+        .map_err(|error| format!("{query}: {error}"))
+}
+
 /// The table's rows, distinct ids and rows holding the new value, `rows:ids:changed`.
 const MERGED_ROWS: &str = "SELECT count(*) || ':' || count(DISTINCT id) || ':' || count(*) FILTER (WHERE v = 'b') FROM raw.wide";
 
-/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case moving rows assumes: the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
+/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case assumes: the table's rows and the row id past its last just before the faulted load ([`UNVACUUMED`], read without checkpointing), then the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
 pub(crate) fn run_rebuild_fault(
     test_case: &RebuildFaultTestCase,
 ) -> Result<(String, String), String> {
@@ -475,13 +491,15 @@ pub(crate) fn run_rebuild_fault(
     let changed: String = (0..10).map(|row| format!("{row},b\n")).collect();
     std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
         .map_err(|error| error.to_string())?;
-    let before = duckdb_text(&database, SNAPSHOT_CHECK)?;
+    let before = unwritten_text(&database, SNAPSHOT_CHECK)?;
+    let held = unwritten_text(&database, UNVACUUMED)?;
     let faulting: Vec<(&str, &str)> = REBUILT
         .iter()
         .chain(test_case.environment)
         .copied()
         .collect();
     let (succeeded, error, moved) = stopped_load(&config, &faulting)?;
+    let moved = format!("{held} before the load; {moved}");
     let unchanged = duckdb_text(&database, SNAPSHOT_CHECK)? == before;
     let (tables, merged) = (
         duckdb_text(&database, TABLES_CHECK)?,
@@ -564,4 +582,162 @@ pub(crate) fn run_peak_memory(
             .unwrap_or(0),
         tables,
     })
+}
+
+/// What [`run_shared_rebuild`] prints for the test that started it, ahead of its result.
+const SHARED_REBUILD_LINE: &str = "SHARED_REBUILD ";
+
+/// In one process, as loads running at once through one DuckDB database do: load `test_case.rows` rows by `merge` on `id` with no budget; hold a first memory share on the database (load A, whose start checkpoints it); hold a second (load B) and, on a connection beside it, run `test_case.prepare` (a committed delete stays in the write-ahead log, as B's start doesn't checkpoint; an open transaction stays open, refusing checkpoints until the end); then merge a file changing the ten rows stored last under a third share (load C, whose start doesn't checkpoint either), rebuilding the table beside itself where `test_case.environment` forces it (test builds only). Prints [`SHARED_REBUILD_LINE`], the table's rows and the row id past its last before C ([`UNVACUUMED`]), a tab, then C's `succeeded|error|rows|waited`: its table's error up to its first comma, the table's rows as [`MERGED_ROWS`] reads them, and whether C took the 30 seconds a refused checkpoint is retried for.
+async fn run_shared_rebuild(test_case: &RebuildFaultTestCase) -> Result<(), String> {
+    use sqlload::adapters::dispatch::main::session::single_text::single_text;
+    use sqlload::adapters::dispatch::main::session::with_memory_share::with_memory_share;
+    use sqlload::adapters::dispatch::models::Destination;
+    use sqlload::adapters::duckdb::models::DuckDbConnection;
+    use sqlload::loader::main::apply_project::apply_project;
+    use sqlload::loader::main::connect_targets::connect_targets;
+    use sqlload::loader::main::load_tables::load_tables;
+    use sqlload::loader::main::plan_project::plan_project;
+    use sqlload::loader::models::{LoadRun, PlanOptions};
+    use sqlload::memory_budget::models::{DuckDbShare, SharedBudget};
+
+    let failed = |error: &dyn std::fmt::Display| error.to_string();
+    let root = tempfile::tempdir().map_err(|error| failed(&error))?;
+    let config = local_project(
+        root.path(),
+        ("csv", "write_strategy = \"merge\"\nunique_key = [\"id\"]\n"),
+    )?;
+    let folder = root.path().join("wide");
+    let rows: String = (0..test_case.rows)
+        .map(|row| format!("{row},a\n"))
+        .collect();
+    std::fs::write(folder.join("a.csv"), format!("id,v\n{rows}"))
+        .map_err(|error| failed(&error))?;
+    let text = std::fs::read_to_string(&config).map_err(|error| failed(&error))?;
+    let project = crate::helpers::described_project(&text).await?;
+    let destinations = connect_targets(&project)
+        .await
+        .map_err(|error| failed(&error))?;
+    let load = |options: PlanOptions| {
+        let (project, destinations) = (&project, &destinations);
+        async move {
+            let plan = plan_project(project, destinations, &options)
+                .await
+                .map_err(|error| failed(&error))?;
+            apply_project(&plan, destinations)
+                .await
+                .map_err(|error| failed(&error))?;
+            let run = LoadRun {
+                project,
+                destinations,
+                host: None,
+                options: &options,
+            };
+            let outcomes = load_tables(&run, &plan, None, (None, None)).await;
+            Ok::<_, String>(
+                (outcomes.into_iter())
+                    .find_map(|outcome| outcome.loaded.err())
+                    .unwrap_or_default(),
+            )
+        }
+    };
+    load(PlanOptions::default()).await?;
+    let destination = destinations.get("dev").ok_or("no dev destination")?;
+    let Destination::DuckDb(duckdb) = destination else {
+        return Err("the dev destination isn't DuckDB".to_owned());
+    };
+    let DuckDbConnection::Local(connection) = &duckdb.connection else {
+        return Err("the dev destination isn't SQLLoad's own DuckDB".to_owned());
+    };
+    let share = DuckDbShare {
+        bytes: 1 << 30,
+        memory_limit: 256 << 20,
+        threads: 1,
+        commit_bytes: 64 << 20,
+        checkpoint_bytes: 96 << 20,
+        row_group_bytes: 64 << 20,
+    };
+    let held = |label: &str| {
+        with_memory_share(destination, share)
+            .map_err(|error| failed(&error))?
+            .map(|(_, hold)| hold)
+            .ok_or(format!("load {label} took no share"))
+    };
+    let _a = held("A")?;
+    let beside = (connection.lock().map_err(|error| failed(&error))?)
+        .try_clone()
+        .map_err(|error| failed(&error))?;
+    {
+        let _b = held("B")?;
+        beside
+            .execute_batch(test_case.prepare)
+            .map_err(|error| failed(&error))?;
+    }
+    let held: String = beside
+        .query_row(UNVACUUMED, [], |row| row.get(0))
+        .map_err(|error| failed(&error))?;
+    let changed: String = beside
+        .query_row(
+            "SELECT string_agg(id || ',b', chr(10)) || chr(10) FROM (SELECT id FROM raw.wide ORDER BY rowid DESC LIMIT 10)",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|error| failed(&error))?;
+    std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
+        .map_err(|error| failed(&error))?;
+    let started = std::time::Instant::now();
+    let error = load(PlanOptions {
+        shared_budget: Some(SharedBudget::new(8 << 30)?),
+        ..PlanOptions::default()
+    })
+    .await?;
+    let merged = single_text(destination, MERGED_ROWS.to_owned())
+        .await
+        .map_err(|error| failed(&error))?
+        .unwrap_or_default();
+    let error = error
+        .split_once(',')
+        .map_or(error.as_str(), |(head, _)| head);
+    println!(
+        "{SHARED_REBUILD_LINE}{held} before the load\t{}|{error}|{merged}|waited {}",
+        error.is_empty(),
+        started.elapsed() >= std::time::Duration::from_secs(30)
+    );
+    Ok(())
+}
+
+/// In the process [`shared_rebuild_result`] starts, the one of `test_cases` its `SQLLOAD_TEST_SHARED_CASE` names, through [`run_shared_rebuild`], then exit once it printed; in any other process, nothing.
+pub(crate) fn run_shared_case(test_cases: &[RebuildFaultTestCase]) -> Result<(), String> {
+    std::env::var(SHARED_CASE_VARIABLE)
+        .ok()
+        .map_or(Ok(()), |wanted| {
+            let test_case = (test_cases.iter())
+                .find(|test_case| test_case.description == wanted)
+                .ok_or("no such shared-rebuild case")?;
+            crate::helpers::run_async(|| run_shared_rebuild(test_case))?;
+            std::process::exit(0)
+        })
+}
+
+/// The variable naming, by its description, the case a process [`shared_rebuild_result`] starts runs.
+const SHARED_CASE_VARIABLE: &str = "SQLLOAD_TEST_SHARED_CASE";
+
+/// `test_case` through [`run_shared_rebuild`], in a process of its own running this binary's test `name` (which calls [`run_shared_case`] first) with the case's `environment` set, as test builds read those variables from the process: what it printed, as `(preconditions, result)`.
+pub(crate) fn shared_rebuild_result(
+    name: &str,
+    test_case: &RebuildFaultTestCase,
+) -> Result<(String, String), String> {
+    let output =
+        std::process::Command::new(std::env::current_exe().map_err(|error| error.to_string())?)
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env(SHARED_CASE_VARIABLE, test_case.description)
+            .envs(test_case.environment.iter().copied())
+            .output()
+            .map_err(|error| error.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout
+        .lines()
+        .find_map(|line| line.split_once(SHARED_REBUILD_LINE))
+        .and_then(|(_, said)| said.split_once('\t'))
+        .map(|(preconditions, result)| (preconditions.to_owned(), result.to_owned()))
+        .ok_or_else(|| format!("{stdout}{}", String::from_utf8_lossy(&output.stderr)))
 }

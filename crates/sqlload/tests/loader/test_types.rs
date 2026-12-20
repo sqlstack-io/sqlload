@@ -1506,7 +1506,7 @@ pub(crate) struct RebuildFaultTestCase {
     pub(crate) prepare: &'static str,
     /// Variables the faulted load runs with (`SQLLOAD_TEST_CRASH_AT`, `SQLLOAD_TEST_MOVE_ROWS`).
     pub(crate) environment: &'static [(&'static str, &'static str)],
-    /// As [`run_rebuild_fault`](crate::memory_helpers::run_rebuild_fault) gives them: what a case moving rows assumes (where its move put the rows, and the table's row groups then; empty without a move), so a case that didn't form fails naming why, then the result.
+    /// As [`run_rebuild_fault`](crate::memory_helpers::run_rebuild_fault) gives them: what a case assumes (the table's rows and the row id past its last before the load, then where a move put the rows and the table's row groups then), so a case that didn't form fails naming why, then the result.
     pub(crate) expected_result: (&'static str, &'static str),
 }
 
