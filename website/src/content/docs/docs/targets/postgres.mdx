@@ -70,13 +70,20 @@ only when the schema doesn't exist yet.
 `replace` keeps the table, so its grants, indexes, defaults, triggers and dependent views stay.
 Readers see the old rows until the commit.
 
+Adding or widening a column, on any table, runs in a short transaction of its own, before the load
+or when a Python or files source's data first shows the column, and waits at most 5 seconds for the
+table's lock, so a long query on the table fails the load instead of
+queueing other sessions behind the `ALTER`. The error names the table, its owner and the roles of
+the sessions holding its lock. Load again once their queries finish.
+
 ### Reloading
 
 `--reload` reloads a table in place rather than dropping and recreating it. It first adds the
 columns the load needs, such as a new source column or a cursor column, with `ALTER TABLE ... ADD
-COLUMN`, as any load does. Then it deletes every row and inserts every row it read, in one
-transaction. The table, its grants, indexes, triggers and dependent views stay, and readers see the
-old rows until the commit.
+COLUMN` in a short transaction of its own, as any load does. Then it deletes every row and inserts
+every row it read, in a second transaction. The table, its grants, indexes, triggers and dependent
+views stay, and readers see the old rows until the commit. A refill that fails keeps the added
+columns and the old rows, so you can run the reload again.
 
 Reloading in place has costs a rebuild doesn't:
 
@@ -133,12 +140,7 @@ A table with no `_sqlload_load_id` column keeps its own columns as they are:
   is not a member of one of those owners, the load fails naming each owner and what it owns: at
   `plan`, before any rows are loaded, or for a Python or files source whose new columns only its
   data shows, when it sees them.
-- Adding a column waits at most 5 seconds for the table's lock, so a long query on the table fails
-  the load instead of queueing other sessions behind the `ALTER`. The error names the table, its
-  owner and the roles of the sessions holding its lock. Load again once their queries finish.
-- `replace` and `--reload` add the columns inside the transaction that refills the table, so a
-  failed refill leaves the table as it was. Queries on the table wait until that transaction
-  commits.
+- Adding a column waits at most 5 seconds for the table's lock, as on every table SQLLoad alters.
 - No `_sqlload_*` columns are added.
 - Existing columns are never widened or changed.
 - A source column loads into the column of exactly its name; one that matches only when case is

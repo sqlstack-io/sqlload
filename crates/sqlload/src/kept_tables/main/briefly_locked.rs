@@ -1,31 +1,25 @@
-//! Schema changes to a table SQLLoad didn't create, waiting for its lock only briefly.
+//! Schema changes to a table on a warehouse that keeps tables, waiting for its lock only briefly.
 
 use crate::adapters::contract::constants::{BEGIN_STATEMENT, COMMIT_STATEMENT};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::postgres::constants::BLOCK_QUOTE;
 use crate::kept_tables::constants::ALTER_LOCK_TIMEOUT;
-use crate::kept_tables::main::alters_in_commit::alters_in_commit;
 use crate::loader::models::TablePlan;
-use crate::schema_plan::main::owned_table::owned_table;
 
-/// `alters`, `table`'s schema changes, each waiting at most [`ALTER_LOCK_TIMEOUT`] for the table's lock when they add columns to a table SQLLoad didn't create on a warehouse that keeps tables (Postgres), so a long reader of someone's table fails the load rather than queueing every other session behind it, with an error naming the table, its owner and the roles of the sessions holding its lock; any other table's as they are. Inside the commit that refills the table (see [`alters_in_commit`]) the timeout is set back after them; otherwise they run in a transaction of their own, which the timeout ends with.
+/// `alters`, `table`'s schema changes, in a transaction of their own before the load, each waiting at most [`ALTER_LOCK_TIMEOUT`] for the table's lock on a warehouse that keeps tables (Postgres), whoever created the table, so a long reader fails the load rather than queueing every other session behind it, with an error naming the table, its owner and the roles of the sessions holding its lock; any other warehouse's as they are. A `replace` or `--reload` refills the table in a later transaction, so a refill that fails keeps the added columns and the old rows.
 pub fn briefly_locked(table: &TablePlan, alters: Vec<String>) -> Vec<String> {
-    let live = table.live.as_deref().unwrap_or_default();
-    if !sql_adapter(table.spec.warehouse).keeps_tables() || owned_table(live, table.spec.compat) {
+    if !sql_adapter(table.spec.warehouse).keeps_tables() {
         return alters;
     }
     let adapter = sql_adapter(table.spec.warehouse);
     let target = adapter
         .render_loader_value_literal(&adapter.render_qualified_name(&table.spec.destination));
-    let mut statements = vec![format!("SET LOCAL lock_timeout = '{ALTER_LOCK_TIMEOUT}'")];
+    let mut statements = vec![
+        BEGIN_STATEMENT.to_owned(),
+        format!("SET LOCAL lock_timeout = '{ALTER_LOCK_TIMEOUT}'"),
+    ];
     statements.extend(named_timeout(&target, alters));
-    match alters_in_commit(table) {
-        true => statements.push("SET LOCAL lock_timeout TO DEFAULT".to_owned()),
-        false => {
-            statements.insert(0, BEGIN_STATEMENT.to_owned());
-            statements.push(COMMIT_STATEMENT.to_owned());
-        }
-    }
+    statements.push(COMMIT_STATEMENT.to_owned());
     statements
 }
 
@@ -46,7 +40,7 @@ fn named_timeout(target: &str, alters: Vec<String>) -> Vec<String> {
          WHERE l.database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
          AND l.granted AND l.pid <> pg_backend_pid(); \
          RAISE EXCEPTION USING ERRCODE = 'lock_not_available', MESSAGE = format(\
-         'SQLLoad waited {ALTER_LOCK_TIMEOUT} for the lock on %s, owned by role %s, to add columns, but %s hold a lock on it; load again once their queries finish, or have them ended', \
+         'SQLLoad waited {ALTER_LOCK_TIMEOUT} for the lock on %s, owned by role %s, to change its columns, but %s hold a lock on it; load again once their queries finish, or have them ended', \
          shown, owner, coalesce('sessions of ' || holders, 'other sessions')); END {BLOCK_QUOTE}",
         alters.join("; ")
     )]

@@ -81,7 +81,7 @@ Without `--start-cursor`, a reload starts from `cursor_start`, or from the first
 | Table | `--reload` |
 |-------|------------|
 | `postgres_cdc` source | Refused. Use `--resnapshot`; see [Reloading](/docs/guides/postgres-cdc/#reloading). |
-| [Postgres target](/docs/targets/postgres/) | Reloads in place: adds the columns the load needs, then empties and refills the table in one transaction, so its grants, indexes, triggers and dependent views stay. A files source's `merge` table is refused. See [Reloading](/docs/targets/postgres/#reloading). |
+| [Postgres target](/docs/targets/postgres/) | Reloads in place: adds the columns the load needs in a transaction of its own, then empties and refills the table in a second one, so its grants, indexes, triggers and dependent views stay. A files source's `merge` table is refused. See [Reloading](/docs/targets/postgres/#reloading). |
 | Files source | Reads every file again, including files `after_load = { move_to = ... }` moved. See [Reloading a files table](/docs/sources/files/#reloading-a-files-table). |
 
 ## Peak memory
