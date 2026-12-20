@@ -52,6 +52,9 @@ use crate::files_source::constants::SOURCE_ROW_COLUMN;
 use crate::files_source::models::FilesRead;
 use crate::files_source::models::{Compression, SourceFormat};
 use crate::kept_tables::main::adopts::adopts;
+use crate::kept_tables::main::alters_in_commit::alters_in_commit;
+use crate::kept_tables::main::briefly_locked::briefly_locked;
+use crate::kept_tables::main::owner_refusal::owner_refusal;
 use crate::kept_tables::main::write_refusal::write_refusal;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
@@ -109,6 +112,7 @@ use crate::row_batches::models::Unnest;
 use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_COLUMN};
 use crate::schema_plan::main::metadata_columns::metadata_columns;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
+use crate::schema_plan::main::owned_table::owned_table;
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::models::Blocked;
 use crate::schema_plan::models::ColumnChange;
@@ -771,7 +775,7 @@ async fn plan_table_once(
     {
         schema = blocked_plan(vec![format!(
             "the table has no {name} column yet, so this load would read every row again and duplicate the rows already there; {}",
-            column_fix(spec, live.as_deref())
+            column_fix(spec, live.as_deref(), false)
         )]);
     }
     let rows_stop = match lacks_cursor && schema.blocked.is_none() {
@@ -783,6 +787,9 @@ async fn plan_table_once(
         schema = blocked_plan(vec![problem]);
     }
     schema.warnings.extend(inclusive_append_warning(spec));
+    if let Some(problem) = owner_refusal(spec, (destination, live.as_deref()), &schema).await? {
+        schema = blocked_plan(vec![problem]);
+    }
     let request = WindowRequest {
         spec,
         destination,
@@ -980,6 +987,9 @@ pub(crate) fn schema_statements(table: &TablePlan) -> Option<Vec<String>> {
             {
                 statements
                     .extend(adapter.render_table_comment(&spec.destination, &spec.description));
+            }
+            if adapter.keeps_tables() && !owned_table(live, spec.compat) {
+                statements = briefly_locked(statements, alters_in_commit(table));
             }
             Some(statements)
         }

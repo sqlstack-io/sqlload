@@ -105,12 +105,12 @@ fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_eac
                 expected_result: "id bigint,name text,balance numeric,tags jsonb,updated_at timestamp with time zone,_sqlload_load_id text,_sqlload_loaded_at timestamp with time zone / [\"a\", \"b\"]",
             },
             PostgresTargetTestCase {
-                description: "replace into a table SQLLoad did not create loads the columns it has, giving the rest their defaults and sequence, and adds none",
+                description: "replace into a table SQLLoad did not create loads the columns it has, giving the rest their defaults and sequence, and adds the source's column it lacks but no _sqlload_* columns",
                 source_change: "",
                 options: PlanOptions::default(),
                 expected_load: "ok",
-                check_query: "SELECT string_agg(code || '@' || city || '@' || note || '@' || (id > 1), ',' ORDER BY code) || ' / ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'stores') FROM mart.stores",
-                expected_result: "L1@Leeds@none@true,Y1@York@none@true / 4",
+                check_query: "SELECT string_agg(code || '@' || city || '@' || note || '@' || (id > 1) || '@' || extra, ',' ORDER BY code) || ' / ' || (SELECT string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'stores') FROM mart.stores",
+                expected_result: "L1@Leeds@none@true@1,Y1@York@none@true@2 / id,code,city,note,extra",
             },
             PostgresTargetTestCase {
                 description: "merge with a cursor upserts changed rows and keeps the rest",
@@ -371,6 +371,115 @@ fn given_merge_and_shared_tables_when_reloading_a_postgres_target_then_the_reloa
         for test_case in test_cases {
             client
                 .batch_execute(test_case.source_change)
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            let loaded = load_once(&project, &destinations, &test_case.options)
+                .await
+                .unwrap_or_else(|error| error);
+            assert!(
+                words(&loaded).contains(&words(test_case.expected_load)),
+                "{}: {loaded}",
+                test_case.description
+            );
+            assert_eq!(
+                text(&client, test_case.check_query).await?,
+                test_case.expected_result,
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+const THEIR_TABLE_SETUP: &str = "
+CREATE TABLE public.shops (code text, city text, region text);
+INSERT INTO public.shops VALUES ('L1', 'Leeds', 'North');
+CREATE SCHEMA mart;
+CREATE TABLE mart.shops (code text, city text);
+INSERT INTO mart.shops VALUES ('OLD', 'Nowhere');
+CREATE ROLE owner_team;
+CREATE ROLE \"Loader Team\";
+GRANT \"Loader Team\" TO sqlload;
+ALTER TABLE mart.shops OWNER TO owner_team;
+GRANT SELECT, INSERT, DELETE ON mart.shops TO \"Loader Team\";
+GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\";
+";
+
+#[test]
+fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgres_adds_it_or_names_why_not()
+-> Result<(), String> {
+    run_async(|| async move {
+        let postgres = start_postgres().await?;
+        let client = connect(&postgres).await?;
+        client
+            .batch_execute(THEIR_TABLE_SETUP)
+            .await
+            .map_err(|error| error.to_string())?;
+        let reader = connect(&postgres).await?;
+        let base = project_text(postgres.port);
+        let connection = base
+            .split("[sources.app]")
+            .next()
+            .ok_or("the project has no sources")?
+            .replacen(
+                "dbname = \"app\"\n",
+                "dbname = \"app\"\nrole = \"Loader Team\"\n",
+                1,
+            );
+        let sources = "[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"public.shops\"]\ntable_name = \"{table}\"\nwrite_strategy = \"replace\"\n";
+        let project = described_project(&format!("{connection}{sources}")).await?;
+        let destinations = connect_targets(&project)
+            .await
+            .map_err(|error| error.to_string())?;
+        let shops = "SELECT (SELECT string_agg(concat_ws('@', code, city, region, size), ',' ORDER BY code) FROM (SELECT to_jsonb(s) ->> 'code' AS code, to_jsonb(s) ->> 'city' AS city, to_jsonb(s) ->> 'region' AS region, to_jsonb(s) ->> 'size' AS size FROM mart.shops s) t) || ' / ' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'mart' AND table_name = 'shops' AND column_name NOT LIKE '\\_sqlload\\_%')";
+        let test_cases = [
+            PostgresTargetTestCase {
+                description: "a role that isn't the table's owner can't add the source's new column, so the plan refuses, naming the owner, and the table keeps its rows and columns",
+                source_change: "",
+                options: PlanOptions::default(),
+                expected_load: "the table lacks region, which this load adds, and SQLLoad didn't create it: adding a column needs the table's owner, role owner_team",
+                check_query: shops,
+                expected_result: "OLD@Nowhere / 2",
+            },
+            PostgresTargetTestCase {
+                description: "once the role is a member of the owner, replace adds the new column as nullable and refills the table, adding no _sqlload_* columns",
+                source_change: "GRANT owner_team TO \"Loader Team\";",
+                options: PlanOptions::default(),
+                expected_load: "ok",
+                check_query: shops,
+                expected_result: "L1@Leeds@North / 3",
+            },
+            PostgresTargetTestCase {
+                description: "behind a long reader the column waits for the table's lock only briefly, so the load fails on the lock timeout and changes nothing",
+                source_change: "ALTER TABLE public.shops ADD COLUMN size int; UPDATE public.shops SET size = 7;",
+                options: PlanOptions::default(),
+                expected_load: "lock timeout",
+                check_query: shops,
+                expected_result: "L1@Leeds@North / 3",
+            },
+            PostgresTargetTestCase {
+                description: "once the reader is done the same load adds the column",
+                source_change: "",
+                options: PlanOptions::default(),
+                expected_load: "ok",
+                check_query: shops,
+                expected_result: "L1@Leeds@North@7 / 4",
+            },
+        ];
+        for (index, test_case) in test_cases.into_iter().enumerate() {
+            client
+                .batch_execute(test_case.source_change)
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            let reading = match index {
+                2 => "BEGIN; SELECT count(*) FROM mart.shops;",
+                3 => "COMMIT;",
+                _ => "",
+            };
+            reader
+                .batch_execute(reading)
                 .await
                 .map_err(|error| format!("{}: {error}", test_case.description))?;
             let loaded = load_once(&project, &destinations, &test_case.options)

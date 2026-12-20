@@ -123,11 +123,18 @@ point at deleted ones. A self-reference doesn't stop `replace`.
 
 ## Tables SQLLoad didn't create
 
-A table with no `_sqlload_load_id` column is loaded as it is and never altered:
+A table with no `_sqlload_load_id` column keeps its own columns as they are:
 
-- Only the source columns the table has load. `plan` warns about the others, or fails with
-  `on_schema_change = "fail"`. The table's other columns get their defaults.
+- A source column the table lacks is added as a nullable column under the default
+  `on_schema_change = "append_new_columns"`, as for a table SQLLoad created. With
+  `on_schema_change = "ignore"` `plan` warns and leaves it out; with `"fail"` `plan` fails. The
+  table's other columns get their defaults.
+- Adding a column needs the table's owner. When the load's role neither is the owner nor is a
+  member of it, `plan` fails, naming the owner, before anything is read.
+- Adding a column waits at most 5 seconds for the table's lock, so a long query on the table fails
+  the load instead of making every other session wait behind it. Load again once it is done.
 - No `_sqlload_*` columns are added.
+- Existing columns are never widened or changed.
 - A source column loads into the column of exactly its name; one that matches only when case is
   ignored fails `plan`.
 - Values convert as `INSERT` converts them. A narrower column is allowed (a smaller integer, a
@@ -167,8 +174,9 @@ key order nor duplicate keys. Postgres arrays load as `jsonb`.
 
 - `--reload` of a files source's `merge` table is refused, since it would merge every file again
   into the rows the table holds. Empty the table and load again.
-- SQLLoad doesn't add columns to a table it didn't create. To give one a column a load needs, add
-  it with `ALTER TABLE`, then empty the table or fill the column, and load again.
+- SQLLoad adds no `_sqlload_*` columns to a table it didn't create. A load that needs one, such as
+  a files source's `append`, is refused at `plan`: add the column with `ALTER TABLE`, then empty the
+  table or fill the column, and load again.
 - `copy_to_internal_stage` is for Snowflake and is refused here.
 - A [Postgres CDC](/docs/sources/postgres-cdc/) source can't load into a Postgres target.
 

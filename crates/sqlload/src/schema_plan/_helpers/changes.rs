@@ -316,8 +316,11 @@ fn existing_as_is(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules)
     }
 }
 
-/// The decision for a column a table SQLLoad did not create lacks: never added; the `_sqlload_*` columns are left out quietly, a source column with a warning, unless the contract or `on_schema_change = "fail"` needs it; a constant column always fails, since rows without it could not be told apart.
+/// The decision for a column a table SQLLoad did not create lacks. The `_sqlload_*` columns are never added and are left out quietly. On a warehouse that keeps tables (Postgres) any other column is added as on a table SQLLoad created, by `on_schema_change`. Under `keep_existing_tables = true` none is added: a source column is left out with a warning unless the contract or `on_schema_change = "fail"` needs it, and a constant column always fails, since rows without it could not be told apart.
 fn missing_as_is(column: &DesiredColumn, rules: SchemaRules) -> ColumnDecision {
+    if !rules.keep_existing && column.origin != ColumnOrigin::Metadata {
+        return missing_column(column, rules);
+    }
     let place = format!(
         "{} is not in the table, which SQLLoad did not create and does not alter",
         column.name

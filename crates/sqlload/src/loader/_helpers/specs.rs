@@ -1038,7 +1038,7 @@ pub(crate) async fn cursorless_rows(
         format!(
             "the table has no {} column yet, so this load would read every row again and duplicate the rows already there; {}",
             cursor.column,
-            column_fix(spec, live)
+            column_fix(spec, live, false)
         )
     }))
 }

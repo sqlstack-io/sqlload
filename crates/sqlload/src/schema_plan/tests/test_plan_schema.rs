@@ -523,7 +523,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
-            description: "a Postgres table SQLLoad did not create gets no column, loads narrower integers, shorter varchars and plain numeric (which refuse a value that does not fit), and warns about the source column it lacks",
+            description: "a Postgres table SQLLoad did not create gets the source column it lacks, and loads narrower integers, shorter varchars and plain numeric (which refuse a value that does not fit)",
             desired: vec![
                 source("id", ColumnType::Int),
                 source("code", ColumnType::Text),
@@ -537,11 +537,11 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
                 live("note", ColumnType::Text),
             ]),
             rules: postgres_rules(),
-            expected_action: &["unchanged"],
-            expected_written: &["id", "code", "amount"],
+            expected_action: &["add column  extra date -> date"],
+            expected_written: &["id", "code", "amount", "extra"],
             expected_blocked: "",
             expected_fix_flag: None,
-            expected_warnings: 1,
+            expected_warnings: 0,
         },
         PlanSchemaTestCase {
             description: "a Postgres table SQLLoad did not create refuses a column that would round values, fewer digits after the point",
@@ -680,13 +680,27 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
-            description: "a Postgres table SQLLoad did not create that lacks a constant column fails, rather than load rows that cannot be told apart",
+            description: "a Postgres table SQLLoad did not create that lacks a constant column gets it added, as a table SQLLoad created does",
             desired: vec![
                 source("id", ColumnType::Int),
                 constant("tenant_id", ColumnType::Text),
             ],
             live: Some(vec![live("id", ColumnType::Int)]),
             rules: postgres_rules(),
+            expected_action: &["add column  tenant_id text -> text"],
+            expected_written: &["id", "tenant_id"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "under keep_existing_tables a table SQLLoad did not create that lacks a constant column fails, rather than load rows that cannot be told apart",
+            desired: vec![
+                source("id", ColumnType::Int),
+                constant("tenant_id", ColumnType::Text),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: adopting_rules(Warehouse::Postgres),
             expected_action: &["unchanged"],
             expected_written: &["id"],
             expected_blocked: "tenant_id is not in the table, which SQLLoad did not create and does not alter; add it to the table, or remove it from constant_columns",
@@ -810,7 +824,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
-            description: "without the switch, a Postgres table SQLLoad didn't create is kept as it is, as before",
+            description: "without the switch, a Postgres table SQLLoad didn't create gets the source's new column, but no _sqlload_* column",
             desired: vec![
                 source("id", ColumnType::Int),
                 source("tier", ColumnType::Int),
@@ -818,6 +832,23 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             ],
             live: Some(vec![live("id", ColumnType::Int)]),
             rules: postgres_rules(),
+            expected_action: &["add column  tier int -> bigint"],
+            expected_written: &["id", "tier"],
+            expected_blocked: "",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "on_schema_change = ignore leaves the new column out of a Postgres table SQLLoad didn't create, with a warning",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: SchemaRules {
+                on_schema_change: OnSchemaChange::Ignore,
+                ..postgres_rules()
+            },
             expected_action: &["unchanged"],
             expected_written: &["id"],
             expected_blocked: "",
@@ -825,7 +856,24 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 1,
         },
         PlanSchemaTestCase {
-            description: "with the switch, a Postgres table SQLLoad didn't create is kept as it is, as without it",
+            description: "on_schema_change = fail refuses the new column of a Postgres table SQLLoad didn't create",
+            desired: vec![
+                source("id", ColumnType::Int),
+                source("tier", ColumnType::Int),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: SchemaRules {
+                on_schema_change: OnSchemaChange::Fail,
+                ..postgres_rules()
+            },
+            expected_action: &["unchanged"],
+            expected_written: &["id"],
+            expected_blocked: "new field tier is not in the table and on_schema_change = \"fail\"",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "with the switch, a Postgres table SQLLoad didn't create is kept as it is: no column is added",
             desired: vec![
                 source("id", ColumnType::Int),
                 source("tier", ColumnType::Int),
