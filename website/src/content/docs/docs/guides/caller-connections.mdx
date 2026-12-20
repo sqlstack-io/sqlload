@@ -220,26 +220,29 @@ let options = PlanOptions {
   than it has. When memory is short it takes fewer tables, down to one of at least 64 MiB.
   When not even that fits, it waits until another load releases memory. `on_memory_wait` hears
   `Waiting` when the load starts waiting and `Resumed` when it gets its memory.
-- A local DuckDB target counts at least what it may hold as `connect_targets` opened it: twice the
-  `memory_limit` DuckDB set itself, since it opens before the load reserves. DuckDB's own default
-  is 80% of the machine's memory, which is more than a detected budget, so such a load needs a
-  budget past twice that.
+- `connect_targets` opens a local DuckDB target before the load reserves, at DuckDB's own
+  `memory_limit`. When the load reserves, it gives each such target its reserved share: its
+  `memory_limit`, threads and checkpoints, as a run with its own budget sets them. A MotherDuck
+  target and a DuckDB connection you attach keep the settings they opened with, as SQLLoad can't
+  change them once open. Such a target counts its share, or the share it opened with when that
+  is more. Its own `memory_limit` isn't read, so keep it within its share yourself.
 - The project's `memory_limit` caps the load's part of the shared budget: it reserves at most that
   much. `memory_limit = "off"` caps nothing.
 - A load fails its plan at once, and never waits, when its least plan doesn't fit: one table of
-  64 MiB and each DuckDB target at the more of its least share (a `memory_limit` of 256MB) and what
-  it opened with. That happens when the least plan is more than the budget leaves past the overhead,
-  or more than the project's `memory_limit`. The message names both numbers.
+  64 MiB and each DuckDB target at its least share (a `memory_limit` of 256MB). That happens when the
+  least plan is more than the budget leaves past the overhead, or more than the project's
+  `memory_limit`. The message names both numbers. A load already waiting keeps waiting even if the
+  overhead measured again leaves it no room: it plans against the overhead it started waiting with.
+- Dropping the `load_tables` future stops a load's wait. It never resumes or reserves.
 - Setting `PlanOptions::memory_limit` (`--memory-limit`) as well fails the plan.
 - One watchdog reads the process's memory against the whole budget for all the loads sharing it.
   From 80% no table starts in any of them, from 90% the table holding the most large values across
-  them stops, and from 95% the load that table belongs to stops.
+  them stops, and from 95% the load that table belongs to stops. With no table to stop, the load
+  whose plan reserves the most stops. After a load stops, the next one stops only if memory stays
+  at 95% for another half second. The messages name the shared budget and say to raise it.
 - A load releases its memory when it ends, whether it loads, fails or panics.
 - `shared.snapshot()` gives the budget, the overhead, what is reserved now, and the most ever
   reserved and committed (overhead and reservations) at once.
-
-A DuckDB target opened by `connect_targets` before the load reserves its memory keeps the
-`memory_limit` it opened with. A MotherDuck target counts its share only: its `memory_limit` isn't read.
 
 ## What changes
 

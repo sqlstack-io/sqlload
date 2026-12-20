@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
+use crate::memory_budget::_helpers::budget_line::reserved_bytes;
 use crate::memory_budget::constants::{
     HOLD_PERCENT, RUN_STOP_GRACE, RUN_STOP_PERCENT, STOP_PERCENT,
 };
@@ -53,7 +54,7 @@ pub(crate) fn held_with(children: &[u32]) -> Result<u64, String> {
     Ok(held)
 }
 
-/// One reading of `held` bytes against `budget`, for the loads `guards` watch together (one, or every load sharing a [`SharedBudget`](crate::memory_budget::models::SharedBudget)), with `over` readings since memory reached 95% without coming back under 90%: from 80% no table starts in any of them, from 90% the table holding the most large values across them stops, and from 95% (see [`run_stop_due`]) the load owning the table stopping, else the largest, stops. Returns the count after this reading.
+/// One reading of `held` bytes against `budget`, for the loads `guards` watch together (one, or every load sharing a [`SharedBudget`](crate::memory_budget::models::SharedBudget)), with `over` readings since memory reached 95% without coming back under 90%: from 80% no table starts in any of them, from 90% the table holding the most large values across them stops, and from 95% (see [`run_stop_due`]) the load owning the table stopping, else the largest, stops. Returns the count after this reading: 0 once a load stops, so the next one stops only after the grace again.
 pub(crate) fn read_once(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u64), over: u32) -> u32 {
     let percent = u128::from(held) * 100 / u128::from(budget.max(1));
     let holding = percent >= u128::from(HOLD_PERCENT);
@@ -65,13 +66,16 @@ pub(crate) fn read_once(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u64),
     }
     let stopping = percent >= u128::from(STOP_PERCENT) && stop_largest(guards, (held, budget));
     let (over, stops) = run_stop_due(percent, over, stopping);
-    if stops && let Some(owner) = run_to_stop(guards) {
-        stop_run(owner, (held, budget), stopping);
+    match stops.then(|| run_to_stop(guards)).flatten() {
+        Some(owner) => {
+            stop_run(owner, (held, budget), stopping);
+            0
+        }
+        None => over,
     }
-    over
 }
 
-/// The load a run stop stops among `guards`, skipping those stopped already: the one owning a table stopping, else the one owning the table holding the most, else the first.
+/// The load a run stop stops among `guards`, skipping those stopped already: the one owning a table stopping, else the one owning the table holding the most, else the one whose plan reserves the most.
 fn run_to_stop(guards: &[Arc<MemoryGuard>]) -> Option<&MemoryGuard> {
     let running = || {
         guards.iter().filter(|guard| {
@@ -96,7 +100,7 @@ fn run_to_stop(guards: &[Arc<MemoryGuard>]) -> Option<&MemoryGuard> {
             .map(|table| table.held.load(Ordering::Relaxed))
             .max()
             .unwrap_or_default();
-        (stopping, most)
+        (stopping, most, reserved_bytes(&guard.budget))
     };
     running()
         .max_by_key(|guard| holds(guard))
@@ -128,14 +132,14 @@ pub(crate) fn stop_largest(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u6
         return false;
     };
     let percent = u128::from(held) * 100 / u128::from(budget.max(1));
+    let shared = guards.iter().any(|guard| guard.shared);
+    let (load, raise) = budget_names(shared, (held, budget));
     *largest
         .tripped
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(format!(
-        "{} stopped: the load held {} of its {} memory budget ({percent}%); from {STOP_PERCENT}% the table holding the most large values in memory stops, here this one with {}; raise memory_limit, or lower batch_size",
+        "{} stopped: {load} ({percent}%); from {STOP_PERCENT}% the table holding the most large values in memory stops, here this one with {}; {raise}, or lower batch_size",
         largest.name,
-        memory_text(held),
-        memory_text(budget),
         memory_text(largest.held.load(Ordering::Relaxed))
     ));
     for interrupt in largest
@@ -147,6 +151,28 @@ pub(crate) fn stop_largest(guards: &[Arc<MemoryGuard>], (held, budget): (u64, u6
         let _ = interrupt.send(());
     }
     true
+}
+
+/// Who held `held` of `budget`, and the fix to name: the load and its `memory_limit`, or, for loads sharing a budget, all of them and the shared budget.
+fn budget_names(shared: bool, (held, budget): (u64, u64)) -> (String, &'static str) {
+    match shared {
+        true => (
+            format!(
+                "the loads sharing the {} shared memory budget held {} of it",
+                memory_text(budget),
+                memory_text(held)
+            ),
+            "raise the shared memory budget",
+        ),
+        false => (
+            format!(
+                "the load held {} of its {} memory budget",
+                memory_text(held),
+                memory_text(budget)
+            ),
+            "raise memory_limit",
+        ),
+    }
 }
 
 /// At a reading of `percent` of the budget, with `over` readings since memory reached 95% without coming back under 90%, and `stopping` when a table stopped at 90% is still ending: the count after this reading, and whether the run stops. It stops at 95% when no table is stopping, or one has been for more than [`RUN_STOP_GRACE`] readings without memory falling under 90%.
@@ -175,11 +201,18 @@ pub(crate) fn stop_run(guard: &MemoryGuard, (held, budget): (u64, u64), stopping
         ),
         false => "no table held large values to stop".to_owned(),
     };
-    let text = format!(
-        "stopped: the run held {} of its {} memory budget ({percent}%), and from {RUN_STOP_PERCENT}% it stops as {why}; raise memory_limit, or lower concurrency",
-        memory_text(held),
-        memory_text(budget)
-    );
+    let text = match guard.shared {
+        true => format!(
+            "stopped: the loads sharing the {} shared memory budget held {} of it ({percent}%), and from {RUN_STOP_PERCENT}% the load whose table holds the most stops, here this one, as {why}; raise the shared memory budget, or lower concurrency",
+            memory_text(budget),
+            memory_text(held)
+        ),
+        false => format!(
+            "stopped: the run held {} of its {} memory budget ({percent}%), and from {RUN_STOP_PERCENT}% it stops as {why}; raise memory_limit, or lower concurrency",
+            memory_text(held),
+            memory_text(budget)
+        ),
+    };
     *reason = Some(text.clone());
     drop(reason);
     if !guard.shared {

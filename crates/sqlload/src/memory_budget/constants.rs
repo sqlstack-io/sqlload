@@ -92,3 +92,6 @@ pub const STAGED_COPIES: u64 = 3;
 
 /// How much smaller pieces are cut while the watchdog holds the load at 80% of its budget.
 pub const HOLDING_DIVISOR: u64 = 4;
+
+/// How often a run waiting for memory from a shared budget checks whether its load was dropped, besides each release waking it.
+pub const RESERVE_CHECK: std::time::Duration = std::time::Duration::from_millis(50);

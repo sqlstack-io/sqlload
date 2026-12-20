@@ -15,8 +15,9 @@ use crate::memory_budget::models::{
     MemorySetting, MemoryWait, MemoryWaitCallback, SharedBudget, TableWatch,
 };
 use crate::memory_budget::tests::test_types::{
-    CappedTestCase, ConflictTestCase, DefaultBudgets, ImpossibleTestCase, ReleaseTestCase,
-    ReserveTestCase, SharedWatchTestCase, StepsTestCase, WaitTestCase,
+    CallbackSnapshotTestCase, CappedTestCase, ConflictTestCase, DefaultBudgets, ImpossibleTestCase,
+    ReleaseTestCase, RemeasureTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase,
+    WaitTestCase,
 };
 
 pub(crate) const MIB: u64 = 1024 * 1024;
@@ -56,7 +57,11 @@ fn reserve_run(
     on_wait: Option<&MemoryWaitCallback>,
 ) -> Result<(MemoryBudget, MemoryReservation), String> {
     let unopened = vec![0; duckdb];
-    reserve(shared, (&unopened, concurrency, tables), (None, on_wait))
+    reserve(
+        shared,
+        (&unopened, concurrency, tables),
+        (None, on_wait, None),
+    )
 }
 
 /// A reservation from `shared` of a run with these DuckDB targets, concurrency and tables, which must not wait.
@@ -77,7 +82,7 @@ pub(crate) fn capped_plan(test_case: &CappedTestCase) -> (Reserved, Option<Strin
     let reserved = reserve(
         &shared,
         (test_case.opened, concurrency, tables),
-        (test_case.cap, None),
+        (test_case.cap, None, None),
     )
     .map(|(plan, held)| (plan.table_share, plan.tables_at_once, held.bytes));
     let set = (test_case.cap).map(|cap| (MemorySetting::Limit(cap), BudgetOrigin::Setting));
@@ -246,7 +251,7 @@ pub(crate) fn conflicting_memory(
     test_case: &ConflictTestCase,
 ) -> ((Option<String>, Option<String>, u64), Option<String>) {
     let shared = plain_budget();
-    let memory = reserve_memory(&shared, test_case.set, (&[], 4, 4), None);
+    let memory = reserve_memory(&shared, test_case.set, (&[], 4, 4), (None, None));
     let reserved = shared.snapshot().reserved;
     let planned = shared_problem(&shared, test_case.set, &[]);
     ((memory.problem, memory.line, reserved), planned)
@@ -282,8 +287,8 @@ pub(crate) fn step_readings(test_case: &StepsTestCase) -> Vec<(usize, u64, u64, 
     readings
 }
 
-/// A run's guard under a shared budget of 1000 bytes, with one table holding `held`.
-fn watched_run(held: u64) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
+/// A run's guard under a shared budget of 1000 bytes, with one table holding `held` of a plan of one table's `share`.
+fn watched_run((held, share): (u64, u64)) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
     let guard = new_guard(
         MemoryBudget {
             bytes: 1000,
@@ -292,7 +297,7 @@ fn watched_run(held: u64) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
             overhead: 0,
             duckdb: None,
             duckdb_targets: 0,
-            table_share: 100,
+            table_share: share,
             tables_at_once: 1,
         },
         true,
@@ -307,21 +312,92 @@ fn watched_run(held: u64) -> (Arc<MemoryGuard>, Arc<TableWatch>) {
     (guard, table)
 }
 
-/// For each of the case's two runs after the shared watchdog's readings: whether no table starts, whether its table stopped, and whether the run stopped.
-pub(crate) fn shared_watch(test_case: &SharedWatchTestCase) -> [(bool, bool, bool); 2] {
-    let runs = [watched_run(test_case.held.0), watched_run(test_case.held.1)];
+/// For each of the case's two runs after the shared watchdog's readings: whether no table starts, whether its table stopped, and whether the run stopped; and why each table and run stopped, as they say it.
+pub(crate) fn shared_watch(
+    test_case: &SharedWatchTestCase,
+) -> ([(bool, bool, bool); 2], Vec<String>) {
+    let runs = [
+        watched_run((test_case.held.0, test_case.shares.0)),
+        watched_run((test_case.held.1, test_case.shares.1)),
+    ];
     let guards = [runs[0].0.clone(), runs[1].0.clone()];
     let mut over = 0;
     for held in &test_case.readings {
         over = read_once(&guards, (*held, 1000), over);
     }
-    runs.map(|(guard, table)| {
+    let reasons = (runs.iter())
+        .flat_map(|(guard, table)| {
+            [
+                (table.tripped.lock().unwrap_or_else(PoisonError::into_inner)).clone(),
+                (guard
+                    .run_stop
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner))
+                .clone(),
+            ]
+        })
+        .flatten()
+        .collect();
+    let states = runs.map(|(guard, table)| {
         (
             guard.holding.load(Ordering::Relaxed),
             (table.tripped.lock().unwrap_or_else(PoisonError::into_inner)).is_some(),
             guard.run_stopped.is_cancelled(),
         )
-    })
+    });
+    (states, reasons)
+}
+
+/// What a run that starts waiting while another holds all of a shared budget of 1 GiB past 100 MiB hears and reserves, when the overhead measured again as the other releases is the case's, leaving the run no room even alone.
+pub(crate) fn remeasured_wait(test_case: &RemeasureTestCase) -> Vec<String> {
+    let _steps = STEPS.lock().unwrap_or_else(PoisonError::into_inner);
+    OVERHEAD.store(100 * MIB, Ordering::SeqCst);
+    let shared = shared_budget((GIB + 100 * MIB, None), counted_overhead).expect("a budget");
+    let (_, first) = reserved(&shared, (0, 1, 1));
+    let (callback, waits) = heard();
+    let second = {
+        let shared = shared.clone();
+        std::thread::spawn(move || {
+            reserve_run(&shared, (0, 1, 1), Some(&callback)).map(|(_, held)| held.bytes)
+        })
+    };
+    let mut trace = vec![wait_text(waits.recv_timeout(STUCK))];
+    OVERHEAD.store(test_case.remeasured, Ordering::SeqCst);
+    drop(first);
+    trace.push(wait_text(waits.recv_timeout(STUCK)));
+    trace.push(format!(
+        "the second reserved {:?}",
+        second.join().map_err(|_| "panicked")
+    ));
+    trace.push(format!(
+        "overhead at the end: {}",
+        shared.snapshot().overhead
+    ));
+    trace
+}
+
+/// What a run waiting for a shared budget of 1 GiB that another holds reads from the budget's snapshot in its callback, as it waits and as it resumes, or that it read nothing in time.
+pub(crate) fn snapshots_in_callback(test_case: &CallbackSnapshotTestCase) -> Vec<String> {
+    let shared = plain_budget();
+    let (_, first) = reserved(&shared, (0, 1, 1));
+    let (sender, seen) = channel();
+    let sender = Mutex::new(sender);
+    let watched = shared.clone();
+    let callback = MemoryWaitCallback(Arc::new(move |wait| {
+        let reserved = watched.snapshot().reserved;
+        let _ = (sender.lock().unwrap_or_else(PoisonError::into_inner))
+            .send(format!("{} sees {reserved} reserved", wait_text(Ok(wait))));
+    }));
+    let second = {
+        let (shared, run) = (shared.clone(), test_case.second);
+        std::thread::spawn(move || reserve_run(&shared, run, Some(&callback)).map(|_| ()))
+    };
+    let mut trace =
+        vec![(seen.recv_timeout(STUCK)).unwrap_or_else(|error| format!("nothing: {error}"))];
+    drop(first);
+    trace.push((seen.recv_timeout(STUCK)).unwrap_or_else(|error| format!("nothing: {error}")));
+    trace.push(format!("{:?}", second.join().map_err(|_| "panicked")));
+    trace
 }
 
 /// The budget a run takes of `limit` when `memory_limit` is unset, worked out apart from the code under test.
@@ -340,24 +416,36 @@ pub(crate) fn default_budgets() -> DefaultBudgets {
 /// Loads through the library into DuckDB files, sharing a budget.
 #[cfg(feature = "duckdb")]
 pub(crate) mod loads {
+    use std::collections::BTreeMap;
     use std::path::Path;
     use std::sync::mpsc::{Receiver, Sender, channel};
     use std::sync::{Arc, Mutex, PoisonError};
 
+    use crate::adapters::dispatch::main::session::single_text::single_text;
+    use crate::adapters::dispatch::models::Destination;
     use crate::committed_rows::types::CommittedRows;
     use crate::loader::main::apply_project::apply_project;
     use crate::loader::main::connect_targets::connect_targets;
     use crate::loader::main::load_tables::load_tables;
     use crate::loader::main::plan_project::plan_project;
     use crate::loader::models::{LoadRun, PlanOptions};
-    use crate::memory_budget::constants::DUCKDB_FOOTPRINT;
-    use crate::memory_budget::models::{MemoryWaitCallback, SharedBudget};
+    use crate::memory_budget::_helpers::plan_budget::plan_budget;
+    use crate::memory_budget::models::{
+        BudgetOrigin, BudgetRequest, MemoryWaitCallback, SharedBudget,
+    };
     use crate::memory_budget::tests::helpers::{GIB, STUCK, wait_text};
     use crate::memory_budget::tests::test_types::{
-        LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
+        CancelledLoadTestCase, LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
     };
     use crate::peak_memory::main::held_bytes::held_bytes;
     use crate::project::main::parse_project::parse_project;
+    use crate::project::models::ProjectConfig;
+
+    /// A shared budget past what the process holds so far above what any test here holds that its watchdog never holds, stops a table or stops a run, whatever other tests load beside it.
+    const OUT_OF_REACH: u64 = 256 * GIB;
+
+    /// DuckDB's `memory_limit`, as it prints it.
+    const MEMORY_LIMIT_QUERY: &str = "SELECT current_setting('memory_limit')";
 
     /// The stack a load's threads get, as the command gives them: a debug build's load outgrows tokio's 2 MiB.
     const LOAD_STACK_BYTES: usize = 8 * 1024 * 1024;
@@ -389,44 +477,78 @@ pub(crate) mod loads {
 
     /// Plan, apply and load `text` with `options` through the library, on a runtime of its own, as an embedding program runs one load.
     fn run_load(text: &str, options: &PlanOptions, committed: CommittedRows) -> Loaded {
-        let project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        run_load_setting(text, options, committed).0
+    }
+
+    /// [`run_load`], and DuckDB's `memory_limit` on its `local` target once the load is done, as `current_setting('memory_limit')` prints it.
+    fn run_load_setting(
+        text: &str,
+        options: &PlanOptions,
+        committed: CommittedRows,
+    ) -> (Loaded, Option<String>) {
+        let project = match parse_project(text, &|_| None) {
+            Ok(project) => project,
+            Err(error) => return (Err(error.to_string()), None),
+        };
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_stack_size(LOAD_STACK_BYTES)
             .enable_all()
             .build()
-            .map_err(|error| error.to_string())?;
+        {
+            Ok(runtime) => runtime,
+            Err(error) => return (Err(error.to_string()), None),
+        };
         runtime.block_on(async {
-            let destinations = connect_targets(&project)
-                .await
-                .map_err(|error| error.to_string())?;
-            let plan = plan_project(&project, &destinations, options)
-                .await
-                .map_err(|error| error.to_string())?;
-            (plan.problems.is_empty())
-                .then_some(())
-                .ok_or_else(|| plan.problems.join("\n"))?;
-            apply_project(&plan, &destinations)
-                .await
-                .map_err(|error| error.to_string())?;
-            let run = LoadRun {
-                project: &project,
-                destinations: &destinations,
-                host: None,
-                options,
+            let destinations = match connect_targets(&project).await {
+                Ok(destinations) => destinations,
+                Err(error) => return (Err(error.to_string()), None),
             };
-            let outcomes = load_tables(&run, &plan, None, (Some(committed), None)).await;
-            Ok(outcomes
-                .into_iter()
-                .map(|outcome| outcome.loaded.map(|loaded| loaded.rows))
-                .collect())
+            let loaded = loaded(&project, &destinations, options, committed).await;
+            let setting = match destinations.get("local") {
+                Some(local) => single_text(local, MEMORY_LIMIT_QUERY.to_owned())
+                    .await
+                    .ok()
+                    .flatten(),
+                None => None,
+            };
+            (loaded, setting)
         })
     }
 
+    /// Plan, apply and load `project` into `destinations` with `options`.
+    async fn loaded(
+        project: &ProjectConfig,
+        destinations: &BTreeMap<String, Destination>,
+        options: &PlanOptions,
+        committed: CommittedRows,
+    ) -> Loaded {
+        let plan = plan_project(project, destinations, options)
+            .await
+            .map_err(|error| error.to_string())?;
+        (plan.problems.is_empty())
+            .then_some(())
+            .ok_or_else(|| plan.problems.join("\n"))?;
+        apply_project(&plan, destinations)
+            .await
+            .map_err(|error| error.to_string())?;
+        let run = LoadRun {
+            project,
+            destinations,
+            host: None,
+            options,
+        };
+        let outcomes = load_tables(&run, &plan, None, (Some(committed), None)).await;
+        Ok(outcomes
+            .into_iter()
+            .map(|outcome| outcome.loaded.map(|loaded| loaded.rows))
+            .collect())
+    }
+
     /// `body` on a thread of its own with the command's stack, as a load gets.
-    fn on_load_thread(
-        body: impl FnOnce() -> Loaded + Send + 'static,
-    ) -> std::thread::JoinHandle<Loaded> {
+    fn on_load_thread<T: Send + 'static>(
+        body: impl FnOnce() -> T + Send + 'static,
+    ) -> std::thread::JoinHandle<T> {
         std::thread::Builder::new()
             .stack_size(LOAD_STACK_BYTES)
             .spawn(body)
@@ -459,8 +581,7 @@ pub(crate) mod loads {
 
     /// The case's two loads run at once as it describes: what each load reports, the rows in each DuckDB file, what the second heard as it reserved, and the most reserved at once over the first load's reservation.
     pub(crate) fn shared_loads(test_case: &SharedLoadsTestCase) -> Result<SharedLoads, String> {
-        let opened = duckdb_footprint()?;
-        let shared = SharedBudget::new(2 * held_bytes(None)? + 4 * opened + 2 * GIB)?;
+        let shared = SharedBudget::new(held_bytes(None)? + OUT_OF_REACH)?;
         let folders = (
             orders_folder(test_case.rows.0)?,
             orders_folder(test_case.rows.1)?,
@@ -518,26 +639,39 @@ pub(crate) mod loads {
         Ok((outcomes, rows, trace, peak_runs))
     }
 
-    /// What a DuckDB database opened without a share may hold here: twice the `memory_limit` DuckDB sets itself, as `connect_targets` opens a target before a load reserves.
-    fn duckdb_footprint() -> Result<u64, String> {
+    /// DuckDB's `memory_limit` of the share `shared` gives a run alone with one DuckDB target, at most `cap`, as DuckDB prints it.
+    fn share_setting(shared: &SharedBudget, cap: Option<u64>) -> Result<String, String> {
+        let snapshot = shared.snapshot();
+        let room = (snapshot.bytes - snapshot.overhead).min(cap.unwrap_or(u64::MAX));
+        let request = BudgetRequest {
+            set: Some((snapshot.overhead + room, BudgetOrigin::Shared { cap })),
+            limit: None,
+            overhead: snapshot.overhead,
+            duckdb: 1,
+            concurrency: 1,
+            cores: 1,
+        };
+        let share = (plan_budget(&request)?)
+            .and_then(|budget| budget.duckdb)
+            .ok_or("no DuckDB share")?;
         let connection = duckdb::Connection::open_in_memory().map_err(|error| error.to_string())?;
-        let text: String = connection
-            .query_row("SELECT current_setting('memory_limit')", [], |row| {
-                row.get(0)
-            })
+        connection
+            .execute_batch(&format!(
+                "SET memory_limit = '{}KiB'",
+                share.memory_limit / 1024
+            ))
             .map_err(|error| error.to_string())?;
-        let limit = crate::config::_helpers::units::parse_byte_size(&text)?;
-        Ok(limit * DUCKDB_FOOTPRINT)
+        connection
+            .query_row(MEMORY_LIMIT_QUERY, [], |row| row.get(0))
+            .map_err(|error| error.to_string())
     }
 
-    /// The case's load of one row through the library into a DuckDB file, which `connect_targets` opens at DuckDB's own `memory_limit`: the rows it loaded, or why it failed; and whether the most reserved at once covers DuckDB as it opened and stays within the project's `memory_limit`, else the budget past what the process held.
+    /// The case's load of one row through the library into a DuckDB file, which `connect_targets` opens at DuckDB's own `memory_limit`: the rows it loaded, or why it failed; whether the most reserved at once stays within the project's `memory_limit`, else the budget past what the process held; and whether DuckDB's `memory_limit` after the load is the reserved share's.
     pub(crate) fn library_load(
         test_case: &LibraryLoadTestCase,
-    ) -> Result<(Result<u64, String>, bool), String> {
-        let opened = duckdb_footprint()?;
-        let (budget, cap) = (test_case.budget)(opened);
-        let overhead = held_bytes(None)?;
-        let shared = SharedBudget::new(overhead + budget)?;
+    ) -> Result<(Result<u64, String>, bool, bool), String> {
+        let (budget, cap) = test_case.budget;
+        let shared = SharedBudget::new(held_bytes(None)? + budget)?;
         let options = PlanOptions {
             shared_budget: Some(shared.clone()),
             ..PlanOptions::default()
@@ -545,13 +679,106 @@ pub(crate) mod loads {
         let folder = orders_folder(1)?;
         let top = cap.map_or(String::new(), |cap| format!("memory_limit = {cap}"));
         let text = orders_project(folder.path(), "capped.duckdb", (&top, ""));
-        let loaded = on_load_thread(move || run_load(&text, &options, Arc::new(|_| {})))
-            .join()
-            .map_err(|_| "the load panicked".to_owned())?;
+        let (loaded, setting) =
+            on_load_thread(move || run_load_setting(&text, &options, Arc::new(|_| {})))
+                .join()
+                .map_err(|_| "the load panicked".to_owned())?;
         let rows = loaded.and_then(|outcomes| outcomes.into_iter().sum::<Result<u64, String>>());
-        let peak = shared.snapshot().peak_reserved;
-        let covered = peak >= opened && peak <= cap.unwrap_or(budget);
-        Ok((rows, covered))
+        let within = shared.snapshot().peak_reserved <= cap.unwrap_or(budget);
+        let share = rows.is_ok() && setting == Some(share_setting(&shared, cap)?);
+        Ok((rows, within, share))
+    }
+
+    /// How long a dropped load's runtime may take to shut down: far past the 50 ms a wait takes to see it was cancelled.
+    const SHUTDOWN: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// A load at concurrency 1, which takes the whole of the shared budget, held at its first commit, while a second load like it waits for memory and is dropped as it waits, with its runtime: whether the second's runtime shut down in time and why its load ended, the waits it heard, what the first loaded, and what the budget reserved.
+    pub(crate) fn cancelled_load(
+        _test_case: &CancelledLoadTestCase,
+    ) -> Result<Vec<String>, String> {
+        let shared = SharedBudget::new(held_bytes(None)? + OUT_OF_REACH)?;
+        let folders = (orders_folder(3)?, orders_folder(5)?);
+        let options = |on_memory_wait| PlanOptions {
+            concurrency: Some(1),
+            shared_budget: Some(shared.clone()),
+            on_memory_wait,
+            ..PlanOptions::default()
+        };
+        let (loading, loads) = channel();
+        let (go, held) = channel();
+        let first = {
+            let text = orders_project(folders.0.path(), "first.duckdb", ("", ""));
+            let (options, committed) = (options(None), held_at_first_commit(loading, held));
+            on_load_thread(move || run_load(&text, &options, committed))
+        };
+        loads
+            .recv_timeout(STUCK)
+            .map_err(|error| format!("the first load never committed: {error}"))?;
+        let first_reserved = shared.snapshot().reserved;
+        let (heard_sender, heard) = channel();
+        let (waiting, waits) = tokio::sync::oneshot::channel::<()>();
+        let signals = Mutex::new((heard_sender, Some(waiting)));
+        let on_wait = MemoryWaitCallback(Arc::new(move |wait| {
+            let mut signals = signals.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = signals.0.send(wait_text(Ok(wait)));
+            signals.1.take().into_iter().for_each(|waiting| {
+                let _ = waiting.send(());
+            });
+        }));
+        let (ended, end) = channel();
+        let second = {
+            let text = orders_project(folders.1.path(), "second.duckdb", ("", ""));
+            let options = options(Some(on_wait));
+            on_load_thread(move || {
+                let outcome = dropped_while_waiting(&text, &options, waits);
+                let _ = ended.send(outcome);
+            })
+        };
+        let mut trace = vec![format!(
+            "the second's runtime shut down while the first held the budget: {:?}",
+            end.recv_timeout(SHUTDOWN)
+        )];
+        let _ = go.send(());
+        let first = (first.join()).map_err(|_| "the first load panicked".to_owned())?;
+        let _ = second.join();
+        trace.extend(heard.try_iter().map(|wait| {
+            wait.split_once(" {")
+                .map_or(wait.clone(), |(name, _)| name.to_owned())
+        }));
+        let snapshot = shared.snapshot();
+        trace.push(format!("the first loaded {first:?}"));
+        trace.push(format!("reserved at the end: {}", snapshot.reserved));
+        trace.push(format!(
+            "most reserved at once, in the first's reservations: {}",
+            snapshot.peak_reserved / first_reserved.max(1)
+        ));
+        Ok(trace)
+    }
+
+    /// `text`'s load with `options` on a runtime of its own, dropped once `waits` says it waits for memory, and the runtime with it: why it ended.
+    fn dropped_while_waiting(
+        text: &str,
+        options: &PlanOptions,
+        waits: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<&'static str, String> {
+        let project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_stack_size(LOAD_STACK_BYTES)
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let ended = runtime.block_on(async {
+            let destinations = connect_targets(&project)
+                .await
+                .map_err(|error| error.to_string())?;
+            tokio::select! {
+                _ = loaded(&project, &destinations, options, Arc::new(|_| {})) => Ok("it loaded"),
+                _ = waits => Ok("it was dropped while waiting"),
+            }
+        });
+        drop(runtime);
+        ended
     }
 
     /// Why the case's load fails before it loads (or what it loaded).

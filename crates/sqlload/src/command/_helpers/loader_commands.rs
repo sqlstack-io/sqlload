@@ -45,7 +45,6 @@ use crate::loader::models::{
     TableOutcome, TablePlan, TypedCursors,
 };
 use crate::memory_budget::main::memory_shape::memory_shape;
-use crate::memory_budget::main::reserve_memory::reserve_memory;
 use crate::memory_budget::main::run_memory::run_memory;
 use crate::memory_budget::main::run_stopped::run_stopped;
 use crate::number_text::main::thousands::thousands;
@@ -143,19 +142,11 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
     })
 }
 
-/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets; or its reservation from `options`' shared budget, at most its `memory_limit`, waited for until it fits, which its DuckDB and MotherDuck targets then open within) and no Postgres server picked yet, so each load picks again.
+/// `project` with its run's memory budget (`--memory-limit`, else its `memory_limit`, else the limit the OS sets, shared with its DuckDB and MotherDuck targets) and no Postgres server picked yet, so each load picks again. The command path never takes a shared memory budget: [`options`] builds its `PlanOptions` from the command line, which has none; a program sharing one runs its loads through `load_tables`, which reserves from it.
 fn with_memory(project: &ProjectConfig, options: &PlanOptions) -> ProjectConfig {
     let (set, duckdb, concurrency) = memory_shape(project, options);
-    let memory = match &options.shared_budget {
-        Some(shared) => tokio::task::block_in_place(|| {
-            let unopened = vec![0; duckdb];
-            let shape = (unopened.as_slice(), concurrency, concurrency);
-            reserve_memory(shared, set, shape, options.on_memory_wait.as_ref())
-        }),
-        None => run_memory(set, duckdb, concurrency),
-    };
     ProjectConfig {
-        memory,
+        memory: run_memory(set, duckdb, concurrency),
         postgres_servers: Default::default(),
         ..project.clone()
     }

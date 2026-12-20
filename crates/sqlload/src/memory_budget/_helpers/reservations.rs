@@ -2,11 +2,13 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::memory_budget::_helpers::budget_line::limit_text;
 use crate::memory_budget::_helpers::plan_budget::{plan_budget, setting_text};
 use crate::memory_budget::_helpers::watch::{held_with, read_once};
 use crate::memory_budget::constants::{
-    DUCKDB_FOOTPRINT, MIN_DUCKDB_MEMORY_LIMIT, MIN_TABLE_SHARE, WATCH_INTERVAL,
+    DUCKDB_FOOTPRINT, MIN_DUCKDB_MEMORY_LIMIT, MIN_TABLE_SHARE, RESERVE_CHECK, WATCH_INTERVAL,
 };
 use crate::memory_budget::models::{
     BudgetOrigin, BudgetRequest, MemoryBudget, MemoryGuard, MemoryLimit, MemoryReservation,
@@ -82,16 +84,23 @@ pub(crate) fn new_guard(budget: MemoryBudget, shared: bool) -> Arc<MemoryGuard> 
     })
 }
 
-/// Reserve the plan of a run with a DuckDB or MotherDuck target for each of `duckdb` (the most it may hold as opened, 0 when not opened yet) and `concurrency` tables at once, at most `cap` (the project's `memory_limit`) when set: its DuckDB shares and its tables' shares as it would plan them alone, against the budget past the overhead (measured again first when every reservation was released since), each target counted at the more of its share and what it opened with, but no more tables than the `tables` it loads, from what isn't reserved, with fewer tables when they don't all fit, down to one of at least 64 MiB. When not even that fits, wait for runs to release theirs, calling `on_wait` once as the wait starts and once when the run resumes, never while holding the budget's lock. Fails at once, never waiting, when the run's least plan exceeds the budget past the overhead even with nothing reserved, or its cap.
+/// Reserve the plan of a run with a DuckDB or MotherDuck target for each of `duckdb` (what it may hold as opened, when SQLLoad can't give it a share; 0 otherwise) and `concurrency` tables at once, at most `cap` (the project's `memory_limit`) when set: its DuckDB shares and its tables' shares as it would plan them alone, against the budget past the overhead (measured again first when every reservation was released since), each target counted at the more of its share and `duckdb`, but no more tables than the `tables` it loads, from what isn't reserved, with fewer tables when they don't all fit, down to one of at least 64 MiB. When not even that fits, wait for runs to release theirs, calling `on_wait` once as the wait starts and once when the run resumes, never while holding the budget's lock; a wait checks `cancel` every [`RESERVE_CHECK`] and gives up, without resuming, once it is cancelled. Fails at once, never waiting, when the run's least plan exceeds the budget past the overhead even with nothing reserved, or its cap; once waiting, an overhead measured again that leaves no room for that least plan doesn't fail the run: it plans against the overhead it started waiting with.
 pub(crate) fn reserve(
     shared: &SharedBudget,
     (duckdb, concurrency, tables): (&[u64], usize, usize),
-    (cap, on_wait): (Option<u64>, Option<&MemoryWaitCallback>),
+    (cap, on_wait, cancel): (
+        Option<u64>,
+        Option<&MemoryWaitCallback>,
+        Option<&CancellationToken>,
+    ),
 ) -> Result<(MemoryBudget, MemoryReservation), String> {
     let pool = &shared.pool;
-    let mut waiting: Option<std::time::Instant> = None;
+    let mut waiting: Option<(std::time::Instant, u64)> = None;
     let mut state = lock(&pool.state);
     loop {
+        if cancel.is_some_and(CancellationToken::is_cancelled) {
+            return Err("the load stopped waiting for memory from its shared memory budget: it was cancelled".to_owned());
+        }
         if state.reserved == 0 && state.stale {
             match (pool.measure)() {
                 Ok(overhead) => state.overhead = overhead,
@@ -101,11 +110,17 @@ pub(crate) fn reserve(
             }
             state.stale = false;
         }
-        let (mut plan, held) = run_plan(pool, state.overhead, (duckdb, concurrency), cap)?;
+        let shape = (duckdb, concurrency);
+        let (overhead, (mut plan, held)) =
+            match (run_plan(pool, state.overhead, shape, cap), waiting) {
+                (Ok(planned), _) => (state.overhead, planned),
+                (Err(problem), None) => return Err(problem),
+                (Err(_), Some((_, started))) => (started, run_plan(pool, started, shape, cap)?),
+            };
         plan.tables_at_once = plan.tables_at_once.min(tables.max(1));
         let free = pool
             .bytes
-            .saturating_sub(state.overhead)
+            .saturating_sub(overhead)
             .saturating_sub(state.reserved);
         if let Some(budget) = fitted(plan, (held, free)) {
             let bytes = held.saturating_add(budget.table_share * budget.tables_at_once as u64);
@@ -117,7 +132,7 @@ pub(crate) fn reserve(
                 shared: shared.clone(),
                 bytes,
             };
-            if let (Some(started), Some(on_wait)) = (waiting, on_wait) {
+            if let (Some((started, _)), Some(on_wait)) = (waiting, on_wait) {
                 (on_wait.0)(MemoryWait::Resumed {
                     waited: started.elapsed(),
                 });
@@ -125,7 +140,7 @@ pub(crate) fn reserve(
             return Ok((budget, reservation));
         }
         if waiting.is_none() {
-            waiting = Some(std::time::Instant::now());
+            waiting = Some((std::time::Instant::now(), state.overhead));
             drop(state);
             if let Some(on_wait) = on_wait {
                 (on_wait.0)(MemoryWait::Waiting {
@@ -138,8 +153,9 @@ pub(crate) fn reserve(
         }
         state = pool
             .freed
-            .wait(state)
-            .unwrap_or_else(PoisonError::into_inner);
+            .wait_timeout(state, RESERVE_CHECK)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
     }
 }
 
@@ -196,7 +212,7 @@ fn run_plan(
     };
     if overhead.saturating_add(least) > pool.bytes {
         return Err(format!(
-            "{} can't hold this load even alone: past the {} SQLLoad holds, it needs at the least one table's {}{targets}; raise memory_limit to at least {}",
+            "{} can't hold this load even alone: past the {} SQLLoad holds, it needs at the least one table's {}{targets}; raise the shared memory budget to at least {}",
             pool.source,
             memory_text(overhead),
             memory_text(MIN_TABLE_SHARE),
@@ -271,9 +287,10 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A shared budget's watchdog: every interval until the budget is gone, what the process and every reserving load's bridges hold, against the budget, read for all the loads together (see [`read_once`]). `over` counts the readings since memory reached 95% without coming back under 90%.
+/// A shared budget's watchdog: every interval until the budget is gone, what the process and every reserving load's bridges hold, against the budget, read for all the loads together (see [`read_once`]). `over` counts the readings since memory reached 95% without coming back under 90%. A reading that fails warns once, until one works again, and the watchdog reads on.
 fn watch_shared(watched: &Weak<SharedPool>) {
     let mut over: u32 = 0;
+    let mut unreadable = false;
     loop {
         std::thread::sleep(WATCH_INTERVAL);
         let Some(pool) = watched.upgrade() else {
@@ -295,10 +312,16 @@ fn watch_shared(watched: &Weak<SharedPool>) {
         children.sort_unstable();
         children.dedup();
         let held = match held_with(&children) {
-            Ok(held) => held,
+            Ok(held) => {
+                unreadable = false;
+                held
+            }
             Err(error) => {
-                tracing::warn!(%error, "the shared memory watchdog stopped: it can't read the process's memory");
-                return;
+                if !unreadable {
+                    tracing::warn!(%error, "the shared memory watchdog can't read the process's memory; it tries again at each reading");
+                }
+                unreadable = true;
+                continue;
             }
         };
         #[cfg(feature = "container-tests")]

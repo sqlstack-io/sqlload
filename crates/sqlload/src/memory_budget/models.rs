@@ -205,12 +205,19 @@ pub struct SharedBudgetSnapshot {
     pub peak_committed: u64,
 }
 
-/// A run's reservation from a [`SharedBudget`], released when dropped, however the run ends.
+/// A run's reservation from a [`SharedBudget`], released when dropped, however the run ends. Public as [`RunMemory::reservation`] holds it; a caller reads its size with [`MemoryReservation::bytes`].
 #[derive(Debug)]
 pub struct MemoryReservation {
-    pub shared: SharedBudget,
+    pub(crate) shared: SharedBudget,
     /// The bytes reserved: the run's DuckDB shares and its tables' shares.
-    pub bytes: u64,
+    pub(crate) bytes: u64,
+}
+
+impl MemoryReservation {
+    /// The bytes reserved: the run's DuckDB shares and its tables' shares.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
 }
 
 /// A run's wait for memory from a [`SharedBudget`].
@@ -321,8 +328,8 @@ pub struct MemoryGuard {
     pub run_stop: std::sync::Mutex<Option<String>>,
     /// Cancelled when the watchdog stops the whole run.
     pub run_stopped: tokio_util::sync::CancellationToken,
-    /// The load reserves from a [`SharedBudget`], whose watchdog reads it with the other loads: its stop doesn't mark the process stopped.
-    pub shared: bool,
+    /// The load reserves from a [`SharedBudget`], whose watchdog reads it with the other loads: its stop doesn't mark the process stopped, and its messages name the shared budget.
+    pub(crate) shared: bool,
 }
 
 /// One loading table, as the watchdog sees it.

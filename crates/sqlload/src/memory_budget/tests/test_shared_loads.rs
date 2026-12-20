@@ -1,8 +1,10 @@
 use crate::memory_budget::models::MemorySetting;
-use crate::memory_budget::tests::helpers::loads::{library_load, refused_load, shared_loads};
+use crate::memory_budget::tests::helpers::loads::{
+    cancelled_load, library_load, refused_load, shared_loads,
+};
 use crate::memory_budget::tests::helpers::{GIB, MIB};
 use crate::memory_budget::tests::test_types::{
-    LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
+    CancelledLoadTestCase, LibraryLoadTestCase, RefusedLoadTestCase, SharedLoadsTestCase,
 };
 
 #[test]
@@ -91,24 +93,32 @@ fn given_a_shared_budget_when_the_load_sets_the_memory_limit_flag_or_can_never_f
 }
 
 #[test]
-fn given_a_duckdb_target_opened_at_its_own_memory_limit_above_its_share_when_loading_through_the_library_then_the_reservation_covers_it()
+fn given_a_duckdb_target_opened_at_its_own_memory_limit_when_loading_through_the_library_under_a_shared_budget_then_it_loads_within_the_share_it_reserved()
 -> Result<(), String> {
     let test_cases = [
         LibraryLoadTestCase {
-            description: "a budget past what DuckDB opened with: the load reserves at least that, and loads",
-            budget: |opened| (opened + 2 * GIB, None),
+            description: "a 2 GiB budget, far under the 160% of memory DuckDB opened at would need: the load reserves its share, DuckDB takes it, and the load loads",
+            budget: (2 * GIB, None),
             expected_outcome: Ok(1),
-            expected_covered: true,
+            expected_held: (true, true),
         },
         LibraryLoadTestCase {
-            description: "a budget under what DuckDB opened with: the plan fails at once, saying so",
-            budget: |opened| (opened - 1, None),
-            expected_outcome: Err("what it opened with"),
-            expected_covered: false,
+            description: "memory_limit 1 GiB under a 4 GiB budget: the load reserves within the cap, DuckDB takes the capped share, and the load loads",
+            budget: (4 * GIB, Some(GIB)),
+            expected_outcome: Ok(1),
+            expected_held: (true, true),
+        },
+        LibraryLoadTestCase {
+            description: "memory_limit 100 MiB: under the load's least, so its plan fails, naming the cap",
+            budget: (4 * GIB, Some(100 * MIB)),
+            expected_outcome: Err(
+                "the project's 100 MiB memory_limit caps this load's part of the ",
+            ),
+            expected_held: (true, false),
         },
     ];
     for test_case in test_cases {
-        let (outcome, covered) = library_load(&test_case)?;
+        let (outcome, within, share) = library_load(&test_case)?;
         assert!(
             match test_case.expected_outcome {
                 Ok(rows) => outcome == Ok(rows),
@@ -120,7 +130,8 @@ fn given_a_duckdb_target_opened_at_its_own_memory_limit_above_its_share_when_loa
             test_case.description
         );
         assert_eq!(
-            covered, test_case.expected_covered,
+            (within, share),
+            test_case.expected_held,
             "{}",
             test_case.description
         );
@@ -129,38 +140,22 @@ fn given_a_duckdb_target_opened_at_its_own_memory_limit_above_its_share_when_loa
 }
 
 #[test]
-fn given_a_project_memory_limit_under_a_shared_budget_when_loading_through_the_library_then_it_caps_the_loads_reservation_and_fails_only_under_its_least()
+fn given_a_load_waiting_for_a_shared_budget_when_its_future_is_dropped_then_it_stops_waiting_without_resuming_and_its_runtime_shuts_down()
 -> Result<(), String> {
-    let test_cases = [
-        LibraryLoadTestCase {
-            description: "memory_limit 512 MiB past what DuckDB opened with, under a budget 4 GiB past it: the load reserves within the cap, and loads",
-            budget: |opened| (opened + 4 * GIB, Some(opened + 512 * MIB)),
-            expected_outcome: Ok(1),
-            expected_covered: true,
-        },
-        LibraryLoadTestCase {
-            description: "memory_limit 100 MiB: under the load's least, so its plan fails, naming the cap",
-            budget: |opened| (opened + 4 * GIB, Some(100 * MIB)),
-            expected_outcome: Err(
-                "the project's 100 MiB memory_limit caps this load's part of the ",
-            ),
-            expected_covered: false,
-        },
-    ];
+    let test_cases = [CancelledLoadTestCase {
+        description: "the second load is dropped as it waits: its runtime shuts down at once, it never resumes or reserves, and the first loads",
+        expected_trace: &[
+            "the second's runtime shut down while the first held the budget: Ok(Ok(\"it was dropped while waiting\"))",
+            "Waiting",
+            "the first loaded Ok([Ok(3)])",
+            "reserved at the end: 0",
+            "most reserved at once, in the first's reservations: 1",
+        ],
+    }];
     for test_case in test_cases {
-        let (outcome, covered) = library_load(&test_case)?;
-        assert!(
-            match test_case.expected_outcome {
-                Ok(rows) => outcome == Ok(rows),
-                Err(phrase) => outcome
-                    .as_ref()
-                    .is_err_and(|problem| problem.contains(phrase)),
-            },
-            "{}: {outcome:?}",
-            test_case.description
-        );
         assert_eq!(
-            covered, test_case.expected_covered,
+            cancelled_load(&test_case)?,
+            test_case.expected_trace,
             "{}",
             test_case.description
         );

@@ -121,21 +121,46 @@ pub(crate) struct CappedTestCase {
 /// A load of one row through the library into a DuckDB file, which opens at DuckDB's own `memory_limit`, sharing a budget.
 pub(crate) struct LibraryLoadTestCase {
     pub(crate) description: &'static str,
-    /// From what DuckDB may hold as it opened here (twice its own `memory_limit`): the shared budget past what the process holds, and the project's `memory_limit` when it sets one.
-    pub(crate) budget: fn(u64) -> (u64, Option<u64>),
+    /// The shared budget past what the process holds, and the project's `memory_limit` when it sets one.
+    pub(crate) budget: (u64, Option<u64>),
     /// The rows it loads, or a phrase of why its plan fails.
     pub(crate) expected_outcome: Result<u64, &'static str>,
-    /// Whether the most reserved at once covers DuckDB as it opened, within the cap or the budget.
-    pub(crate) expected_covered: bool,
+    /// Whether the most reserved at once stays within the cap or the budget, and whether DuckDB's `memory_limit` after the load is the reserved share's.
+    pub(crate) expected_held: (bool, bool),
 }
 
 /// Two runs sharing a budget of 1000 bytes, each with one table holding `held` bytes, and the watchdog's readings of the process.
 pub(crate) struct SharedWatchTestCase {
     pub(crate) description: &'static str,
     pub(crate) held: (u64, u64),
+    /// Each run's one table's share of its plan.
+    pub(crate) shares: (u64, u64),
     pub(crate) readings: Vec<u64>,
     /// For each run after the last reading: whether no table starts, whether its table stopped, and whether the run stopped.
     pub(crate) expected_runs: [(bool, bool, bool); 2],
+    /// Phrases every reason a table or run stopped for says.
+    pub(crate) expected_phrases: &'static [&'static str],
+}
+
+/// A run waiting for a shared budget of 1 GiB past an overhead of 100 MiB that another run holds, whose overhead measures `remeasured` once the other releases.
+pub(crate) struct RemeasureTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) remeasured: u64,
+    pub(crate) expected_trace: &'static [&'static str],
+}
+
+/// A run, as its DuckDB targets, concurrency and tables, waiting for a shared budget of 1 GiB another run holds, whose callback reads the budget's snapshot.
+pub(crate) struct CallbackSnapshotTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) second: (usize, usize, usize),
+    pub(crate) expected_trace: &'static [&'static str],
+}
+
+/// A load through the library waiting for a shared budget another load holds, dropped as it waits, with the runtime it ran on.
+pub(crate) struct CancelledLoadTestCase {
+    pub(crate) description: &'static str,
+    /// What happens, in order.
+    pub(crate) expected_trace: &'static [&'static str],
 }
 
 /// A limit the OS sets and the budget a run takes of it when `memory_limit` is unset.

@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
+use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
 use crate::adapters::dispatch::models::Destination;
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::cdc::main::follow_cdc::follow_cdc;
@@ -56,7 +57,7 @@ pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
     }
 }
 
-/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at the more of their shares and what `connect_targets` opened them with (DuckDB's own `memory_limit`, as they opened before the reservation), waiting until it fits (see [`reserve_memory`]); `None` without a shared budget or with one reserved. Fails when the run can never reserve.
+/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at their shares (those SQLLoad can't give a share, at the more of their shares and what they opened with), waiting until it fits (see [`reserve_memory`]); a wait ends, without the load resuming, once the returned future is dropped. `None` without a shared budget or with one reserved. Fails when the run can never reserve.
 pub(crate) async fn shared_project(
     run: &LoadRun<'_>,
     plan: &ProjectPlan,
@@ -71,12 +72,14 @@ pub(crate) async fn shared_project(
     let (set, _, concurrency) = memory_shape(run.project, run.options);
     let opened = opened_duckdb(run.project, run.destinations);
     let on_wait = run.options.on_memory_wait.clone();
+    let cancel = CancellationToken::new();
+    let _cancel_on_drop = cancel.clone().drop_guard();
     let reserved = tokio::task::spawn_blocking(move || {
         reserve_memory(
             &shared,
             set,
             (&opened, concurrency, tables),
-            on_wait.as_ref(),
+            (on_wait.as_ref(), Some(&cancel)),
         )
     })
     .await;
@@ -90,6 +93,25 @@ pub(crate) async fn shared_project(
         },
         Err(error) => Err(format!("the load's memory reservation failed: {error}")),
     })
+}
+
+/// `destinations` with each DuckDB target of `project` SQLLoad opened itself under the DuckDB share of the project's reserved budget: its `memory_limit`, threads and checkpoints set now (they opened before the load reserved, at DuckDB's own), and its writers cutting commits by the share. Targets whose settings SQLLoad can't change (a MotherDuck database, a caller's connection) stay as they opened, counted in the reservation at what they opened with. Fails when DuckDB refuses the settings.
+pub(crate) fn shared_destinations(
+    project: &ProjectConfig,
+    destinations: &BTreeMap<String, Destination>,
+) -> Result<BTreeMap<String, Destination>, String> {
+    let mut shared = destinations.clone();
+    let Some(share) = project.memory.budget.and_then(|budget| budget.duckdb) else {
+        return Ok(shared);
+    };
+    for (name, destination) in &mut shared {
+        if let Some(limited) = with_memory_share(destination, share)
+            .map_err(|error| format!("target {name:?}: {error}"))?
+        {
+            *destination = limited;
+        }
+    }
+    Ok(shared)
 }
 
 /// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`).

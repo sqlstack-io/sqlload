@@ -4,12 +4,13 @@ use crate::memory_budget::constants::RUN_STOP_GRACE;
 use crate::memory_budget::models::{BudgetOrigin, LimitOrigin, MemoryLimit, MemorySetting};
 use crate::memory_budget::tests::helpers::{
     GIB, MIB, capped_plan, conflicting_memory, default_budgets, fails, impossible_run, panics,
-    release_trace, reserved_plan, share_of, shared_watch, step_readings, wait_trace,
+    release_trace, remeasured_wait, reserved_plan, share_of, shared_watch, snapshots_in_callback,
+    step_readings, wait_trace,
 };
 use crate::memory_budget::tests::test_types::{
-    CappedTestCase, ConflictTestCase, DefaultBudgetTestCase, DetectedShareTestCase,
-    ImpossibleTestCase, ReleaseTestCase, ReserveTestCase, SharedWatchTestCase, StepsTestCase,
-    WaitTestCase,
+    CallbackSnapshotTestCase, CappedTestCase, ConflictTestCase, DefaultBudgetTestCase,
+    DetectedShareTestCase, ImpossibleTestCase, ReleaseTestCase, RemeasureTestCase, ReserveTestCase,
+    SharedWatchTestCase, StepsTestCase, WaitTestCase,
 };
 
 /// Why a run setting `--memory-limit` can't share a budget.
@@ -168,7 +169,7 @@ fn given_a_run_whose_least_plan_exceeds_the_shared_budget_when_it_reserves_then_
             others: 1,
             expected_failure: (
                 Err(
-                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 2 DuckDB targets' 488 MiB each; raise memory_limit to at least 1.1GiB",
+                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 2 DuckDB targets' 488 MiB each; raise the shared memory budget to at least 1.1GiB",
                 ),
                 false,
             ),
@@ -179,7 +180,7 @@ fn given_a_run_whose_least_plan_exceeds_the_shared_budget_when_it_reserves_then_
             others: 0,
             expected_failure: (
                 Err(
-                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 3 DuckDB targets' 488 MiB each; raise memory_limit to at least 1.5GiB",
+                    "the 1 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its 3 DuckDB targets' 488 MiB each; raise the shared memory budget to at least 1.5GiB",
                 ),
                 false,
             ),
@@ -284,7 +285,7 @@ fn given_a_shared_budget_when_the_project_sets_memory_limit_or_the_run_sets_the_
 }
 
 #[test]
-fn given_a_duckdb_target_opened_above_its_share_when_a_run_reserves_then_the_reservation_counts_what_it_opened_with()
+fn given_a_duckdb_target_whose_memory_limit_cant_be_set_opened_above_its_share_when_a_run_reserves_then_the_reservation_counts_what_it_opened_with()
  {
     let test_cases = [
         CappedTestCase {
@@ -334,7 +335,7 @@ fn given_a_duckdb_target_opened_above_its_share_when_a_run_reserves_then_the_res
             cap: None,
             run: (4, 1),
             expected_plan: Err(
-                "the 4 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its DuckDB targets' 4 GiB (the more of each one's least 488 MiB and what it opened with); raise memory_limit to at least 4.1GiB",
+                "the 4 GiB shared memory budget can't hold this load even alone: past the 0 bytes SQLLoad holds, it needs at the least one table's 64 MiB and its DuckDB targets' 4 GiB (the more of each one's least 488 MiB and what it opened with); raise the shared memory budget to at least 4.1GiB",
             ),
         },
     ];
@@ -503,38 +504,126 @@ fn given_runs_sharing_a_budget_when_memory_passes_80_90_and_95_percent_of_it_the
         SharedWatchTestCase {
             description: "at 85% of the shared budget no table starts in either run",
             held: (10, 20),
+            shares: (100, 100),
             readings: vec![850],
             expected_runs: [(true, false, false), (true, false, false)],
+            expected_phrases: &[],
         },
         SharedWatchTestCase {
-            description: "at 91% the largest table across the runs stops, here the second run's",
+            description: "at 91% the largest table across the runs stops, here the second run's, naming the shared budget",
             held: (10, 20),
+            shares: (100, 100),
             readings: vec![910],
             expected_runs: [(true, false, false), (true, true, false)],
+            expected_phrases: &[
+                "table_20 stopped: the loads sharing the 1000 bytes shared memory budget held 910 bytes of it (91%)",
+                "; raise the shared memory budget, or lower batch_size",
+            ],
         },
         SharedWatchTestCase {
             description: "at 91% with the first run's table the largest, it stops",
             held: (30, 20),
+            shares: (100, 100),
             readings: vec![910],
             expected_runs: [(true, true, false), (true, false, false)],
+            expected_phrases: &["shared memory budget"],
         },
         SharedWatchTestCase {
             description: "at 96% past the grace, the run owning the stopping table stops, and the other loads on",
             held: (10, 20),
+            shares: (100, 100),
             readings: vec![960; RUN_STOP_GRACE as usize + 1],
             expected_runs: [(true, false, false), (true, true, true)],
+            expected_phrases: &["shared memory budget"],
+        },
+        SharedWatchTestCase {
+            description: "one more reading at 96% after a run stops: the grace starts again, and the other run loads on",
+            held: (10, 20),
+            shares: (100, 100),
+            readings: vec![960; RUN_STOP_GRACE as usize + 2],
+            expected_runs: [(true, false, false), (true, true, true)],
+            expected_phrases: &["shared memory budget"],
+        },
+        SharedWatchTestCase {
+            description: "at 96% with no table holding large values, the run whose plan reserves the most stops, saying to raise the shared budget",
+            held: (0, 0),
+            shares: (300, 100),
+            readings: vec![960],
+            expected_runs: [(true, true, true), (true, false, false)],
+            expected_phrases: &[
+                "stopped: the loads sharing the 1000 bytes shared memory budget held 960 bytes of it (96%)",
+                "; raise the shared memory budget, or lower concurrency",
+            ],
         },
         SharedWatchTestCase {
             description: "back under 80%, both runs start tables again",
             held: (10, 20),
+            shares: (100, 100),
             readings: vec![850, 500],
             expected_runs: [(false, false, false), (false, false, false)],
+            expected_phrases: &[],
         },
     ];
     for test_case in test_cases {
+        let (runs, reasons) = shared_watch(&test_case);
+        assert_eq!(runs, test_case.expected_runs, "{}", test_case.description);
+        let missing: Vec<(&String, &&str)> = (reasons.iter())
+            .flat_map(|reason| {
+                test_case
+                    .expected_phrases
+                    .iter()
+                    .map(move |phrase| (reason, phrase))
+            })
+            .filter(|(reason, phrase)| !reason.contains(**phrase))
+            .collect();
         assert_eq!(
-            shared_watch(&test_case),
-            test_case.expected_runs,
+            missing,
+            Vec::<(&String, &&str)>::new(),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_run_waiting_for_a_shared_budget_when_the_overhead_measured_again_leaves_it_no_room_then_it_plans_against_the_overhead_it_started_waiting_with()
+ {
+    let test_cases = [RemeasureTestCase {
+        description: "the overhead grows to the whole budget as the other run releases: the waiting run resumes and reserves, rather than failing",
+        remeasured: GIB + 100 * MIB,
+        expected_trace: &[
+            "Waiting { needed: 67108864, free: 0 }",
+            "Resumed",
+            "the second reserved Ok(Ok(1073741824))",
+            "overhead at the end: 1178599424",
+        ],
+    }];
+    for test_case in test_cases {
+        assert_eq!(
+            remeasured_wait(&test_case),
+            test_case.expected_trace,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_run_waiting_for_a_shared_budget_when_its_callback_reads_the_budgets_snapshot_then_it_reads_it_without_deadlocking()
+ {
+    let test_cases = [CallbackSnapshotTestCase {
+        description: "the callback reads the snapshot as the run waits and as it resumes",
+        second: (0, 1, 1),
+        expected_trace: &[
+            "Waiting { needed: 67108864, free: 0 } sees 1073741824 reserved",
+            "Resumed sees 1073741824 reserved",
+            "Ok(Ok(()))",
+        ],
+    }];
+    for test_case in test_cases {
+        assert_eq!(
+            snapshots_in_callback(&test_case),
+            test_case.expected_trace,
             "{}",
             test_case.description
         );

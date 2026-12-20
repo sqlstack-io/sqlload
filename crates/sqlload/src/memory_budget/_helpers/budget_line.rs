@@ -81,7 +81,7 @@ pub(crate) fn limit_text(limit: MemoryLimit) -> String {
 }
 
 /// What a run's plan takes of its budget: its DuckDB shares and its tables' shares.
-fn reserved_bytes(budget: &MemoryBudget) -> u64 {
+pub(crate) fn reserved_bytes(budget: &MemoryBudget) -> u64 {
     let duckdb = budget.duckdb.map_or(0, |share| {
         share.bytes.saturating_mul(budget.duckdb_targets as u64)
     });
