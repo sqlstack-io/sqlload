@@ -99,8 +99,8 @@ use crate::project::main::reader_flatten::reader_flatten;
 use crate::project::main::snowflake_session::snowflake_session;
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::{
-    BatchStep, ConnectionConfig, OnDuplicateKeys, ProjectConfig, SourceConfig, SourceKind,
-    TableOverride, TableSettings, WriteStrategy,
+    BatchStep, ConnectionConfig, OnDuplicateKeys, OnSchemaChange, ProjectConfig, SourceConfig,
+    SourceKind, TableOverride, TableSettings, WriteStrategy,
 };
 use crate::python_sources::main::transform_files::transform_files;
 use crate::python_sources::main::transform_range::transform_range;
@@ -1206,7 +1206,7 @@ pub(crate) fn live_has(live: Option<&[LiveColumn]>, column: &str) -> bool {
     }
 }
 
-/// How to give `spec`'s table, which has rows (`live` its columns), a column a load needs: by `--reload`, except in a table SQLLoad didn't create that the load adopts, which is never altered, or a `_sqlload_*` column (`metadata`) of one it loads as it is on a warehouse that keeps tables (Postgres), which adds only source columns.
+/// How to give `spec`'s table, which has rows (`live` its columns), a column a load needs: by `--reload`, except in a table SQLLoad didn't create that the load adopts, which is never altered, or one it loads as it is on a warehouse that keeps tables (Postgres) when the column is a `_sqlload_*` one (`metadata`) or `on_schema_change` keeps new columns out, as SQLLoad then won't add it.
 pub(crate) fn column_fix(
     spec: &TableSpec,
     live: Option<&[LiveColumn]>,
@@ -1215,7 +1215,9 @@ pub(crate) fn column_fix(
     let theirs = live.is_some_and(|live| !owned_table(live, spec.compat));
     match (
         adopts(spec, live),
-        sql_adapter(spec.warehouse).keeps_tables() && theirs && metadata,
+        sql_adapter(spec.warehouse).keeps_tables()
+            && theirs
+            && (metadata || spec.on_schema_change != OnSchemaChange::AppendNewColumns),
     ) {
         (true, _) => ADOPTED_TABLES_COLUMN_FIX,
         (false, true) => KEPT_TABLES_COLUMN_FIX,

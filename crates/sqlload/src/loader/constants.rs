@@ -1,8 +1,8 @@
 /// How to add a column a load needs to a table that has rows, where `--reload` would rebuild it.
 pub const RELOAD_FIX: &str = "run it once with --reload";
 
-/// The same for a `_sqlload_*` column of a Postgres table SQLLoad didn't create, which SQLLoad adds only source columns to.
-pub const KEPT_TABLES_COLUMN_FIX: &str = "SQLLoad didn't create the table and adds no _sqlload_* columns to it on Postgres, so add the column with ALTER TABLE, then empty the table or fill the column, and load again";
+/// The same for a column SQLLoad won't add to a Postgres table it didn't create: a `_sqlload_*` column, or any under `on_schema_change = "ignore"` or `"fail"`.
+pub const KEPT_TABLES_COLUMN_FIX: &str = "SQLLoad didn't create the table and doesn't add this column to it on Postgres, so add the column with ALTER TABLE, then empty the table or fill the column, and load again";
 
 /// The same for a table SQLLoad didn't create, which `keep_existing_tables = true` keeps as it is.
 pub const ADOPTED_TABLES_COLUMN_FIX: &str = "SQLLoad didn't create the table and keep_existing_tables = true keeps it as it is, so add the column with ALTER TABLE, then empty the table or fill the column, and load again";

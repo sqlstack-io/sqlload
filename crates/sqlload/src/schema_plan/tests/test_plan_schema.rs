@@ -856,6 +856,24 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 1,
         },
         PlanSchemaTestCase {
+            description: "on_schema_change = ignore also leaves a pinned column out of a Postgres table SQLLoad didn't create, with a warning, and fails on a constant column it lacks",
+            desired: vec![
+                source("id", ColumnType::Int),
+                pinned("tier", ColumnType::Int),
+                constant("tenant_id", ColumnType::Text),
+            ],
+            live: Some(vec![live("id", ColumnType::Int)]),
+            rules: SchemaRules {
+                on_schema_change: OnSchemaChange::Ignore,
+                ..postgres_rules()
+            },
+            expected_action: &["unchanged"],
+            expected_written: &["id"],
+            expected_blocked: "tenant_id is not in the table, which SQLLoad did not create and on_schema_change = \"ignore\" keeps as it is; add it to the table, or remove it from constant_columns",
+            expected_fix_flag: None,
+            expected_warnings: 1,
+        },
+        PlanSchemaTestCase {
             description: "on_schema_change = fail refuses the new column of a Postgres table SQLLoad didn't create",
             desired: vec![
                 source("id", ColumnType::Int),
@@ -868,7 +886,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             },
             expected_action: &["unchanged"],
             expected_written: &["id"],
-            expected_blocked: "new field tier is not in the table and on_schema_change = \"fail\"",
+            expected_blocked: "tier is not in the table, which SQLLoad did not create and on_schema_change = \"fail\" keeps as it is; add it to the table, or exclude it",
             expected_fix_flag: None,
             expected_warnings: 0,
         },

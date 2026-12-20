@@ -73,6 +73,21 @@ constant_columns = { tenant_id = "b" }
 name = "items"
 "#;
 
+const THEIR_TABLE_SETUP: &str = "
+CREATE TABLE public.shops (code text, city text, region text);
+INSERT INTO public.shops VALUES ('L1', 'Leeds', 'North');
+CREATE SCHEMA mart;
+CREATE TABLE mart.shops (code text, city text);
+INSERT INTO mart.shops VALUES ('OLD', 'Nowhere');
+CREATE ROLE owner_team;
+CREATE ROLE \"Loader Team\";
+GRANT \"Loader Team\" TO sqlload;
+ALTER TABLE mart.shops OWNER TO owner_team;
+GRANT SELECT, INSERT, DELETE ON mart.shops TO \"Loader Team\";
+GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\";
+";
+
 #[test]
 fn given_postgres_tables_when_loading_repeatedly_into_a_postgres_target_then_each_strategy_keeps_the_table_right()
 -> Result<(), String> {
@@ -392,21 +407,6 @@ fn given_merge_and_shared_tables_when_reloading_a_postgres_target_then_the_reloa
     })
 }
 
-const THEIR_TABLE_SETUP: &str = "
-CREATE TABLE public.shops (code text, city text, region text);
-INSERT INTO public.shops VALUES ('L1', 'Leeds', 'North');
-CREATE SCHEMA mart;
-CREATE TABLE mart.shops (code text, city text);
-INSERT INTO mart.shops VALUES ('OLD', 'Nowhere');
-CREATE ROLE owner_team;
-CREATE ROLE \"Loader Team\";
-GRANT \"Loader Team\" TO sqlload;
-ALTER TABLE mart.shops OWNER TO owner_team;
-GRANT SELECT, INSERT, DELETE ON mart.shops TO \"Loader Team\";
-GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\";
-";
-
 #[test]
 fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgres_adds_it_or_names_why_not()
 -> Result<(), String> {
@@ -417,7 +417,6 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
             .batch_execute(THEIR_TABLE_SETUP)
             .await
             .map_err(|error| error.to_string())?;
-        let reader = connect(&postgres).await?;
         let base = project_text(postgres.port);
         let connection = base
             .split("[sources.app]")
@@ -451,35 +450,10 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
                 check_query: shops,
                 expected_result: "L1@Leeds@North / 3",
             },
-            PostgresTargetTestCase {
-                description: "behind a long reader the column waits for the table's lock only briefly, so the load fails on the lock timeout and changes nothing",
-                source_change: "ALTER TABLE public.shops ADD COLUMN size int; UPDATE public.shops SET size = 7;",
-                options: PlanOptions::default(),
-                expected_load: "lock timeout",
-                check_query: shops,
-                expected_result: "L1@Leeds@North / 3",
-            },
-            PostgresTargetTestCase {
-                description: "once the reader is done the same load adds the column",
-                source_change: "",
-                options: PlanOptions::default(),
-                expected_load: "ok",
-                check_query: shops,
-                expected_result: "L1@Leeds@North@7 / 4",
-            },
         ];
-        for (index, test_case) in test_cases.into_iter().enumerate() {
+        for test_case in test_cases {
             client
                 .batch_execute(test_case.source_change)
-                .await
-                .map_err(|error| format!("{}: {error}", test_case.description))?;
-            let reading = match index {
-                2 => "BEGIN; SELECT count(*) FROM mart.shops;",
-                3 => "COMMIT;",
-                _ => "",
-            };
-            reader
-                .batch_execute(reading)
                 .await
                 .map_err(|error| format!("{}: {error}", test_case.description))?;
             let loaded = load_once(&project, &destinations, &test_case.options)
@@ -497,6 +471,44 @@ fn given_a_table_sqlload_didnt_create_when_its_source_gains_a_column_then_postgr
                 test_case.description
             );
         }
+        // Behind a long reader the new column waits for the table's lock only briefly: the load fails on the lock timeout and changes nothing, then adds the column once the reader is done.
+        client
+            .batch_execute(
+                "ALTER TABLE public.shops ADD COLUMN size int; UPDATE public.shops SET size = 7;",
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        let reader = connect(&postgres).await?;
+        reader
+            .batch_execute("BEGIN; SELECT count(*) FROM mart.shops;")
+            .await
+            .map_err(|error| error.to_string())?;
+        let blocked = load_once(&project, &destinations, &PlanOptions::default())
+            .await
+            .unwrap_or_else(|error| error);
+        let blocked_rows = text(&client, shops).await?;
+        reader
+            .batch_execute("COMMIT;")
+            .await
+            .map_err(|error| error.to_string())?;
+        let loaded = load_once(&project, &destinations, &PlanOptions::default())
+            .await
+            .unwrap_or_else(|error| error);
+        assert_eq!(
+            (
+                words(&blocked).contains(&words("lock timeout")),
+                blocked_rows,
+                loaded,
+                text(&client, shops).await?
+            ),
+            (
+                true,
+                "L1@Leeds@North / 3".to_owned(),
+                "ok".to_owned(),
+                "L1@Leeds@North@7 / 4".to_owned()
+            ),
+            "the lock timeout behind a long reader: {blocked}"
+        );
         Ok(())
     })
 }
