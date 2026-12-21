@@ -66,7 +66,7 @@ async fn load_counted(
             };
             load_queued(&reserved, plan, total).await
         }
-        Err(problem) => unreserved(plan, &problem),
+        Err(problem) => unreserved(run, plan, &problem),
         Ok(None) => load_queued(run, plan, total).await,
     }
 }

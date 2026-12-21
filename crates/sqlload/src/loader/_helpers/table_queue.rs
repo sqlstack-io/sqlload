@@ -63,7 +63,7 @@ pub(crate) fn thread_count(run: &LoadRun<'_>) -> usize {
     }
 }
 
-/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at their shares (those SQLLoad can't give a share, at the more of their shares and what they opened with), waiting until it fits (see [`reserve_memory`]); a wait ends, without the load resuming, once the returned future is dropped. `None` without a shared budget or with one reserved. Fails when the run can never reserve.
+/// For a run of `plan` given a shared memory budget whose project reserved none yet (a load not from the command line): its project with its memory reserved from the budget for as many tables as the plan loads at once, its DuckDB targets counted at their shares (those SQLLoad can't give a share, at the more of their shares and what they opened with), waiting until it fits (see [`reserve_memory`]); a wait ends, without the load resuming, once the returned future is dropped or the load is cancelled. `None` without a shared budget or with one reserved. Fails when the run can never reserve.
 pub(crate) async fn shared_project(
     run: &LoadRun<'_>,
     plan: &ProjectPlan,
@@ -80,6 +80,12 @@ pub(crate) async fn shared_project(
     let on_wait = run.options.on_memory_wait.clone();
     let cancel = CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
+    let _cancel_on_load_cancel = run.options.cancel.as_ref().map(|load| {
+        let part = load.table();
+        let waiting = cancel.clone();
+        part.on_cancel(Box::new(move || waiting.cancel()), load);
+        part
+    });
     let reserved = tokio::task::spawn_blocking(move || {
         reserve_memory(
             &shared,
@@ -122,18 +128,26 @@ pub(crate) fn shared_destinations(
     Ok((shared, held))
 }
 
-/// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`).
-pub(crate) fn unreserved(plan: &ProjectPlan, problem: &str) -> Vec<TableOutcome> {
+/// Every unblocked table of `plan` failed, none started, as its run can't reserve memory from its shared budget (`problem`), or, when its load was cancelled as it waited, as cancelled (see [`TableOutcome::cancelled`]).
+pub(crate) fn unreserved(
+    run: &LoadRun<'_>,
+    plan: &ProjectPlan,
+    problem: &str,
+) -> Vec<TableOutcome> {
+    let cancelled = (run.options.cancel.as_ref()).is_some_and(LoadCancel::is_cancelled);
     (plan.tables.iter())
         .filter(|table| table.schema.blocked.is_none())
-        .map(|table| TableOutcome {
-            table: table.outcome_name(),
-            origin: Some(table.origin()),
-            loaded: Err(problem.to_owned()),
-            retryable: false,
-            elapsed: std::time::Duration::ZERO,
-            skipped: true,
-            peak_memory_bytes: None,
+        .map(|table| match cancelled {
+            true => TableOutcome::cancelled(table),
+            false => TableOutcome {
+                table: table.outcome_name(),
+                origin: Some(table.origin()),
+                loaded: Err(problem.to_owned()),
+                retryable: false,
+                elapsed: std::time::Duration::ZERO,
+                skipped: true,
+                peak_memory_bytes: None,
+            },
         })
         .inspect(emit_outcome)
         .collect()

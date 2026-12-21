@@ -1,6 +1,7 @@
 use crate::memory_budget::models::MemorySetting;
 use crate::memory_budget::tests::helpers::loads::{
-    cancelled_load, library_load, refused_load, shared_loads,
+    cancelled_load, cancelled_while_waiting, dropped_while_waiting, library_load, refused_load,
+    shared_loads,
 };
 use crate::memory_budget::tests::helpers::{GIB, MIB, after_shared, caller_load, same_destination};
 use crate::memory_budget::tests::test_types::{
@@ -141,18 +142,32 @@ fn given_a_duckdb_target_opened_at_its_own_memory_limit_when_loading_through_the
 }
 
 #[test]
-fn given_a_load_waiting_for_a_shared_budget_when_its_future_is_dropped_then_it_stops_waiting_without_resuming_and_its_runtime_shuts_down()
+fn given_a_load_waiting_for_a_shared_budget_when_it_is_dropped_or_cancelled_then_it_stops_waiting_without_resuming()
 -> Result<(), String> {
-    let test_cases = [CancelledLoadTestCase {
-        description: "the second load is dropped as it waits: its runtime shuts down at once, it never resumes or reserves, and the first loads",
-        expected_trace: &[
-            "the second's runtime shut down while the first held the budget: Ok(Ok(\"it was dropped while waiting\"))",
-            "Waiting",
-            "the first loaded Ok([Ok(3)])",
-            "reserved at the end: 0",
-            "most reserved at once, in the first's reservations: 1",
-        ],
-    }];
+    let test_cases = [
+        CancelledLoadTestCase {
+            description: "the second load is dropped as it waits: its runtime shuts down at once, it never resumes or reserves, and the first loads",
+            second: dropped_while_waiting,
+            expected_trace: &[
+                "the second's runtime shut down while the first held the budget: Ok(Ok(\"it was dropped while waiting\"))",
+                "Waiting",
+                "the first loaded Ok([Ok(3)])",
+                "reserved at the end: 0",
+                "most reserved at once, in the first's reservations: 1",
+            ],
+        },
+        CancelledLoadTestCase {
+            description: "the second load is cancelled as it waits: it stops waiting at once, reports each table cancelled without reserving, and the first loads",
+            second: cancelled_while_waiting,
+            expected_trace: &[
+                "the second's runtime shut down while the first held the budget: Ok(Ok(\"it loaded Ok([Err(\\\"not started: the load was cancelled\\\")])\"))",
+                "Waiting",
+                "the first loaded Ok([Ok(3)])",
+                "reserved at the end: 0",
+                "most reserved at once, in the first's reservations: 1",
+            ],
+        },
+    ];
     for test_case in test_cases {
         assert_eq!(
             cancelled_load(&test_case)?,
