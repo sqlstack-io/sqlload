@@ -2,7 +2,11 @@
 
 use tokio_postgres::Client;
 
+use crate::adapters::postgres::constants::{
+    BACKEND_PID_SQL, CANCEL_BACKEND_SQL, SIGNED_IN_ROLE_SQL,
+};
 use crate::adapters::postgres::models::PostgresOwn;
+use crate::load_cancel::main::interrupt_on_cancel::interrupt_on_cancel;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
@@ -26,7 +30,13 @@ pub(crate) async fn session(
     let mut held = destination.session.clone().lock_owned().await;
     let closed = held.as_ref().map(|(client, _)| client.is_closed());
     match (closed, destination.reconnects) {
-        (None, _) | (Some(true), true) => *held = Some(connect_session(destination).await?),
+        (None, _) | (Some(true), true) => {
+            let (client, encryption) = connect_session(destination).await?;
+            if !destination.reconnects {
+                interrupt_cancelled(destination, &client).await?;
+            }
+            *held = Some((client, encryption));
+        }
         (Some(true), false) => {
             return Err(LoaderError::Transient(
                 "the table's Postgres session closed, and its staging table with it; nothing it had not committed was written".to_owned(),
@@ -35,6 +45,39 @@ pub(crate) async fn session(
         (Some(false), _) => {}
     }
     Ok(held)
+}
+
+/// Have a cancel of the table's load stop the statement `client`, the table's own session, runs: it reads the session's backend, and on cancel asks the server, on a new session opened as this one was (the same address, TLS and tunnel), as the signed-in user (a connection's `role` may not cancel it), to cancel that backend's statement, rolling back its open transaction's work.
+async fn interrupt_cancelled(
+    destination: &PostgresOwn,
+    client: &Client,
+) -> Result<(), LoaderError> {
+    let backend: i32 = client
+        .query_one(BACKEND_PID_SQL, &[])
+        .await
+        .map_err(query_error)?
+        .get(0);
+    let (destination, runtime) = (destination.clone(), tokio::runtime::Handle::current());
+    interrupt_on_cancel(move || {
+        let destination = destination.clone();
+        runtime.spawn(async move {
+            let cancelled = async {
+                let (client, _) = connect_session(&destination).await?;
+                client
+                    .batch_execute(SIGNED_IN_ROLE_SQL)
+                    .await
+                    .map_err(query_error)?;
+                client
+                    .execute(CANCEL_BACKEND_SQL, &[&backend])
+                    .await
+                    .map_err(query_error)
+            };
+            if let Err(error) = cancelled.await {
+                tracing::warn!(%error, "the cancel couldn't stop the statement the table's Postgres session runs, so it finishes first");
+            }
+        });
+    });
+    Ok(())
 }
 
 /// A Postgres error as the loader reports it.

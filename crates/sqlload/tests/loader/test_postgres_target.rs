@@ -8,7 +8,7 @@ use sqlload_testkit::postgres::main::start_postgres_tls::start_postgres_tls;
 use crate::helpers::{described_project, run_async, run_sqlload, words};
 use crate::merge_helpers::run_merge_case;
 use crate::merge_helpers::{MERGE_FAIL_SETTINGS, MERGE_SETTINGS};
-use crate::postgres_helpers::{load_once, project_text, text};
+use crate::postgres_helpers::{cancelled_slow_write, load_once, project_text, text};
 use crate::test_files_to_duckdb::{MERGE_CHECK, MERGE_SORT_SETTINGS, MONDAY};
 use crate::test_types::{FilesMergeTestCase, MergeFile, MergeStep};
 use crate::test_types::{PostgresTargetTestCase, TargetRoleTestCase, TargetTlsTestCase};
@@ -611,12 +611,12 @@ fn given_a_role_when_loading_into_a_postgres_target_then_the_role_owns_the_new_t
         TargetRoleTestCase {
             description: "a role with a capital and a space owns what the load creates",
             settings: "role = \"Loader Team\"\n",
-            expected_owner: "Loader Team:1",
+            expected_result: "Loader Team:1",
         },
         TargetRoleTestCase {
             description: "without a role the signed-in user owns it",
             settings: "",
-            expected_owner: "sqlload:1",
+            expected_result: "sqlload:1",
         },
     ];
     for test_case in test_cases {
@@ -654,7 +654,7 @@ fn given_a_role_when_loading_into_a_postgres_target_then_the_role_owns_the_new_t
                     )
                     .await?
                 ),
-                (true, test_case.expected_owner.to_owned()),
+                (true, test_case.expected_result.to_owned()),
                 "{}:\n{}",
                 test_case.description,
                 loaded.1
@@ -1056,4 +1056,38 @@ fn given_csv_files_when_merging_into_postgres_then_the_newest_modified_file_wins
         }
         Ok(())
     })
+}
+
+#[test]
+fn given_a_write_running_on_a_postgres_target_when_its_load_is_cancelled_then_the_server_stops_it_and_the_table_keeps_its_rows()
+-> Result<(), String> {
+    let test_cases = [
+        TargetRoleTestCase {
+            description: "the signed-in user's write",
+            settings: "",
+            expected_result: "the load was cancelled / OLD",
+        },
+        TargetRoleTestCase {
+            description: "a write acting as a role, which may not cancel the signed-in user's statement",
+            settings: "role = \"Loader Team\"\n",
+            expected_result: "the load was cancelled / OLD",
+        },
+    ];
+    for test_case in test_cases {
+        run_async(|| async move {
+            assert_eq!(
+                cancelled_slow_write(test_case.settings).await?,
+                (
+                    true,
+                    test_case.expected_result.to_owned(),
+                    true,
+                    "0".to_owned()
+                ),
+                "{}: the cancel reaches the write asleep in the trigger, the server stops it within a minute, and nothing stays asleep",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }

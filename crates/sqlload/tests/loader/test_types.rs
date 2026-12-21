@@ -24,8 +24,8 @@ pub(crate) struct TargetRoleTestCase {
     pub(crate) description: &'static str,
     /// The connection's `role` line, if any.
     pub(crate) settings: &'static str,
-    /// The owner of the table the load creates, and its row count.
-    pub(crate) expected_owner: &'static str,
+    /// What it reads back: the new table's owner and row count, or the cancelled load's outcome and the target's codes.
+    pub(crate) expected_result: &'static str,
 }
 
 pub(crate) struct TargetTlsTestCase {

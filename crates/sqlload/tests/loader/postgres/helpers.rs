@@ -2,17 +2,50 @@ use std::collections::BTreeMap;
 
 use sqlload::adapters::dispatch::models::Destination;
 use sqlload::loader::main::apply_project::apply_project;
+use sqlload::loader::main::connect_targets::connect_targets;
 use sqlload::loader::main::load_tables::load_tables;
 use sqlload::loader::main::plan_project::plan_project;
 use sqlload::loader::main::render_plan::render_plan;
 use sqlload::loader::models::{LoadRun, PlanOptions};
 use sqlload::project::models::ProjectConfig;
 use sqlload_testkit::postgres::main::connect::connect;
+use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 use sqlload_testkit::postgres::main::start_postgres_version::start_postgres_version;
 use tokio_postgres::Client;
 
-use crate::helpers::{cdc_project, duckdb_text, run_async, run_sqlload, step};
+use crate::helpers::{cdc_project, described_project, duckdb_text, run_async, run_sqlload, step};
 use crate::test_types::{CdcScenarioTestCase, CdcStep};
+
+/// A `public.shops` source, and a `mart.shops` target holding one row, owned by the role `Loader Team` the signed-in user is in, whose trigger holds each write asleep for five minutes. `public.await_asleep()` waits up to a minute for another session's statement to sleep, returning whether one did.
+const SLOW_TARGET_SETUP: &str = "
+CREATE TABLE public.shops (code text, city text);
+INSERT INTO public.shops VALUES ('L1', 'Leeds');
+CREATE SCHEMA mart;
+CREATE TABLE mart.shops (code text, city text);
+INSERT INTO mart.shops VALUES ('OLD', 'Nowhere');
+CREATE FUNCTION mart.slow_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(300); RETURN NULL; END $$;
+CREATE TRIGGER slow_write BEFORE INSERT ON mart.shops FOR EACH STATEMENT EXECUTE FUNCTION mart.slow_write();
+CREATE ROLE \"Loader Team\";
+GRANT \"Loader Team\" TO sqlload;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO \"Loader Team\";
+GRANT USAGE, CREATE ON SCHEMA mart TO \"Loader Team\";
+ALTER TABLE mart.shops OWNER TO \"Loader Team\";
+CREATE FUNCTION public.await_asleep() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  FOR i IN 1..600 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep' AND pid <> pg_backend_pid()) THEN
+      RETURN true;
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RETURN false;
+END $$;
+";
+
+/// How many statements are asleep in `pg_sleep`.
+const ASLEEP: &str =
+    "SELECT CAST(count(*) AS VARCHAR) FROM pg_stat_activity WHERE wait_event = 'PgSleep'";
 
 /// The project: the test database's `public` tables loaded into its `mart` schema, through a Postgres target on the same connection.
 pub(crate) fn project_text(port: u16) -> String {
@@ -439,4 +472,60 @@ pub(crate) async fn drop_slots(clients: &[Client]) -> Result<(), String> {
             .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+/// A load appending `public.shops` into `mart.shops`, whose trigger holds each write asleep for five minutes, with the connection's `settings`, cancelled once its write is asleep: whether it was cancelled asleep; the load's outcome and the codes `mart.shops` holds, as `outcome / codes`; whether it ended within a minute; and how many statements are still asleep.
+pub(crate) async fn cancelled_slow_write(
+    settings: &str,
+) -> Result<(bool, String, bool, String), String> {
+    use sqlload::load_cancel::models::LoadCancel;
+    use std::time::{Duration, Instant};
+    let postgres = start_postgres().await?;
+    let client = connect(&postgres).await?;
+    client
+        .batch_execute(SLOW_TARGET_SETUP)
+        .await
+        .map_err(|error| error.to_string())?;
+    let connections = project_text(postgres.port).replacen(
+        "dbname = \"app\"\n",
+        &format!("dbname = \"app\"\n{settings}"),
+        1,
+    );
+    let connections = connections
+        .split("[sources.app]")
+        .next()
+        .unwrap_or_default();
+    let project = described_project(&format!(
+        "{connections}[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"public.shops\"]\ntable_name = \"{{table}}\"\nwrite_strategy = \"append\"\n"
+    ))
+    .await?;
+    let destinations = connect_targets(&project)
+        .await
+        .map_err(|error| error.to_string())?;
+    let cancel = LoadCancel::default();
+    let options = PlanOptions {
+        cancel: Some(cancel.clone()),
+        ..PlanOptions::default()
+    };
+    let watcher = connect(&postgres).await?;
+    let canceller = tokio::spawn(async move {
+        let asleep = text(&watcher, "SELECT CAST(public.await_asleep() AS VARCHAR)").await;
+        cancel.cancel();
+        asleep
+    });
+    let started = Instant::now();
+    let loaded = load_once(&project, &destinations, &options).await?;
+    let stopped_soon = started.elapsed() < Duration::from_secs(60);
+    let cancelled_asleep = canceller.await.map_err(|error| error.to_string())??;
+    let codes = text(
+        &client,
+        "SELECT string_agg(code, ',' ORDER BY code) FROM mart.shops",
+    )
+    .await?;
+    Ok((
+        cancelled_asleep == "true",
+        format!("{loaded} / {codes}"),
+        stopped_soon,
+        text(&client, ASLEEP).await?,
+    ))
 }
