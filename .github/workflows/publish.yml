@@ -596,19 +596,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
+      # The release tag's checkout may predate the publish script, so it comes from this workflow's commit.
+      - name: Check out the crate publish script
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .publish-crate
+          sparse-checkout: .github/scripts/publish_crate.sh
+          sparse-checkout-cone-mode: false
       - name: Exchange the OIDC token for a crates.io token
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@v1
-      # In dependency order: each crate requires the one before it at exactly this version, so crates.io must have it already.
+      # In dependency order: each crate requires the one before it at exactly this version, so each
+      # step waits until crates.io lists that one. A crate crates.io already has is skipped, so
+      # dispatching Publish again for the tag finishes a release a failed step left half published.
       - name: Publish sqlload-auth
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-        run: cargo publish --locked -p sqlload-auth
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: bash .publish-crate/.github/scripts/publish_crate.sh sqlload-auth "$VERSION"
       - name: Publish sqlload
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-        run: cargo publish --locked -p sqlload
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: bash .publish-crate/.github/scripts/publish_crate.sh sqlload "$VERSION" sqlload-auth
       - name: Publish sqlload-python-host
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
-        run: cargo publish --locked -p sqlload-python-host
+          VERSION: ${{ needs.release-tag.outputs.version }}
+        run: bash .publish-crate/.github/scripts/publish_crate.sh sqlload-python-host "$VERSION" sqlload
