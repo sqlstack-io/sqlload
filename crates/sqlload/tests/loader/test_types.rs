@@ -28,6 +28,18 @@ pub(crate) struct TargetRoleTestCase {
     pub(crate) expected_result: &'static str,
 }
 
+pub(crate) struct SourceCancelTestCase {
+    pub(crate) description: &'static str,
+    /// SQL run before the load, on the test database.
+    pub(crate) setup: &'static str,
+    /// The source table the load reads.
+    pub(crate) table: &'static str,
+    /// Whether another session holds `ACCESS EXCLUSIVE` on the table while the load runs.
+    pub(crate) locked: bool,
+    /// Settings added to the source's connection.
+    pub(crate) settings: &'static str,
+}
+
 pub(crate) struct TargetTlsTestCase {
     pub(crate) description: &'static str,
     /// TLS settings for the connection, `FILES` standing for the test certificates' folder.

@@ -529,3 +529,86 @@ pub(crate) async fn cancelled_slow_write(
         text(&client, ASLEEP).await?,
     ))
 }
+
+/// `public.await_waiting()` waits up to a minute for another session's statement to sleep or wait on a lock, returning whether one did.
+const AWAIT_WAITING_SETUP: &str = "
+CREATE TABLE public.shops (code text, city text);
+INSERT INTO public.shops VALUES ('L1', 'Leeds');
+CREATE FUNCTION public.await_waiting() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  FOR i IN 1..600 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE (wait_event = 'PgSleep' OR wait_event_type = 'Lock') AND pid <> pg_backend_pid()) THEN
+      RETURN true;
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RETURN false;
+END $$;
+";
+
+/// How many statements are asleep in `pg_sleep` or waiting on a lock.
+const WAITING: &str = "SELECT CAST(count(*) AS VARCHAR) FROM pg_stat_activity WHERE wait_event = 'PgSleep' OR wait_event_type = 'Lock'";
+
+/// A load appending the Postgres source table `table` after `setup` (`public.shops` is there), with the connection's `settings`, held by another session's `ACCESS EXCLUSIVE` lock when `locked`, cancelled once a statement of it sleeps or waits on the lock: whether it was cancelled waiting; the load's outcome; whether it ended within a minute; and how many statements still sleep or wait. A load still running after a minute is dropped, so a cancel that misses fails the test rather than hanging it.
+pub(crate) async fn cancelled_slow_read(
+    setup: &str,
+    table: &str,
+    locked: bool,
+    settings: &str,
+) -> Result<(bool, String, bool, String), String> {
+    use sqlload::load_cancel::models::LoadCancel;
+    use std::time::Duration;
+    let postgres = start_postgres().await?;
+    let client = connect(&postgres).await?;
+    client
+        .batch_execute(&format!("{AWAIT_WAITING_SETUP}{setup}"))
+        .await
+        .map_err(|error| error.to_string())?;
+    let locker = connect(&postgres).await?;
+    let lock = format!("BEGIN; LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE;");
+    locker
+        .batch_execute(if locked { &lock } else { "SELECT 1" })
+        .await
+        .map_err(|error| error.to_string())?;
+    let connections = project_text(postgres.port).replacen(
+        "dbname = \"app\"\n",
+        &format!("dbname = \"app\"\n{settings}"),
+        1,
+    );
+    let connections = connections
+        .split("[sources.app]")
+        .next()
+        .unwrap_or_default();
+    let project = described_project(&format!(
+        "{connections}[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"{table}\"]\ntable_name = \"{{table}}\"\nwrite_strategy = \"append\"\n"
+    ))
+    .await?;
+    let destinations = connect_targets(&project)
+        .await
+        .map_err(|error| error.to_string())?;
+    let cancel = LoadCancel::default();
+    let options = PlanOptions {
+        cancel: Some(cancel.clone()),
+        ..PlanOptions::default()
+    };
+    let watcher = connect(&postgres).await?;
+    let canceller = tokio::spawn(async move {
+        let waiting = text(&watcher, "SELECT CAST(public.await_waiting() AS VARCHAR)").await;
+        cancel.cancel();
+        waiting
+    });
+    let loaded = tokio::time::timeout(
+        Duration::from_secs(60),
+        load_once(&project, &destinations, &options),
+    )
+    .await;
+    let (outcome, stopped_soon) = match loaded {
+        Ok(Ok(outcome) | Err(outcome)) => (outcome, true),
+        Err(_) => ("still running after a minute".to_owned(), false),
+    };
+    let cancelled_waiting = canceller.await.map_err(|error| error.to_string())??;
+    let waiting = text(&client, WAITING).await?;
+    drop(locker);
+    Ok((cancelled_waiting == "true", outcome, stopped_soon, waiting))
+}
