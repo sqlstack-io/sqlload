@@ -875,7 +875,7 @@ pub(crate) mod loads {
         ended
     }
 
-    /// `text`'s load with `options` and a [`LoadCancel`] of its own, cancelled once `waits` says it waits for memory: what it loaded.
+    /// `text`'s load with `options` and a [`LoadCancel`] of its own, cancelled once `waits` says it waits for memory (a load that never waits is never cancelled): what it loaded.
     pub(crate) fn cancelled_while_waiting(
         text: &str,
         options: &PlanOptions,
@@ -896,7 +896,7 @@ pub(crate) mod loads {
                 cancel.cancel();
             });
             let loaded = loaded(&project, &destinations, &options, Arc::new(|_| {})).await;
-            let _ = canceller.await;
+            canceller.abort();
             Ok(format!("it loaded {loaded:?}"))
         })
     }
