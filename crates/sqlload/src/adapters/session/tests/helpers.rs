@@ -1782,7 +1782,7 @@ impl CallerSession for ArrowSourceSession {
             .iter()
             .any(|call| call.starts_with("query_arrow "));
         let first = !(self.first_only && read_before);
-        let served = first.then_some(self.served.as_slice()).unwrap_or_default();
+        let served: &[ArrowRow] = if first { &self.served } else { &[] };
         record(&self.calls, format!("query_arrow {query}"))?;
         self.folders
             .lock()

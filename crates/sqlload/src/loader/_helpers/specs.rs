@@ -27,8 +27,8 @@ use crate::files_source::models::FileColumn;
 use crate::files_source::models::{FilesTable, PathValues, SourceFormat, StoredRead, TextChecks};
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{LoadedNames, NameMemo, NameRules, Naming};
-use crate::loader::_helpers::destination::commit_mode;
 use crate::loader::_helpers::destination::read_as_text;
+use crate::loader::_helpers::destination::{commit_mode, deletes_range};
 use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
 use crate::loader::_helpers::sources::{column_fix, sheet_rule};
@@ -1567,7 +1567,7 @@ pub(crate) async fn found_plan<'a>(
     Ok(found)
 }
 
-/// Fail with `problem` (naming the table where it says `{table}`) when `table`'s destination has rows, only those `condition` chooses when given; a destination that runs no SQL is taken to have some.
+/// Fail with `problem` (naming the table where it says `{table}`) when `table`'s destination has rows, only those `condition` chooses when given, with the filter a query over every row needs (BigQuery's `require_partition_filter`); a destination that runs no SQL is taken to have some.
 pub(crate) async fn refuse_if_rows(
     table: &TablePlan,
     destination: &Destination,
@@ -1577,7 +1577,12 @@ pub(crate) async fn refuse_if_rows(
     let has_rows = match adapter.runs_sql() {
         false => true,
         true => {
-            let query = adapter.render_any_row_query(&table.spec.destination, condition);
+            let filters: Vec<String> = (condition.map(|condition| format!("({condition})")))
+                .into_iter()
+                .chain(adapter.render_whole_table_filter(&table.spec.layout))
+                .collect();
+            let filter = (!filters.is_empty()).then(|| filters.join(" AND "));
+            let query = adapter.render_any_row_query(&table.spec.destination, filter.as_deref());
             single_text(destination, query)
                 .await?
                 .is_some_and(|found| found.parse::<u64>().is_ok_and(|rows| rows > 0))
@@ -1630,7 +1635,9 @@ pub(crate) async fn refuse_empty_session_read(
         built: None,
         spared_load: None,
     };
-    let condition = sql_adapter(table.spec.warehouse).render_replaced_rows(&request);
+    let adapter = sql_adapter(table.spec.warehouse);
+    let condition =
+        (deletes_range(&mode).then(|| adapter.render_replaced_rows(&request))).flatten();
     let destination = &publisher.destination;
     refuse_if_rows(table, destination, (&problem, condition.as_deref())).await
 }
