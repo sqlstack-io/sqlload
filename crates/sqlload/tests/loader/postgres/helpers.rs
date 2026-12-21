@@ -529,3 +529,94 @@ pub(crate) async fn cancelled_slow_write(
         text(&client, ASLEEP).await?,
     ))
 }
+
+/// `public.await_waiting()` waits up to a minute for another session's statement to sleep or wait on a lock, returning whether one did.
+const AWAIT_WAITING_SETUP: &str = "
+CREATE TABLE public.shops (code text, city text);
+INSERT INTO public.shops VALUES ('L1', 'Leeds');
+CREATE FUNCTION public.await_waiting() RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+  FOR i IN 1..600 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE (wait_event = 'PgSleep' OR wait_event_type = 'Lock') AND pid <> pg_backend_pid()) THEN
+      RETURN true;
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+  RETURN false;
+END $$;
+";
+
+/// A role, `Loader Team`, the signed-in user is in, that may read `public.shops`.
+pub(crate) const LOADER_TEAM: &str = "CREATE ROLE \"Loader Team\"; GRANT \"Loader Team\" TO sqlload; GRANT SELECT ON public.shops TO \"Loader Team\";";
+
+/// What a cancelled load's outcome says.
+const LOAD_CANCELLED: &str = "the load was cancelled";
+
+/// How many statements are asleep in `pg_sleep` or waiting on a lock.
+const WAITING: &str = "SELECT CAST(count(*) AS VARCHAR) FROM pg_stat_activity WHERE wait_event = 'PgSleep' OR wait_event_type = 'Lock'";
+
+/// A load appending the Postgres source table `table` after `setup` (`public.shops` is there), with the connection's `settings`, while another session stays in `lock`, cancelled once a statement of it sleeps or waits on a lock: whether it was cancelled waiting, whether the outcome says the load was cancelled, whether it ended within a minute, and how many statements still sleep or wait; and the load's whole outcome. A load still running after a minute is dropped, so a cancel that misses fails the test rather than hanging it.
+pub(crate) async fn cancelled_slow_read(
+    setup: &str,
+    settings: &str,
+    lock: &str,
+    table: &str,
+) -> Result<(String, String), String> {
+    use sqlload::load_cancel::models::LoadCancel;
+    use std::time::Duration;
+    let postgres = start_postgres().await?;
+    let client = connect(&postgres).await?;
+    client
+        .batch_execute(&format!("{AWAIT_WAITING_SETUP}{setup}"))
+        .await
+        .map_err(|error| error.to_string())?;
+    let locker = connect(&postgres).await?;
+    locker
+        .batch_execute(lock)
+        .await
+        .map_err(|error| error.to_string())?;
+    let connections = project_text(postgres.port).replacen(
+        "dbname = \"app\"\n",
+        &format!("dbname = \"app\"\n{settings}"),
+        1,
+    );
+    let connections = connections
+        .split("[sources.app]")
+        .next()
+        .unwrap_or_default();
+    let project = described_project(&format!(
+        "{connections}[sources.app]\nkind = \"postgres\"\nconnection = \"app_pg\"\ninclude = [\"{table}\"]\ntable_name = \"{{table}}\"\nwrite_strategy = \"append\"\n"
+    ))
+    .await?;
+    let destinations = connect_targets(&project)
+        .await
+        .map_err(|error| error.to_string())?;
+    let cancel = LoadCancel::default();
+    let options = PlanOptions {
+        cancel: Some(cancel.clone()),
+        ..PlanOptions::default()
+    };
+    let watcher = connect(&postgres).await?;
+    let canceller = tokio::spawn(async move {
+        let waiting = text(&watcher, "SELECT CAST(public.await_waiting() AS VARCHAR)").await;
+        cancel.cancel();
+        waiting
+    });
+    let loaded = tokio::time::timeout(
+        Duration::from_secs(60),
+        load_once(&project, &destinations, &options),
+    )
+    .await
+    .map(|loaded| loaded.unwrap_or_else(|outcome| outcome));
+    let stopped_soon = loaded.is_ok();
+    let outcome = loaded.unwrap_or_else(|_| "still running after a minute".to_owned());
+    let cancelled_waiting = canceller.await.map_err(|error| error.to_string())??;
+    let waiting = text(&client, WAITING).await?;
+    drop(locker);
+    let reported = outcome.contains(LOAD_CANCELLED);
+    let result = format!(
+        "cancelled while waiting: {cancelled_waiting}, reported the cancel: {reported}, within a minute: {stopped_soon}, still waiting: {waiting}"
+    );
+    Ok((result, outcome))
+}

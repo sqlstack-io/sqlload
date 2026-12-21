@@ -9,7 +9,8 @@ use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 
 use crate::helpers::{column_values, run_async};
-use crate::test_types::{PostgresColumnTestCase, SplitReadTestCase};
+use crate::postgres_helpers::{LOADER_TEAM, cancelled_slow_read};
+use crate::test_types::{PostgresColumnTestCase, SplitReadTestCase, TargetRoleTestCase};
 
 const SPLIT_ROWS: i64 = 70_000;
 
@@ -337,4 +338,60 @@ fn given_a_table_over_the_split_size_when_copied_then_each_reader_takes_a_range_
         }
         Ok(())
     })
+}
+
+#[test]
+fn given_a_postgres_source_listing_columns_waiting_on_a_lock_when_its_load_is_cancelled_then_the_server_stops_it()
+-> Result<(), String> {
+    let test_cases = [
+        TargetRoleTestCase {
+            description: "the connection's own user",
+            settings: "",
+            expected_result: "cancelled while waiting: true, reported the cancel: true, within a minute: true, still waiting: 0",
+        },
+        TargetRoleTestCase {
+            description: "a connection role that can't see its own session",
+            settings: "role = \"Loader Team\"\n",
+            expected_result: "cancelled while waiting: true, reported the cancel: true, within a minute: true, still waiting: 0",
+        },
+    ];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let lock = "BEGIN; LOCK TABLE public.shops IN ACCESS EXCLUSIVE MODE;";
+            let (result, outcome) =
+                cancelled_slow_read(LOADER_TEAM, test_case.settings, lock, "public.shops").await?;
+            assert_eq!(
+                result, test_case.expected_result,
+                "{}: a cancel stops listing the source's columns while another session's lock holds it:\n{outcome}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_postgres_source_read_sleeping_when_its_load_is_cancelled_then_the_server_stops_it()
+-> Result<(), String> {
+    let test_cases = [TargetRoleTestCase {
+        description: "reading a view whose rows sleep",
+        settings: "",
+        expected_result: "cancelled while waiting: true, reported the cancel: true, within a minute: true, still waiting: 0",
+    }];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let setup = "CREATE VIEW public.slow_shops AS SELECT code, city FROM public.shops CROSS JOIN LATERAL (SELECT pg_sleep(300)) AS s;";
+            let (result, outcome) =
+                cancelled_slow_read(setup, test_case.settings, "SELECT 1", "public.slow_shops")
+                    .await?;
+            assert_eq!(
+                result, test_case.expected_result,
+                "{}: a cancel stops the source's read:\n{outcome}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
