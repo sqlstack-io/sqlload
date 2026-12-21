@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.0](https://github.com/sqlstack-io/sqlload/compare/v0.114.0...v0.115.0) (2026-12-21)
+
+
+### Features
+
+* interrupt running statements when a load is cancelled ([#506](https://github.com/sqlstack-io/sqlload/issues/506)) ([c62cec7](https://github.com/sqlstack-io/sqlload/commit/c62cec7997a8df30106fc75b3869c4c7ddbf72bc))
+
 ## [0.114.0](https://github.com/sqlstack-io/sqlload/compare/v0.113.1...v0.114.0) (2026-12-21)
 
 
