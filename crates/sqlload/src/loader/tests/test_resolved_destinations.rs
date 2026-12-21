@@ -1,9 +1,9 @@
 #[cfg(feature = "duckdb")]
-use crate::loader::tests::helpers::resolved_and_loaded;
+use crate::loader::tests::helpers::{connected_and_loaded, resolved_and_loaded};
 use crate::loader::tests::helpers::{postgres_places, resolved_places};
-#[cfg(feature = "duckdb")]
-use crate::loader::tests::test_types::ResolvedDestinationTestCase;
 use crate::loader::tests::test_types::ResolvedNameTestCase;
+#[cfg(feature = "duckdb")]
+use crate::loader::tests::test_types::{ConnectedDestinationTestCase, ResolvedDestinationTestCase};
 
 /// A DuckDB target writing schema `raw`.
 #[cfg(feature = "duckdb")]
@@ -88,6 +88,48 @@ fn given_a_query_table_when_resolving_its_destination_then_it_names_the_place_a_
         assert_eq!(
             resolved_and_loaded(&test_case),
             Ok((
+                test_case.expected_place.to_owned(),
+                test_case.expected_place.to_owned(),
+                String::new()
+            )),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[cfg(feature = "duckdb")]
+#[test]
+fn given_a_warehouse_table_the_source_spells_when_resolving_through_the_connection_then_it_names_the_table_a_real_load_writes()
+ {
+    let test_cases = [
+        ConnectedDestinationTestCase {
+            description: "with no such table, the connection changes nothing",
+            existing: "",
+            table: "name = \"DailyOrders\"",
+            expected_resolved: "raw.daily_orders",
+            expected_place: "raw.daily_orders",
+        },
+        ConnectedDestinationTestCase {
+            description: "a table under the source's own spelling takes the load, which compile can't see",
+            existing: "CREATE SCHEMA raw; CREATE TABLE raw.DailyOrders (id INTEGER);",
+            table: "name = \"DailyOrders\"",
+            expected_resolved: "raw.daily_orders",
+            expected_place: "raw.DailyOrders",
+        },
+        ConnectedDestinationTestCase {
+            description: "a table under the planned name in another case is that table on DuckDB",
+            existing: "CREATE SCHEMA raw; CREATE TABLE raw.DAILY_ORDERS (id INTEGER);",
+            table: "name = \"DailyOrders\"",
+            expected_resolved: "raw.daily_orders",
+            expected_place: "raw.DAILY_ORDERS",
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            connected_and_loaded(&test_case),
+            Ok((
+                test_case.expected_resolved.to_owned(),
                 test_case.expected_place.to_owned(),
                 test_case.expected_place.to_owned(),
                 String::new()

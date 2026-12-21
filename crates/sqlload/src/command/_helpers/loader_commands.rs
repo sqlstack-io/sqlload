@@ -136,6 +136,7 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
         memory_per_table: args.memory_per_table,
         shared_budget: None,
         on_memory_wait: None,
+        cancel: None,
         batch_bytes: args
             .batch_bytes
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX)),

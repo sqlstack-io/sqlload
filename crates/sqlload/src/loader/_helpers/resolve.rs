@@ -275,7 +275,8 @@ fn table_transform(
 
 /// A problem for each pair of `specs` (one source's) that the naming loads into one table although their names differ (`order-items` and `order_items`), where one would overwrite or mix with the other's rows.
 fn merged_names(source_name: &str, source: &SourceConfig, specs: &[TableSpec]) -> Vec<String> {
-    let written = |spec: &TableSpec| source_spelled_table((source_name, source), spec);
+    let written =
+        |spec: &TableSpec| source_spelled_table((source_name, source), &spec.source_table);
     let mut problems: Vec<String> = Vec::new();
     for (index, spec) in specs.iter().enumerate() {
         let clash = specs[..index].iter().find(|earlier| {
@@ -293,20 +294,16 @@ fn merged_names(source_name: &str, source: &SourceConfig, specs: &[TableSpec]) -
     problems
 }
 
-/// The destination table name of `spec`'s table, from source `source_name`, as the source spells it: its `name` setting or template filled in, before `naming` changes it.
+/// The destination table name of `table`, from source `source_name`, as the source spells it: its `name` setting or template filled in, before `naming` changes it.
 pub(crate) fn source_spelled_table(
     (source_name, source): (&str, &SourceConfig),
-    spec: &TableSpec,
+    table: &SourceTable,
 ) -> String {
     let name = source
         .tables
-        .get(&spec.source_table.qualified_name())
+        .get(&table.qualified_name())
         .and_then(|overrides| overrides.name.as_deref());
-    table_name(
-        (source_name, source),
-        name,
-        (&spec.source_table, (Naming::Source, None)),
-    )
+    table_name((source_name, source), name, (table, (Naming::Source, None)))
 }
 
 /// A table's rename function by the name `@sl.rename` registered it under: the names it gives the columns, by position, or why it gives none.

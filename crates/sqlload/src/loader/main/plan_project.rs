@@ -7,7 +7,7 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::folder_conflict::folder_conflict;
 use crate::adapters::files::models::FolderClaim;
 use crate::loader::_helpers::destination::{
-    block_shared_destinations, listed_tables, mark_shared_destinations, unknown_sharing,
+    Landing, block_shared_destinations, listed_tables, mark_shared_destinations, unknown_sharing,
 };
 use crate::loader::_helpers::python::python_table;
 use crate::loader::_helpers::resolve::spec_selected;
@@ -102,7 +102,8 @@ async fn planned_tables(
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();
     let mut unselected: Vec<TableSpec> = Vec::new();
-    let listed = listed_tables((source_name, source), &specs, destinations).await?;
+    let landings: Vec<Landing<'_>> = specs.iter().map(TableSpec::landing).collect();
+    let listed = listed_tables((source_name, source), &landings, destinations).await?;
     let chosen: Vec<String> = specs
         .iter()
         .filter(|spec| spec_selected(options, (source_name, spec)))

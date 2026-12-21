@@ -8,6 +8,7 @@ pub(in crate::loader) mod _mixed_cursors;
 pub(in crate::loader) mod _plan_files;
 pub mod apply_project;
 pub mod connect_targets;
+pub mod connected_destinations;
 pub mod debug_project;
 pub mod files_columns;
 pub mod json_report;

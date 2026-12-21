@@ -14,6 +14,8 @@ use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
+use crate::load_cancel::main::with_cancel::with_cancel;
+use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::loader::_helpers::publish::publish_table;
@@ -160,7 +162,8 @@ pub(crate) async fn load_task(
     let started = std::time::Instant::now();
     let guard = shared.project.memory.guard.as_ref();
     let name = table.outcome_name();
-    let counted = with_committed(total, load_one(&run, &table));
+    let cancel = shared.options.cancel.clone();
+    let counted = with_committed(total, with_cancel(cancel, Box::pin(load_one(&run, &table))));
     let watched = watch_table(guard, &name, counted);
     let ((loaded, tripped), peak_memory_bytes) =
         with_table_peak(shared.options.memory_per_table, Box::pin(watched)).await;
@@ -447,6 +450,14 @@ impl<'a> TableQueue<'a> {
                 self.stop_run(guard.as_ref(), &mut running);
                 return;
             }
+            if shared
+                .options
+                .cancel
+                .as_ref()
+                .is_some_and(LoadCancel::is_cancelled)
+            {
+                self.cancel_waiting();
+            }
             while running.len() < threads {
                 if holding(guard.as_ref()) && !running.is_empty() {
                     break;
@@ -470,6 +481,15 @@ impl<'a> TableQueue<'a> {
                 break;
             };
             self.finish(joined);
+        }
+    }
+
+    /// The load was cancelled: none of the waiting tables starts, each failing as [`TableOutcome::cancelled`]; the ones running stop at their next write or commit.
+    fn cancel_waiting(&mut self) {
+        for index in std::mem::take(&mut self.waiting) {
+            let outcome = TableOutcome::cancelled(self.tables[index]);
+            emit_outcome(&outcome);
+            self.outcomes.push((index, outcome));
         }
     }
 
