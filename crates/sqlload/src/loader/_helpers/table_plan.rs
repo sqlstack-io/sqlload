@@ -1765,7 +1765,7 @@ pub(crate) fn commit_rule(request: &CommitRequest<'_>) -> Result<CommitRule, Str
             WriteMode::Append if !spec.logged => {
                 CommitRule::Whole(WholeReason::AppendWithoutCursor)
             }
-            _ => CommitRule::Size,
+            _ => crate::loader::_helpers::specs::sized_commits(spec),
         });
     };
     if let (Some(step), Some(window)) = (spec.batch, request.window) {

@@ -237,6 +237,11 @@ Errors (1)
 is missing for a moment during the swap. If the load fails then, the old rows stay in
 `<table>__sqlload_relayout`.
 
+The rebuilt table keeps the old one's IAM policy: SQLLoad reads it before the swap and sets it on
+the new table before dropping the old one. A table with IAM bindings needs the connection to hold
+`bigquery.tables.setIamPolicy` on it (BigQuery Data Owner has it); without it, the load fails before
+changing anything.
+
 ## Types
 
 | Type | BigQuery |

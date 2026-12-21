@@ -9,7 +9,8 @@ use serde_json::json;
 
 use crate::fake_bigquery::_helpers::sign_in::sign_in;
 use crate::fake_bigquery::_helpers::statements::{
-    google_error, list_datasets, list_tables, run_query, table_metadata,
+    google_error, list_datasets, list_tables, run_query, table_metadata, table_policy,
+    tested_permissions,
 };
 use crate::fake_bigquery::constants::{FAKE_PROJECT, TOKEN_PATH, TOKEN_PREFIX};
 use crate::fake_bigquery::models::SharedState;
@@ -55,6 +56,27 @@ pub(crate) async fn handle(
         ("GET", ["projects", _, "datasets", dataset, "tables"]) => list_tables(&state, dataset),
         ("GET", ["projects", _, "datasets", dataset, "tables", table]) => {
             table_metadata(&state, dataset, table)
+        }
+        ("POST", ["projects", _, "datasets", dataset, "tables", table])
+            if table.ends_with(":getIamPolicy") =>
+        {
+            table_policy(
+                &state,
+                (dataset, table.trim_end_matches(":getIamPolicy")),
+                None,
+            )
+        }
+        ("POST", ["projects", _, "datasets", dataset, "tables", table])
+            if table.ends_with(":testIamPermissions") =>
+        {
+            let table = table.trim_end_matches(":testIamPermissions");
+            tested_permissions(&state, (dataset, table), &body)
+        }
+        ("POST", ["projects", _, "datasets", dataset, "tables", table])
+            if table.ends_with(":setIamPolicy") =>
+        {
+            let table = table.trim_end_matches(":setIamPolicy");
+            table_policy(&state, (dataset, table), Some(&body))
         }
         ("POST", ["projects", _, "jobs", _, "cancel"]) => Ok(json!({})),
         _ => Err((StatusCode::NOT_FOUND, google_error(404, "notFound", &path))),

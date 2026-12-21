@@ -1281,16 +1281,23 @@ impl Publisher {
                 "a merge that refuses repeated keys commits whole, so it checks every key of the commit before writing any",
             );
         }
+        if self.table.spec.session_source() && !self.builds {
+            return Cuts::Never(
+                "a session read commits whole, so its rows are checked against its client's count before any publish",
+            );
+        }
         if self.table.spec.checks.is_some() && !self.builds {
             return Cuts::Never(
                 "a table with checks commits whole, so they cover every row of the commit before it publishes any",
             );
         }
-        if self.table.mode == WriteMode::Append
-            && adopts(&self.table.spec, self.table.live.as_deref())
+        if matches!(
+            self.table.mode,
+            WriteMode::Append | WriteMode::DeleteInsert { .. }
+        ) && adopts(&self.table.spec, self.table.live.as_deref())
         {
             return Cuts::Never(
-                "an append into a table SQLLoad didn't create commits whole, as the table has no _sqlload_load_id to remove a stopped load's rows by",
+                "an append or delete_insert into a table SQLLoad didn't create commits whole, as the table has no _sqlload_load_id to tell this load's rows by",
             );
         }
         match &self.table.mode {

@@ -10,7 +10,6 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
-use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_names::table_names;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
@@ -42,6 +41,7 @@ use crate::loader::_helpers::resolve::{KnownNames, host_rename, resolve_known};
 use crate::loader::_helpers::run_log::{live_changes, log_empty_run, record_numbered, run_entry};
 use crate::loader::_helpers::specs::null_cursor_problem;
 use crate::loader::_helpers::specs::python_missing;
+use crate::loader::_helpers::specs::refuse_if_rows;
 use crate::loader::_helpers::specs::{declared_fields, is_child_column, loaded_parses};
 use crate::loader::_helpers::table_plan::append_problem;
 use crate::loader::_helpers::table_plan::change_lines;
@@ -511,20 +511,7 @@ pub(crate) async fn refuse_emptying(
     if !replaces || table.spec.allow_empty || !table.exists {
         return Ok(());
     }
-    let adapter = sql_adapter(table.spec.warehouse);
-    let has_rows = match adapter.runs_sql() {
-        false => true,
-        true => {
-            let query = adapter.render_any_row_query(&table.spec.destination);
-            single_text(destination, query).await?.is_some()
-        }
-    };
-    match has_rows {
-        true => Err(LoaderError::Invalid(
-            EMPTY_REPLACE_PROBLEM.replace("{table}", &table.outcome_name()),
-        )),
-        false => Ok(()),
-    }
+    refuse_if_rows(table, destination, (EMPTY_REPLACE_PROBLEM, None)).await
 }
 
 /// Whether a target's connection `name` may also be a Python source's own: only an s3 or filesystem one, which holds no credentials (project checks refuse the rest).

@@ -33,3 +33,5 @@ pub const CURSOR_PROBE: &str =
 pub const ROWS_PROBE: &str = "SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows` FROM ";
 /// How a probe's read of the table's first row starts, before the table's name.
 pub const FIRST_ROW: &str = "(SELECT 1 AS `__sqlload_one` FROM ";
+/// The permission the fake denies when `denies_set_iam_policy` is set.
+pub const SET_IAM_POLICY: &str = "bigquery.tables.setIamPolicy";

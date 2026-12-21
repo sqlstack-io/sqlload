@@ -81,6 +81,14 @@ pub struct FakeState {
     pub denied_accounts: Vec<String>,
     /// Every sign-in request, in order: `key`, `refresh ...`, `metadata ...`, `sts ...`, `impersonate ...` or `azure ...`.
     pub sign_ins: Vec<String>,
+    /// Table IAM policies by lower-cased `dataset.table`, each with its `etag`. A rename takes the table's policy with it, and a table created anew starts without one, as BigQuery's do; `CREATE OR REPLACE` keeps it.
+    pub policies: BTreeMap<String, Value>,
+    /// Policies set so far, which number their etags.
+    pub policy_versions: u64,
+    /// Each `getIamPolicy`, `testIamPermissions` or `setIamPolicy` call with its `dataset.table`, after how many queries had run.
+    pub iam_calls: Vec<(usize, String)>,
+    /// Whether the signed-in identity lacks `bigquery.tables.setIamPolicy`: `testIamPermissions` leaves it out and `setIamPolicy` is refused with 403.
+    pub denies_set_iam_policy: bool,
 }
 
 /// Shared fake state.
@@ -141,6 +149,26 @@ impl FakeBigQuery {
         {
             found.rows.extend(rows.iter().cloned());
         }
+    }
+
+    /// Give the table `dataset.table` `bindings` as its IAM policy.
+    pub fn grant(&self, table: &str, bindings: Value) {
+        let mut state = self.state.lock();
+        state.policy_versions += 1;
+        let etag = format!("BwFake{}", state.policy_versions);
+        state.policies.insert(
+            table.to_ascii_lowercase(),
+            serde_json::json!({"version": 1, "etag": etag, "bindings": bindings}),
+        );
+    }
+
+    /// The bindings of `dataset.table`'s IAM policy; `Null` when it has none.
+    pub fn bindings(&self, table: &str) -> Value {
+        self.state
+            .lock()
+            .policies
+            .get(&table.to_ascii_lowercase())
+            .map_or(Value::Null, |policy| policy["bindings"].clone())
     }
 
     /// Put an empty table `dataset.table` of `columns` (name, DDL type) in the project.

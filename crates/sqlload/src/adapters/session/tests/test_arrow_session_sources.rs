@@ -1,10 +1,11 @@
 use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
-    arrow_source_failure, arrow_source_loads, arrow_source_refusal, owned,
+    arrow_source_failure, arrow_source_loads, arrow_source_refusal, owned, session_read_checks,
 };
 use crate::adapters::session::tests::test_types::{
     ArrowSessionCallsTestCase, ArrowSessionFailureTestCase, ArrowSessionSourceTestCase,
     BigQueryGlobDatasetTestCase, DatabricksIntervalTestCase, DatabricksNestedTestCase,
+    SessionReadCheckTestCase,
 };
 use crate::bigquery_source::tests::helpers::glob_dataset_load;
 use crate::column_types::models::Warehouse;
@@ -13,6 +14,14 @@ use crate::databricks_source::tests::helpers::{
     int_months, interval_months, list_with_null, map_with_null_value, nested_scalars, nested_times,
     struct_with_null_field,
 };
+
+const FIRST: (i64, &str, &str) = (1, "1.000000000", "2026-01-01 00:00:00");
+const SECOND: (i64, &str, &str) = (2, "2.000000000", "2026-01-02 00:00:00");
+const THIRD: (i64, &str, &str) = (3, "3.000000000", "2026-01-03 00:00:00");
+
+const EMPTY_WINDOW: &str = "the session's query returned no rows for the window from 2026-01-02";
+
+const EMPTY_READ: &str = "the session's query returned no rows, and this load would remove raw.shop__orders's rows; nothing was written. Set allow_empty = true";
 
 #[test]
 fn given_a_bigquery_or_databricks_session_source_when_loading_then_each_read_is_one_query_its_client_writes_as_arrow()
@@ -444,6 +453,230 @@ fn given_a_bigquery_session_source_with_a_glob_dataset_when_loading_then_it_list
         assert_eq!(
             queries,
             owned(test_case.expected_queries),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_reports_then_a_write_that_would_lose_rows_fails_and_the_table_keeps_them()
+ {
+    let test_cases = [
+        SessionReadCheckTestCase {
+            description: "a read of fewer rows than its client says the result holds fails, and replace leaves the table as it was",
+            loads: &[
+                ("write_strategy = \"replace\"", &[FIRST, SECOND], None),
+                ("write_strategy = \"replace\"", &[THIRD], Some(2)),
+            ],
+            expected_errors: &[
+                "",
+                "the session's client says the query returned 2 rows, but SQLLoad read 1 from the files it wrote; nothing was published",
+            ],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "a merge without a cursor commits whole, so a short read publishes none of its rows",
+            loads: &[
+                (
+                    "write_strategy = \"merge\"\nunique_key = [\"id\"]",
+                    &[FIRST],
+                    None,
+                ),
+                (
+                    "write_strategy = \"merge\"\nunique_key = [\"id\"]",
+                    &[SECOND, THIRD],
+                    Some(3),
+                ),
+            ],
+            expected_errors: &[
+                "",
+                "the session's client says the query returned 3 rows, but SQLLoad read 2",
+            ],
+            expected_rows: &["1:1.000000000:2026-01-01 00:00:00"],
+        },
+        SessionReadCheckTestCase {
+            description: "a read of more rows than its client says the result holds fails too, as the files aren't the result it counted",
+            loads: &[
+                ("write_strategy = \"replace\"", &[FIRST, SECOND], None),
+                (
+                    "write_strategy = \"replace\"",
+                    &[FIRST, SECOND, THIRD],
+                    Some(2),
+                ),
+            ],
+            expected_errors: &[
+                "",
+                "the session's client says the query returned 2 rows, but SQLLoad read 3",
+            ],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "an empty read under replace fails, and the table keeps its rows",
+            loads: &[
+                ("write_strategy = \"replace\"", &[FIRST, SECOND], None),
+                ("write_strategy = \"replace\"", &[], None),
+            ],
+            expected_errors: &["", EMPTY_READ],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "allow_empty lets an empty read empty the table under replace",
+            loads: &[
+                ("write_strategy = \"replace\"", &[FIRST], None),
+                (
+                    "write_strategy = \"replace\"\nallow_empty = true",
+                    &[],
+                    None,
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_rows: &[],
+        },
+        SessionReadCheckTestCase {
+            description: "an empty read under a cursor delete_insert fails, as its range would delete rows the read never saw",
+            loads: &[
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+                    &[FIRST, SECOND],
+                    None,
+                ),
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+                    &[],
+                    None,
+                ),
+            ],
+            expected_errors: &["", EMPTY_READ],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "a sparse batch_size backfill of a cursor delete_insert loads: each quiet window after the first reads no rows and holds none in the table, so its delete removes nothing",
+            loads: &[
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+                    &[FIRST, SECOND],
+                    None,
+                ),
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\nbatch_size = \"1d\"",
+                    &[SECOND],
+                    None,
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "a batch_size window that reads no rows while the table holds rows in its range fails, naming the window, before its delete removes them",
+            loads: &[
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+                    &[FIRST, SECOND],
+                    None,
+                ),
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\nbatch_size = \"1d\"",
+                    &[],
+                    None,
+                ),
+            ],
+            expected_errors: &["", EMPTY_WINDOW],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "an empty incremental append loads nothing and succeeds",
+            loads: &[
+                (
+                    "write_strategy = \"append\"\ncursor_column = \"updated_at\"",
+                    &[FIRST],
+                    None,
+                ),
+                (
+                    "write_strategy = \"append\"\ncursor_column = \"updated_at\"",
+                    &[],
+                    None,
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_rows: &["1:1.000000000:2026-01-01 00:00:00"],
+        },
+        SessionReadCheckTestCase {
+            description: "an empty read under a keyed delete_insert replaces no key and succeeds",
+            loads: &[
+                (
+                    "write_strategy = \"delete_insert\"\nreplace_key = [\"id\"]",
+                    &[FIRST],
+                    None,
+                ),
+                (
+                    "write_strategy = \"delete_insert\"\nreplace_key = [\"id\"]",
+                    &[],
+                    None,
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_rows: &["1:1.000000000:2026-01-01 00:00:00"],
+        },
+        SessionReadCheckTestCase {
+            description: "an empty first read under replace creates the table, as there are no rows to lose",
+            loads: &[("write_strategy = \"replace\"", &[], None)],
+            expected_errors: &[""],
+            expected_rows: &[],
+        },
+    ];
+
+    for test_case in test_cases {
+        let result = session_read_checks(test_case.loads);
+
+        let (errors, recounts, rows) =
+            result.unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            recounts,
+            vec![0; test_case.loads.len()],
+            "{}: no load runs its query again to count it",
+            test_case.description
+        );
+        assert_eq!(
+            errors.len(),
+            test_case.expected_errors.len(),
+            "{}",
+            test_case.description
+        );
+        for (error, expected) in errors.iter().zip(test_case.expected_errors) {
+            assert_eq!(
+                error.is_empty(),
+                expected.is_empty(),
+                "{}: {error}",
+                test_case.description
+            );
+            assert!(
+                error.contains(expected),
+                "{}: {error}",
+                test_case.description
+            );
+        }
+        assert_eq!(
+            rows,
+            owned(test_case.expected_rows),
             "{}",
             test_case.description
         );

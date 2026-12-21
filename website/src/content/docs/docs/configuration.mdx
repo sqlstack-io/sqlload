@@ -417,7 +417,7 @@ connecting; see [Settings that don't combine](/docs/cli/plan/#settings-that-dont
 | [`infer_types`](/docs/concepts/types/#loading-every-column-as-text) | `true` | `false` loads inferred columns as `text`; pinned `columns` keep their types. |
 | `type_change_rebuild` | `require_confirmation` | `allow`, `require_confirmation` or `deny`. |
 | [`on_nonfinite`](/docs/sources/python/#nan-and-infinities) | `keep` | Python tables and tables with a `transform`: `null` loads NaN and infinities in dict rows as NULL; `keep` fails the table where the column can't hold them. |
-| `allow_empty` | `false` | Python tables: `true` lets `replace` empty the table when the function yields nothing. |
+| `allow_empty` | `false` | Python and [session](/docs/guides/caller-connections/) tables: `true` lets an empty result empty the table, where `replace` (or, for session tables, `--reload`, a cursor `delete_insert` or `--sync-deletes`) would otherwise fail. |
 | [`state`](/docs/concepts/cursors/#logged-state) | `stateless` | Python tables: `logged` keeps the position in the run log. |
 | [`checks`](/docs/concepts/checks/) | none | `{ unique, not_null, min_rows, max_row_drop, warn }`, run before publishing. |
 | [`constant_columns`](/docs/concepts/write-strategies/#several-tenants-in-one-table) | none | The same value in every row, such as `{ tenant_id = "acme" }`, or `{ value, type }`. Not on `postgres_cdc`. A table's replaces its source's. It replaces a files source's column of that name; other sources fail `plan` on a clash. |

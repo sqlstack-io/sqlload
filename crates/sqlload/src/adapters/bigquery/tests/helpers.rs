@@ -246,7 +246,15 @@ pub(crate) async fn probed_project() -> Result<
         );
         fake.place_rows(table, &placed);
     }
-    let client = crate::bigquery_api::models::BigQueryClient::new(
+    let client = fake_client(&fake)?;
+    Ok((fake, client))
+}
+
+/// A client signed in to `fake`'s project.
+pub(crate) fn fake_client(
+    fake: &sqlload_testkit::fake_bigquery::models::FakeBigQuery,
+) -> Result<crate::bigquery_api::models::BigQueryClient, String> {
+    Ok(crate::bigquery_api::models::BigQueryClient::new(
         sqlload_auth::http::main::http_client::build_http_client(
             &sqlload_auth::http::models::ConnectionCounter::default(),
         )
@@ -258,8 +266,61 @@ pub(crate) async fn probed_project() -> Result<
             &|_| None,
         )?,
         (Some(&fake.base_url), Some(&fake.storage_url)),
+    ))
+}
+
+/// `raw.orders` holding one row and its build table holding two, both `id INT64`, in a new fake project whose `raw.orders` has `bindings`, if any; then the statements of a swap of `orders` from its build table (a relayout when `relayout`) run through SQLLoad's own client, signed in as an identity that may set IAM policies unless `denies_set`: the error they failed with (`""` for none), the bindings `raw.orders` holds after, its rows, and each IAM call with how many of the swap's statements ran before it.
+pub(crate) async fn swapped_policy(
+    bindings: Option<serde_json::Value>,
+    (relayout, denies_set): (bool, bool),
+) -> Result<(String, serde_json::Value, usize, Vec<String>), String> {
+    use crate::adapters::contract::types::SqlAdapter;
+    let fake =
+        sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery().await?;
+    fake.place_table("raw.orders", &[("id", "INT64")]);
+    fake.place_rows("raw.orders", &[serde_json::json!({"id": "1"})]);
+    let build = orders_build();
+    let build_key = format!("raw.{}", build.table);
+    fake.place_table(&build_key, &[("id", "INT64")]);
+    fake.place_rows(
+        &build_key,
+        &[
+            serde_json::json!({"id": "2"}),
+            serde_json::json!({"id": "3"}),
+        ],
     );
-    Ok((fake, client))
+    bindings
+        .into_iter()
+        .for_each(|bindings| fake.grant("raw.orders", bindings));
+    fake.state.lock().denies_set_iam_policy = denies_set;
+    let destination = crate::adapters::bigquery::models::BigQueryDestination {
+        link: crate::adapters::bigquery::models::BigQueryLink::Api(Box::new(fake_client(&fake)?)),
+        project: "p".to_owned(),
+        ddl: Default::default(),
+    };
+    let layout = crate::loader::models::TableLayout {
+        relayout,
+        ..crate::loader::models::TableLayout::default()
+    };
+    let statements =
+        crate::adapters::bigquery::models::BigQuerySql.render_swap(&orders(), &build, &[], &layout);
+    let error = crate::adapters::bigquery::main::session::_run_statements::run_statements(
+        &destination,
+        &statements,
+    )
+    .await
+    .err()
+    .map(|error| error.to_string())
+    .unwrap_or_default();
+    let calls: Vec<String> = (fake.state.lock().iam_calls.iter())
+        .map(|(ran, call)| format!("{call} after {ran} statements"))
+        .collect();
+    Ok((
+        error,
+        fake.bindings("raw.orders"),
+        fake.rows("raw.orders").len(),
+        calls,
+    ))
 }
 
 /// `statement`'s answer from BigQuery, its values joined by `;`, or the error it fails with.

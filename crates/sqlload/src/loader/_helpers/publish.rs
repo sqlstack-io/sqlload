@@ -87,6 +87,7 @@ use crate::loader::_helpers::sources::read_source;
 use crate::loader::_helpers::sources::unarchived;
 use crate::loader::_helpers::sources::{unload_request, unload_source};
 use crate::loader::_helpers::specs::checked_key;
+use crate::loader::_helpers::specs::refuse_empty_session_read;
 use crate::loader::_helpers::specs::{null_cursor_problem, null_cursor_rows};
 use crate::loader::_helpers::table_plan::{change_lines, replan_columns, schema_statements};
 use crate::loader::_helpers::table_plan::{
@@ -512,10 +513,15 @@ impl Publisher {
         (destination, options): (&Destination, &PlanOptions),
         run: Option<RunEntry>,
     ) -> Result<Self, LoaderError> {
-        let rewrites = matches!(
+        let keyed = matches!(
+            &table.mode,
+            WriteMode::DeleteInsert { cursor_column: None, replace_key, .. } if !replace_key.is_empty()
+        );
+        let rewrites = (matches!(
             table.mode,
             WriteMode::Replace | WriteMode::Recreate | WriteMode::DeleteInsert { .. }
-        ) || table.schema.action != TableAction::Unchanged;
+        ) && !keyed)
+            || table.schema.action != TableAction::Unchanged;
         if rewrites && adopts(&table.spec, table.live.as_deref()) {
             return Err(LoaderError::Invalid(format!(
                 "{}: SQLLoad didn't create the table and keep_existing_tables = true keeps it as it is, but this load would replace its rows or change the table; nothing was written",
@@ -1225,7 +1231,9 @@ impl Publisher {
             replaces: replaces.as_ref(),
             layout: &spec.layout,
             built: self.builds.then_some(self.indexes.as_slice()),
-            spared_load: (self.pieces.committed > 0).then_some((
+            spared_load: (self.pieces.committed > 0
+                && !adopts(&self.table.spec, self.table.live.as_deref()))
+            .then_some((
                 metadata_name(spec.compat, MetadataRole::LoadId),
                 self.load_id.as_str(),
                 (spec.on_overlapping_files == OnOverlappingFiles::LastWins)
@@ -1705,13 +1713,17 @@ async fn feed(
                         batch_bytes,
                         ..ReadPart::default()
                     };
+                    let before = publisher.staged_ordinal;
                     publisher.pass_part(reader, part).await?;
-                    publisher
-                        .cut(CommitRange::Window {
-                            from: window.from.clone(),
-                            to: window.to.clone(),
-                        })
-                        .await?;
+                    let range = CommitRange::Window {
+                        from: window.from.clone(),
+                        to: window.to.clone(),
+                    };
+                    if !publisher.at_end {
+                        let staged = (publisher.staged_ordinal - before, Some(range.clone()));
+                        refuse_empty_session_read(reader, &publisher, staged).await?;
+                    }
+                    publisher.cut(range).await?;
                 }
                 snapshot(reader, COMMIT_STATEMENT).await?;
             }
@@ -1792,10 +1804,13 @@ async fn feed(
                 };
                 publisher.pass_part(reader, part).await?;
                 if deletes_range(&table.mode) {
+                    let staged = (publisher.staged_ordinal, None);
+                    refuse_empty_session_read(reader, &publisher, staged).await?;
                     publisher.cut(CommitRange::Planned).await?;
                 }
             }
         }
+        refuse_empty_session_read(reader, &publisher, (publisher.staged_ordinal, None)).await?;
         let rows = publisher.finish(None).await?;
         let fed_files = std::mem::take(&mut publisher.fed_files);
         publisher.settled_files.extend(fed_files);

@@ -100,6 +100,28 @@ largest table's result:
 Session sources on MotherDuck are untested: they read as DuckDB ones do, but no MotherDuck session
 has run one yet.
 
+Before any of a read's rows are published, SQLLoad checks that it read every row the query
+returns, so a lost file or page fails the table and leaves the destination as it was:
+
+- A Snowflake read compares the rows it read with the rows `COPY INTO` reports unloaded. A BigQuery
+  or Databricks read compares them with the count `query_arrow` returns, the rows the client says
+  the result holds. SQLLoad never runs the query again to count it, so a session that returns no
+  count gets no check beyond the files it wrote. Databricks' Python connector reports no count for
+  a query. A DuckDB or MotherDuck read is unloaded to Parquet files on this machine, and SQLLoad
+  reads them whole.
+- A session table commits its whole read at once, or each `batch_size` window at once, so the
+  check covers every row a commit publishes. Under a DuckDB `memory_limit`, a read whose values of
+  about 85 KiB and more outgrow the table's share of it stops, as it can't be cut into smaller commits.
+- A read that returns no rows fails before anything is published, naming the table, when the
+  write would remove the table's rows anyway: `replace`, `--reload`, a cursor `delete_insert`, whose
+  range deletes rows the read didn't return, and `--sync-deletes`. A cursor `delete_insert` fails
+  only when the table holds rows in the range it would delete. With `batch_size`, each window checks
+  its own read and range before its delete: a quiet window over an empty range loads, and one that
+  would remove rows fails, naming it, while the windows before it stay loaded. The range is checked
+  just before the delete, so a row another writer adds to it in between is deleted unchecked. Set `allow_empty = true` on the source or the table when
+  an empty result is real. An empty `append`, `merge` or `delete_insert` by `replace_key` writes
+  nothing and loads as usual, as does the first load into a table that doesn't exist yet.
+
 With snowflake-connector-python, `stage_files` runs `GET @~/sqlload_unload/<run>/ file://<folder>/`.
 A Snowflake session that doesn't implement it can still be a target, but a session source on it
 fails `debug` and `plan`, naming `stage_files`. A Snowflake session reads in its connection's
@@ -108,16 +130,16 @@ it that isn't qualified resolves in the session's current database. A read that 
 removes its stage folder.
 
 `query_arrow` writes at least one Arrow IPC file (the file format, not the stream format), even
-for an empty result. Stream it batch by batch rather than holding the whole result in memory. A
-file with no batches reads as no rows, whatever its schema. With google-cloud-bigquery:
+for an empty result, and returns the rows the client says the result holds, or `None` when it
+can't say. Stream it batch by batch rather than holding the whole result in memory. A file with no
+batches reads as no rows, whatever its schema. With google-cloud-bigquery, return `rows.total_rows`:
 
 ```python
 import pyarrow
 from google.cloud import bigquery_storage
 
-batches = client.query(query).result().to_arrow_iterable(
-    bqstorage_client=bigquery_storage.BigQueryReadClient()
-)
+rows = client.query(query).result()
+batches = rows.to_arrow_iterable(bqstorage_client=bigquery_storage.BigQueryReadClient())
 first = next(batches, None)
 schema = first.schema if first is not None else pyarrow.schema([])
 with pyarrow.ipc.new_file(f"{into}/part-0.arrow", schema) as writer:
@@ -127,7 +149,7 @@ with pyarrow.ipc.new_file(f"{into}/part-0.arrow", schema) as writer:
         writer.write_batch(batch)
 ```
 
-With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`:
+With databricks-sql-connector, on a connection opened with `use_cloud_fetch=True`, return `None`:
 
 ```python
 cursor.execute(query)

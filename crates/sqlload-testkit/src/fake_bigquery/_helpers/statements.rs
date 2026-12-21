@@ -3,7 +3,7 @@
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::fake_bigquery::constants::{CURSOR_PROBE, FIRST_ROW, ROWS_PROBE};
+use crate::fake_bigquery::constants::{CURSOR_PROBE, FIRST_ROW, ROWS_PROBE, SET_IAM_POLICY};
 use crate::fake_bigquery::models::{FakeState, FakeTable, SharedState};
 
 /// A REST answer, or the HTTP status and Google error body it fails with.
@@ -415,13 +415,16 @@ impl FakeState {
             if self.tables.contains_key(&table_key(name)) {
                 return Err(format!("Already Exists: Table {name}"));
             }
+            self.policies.remove(&table_key(name));
             return self.replace_table(statement, name);
         }
         if let Some(name) = name_after(statement, "DROP TABLE IF EXISTS ") {
             self.tables.remove(&table_key(name));
+            self.policies.remove(&table_key(name));
             return done();
         }
         if let Some(name) = name_after(statement, "DROP TABLE ") {
+            self.policies.remove(&table_key(name));
             return (self.tables.remove(&table_key(name)))
                 .map(|_| (Vec::new(), Vec::new()))
                 .ok_or_else(|| format!("Not found: Table {name}"));
@@ -433,8 +436,11 @@ impl FakeState {
             let table =
                 (self.tables.remove(&key)).ok_or_else(|| format!("Not found: Table {name}"))?;
             let dataset = key.split_once('.').map_or("", |(dataset, _)| dataset);
-            self.tables
-                .insert(format!("{dataset}.{}", table_key(renamed)), table);
+            let renamed = format!("{dataset}.{}", table_key(renamed));
+            if let Some(policy) = self.policies.remove(&key) {
+                self.policies.insert(renamed.clone(), policy);
+            }
+            self.tables.insert(renamed, table);
             return done();
         }
         if let Some(name) = name_after(statement, "ALTER TABLE ") {
@@ -641,4 +647,86 @@ impl FakeState {
         self.tables.insert(key, found);
         done()
     }
+}
+
+/// `tables.getIamPolicy` (`set` false) or `tables.setIamPolicy` of `dataset.table`: its policy, an empty one with an etag when it has none; a set whose `etag` isn't the table's current one is refused, as BigQuery refuses a stale policy.
+pub(crate) fn table_policy(
+    state: &SharedState,
+    (dataset, table): (&str, &str),
+    set: Option<&[u8]>,
+) -> Outcome {
+    let mut locked = state.lock();
+    let key = format!("{dataset}.{table}").to_ascii_lowercase();
+    let ran = locked.statements.len();
+    let call = match set {
+        Some(_) => "setIamPolicy",
+        None => "getIamPolicy",
+    };
+    locked.iam_calls.push((ran, format!("{call} {key}")));
+    if !locked.tables.contains_key(&key) {
+        return Err((
+            StatusCode::NOT_FOUND,
+            google_error(404, "notFound", &format!("Not found: Table {key}")),
+        ));
+    }
+    let current = locked.policies.get(&key).cloned();
+    let Some(body) = set else {
+        return Ok(current.unwrap_or_else(|| json!({"version": 1, "etag": "ACAB"})));
+    };
+    if locked.denies_set_iam_policy {
+        return Err((
+            StatusCode::FORBIDDEN,
+            google_error(
+                403,
+                "accessDenied",
+                "Permission bigquery.tables.setIamPolicy denied",
+            ),
+        ));
+    }
+    let mut policy: Value = serde_json::from_slice::<Value>(body).map_err(|error| {
+        (
+            StatusCode::BAD_REQUEST,
+            google_error(400, "invalid", &error.to_string()),
+        )
+    })?["policy"]
+        .clone();
+    let current_etag = current
+        .as_ref()
+        .map_or(json!("ACAB"), |policy| policy["etag"].clone());
+    if !policy["etag"].is_null() && policy["etag"] != current_etag {
+        return Err((
+            StatusCode::CONFLICT,
+            google_error(409, "aborted", "etag mismatch"),
+        ));
+    }
+    locked.policy_versions += 1;
+    policy["etag"] = json!(format!("BwFake{}", locked.policy_versions));
+    locked.policies.insert(key, policy.clone());
+    Ok(policy)
+}
+
+/// `tables.testIamPermissions` of `dataset.table`: the asked permissions the identity holds, which is all of them but `bigquery.tables.setIamPolicy` when the fake denies it.
+pub(crate) fn tested_permissions(
+    state: &SharedState,
+    (dataset, table): (&str, &str),
+    body: &[u8],
+) -> Outcome {
+    let mut locked = state.lock();
+    let key = format!("{dataset}.{table}").to_ascii_lowercase();
+    let ran = locked.statements.len();
+    locked
+        .iam_calls
+        .push((ran, format!("testIamPermissions {key}")));
+    let asked: Value = serde_json::from_slice(body).map_err(|error| {
+        (
+            StatusCode::BAD_REQUEST,
+            google_error(400, "invalid", &error.to_string()),
+        )
+    })?;
+    let denies = locked.denies_set_iam_policy;
+    let granted: Vec<Value> = (asked["permissions"].as_array().into_iter().flatten())
+        .filter(|permission| !(denies && *permission == SET_IAM_POLICY))
+        .cloned()
+        .collect();
+    Ok(json!({"permissions": granted}))
 }

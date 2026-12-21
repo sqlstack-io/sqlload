@@ -319,11 +319,14 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         format!("length({expression})")
     }
 
-    /// A query returning a row when `table` holds one.
-    fn render_any_row_query(&self, table: &TableName) -> String {
+    /// A query whose one value is 1 when `table` holds a row (one `condition` chooses, when given), else 0; it always returns its row, as some destinations fail a query that returns none.
+    fn render_any_row_query(&self, table: &TableName, condition: Option<&str>) -> String {
+        let filter = condition.map(|condition| format!(" WHERE {condition}"));
         format!(
-            "SELECT 'x' FROM {} LIMIT 1",
-            self.render_qualified_name(table)
+            "SELECT {} FROM (SELECT 1 AS x FROM {}{} LIMIT 1) AS any_row",
+            self.render_text_cast("COUNT(*)"),
+            self.render_qualified_name(table),
+            filter.unwrap_or_default()
         )
     }
 

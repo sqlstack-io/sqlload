@@ -23,6 +23,12 @@ CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, no
 INSERT INTO raw.shop__orders (id, name, updated_at) VALUES (0, 'older', '2025-12-31 00:00:00');
 COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
 
+/// The same table holding rows 0 and 1, so a keyed write replaces row 1 and keeps row 0.
+const BY_HAND_ROWS_0_1: &str = "CREATE SCHEMA raw;
+CREATE TABLE raw.shop__orders (id BIGINT, name VARCHAR, updated_at TIMESTAMP, note VARCHAR DEFAULT 'by hand');
+INSERT INTO raw.shop__orders (id, name, updated_at) VALUES (0, 'older', '2025-12-30 00:00:00'), (1, 'old first', '2025-12-31 00:00:00');
+COMMENT ON TABLE raw.shop__orders IS 'made by hand';";
+
 /// A table made by hand whose `name` column holds integers, which the source's text doesn't fit.
 const BY_HAND_INTEGER_NAME: &str = "CREATE SCHEMA raw;
 CREATE TABLE raw.shop__orders (id BIGINT, name BIGINT, updated_at TIMESTAMP, note VARCHAR DEFAULT 'by hand');
@@ -146,14 +152,14 @@ fn given_an_existing_duckdb_table_when_loading_into_it_then_keep_existing_tables
             expected_recreated: false,
         },
         ExistingTableTestCase {
-            description: "delete_insert by replace_key into a table SQLLoad didn't create is refused at plan time, and its rows stay",
-            table: BY_HAND,
+            description: "delete_insert by replace_key into a table SQLLoad didn't create replaces the rows of each loaded key and keeps the others, adding no column",
+            table: BY_HAND_ROWS_0_1,
             target: KEEP,
             settings: "write_strategy = \"delete_insert\"\nreplace_key = [\"id\"]",
-            expected_adopting: false,
-            expected_error: "raw.shop__orders exists and SQLLoad didn't create it; write_strategy delete_insert would replace the rows of every replace_key value it loads, so SQLLoad won't load it yet",
+            expected_adopting: true,
+            expected_error: "",
             expected_columns: COLUMNS_BY_HAND,
-            expected_rows: &["1:old first:by hand"],
+            expected_rows: &["0:older:by hand", "1:first:by hand", "2:second:by hand"],
             expected_recreated: false,
         },
         ExistingTableTestCase {
@@ -524,7 +530,7 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             expected_refusal: "exists and SQLLoad didn't create it; write_strategy replace would replace all of its rows, so SQLLoad won't load it yet",
         },
         WriteRefusalTestCase {
-            description: "with the switch, Snowflake refuses delete_insert by replace_key into a table SQLLoad didn't create",
+            description: "with the switch, Snowflake loads delete_insert by replace_key into a table SQLLoad didn't create",
             warehouse: Warehouse::Snowflake,
             keep_existing_tables: true,
             strategy: WriteStrategy::DeleteInsert,
@@ -535,7 +541,21 @@ fn given_an_existing_table_when_planning_a_write_that_replaces_its_rows_then_one
             deletes: None,
             unnest: Unnest::None,
             compat: Compat::Sqlload,
-            expected_refusal: "write_strategy delete_insert would replace the rows of every replace_key value it loads",
+            expected_refusal: "",
+        },
+        WriteRefusalTestCase {
+            description: "with the switch, ClickHouse refuses delete_insert by replace_key into a table SQLLoad didn't create, as it would copy the table and swap the copy in",
+            warehouse: Warehouse::ClickHouse,
+            keep_existing_tables: true,
+            strategy: WriteStrategy::DeleteInsert,
+            replace_key: &["id"],
+            live: &["id"],
+            reload: false,
+            cdc: None,
+            deletes: None,
+            unnest: Unnest::None,
+            compat: Compat::Sqlload,
+            expected_refusal: "a ClickHouse delete_insert publishes the partitions of its keys by copying the table and swapping the copy in",
         },
         WriteRefusalTestCase {
             description: "with the switch, --reload of a table SQLLoad didn't create is refused, as it would drop and recreate it",

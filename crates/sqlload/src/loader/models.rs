@@ -272,6 +272,13 @@ impl TableSpec {
         }
     }
 
+    /// Whether the table reads through a caller's session (a `session` source).
+    pub fn session_source(&self) -> bool {
+        self.warehouse_source
+            .as_ref()
+            .is_some_and(|source| source.session)
+    }
+
     /// The query whose rows are the table, for a warehouse source's query table.
     pub fn query_sql(&self) -> Option<&str> {
         self.warehouse_source
@@ -327,6 +334,8 @@ pub struct WarehouseSource {
     /// The query whose rows are the table; `None` reads the table itself.
     pub sql: Option<String>,
     pub route: WarehouseRoute,
+    /// Read through a caller's session (a `session` source), whose read is checked against its client's row count, and for an empty result, before any of it publishes.
+    pub session: bool,
 }
 
 /// How a warehouse source's rows leave the warehouse; each warehouse chooses its own.
@@ -1176,6 +1185,8 @@ pub enum WholeReason {
     Blocked,
     /// `delete_insert` by `replace_key`: a commit deletes every row of its key values, so a value's rows must commit together.
     ReplaceKey,
+    /// A `session` source: its read is checked against its client's row count, and for an empty result, before any of it publishes.
+    SessionCount,
 }
 
 /// What the rows of one commit replace under `delete_insert`.

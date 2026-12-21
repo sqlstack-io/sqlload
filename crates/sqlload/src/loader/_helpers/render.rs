@@ -892,6 +892,9 @@ pub(crate) fn batch_line(table: &TablePlan) -> String {
                 WholeReason::ReplaceKey => {
                     "delete_insert by replace_key: each commit replaces every row of its key values, so a value's rows commit together"
                 }
+                WholeReason::SessionCount => {
+                    "a session read is checked against its client's row count, and for an empty result, before any of it publishes"
+                }
             };
             let once = matches!(table.mode, WriteMode::DeleteInsert { .. })
                 && sql_adapter(spec.warehouse).publishes_runs_once();

@@ -336,3 +336,14 @@ pub struct ReadSessionRequest<'a> {
     pub snapshot_ms: Option<i64>,
     pub max_streams: i32,
 }
+
+/// A call on a table's IAM policy (see `table_iam_policy`).
+#[derive(Debug, Clone, Copy)]
+pub enum TableIamCall<'a> {
+    /// Read the policy.
+    Get,
+    /// Whether the client may set it.
+    MaySet,
+    /// Give the table this policy, read from another table.
+    Set(&'a serde_json::Value),
+}

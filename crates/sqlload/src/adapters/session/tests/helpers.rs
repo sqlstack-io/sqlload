@@ -30,7 +30,7 @@ use crate::adapters::session::tests::test_types::{
     RecordingCaller, RecordingSession, SnowflakeRow, SnowflakeSourceCaller, SnowflakeSourceSession,
 };
 use crate::adapters::session::tests::test_types::{
-    Capability, SessionCallsTestCase, SessionParityTestCase,
+    Capability, ReadChecks, SessionCallsTestCase, SessionLoad, SessionParityTestCase,
 };
 use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
@@ -72,6 +72,9 @@ const LOADED_COLUMNS: &str = "SELECT column_name FROM information_schema.columns
 
 /// The table every load test loads.
 const LOADED_TABLE: &str = "raw.shop__orders";
+
+/// How a query that counts rows starts; a null-cursor check's has `IS NULL` too.
+const COUNT: &str = "SELECT COUNT(*)";
 
 /// The stack a load needs in a debug build, as the command line gives it.
 const LOAD_STACK_BYTES: usize = 8 * 1024 * 1024;
@@ -1682,6 +1685,8 @@ impl ArrowSourceCaller {
             fail_on: None,
             supports: None,
             options: serde_json::Map::new(),
+            counted: None,
+            first_only: false,
         }
     }
 }
@@ -1694,6 +1699,8 @@ impl CallerConnection for ArrowSourceCaller {
             folders: self.folders.clone(),
             served: self.served.clone(),
             fail_on: self.fail_on.clone(),
+            counted: self.counted,
+            first_only: self.first_only,
         }))
     }
 
@@ -1769,13 +1776,19 @@ impl CallerSession for ArrowSourceSession {
         }))
     }
 
-    fn query_arrow(&self, query: &str, into: &Path) -> Result<(), SessionError> {
+    fn query_arrow(&self, query: &str, into: &Path) -> Result<Option<u64>, SessionError> {
+        let read_before = (self.calls.lock())
+            .map_err(|_| SessionError::new("the calls' lock is poisoned"))?
+            .iter()
+            .any(|call| call.starts_with("query_arrow "));
+        let first = !(self.first_only && read_before);
+        let served: &[ArrowRow] = if first { &self.served } else { &[] };
         record(&self.calls, format!("query_arrow {query}"))?;
         self.folders
             .lock()
             .map_err(|_| SessionError::new("the folders' lock is poisoned"))?
             .push(into.to_path_buf());
-        arrow_file(self.warehouse, &self.served, &into.join("part-0.arrow"))
+        arrow_file(self.warehouse, served, &into.join("part-0.arrow"))
             .map_err(SessionError::new)?;
         match self
             .fail_on
@@ -1785,7 +1798,7 @@ impl CallerSession for ArrowSourceSession {
             true => Err(SessionError::new(format!(
                 "refused for the test after writing: {query}"
             ))),
-            false => Ok(()),
+            false => Ok(self.counted.or(Some(served.len() as u64))),
         }
     }
 }
@@ -1897,6 +1910,36 @@ pub(crate) fn arrow_source_loads(
         "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
     )?;
     Ok((queries, rows))
+}
+
+/// Each of `loads` (table settings, rows served to its first read, row count its client reports) through a fake BigQuery session in turn, a `batch_size` load's later windows reading no rows: each load's failure (`""` when it loads), each load's queries that counted its read again, and the destination's rows after the last as `id:amount:updated_at` by id.
+pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let mut errors: Vec<String> = Vec::new();
+    let mut recounts: Vec<usize> = Vec::new();
+    for (settings, served, counted) in loads {
+        let caller = ArrowSourceCaller {
+            served: served.to_vec(),
+            counted: *counted,
+            first_only: true,
+            ..ArrowSourceCaller::on(Warehouse::BigQuery)
+        };
+        let calls = caller.calls.clone();
+        let project = arrow_source_project(&target, settings);
+        let (outcomes, _, folders) = arrow_source_load(&project, caller)?;
+        no_folder_left(&folders)?;
+        errors.push(loaded(outcomes).err().unwrap_or_default());
+        let calls = calls.lock().map_err(|_| "poisoned".to_owned())?;
+        let counted = |call: &&String| call.starts_with(COUNT) && !call.contains("IS NULL");
+        recounts.push(calls.iter().filter(counted).count());
+    }
+    let rows = rows_at(
+        &target,
+        "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
+    )?;
+    Ok((errors, recounts, rows))
 }
 
 /// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.

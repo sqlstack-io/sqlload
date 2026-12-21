@@ -280,7 +280,8 @@ leaves P01 with A and B at the new amounts, and P02 as it was.
 end, so readers see the old one until then.
 
 - A Python table that yields no rows into a table that has rows fails rather than emptying it. Set
-  `allow_empty=True` when an empty result is real.
+  `allow_empty=True` when an empty result is real. A [session](/docs/guides/caller-connections/)
+  table whose query returns no rows fails the same way, with `allow_empty = true` to opt out.
 - A [Postgres target](/docs/targets/postgres/#write-strategies) empties and refills the table in one
   transaction instead, keeping its grants, indexes and views.
 
