@@ -15,6 +15,7 @@ use crate::cdc::main::load_cdc::load_cdc;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
 use crate::load_cancel::constants::LOAD_CANCELLED;
+use crate::load_cancel::main::load_cancelled::load_cancelled;
 use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
@@ -172,7 +173,9 @@ pub(crate) async fn load_task(
     let cancelled = (shared.options.cancel.as_ref()).is_some_and(LoadCancel::is_cancelled);
     let loaded = match (loaded, tripped) {
         (Err(_), Some(tripped)) => Err(LoaderError::Invalid(tripped)),
-        (Err(_), None) if cancelled => Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned())),
+        (Err(error), None) if cancelled && error.to_string().contains(LOAD_CANCELLED) => {
+            Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
+        }
         (loaded, _) => loaded,
     };
     match loaded {
@@ -365,7 +368,17 @@ impl<'a> TableQueue<'a> {
         if self.stopped.is_none() {
             record_cdc_names(run, plan).await;
         }
-        let outcomes = load_cdc(run, plan, self.stopped.clone()).await;
+        let mut outcomes = load_cdc(run, plan, self.stopped.clone()).await;
+        let cancelled = load_cancelled();
+        for outcome in outcomes.iter_mut() {
+            if let Err(error) = &outcome.loaded
+                && cancelled
+                && error.contains(LOAD_CANCELLED)
+            {
+                outcome.loaded = Err(LOAD_CANCELLED.to_owned());
+                outcome.retryable = false;
+            }
+        }
         outcomes.iter().for_each(emit_outcome);
         outcomes
     }

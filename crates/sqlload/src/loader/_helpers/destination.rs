@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::adapters::contract::constants::{COMMIT_STATEMENT, ROLLBACK_STATEMENT};
 use crate::adapters::contract::main::escape_literal::escape_literal;
 use crate::adapters::contract::models::BoundParameter;
+use crate::adapters::contract::models::DirectLoaded;
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::contract::types::TableWriter;
@@ -782,6 +783,17 @@ impl Publisher {
         self.waiting_rows = 0;
         self.committed_state = self.state.clone();
         Ok(())
+    }
+
+    /// Note what a direct batch did; a batch that is not yet committed waits for `cut`.
+    pub(crate) fn note_direct(&mut self, loaded: &DirectLoaded) {
+        match loaded {
+            DirectLoaded::Committed(rows) => {
+                self.count_commit(*rows);
+                self.settled_files.append(&mut self.fed_files);
+            }
+            DirectLoaded::Staged(rows) => self.waiting_rows += rows,
+        }
     }
 
     /// Count a commit of `rows`, and tell the load's caller of it (see [`report_committed`](Self::report_committed)).
