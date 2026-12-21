@@ -15,6 +15,7 @@ use crate::cdc::main::load_cdc::load_cdc;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
 use crate::load_cancel::constants::LOAD_CANCELLED;
+use crate::load_cancel::main::interrupt_error::interrupt_error;
 use crate::load_cancel::main::load_cancelled::load_cancelled;
 use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::load_cancel::models::LoadCancel;
@@ -166,7 +167,8 @@ pub(crate) async fn load_task(
     let guard = shared.project.memory.guard.as_ref();
     let name = table.outcome_name();
     let cancel = shared.options.cancel.clone();
-    let counted = with_committed(total, with_cancel(cancel, Box::pin(load_one(&run, &table))));
+    let loading = Box::pin(interrupted_as_cancelled(load_one(&run, &table)));
+    let counted = with_committed(total, with_cancel(cancel, loading));
     let watched = watch_table(guard, &name, counted);
     let ((loaded, tripped), peak_memory_bytes) =
         with_table_peak(shared.options.memory_per_table, Box::pin(watched)).await;
@@ -197,6 +199,18 @@ pub(crate) async fn load_task(
             skipped: false,
             peak_memory_bytes,
         },
+    }
+}
+
+/// `work`, one table's load, its failure reported as the load's cancel when it is the interrupt a cancel sent the statement a connection of the table ran, as the interrupt's own error says only that the statement stopped; any other failure stays as it is.
+async fn interrupted_as_cancelled<T>(
+    work: impl Future<Output = Result<T, LoaderError>>,
+) -> Result<T, LoaderError> {
+    match work.await {
+        Err(error) if load_cancelled() && interrupt_error(&error.to_string()) => {
+            Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
+        }
+        loaded => loaded,
     }
 }
 
@@ -373,7 +387,7 @@ impl<'a> TableQueue<'a> {
         for outcome in outcomes.iter_mut() {
             if let Err(error) = &outcome.loaded
                 && cancelled
-                && error.contains(LOAD_CANCELLED)
+                && (error.contains(LOAD_CANCELLED) || interrupt_error(error))
             {
                 outcome.loaded = Err(LOAD_CANCELLED.to_owned());
                 outcome.retryable = false;

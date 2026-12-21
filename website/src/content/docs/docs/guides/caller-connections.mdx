@@ -297,8 +297,10 @@ commit. Each of them fails with `the load was cancelled`, or `not started: the l
 | `replace`, `--reload` | The table as it was: the load never swaps in |
 | `append`, `merge`, `delete_insert` | The batches it committed before the cancel. A DuckDB `append` split into pieces to fit a memory budget removes its pieces instead, as on any failure |
 
-A statement already running, such as one large `COPY`, finishes before the table stops. To stop
-it sooner, cancel it on your own session as well. The committed-rows callback tells you how many
+A statement already running on a connection SQLLoad opened itself to DuckDB, MotherDuck or
+Postgres is interrupted, and its open transaction rolls back. On your own session, and on other
+destinations, a running statement such as one large `COPY` finishes before the table stops; to
+stop it sooner, cancel it on your session as well. The committed-rows callback tells you how many
 rows landed before the cancel.
 
 ## Where a table lands, before it is read

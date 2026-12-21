@@ -129,6 +129,12 @@ symbols = ["listed_keys"]
 reason = "The keys INFORMATION_SCHEMA lists only explain plan's error for a table whose driver reports no primary key; a database without INFORMATION_SCHEMA, or one answering with an error or a name that is not UTF-8, gets the error without them rather than failing the catalog read."
 
 [[targets.rust.rule_exceptions]]
+rule = "FPRSS201"
+path = "crates/sqlload/src/load_cancel/models.rs"
+symbols = ["TableCancel"]
+reason = "TableCancel holds its connections' interrupts, dyn Fn closures that implement no Debug; it implements Debug by hand, showing whether it was interrupted."
+
+[[targets.rust.rule_exceptions]]
 rule = "FPRSL105"
 path = "crates/sqlload-python-host/src/host/main/error_text.rs"
 reason = "Part of sqlload-python-host's public interface, for a host that implements PythonHost itself; its importers are other projects' extensions."

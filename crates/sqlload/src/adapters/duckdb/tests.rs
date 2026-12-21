@@ -1,3 +1,5 @@
+#[path = "tests/test_cancel_interrupt.rs"]
+mod cancel_interrupt;
 #[path = "tests/helpers.rs"]
 mod helpers;
 #[path = "tests/test_merge_dedupe.rs"]

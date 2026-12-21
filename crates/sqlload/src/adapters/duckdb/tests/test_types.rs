@@ -178,3 +178,13 @@ pub(crate) struct WrittenFileTestCase {
     /// Whether the first load is alone on its file while the second is open.
     pub(crate) expected_alone_beside: bool,
 }
+
+pub(crate) struct CancelledStatementTestCase {
+    pub(crate) description: &'static str,
+    /// The rows the statement sums a hash over: far too many to finish when cancelled.
+    pub(crate) rows: u64,
+    /// How long after its thread starts the statement the table's load is cancelled; never when `None`.
+    pub(crate) cancel_after: Option<std::time::Duration>,
+    /// The count, or whether its error is the interrupt a cancel sends.
+    pub(crate) expected_outcome: Result<i64, bool>,
+}
