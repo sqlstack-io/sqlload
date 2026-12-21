@@ -183,8 +183,8 @@ pub(crate) struct CancelledStatementTestCase {
     pub(crate) description: &'static str,
     /// The rows the statement sums a hash over: far too many to finish when cancelled.
     pub(crate) rows: u64,
-    /// How long after the statement starts the table's load is cancelled; never when `None`.
+    /// How long after its thread starts the statement the table's load is cancelled; never when `None`.
     pub(crate) cancel_after: Option<std::time::Duration>,
-    /// The count, or whether its error is DuckDB's interrupt; and whether the table counts as interrupted.
-    pub(crate) expected_outcome: (Result<i64, bool>, bool),
+    /// The count, or whether its error is the interrupt a cancel sends.
+    pub(crate) expected_outcome: Result<i64, bool>,
 }

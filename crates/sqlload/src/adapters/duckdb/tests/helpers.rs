@@ -322,15 +322,15 @@ pub(crate) fn merged_rows(
         .map_err(failed)
 }
 
-/// A count over `rows` hashed rows run on a table's own connection to SQLLoad's own DuckDB, with the table's load cancelled from another thread `cancel_after` it starts (never when `None`): the count, or whether its error is DuckDB's interrupt; whether the table counts as interrupted; and whether it ended within 60 seconds.
+/// A count over `rows` hashed rows run on a table's own connection to SQLLoad's own DuckDB, with the table's load cancelled from another thread `cancel_after` the statement's thread starts it (never when `None`): the count, or whether its error is the interrupt a cancel sends; and whether it ended within 60 seconds.
 pub(crate) fn cancelled_statement(
     rows: u64,
     cancel_after: Option<std::time::Duration>,
-) -> Result<(Result<i64, bool>, bool, bool), String> {
+) -> Result<(Result<i64, bool>, bool), String> {
     use crate::adapters::duckdb::_helpers::blocking::with_connection;
     use crate::adapters::duckdb::errors::DuckDbError;
     use crate::adapters::duckdb::main::_own_connection::own_connection;
-    use crate::load_cancel::main::load_interrupted::load_interrupted;
+    use crate::load_cancel::main::interrupt_error::interrupt_error;
     use crate::load_cancel::main::with_cancel::with_cancel;
     use crate::load_cancel::models::LoadCancel;
 
@@ -355,24 +355,22 @@ pub(crate) fn cancelled_statement(
         .map_err(|error| error.to_string())?;
     runtime.block_on(with_cancel(Some(cancel), async move {
         let own = own_connection(&destination).map_err(|error| error.to_string())?;
-        let _canceller = cancel_after.map(|after| {
-            std::thread::spawn(move || {
-                std::thread::sleep(after);
-                canceller.cancel();
-            })
-        });
         let started = std::time::Instant::now();
         let sql = format!("SELECT count(*) FROM range({rows}) WHERE hash(range) % 7 >= 0");
         let ran = with_connection(&own, move |connection| {
+            let _canceller = cancel_after.map(|after| {
+                std::thread::spawn(move || {
+                    std::thread::sleep(after);
+                    canceller.cancel();
+                })
+            });
             connection
                 .query_row(&sql, [], |row| row.get::<_, i64>(0))
                 .map_err(DuckDbError::from)
         })
         .await;
-        let ran = ran.map_err(|error| error.to_string().contains("Interrupted"));
         Ok((
-            ran,
-            load_interrupted(),
+            ran.map_err(|error| interrupt_error(&error.to_string())),
             started.elapsed() < std::time::Duration::from_secs(60),
         ))
     }))

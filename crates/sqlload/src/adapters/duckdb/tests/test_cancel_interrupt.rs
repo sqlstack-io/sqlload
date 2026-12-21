@@ -6,26 +6,22 @@ fn given_a_statement_running_on_a_tables_own_duckdb_connection_when_its_load_is_
  {
     let test_cases = [
         CancelledStatementTestCase {
-            description: "a count over a trillion rows stops soon after the cancel, and the table counts as interrupted",
+            description: "a count over a trillion rows stops soon after the cancel, failing with the interrupt a cancel sends",
             rows: 1_000_000_000_000,
             cancel_after: Some(std::time::Duration::from_millis(500)),
-            expected_outcome: (Err(true), true),
+            expected_outcome: Err(true),
         },
         CancelledStatementTestCase {
-            description: "without a cancel a short count finishes, and the table is not interrupted",
+            description: "without a cancel a short count finishes",
             rows: 10,
             cancel_after: None,
-            expected_outcome: (Ok(10), false),
+            expected_outcome: Ok(10),
         },
     ];
     for test_case in test_cases {
         assert_eq!(
             cancelled_statement(test_case.rows, test_case.cancel_after),
-            Ok((
-                test_case.expected_outcome.0,
-                test_case.expected_outcome.1,
-                true
-            )),
+            Ok((test_case.expected_outcome, true)),
             "{}",
             test_case.description
         );

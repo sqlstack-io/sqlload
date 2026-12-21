@@ -15,8 +15,8 @@ use crate::cdc::main::load_cdc::load_cdc;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
 use crate::load_cancel::constants::LOAD_CANCELLED;
+use crate::load_cancel::main::interrupt_error::interrupt_error;
 use crate::load_cancel::main::load_cancelled::load_cancelled;
-use crate::load_cancel::main::load_interrupted::load_interrupted;
 use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
@@ -202,12 +202,12 @@ pub(crate) async fn load_task(
     }
 }
 
-/// `work`, one table's load, its failure reported as the load's cancel when a cancel interrupted the statements the table's connections ran, as the interrupt's own error says only that the statement stopped.
+/// `work`, one table's load, its failure reported as the load's cancel when it is the interrupt a cancel sent the statement a connection of the table ran, as the interrupt's own error says only that the statement stopped; any other failure stays as it is.
 async fn interrupted_as_cancelled<T>(
     work: impl Future<Output = Result<T, LoaderError>>,
 ) -> Result<T, LoaderError> {
     match work.await {
-        Err(_) if load_cancelled() && load_interrupted() => {
+        Err(error) if load_cancelled() && interrupt_error(&error.to_string()) => {
             Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
         }
         loaded => loaded,
@@ -387,7 +387,7 @@ impl<'a> TableQueue<'a> {
         for outcome in outcomes.iter_mut() {
             if let Err(error) = &outcome.loaded
                 && cancelled
-                && (error.contains(LOAD_CANCELLED) || load_interrupted())
+                && (error.contains(LOAD_CANCELLED) || interrupt_error(error))
             {
                 outcome.loaded = Err(LOAD_CANCELLED.to_owned());
                 outcome.retryable = false;

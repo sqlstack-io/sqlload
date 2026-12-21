@@ -1,5 +1,7 @@
 //! A Postgres target's sessions.
 
+use std::sync::Arc;
+
 use tokio_postgres::Client;
 
 use crate::adapters::postgres::constants::{
@@ -7,6 +9,7 @@ use crate::adapters::postgres::constants::{
 };
 use crate::adapters::postgres::models::PostgresOwn;
 use crate::load_cancel::main::interrupt_on_cancel::interrupt_on_cancel;
+use crate::load_cancel::main::load_cancellable::load_cancellable;
 use crate::loader::errors::LoaderError;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
@@ -32,8 +35,8 @@ pub(crate) async fn session(
     match (closed, destination.reconnects) {
         (None, _) | (Some(true), true) => {
             let (client, encryption) = connect_session(destination).await?;
-            if !destination.reconnects {
-                interrupt_cancelled(destination, &client).await?;
+            if !destination.reconnects && load_cancellable() {
+                interrupt_cancelled(destination, &client).await;
             }
             *held = Some((client, encryption));
         }
@@ -47,19 +50,25 @@ pub(crate) async fn session(
     Ok(held)
 }
 
-/// Have a cancel of the table's load stop the statement `client`, the table's own session, runs: it reads the session's backend, and on cancel asks the server, on a new session opened as this one was (the same address, TLS and tunnel), as the signed-in user (a connection's `role` may not cancel it), to cancel that backend's statement, rolling back its open transaction's work.
-async fn interrupt_cancelled(
-    destination: &PostgresOwn,
-    client: &Client,
-) -> Result<(), LoaderError> {
-    let backend: i32 = client
-        .query_one(BACKEND_PID_SQL, &[])
-        .await
-        .map_err(query_error)?
-        .get(0);
-    let (destination, runtime) = (destination.clone(), tokio::runtime::Handle::current());
+/// Have a cancel of the table's load stop the statement `client`, the table's own session, runs: it reads the session's backend, and on cancel, while the session is still open, asks the server on a new session opened as this one was (the same address, TLS and tunnel), as the signed-in user (a connection's `role` may not cancel it), to cancel that backend's statement, rolling back its open transaction's work. The cancel holds the session only weakly, so a closed session is never kept open for it, and its backend, which may then serve another session, is never cancelled. A backend it can't read leaves the statement to finish on a cancel, with a warning.
+async fn interrupt_cancelled(destination: &PostgresOwn, client: &Client) {
+    let backend: i32 = match client.query_one(BACKEND_PID_SQL, &[]).await {
+        Ok(row) => row.get(0),
+        Err(error) => {
+            tracing::warn!(%error, "the table's Postgres backend can't be read, so a cancel lets its running statement finish");
+            return;
+        }
+    };
+    let session = Arc::downgrade(&destination.session);
+    let destination = PostgresOwn {
+        session: Arc::default(),
+        ..destination.clone()
+    };
+    let runtime = tokio::runtime::Handle::current();
     interrupt_on_cancel(move || {
-        let destination = destination.clone();
+        let Some(open) = session.upgrade() else {
+            return;
+        };
         runtime.spawn(async move {
             let cancelled = async {
                 let (client, _) = connect_session(&destination).await?;
@@ -75,9 +84,9 @@ async fn interrupt_cancelled(
             if let Err(error) = cancelled.await {
                 tracing::warn!(%error, "the cancel couldn't stop the statement the table's Postgres session runs, so it finishes first");
             }
+            drop(open);
         });
     });
-    Ok(())
 }
 
 /// A Postgres error as the loader reports it.

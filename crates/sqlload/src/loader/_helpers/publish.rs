@@ -63,6 +63,7 @@ use crate::files_source::models::BatchFooters;
 use crate::files_source::models::DataFile;
 use crate::files_source::models::{FilesRead, FilesTable, SourceFormat, TextChecks};
 use crate::kept_tables::main::adopts::adopts;
+use crate::load_cancel::main::quiet_interrupts::quiet_interrupts;
 use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::main::name_lines::name_lines;
 use crate::load_naming::models::{Compat, MetadataRole};
@@ -940,8 +941,9 @@ impl Publisher {
         Ok(self.committed_rows)
     }
 
-    /// Drop the staging table and its swap table, and the staged files of a batch that did not load; best effort, after success or failure.
+    /// Drop the staging table and its swap table, and the staged files of a batch that did not load; best effort, after success or failure, and never interrupted by a cancel.
     pub(crate) async fn close(&mut self) {
+        quiet_interrupts();
         self.spool = None;
         if let Some(children) = &mut self.children {
             Box::pin(children.close()).await;

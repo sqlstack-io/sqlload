@@ -15,20 +15,15 @@ struct CancelState {
     tables: Mutex<Vec<Weak<TableCancel>>>,
 }
 
-/// One table's part of a cancel: the interrupts of the statements its connections run, which last as long as the table's load.
+/// One table's part of a cancel: the interrupts of the statements its connections run, each sent at most once, and dropped once the table closes.
 #[derive(Default)]
 pub(crate) struct TableCancel {
-    interrupts: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
-    /// Whether a cancel sent the table's connections their interrupts.
-    pub(crate) interrupted: AtomicBool,
+    interrupts: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 impl std::fmt::Debug for TableCancel {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("TableCancel")
-            .field("interrupted", &self.interrupted)
-            .finish_non_exhaustive()
+        formatter.write_str("TableCancel")
     }
 }
 
@@ -64,26 +59,26 @@ impl LoadCancel {
 }
 
 impl TableCancel {
-    /// Call `interrupt` when `cancel`, the table's load's, is cancelled while the table loads; at once when it already was. It is kept before the cancel is read, so a cancel arriving meanwhile sends it either way.
-    pub(crate) fn on_cancel(&self, interrupt: Arc<dyn Fn() + Send + Sync>, cancel: &LoadCancel) {
+    /// Call `interrupt` when `cancel`, the table's load's, is cancelled while the table loads; at once when it already was. It is kept before the cancel is read, so a cancel arriving meanwhile sends it either way, and only once.
+    pub(crate) fn on_cancel(&self, interrupt: Box<dyn FnOnce() + Send>, cancel: &LoadCancel) {
         (self.interrupts.lock())
             .unwrap_or_else(PoisonError::into_inner)
-            .push(interrupt.clone());
+            .push(interrupt);
         if cancel.is_cancelled() {
-            self.interrupted.store(true, Ordering::SeqCst);
+            self.interrupt();
+        }
+    }
+
+    /// Send, once, every interrupt the table's connections registered.
+    fn interrupt(&self) {
+        for interrupt in self.quiet() {
             interrupt();
         }
     }
 
-    /// Send every interrupt the table's connections registered.
-    fn interrupt(&self) {
-        let interrupts = (self.interrupts.lock()).unwrap_or_else(PoisonError::into_inner);
-        if !interrupts.is_empty() {
-            self.interrupted.store(true, Ordering::SeqCst);
-        }
-        for interrupt in interrupts.iter() {
-            interrupt();
-        }
+    /// Take the interrupts registered so far, so no cancel sends them: a closing table's clean-up statements finish.
+    pub(crate) fn quiet(&self) -> Vec<Box<dyn FnOnce() + Send>> {
+        std::mem::take(&mut *(self.interrupts.lock()).unwrap_or_else(PoisonError::into_inner))
     }
 }
 
