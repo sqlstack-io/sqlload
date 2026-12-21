@@ -335,7 +335,7 @@ async fn load(project: &ProjectConfig) -> Result<Outcomes, String> {
 }
 
 /// Load `project`'s text through a fake caller on the target database at `target`, which fails the first statement containing `fail_on`: each table's outcome, and every call the caller's sessions got.
-fn load_through(
+pub(crate) fn load_through(
     project: &str,
     target: &Path,
     fail_on: Option<&str>,
@@ -378,7 +378,7 @@ fn rows_at(path: &Path, query: &str) -> Result<Vec<String>, String> {
 }
 
 /// The source and target files of a test in `folder`, the source holding [`ORDERS`].
-fn orders_files(folder: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+pub(crate) fn orders_files(folder: &Path) -> Result<(PathBuf, PathBuf), String> {
     let (source, target) = (folder.join("shop.duckdb"), folder.join("warehouse.duckdb"));
     run_sql(&source, ORDERS)?;
     run_sql(&target, "SELECT 1")?;

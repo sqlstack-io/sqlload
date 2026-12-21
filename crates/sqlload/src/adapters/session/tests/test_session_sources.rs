@@ -2,15 +2,15 @@ use std::time::Duration;
 
 use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
-    owned, session_source_folder, session_source_problem, session_source_twice,
-    session_source_types, snowflake_source_failure, snowflake_source_loads,
+    load_through, orders_files, owned, run_sql, session_source_folder, session_source_problem,
+    session_source_twice, session_source_types, snowflake_source_failure, snowflake_source_loads,
     snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
-    DroppedSessionReadTestCase, SessionSourceFolderTestCase, SessionSourceRefusalTestCase,
-    SessionSourceTestCase, SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase,
-    SnowflakeSessionDatabaseTestCase, SnowflakeSessionFailureTestCase,
-    SnowflakeSessionSourceTestCase,
+    DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionSourceFolderTestCase,
+    SessionSourceRefusalTestCase, SessionSourceTestCase, SessionSourceTypesTestCase,
+    SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
+    SnowflakeSessionFailureTestCase, SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
 use crate::snowflake_source::tests::helpers::{dropped_session_read, session_reads_in};
@@ -650,6 +650,57 @@ fn given_a_snowflake_session_source_read_when_it_is_dropped_before_it_finishes_t
                 owned(test_case.expected_statements)
             ),
             "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_session_source_replacing_files_in_a_folder_when_it_loads_again_then_its_rows_count_and_only_an_empty_read_is_refused()
+ {
+    let test_cases = [
+        SessionFolderReplaceTestCase {
+            description: "rows written to files count as read, so a second replace loads them",
+            settings: "",
+            change: "SELECT 1;",
+            expected_outcome: Ok(2),
+        },
+        SessionFolderReplaceTestCase {
+            description: "an empty read would remove the folder's files, so it is refused",
+            settings: "",
+            change: "DELETE FROM orders;",
+            expected_outcome: Err("the session's query returned no rows"),
+        },
+        SessionFolderReplaceTestCase {
+            description: "allow_empty lets an empty read replace the folder's files",
+            settings: "allow_empty = true",
+            change: "DELETE FROM orders;",
+            expected_outcome: Ok(0),
+        },
+    ];
+    for test_case in test_cases {
+        let folder = tempfile::tempdir().expect("folder");
+        let (shop, _) = orders_files(folder.path()).expect("orders");
+        let project = format!(
+            "default_target = \"lake\"\n\n[connections.out]\nkind = \"filesystem\"\nroot = {root:?}\n\n[targets.lake]\nconnection = \"out\"\n\n[sources.shop]\nkind = \"session\"\nconnection = \"caller\"\ninclude = [\"main.orders\"]\n\n[sources.shop.tables.\"main.orders\"]\nwrite_strategy = \"replace\"\n{settings}\n",
+            root = folder.path().join("lake").display().to_string(),
+            settings = test_case.settings,
+        );
+        let first = load_through(&project, &shop, None).expect("load 1").0;
+        run_sql(&shop, test_case.change).expect("change");
+        let second = load_through(&project, &shop, None).expect("load 2").0;
+
+        let outcome = second.into_values().next().expect("one table");
+        let found = outcome.as_ref().copied().map_err(|error| {
+            test_case
+                .expected_outcome
+                .err()
+                .is_some_and(|fragment| error.contains(fragment))
+        });
+        assert_eq!(
+            (first.values().all(Result::is_ok), found),
+            (true, test_case.expected_outcome.map_err(|_| true)),
+            "{}: {outcome:?}",
             test_case.description
         );
     }

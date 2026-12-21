@@ -1253,6 +1253,8 @@ pub struct Publisher {
     pub child: bool,
     /// Rows staged so far, the next row's `_sqlload_row` when a merge dedupes by source order.
     pub staged_ordinal: i64,
+    /// Rows the source gave the load so far, staged, written to files, or loaded by the destination itself; what an empty read is told by.
+    pub read_rows: u64,
     /// Rows in `staging` not committed yet, and what they replace.
     pub waiting_rows: u64,
     pub waiting_range: Option<CommitRange>,

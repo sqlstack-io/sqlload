@@ -195,6 +195,17 @@ pub(crate) struct CallNameTestCase {
     pub(crate) expected_name: &'static str,
 }
 
+/// A `session` source's table on a caller's DuckDB session, replaced twice into a folder: the second load after `change`.
+pub(crate) struct SessionFolderReplaceTestCase {
+    pub(crate) description: &'static str,
+    /// The table's settings after its `write_strategy = "replace"`.
+    pub(crate) settings: &'static str,
+    /// SQL changing the source's `main.orders` before the second load.
+    pub(crate) change: &'static str,
+    /// The rows the second load wrote, or a fragment of why it failed.
+    pub(crate) expected_outcome: Result<u64, &'static str>,
+}
+
 /// A `session` source on a caller's DuckDB session over the source database, loaded twice into a DuckDB file of SQLLoad's own.
 pub(crate) struct SessionSourceTestCase {
     pub(crate) description: &'static str,
