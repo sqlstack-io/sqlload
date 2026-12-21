@@ -591,6 +591,7 @@ pub(crate) fn selected_reader(
         route: crate::loader::models::WarehouseRoute::Query {
             same_connection: true,
         },
+        session: false,
     });
     spec.masked.columns.extend(
         test_case

@@ -95,7 +95,6 @@ use crate::loader::models::{WarehouseRoute, WarehouseSource};
 use crate::postgres_source::main::plan_read::plan_read;
 use crate::postgres_source::models::SourceTable;
 use crate::postgres_source::models::{PgType, ReadColumn};
-use crate::project::models::BatchStep;
 use crate::project::models::MaskMethod;
 use crate::project::models::WriteStrategy;
 use crate::project::models::{NullCursor, OnDuplicateKeys, OnOverlappingFiles};
@@ -1757,15 +1756,15 @@ pub(crate) fn commit_rule(request: &CommitRequest<'_>) -> Result<CommitRule, Str
     if keyed {
         return Ok(CommitRule::Whole(WholeReason::ReplaceKey));
     }
-    if spec.batch == Some(BatchStep::Whole) {
-        return Ok(CommitRule::Whole(WholeReason::Chosen));
+    if let Some(reason) = crate::loader::_helpers::specs::whole_reason(spec, request.mode) {
+        return Ok(CommitRule::Whole(reason));
     }
     let Some(cursor) = &spec.cursor else {
         return Ok(match request.mode {
             WriteMode::Append if !spec.logged => {
                 CommitRule::Whole(WholeReason::AppendWithoutCursor)
             }
-            _ => CommitRule::Size,
+            _ => crate::loader::_helpers::specs::sized_commits(spec),
         });
     };
     if let (Some(step), Some(window)) = (spec.batch, request.window) {

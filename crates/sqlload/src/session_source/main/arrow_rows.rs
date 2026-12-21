@@ -8,10 +8,11 @@ use arrow_ipc::reader::FileReader;
 
 use crate::adapters::dispatch::main::session::query_arrow_files::query_arrow_files;
 use crate::adapters::session::models::SessionDestination;
-use crate::loader::constants::SESSION_FOLDER_PREFIX;
+use crate::loader::constants::{SESSION_COUNT_PROBLEM, SESSION_FOLDER_PREFIX};
 use crate::loader::errors::LoaderError;
+use crate::number_text::main::thousands::thousands;
 
-/// Have the caller's `session` run `query` with its client's bulk Arrow read (`query_arrow`) into a temporary folder of its own on this machine, then read every Arrow IPC file it wrote there, by name, batch by batch: each batch goes through `convert`, the read columns' conversion of the warehouse's own source, then to `on_batch`; returns the row count. The folder is removed afterwards, after a failure too; when the read is dropped while the session still writes, once the session returns. A session that wrote no file fails, so a client that wrote nothing never reads as an empty table.
+/// Have the caller's `session` run `query` with its client's bulk Arrow read (`query_arrow`) into a temporary folder of its own on this machine, then read every Arrow IPC file it wrote there, by name, batch by batch: each batch goes through `convert`, the read columns' conversion of the warehouse's own source, then to `on_batch`; returns the row count. The folder is removed afterwards, after a failure too; when the read is dropped while the session still writes, once the session returns. A session that wrote no file fails, so a client that wrote nothing never reads as an empty table; so does a read of other than the rows the client says its result holds, before `on_batch`'s rows can publish, as the table commits whole.
 pub async fn arrow_rows(
     session: &SessionDestination,
     query: String,
@@ -29,7 +30,7 @@ pub async fn arrow_rows(
             })?,
     );
     let read = async {
-        query_arrow_files(session, query, folder.clone()).await?;
+        let reported = query_arrow_files(session, query, folder.clone()).await?;
         let mut rows: u64 = 0;
         for file in written_files(folder.path())? {
             let name = file.display().to_string();
@@ -47,7 +48,7 @@ pub async fn arrow_rows(
                 on_batch(batch).await.map_err(LoaderError::Invalid)?;
             }
         }
-        Ok(rows)
+        checked_count(reported, rows)
     };
     let rows = read.await;
     let path = folder.path().display().to_string();
@@ -57,6 +58,18 @@ pub async fn arrow_rows(
         tracing::warn!(folder = %path, %error, "cannot remove the Arrow files the session wrote");
     }
     rows
+}
+
+/// `rows`, the rows read from the files a session wrote, unless its client `reported` a different count for the result.
+fn checked_count(reported: Option<u64>, rows: u64) -> Result<u64, LoaderError> {
+    match reported {
+        Some(reported) if reported != rows => Err(LoaderError::Invalid(
+            SESSION_COUNT_PROBLEM
+                .replace("{expected}", &thousands(reported))
+                .replace("{read}", &thousands(rows)),
+        )),
+        _ => Ok(rows),
+    }
 }
 
 /// The files in local folder `folder`, by name; fails when it holds none.

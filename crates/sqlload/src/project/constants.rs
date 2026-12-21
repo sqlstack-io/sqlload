@@ -186,6 +186,12 @@ pub const PYTHON_SOURCE_KEYS: &[&str] = &[
 /// Table settings only Python sources and tables take.
 pub const PYTHON_SETTING_KEYS: &[&str] = &["allow_empty", "state"];
 
+/// Table settings only `session` sources and their tables take.
+pub const SESSION_SETTING_KEYS: &[&str] = &["allow_empty"];
+
+/// The `kind` of a source that reads through a caller's session.
+pub const SESSION_SOURCE_KIND: &str = "session";
+
 /// Keys only a table may use.
 pub const TABLE_ONLY_KEYS: &[&str] = &[
     "description",

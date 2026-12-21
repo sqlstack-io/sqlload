@@ -27,7 +27,8 @@ use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
     ArrowRow, ArrowSourceCaller, ArrowSourceSession, Calls, DuckDbCaller, DuckDbSession,
-    RecordingCaller, RecordingSession, SnowflakeRow, SnowflakeSourceCaller, SnowflakeSourceSession,
+    ReadChecks, RecordingCaller, RecordingSession, SessionLoad, SnowflakeRow,
+    SnowflakeSourceCaller, SnowflakeSourceSession,
 };
 use crate::adapters::session::tests::test_types::{
     Capability, SessionCallsTestCase, SessionParityTestCase,
@@ -1682,6 +1683,7 @@ impl ArrowSourceCaller {
             fail_on: None,
             supports: None,
             options: serde_json::Map::new(),
+            counted: None,
         }
     }
 }
@@ -1694,6 +1696,7 @@ impl CallerConnection for ArrowSourceCaller {
             folders: self.folders.clone(),
             served: self.served.clone(),
             fail_on: self.fail_on.clone(),
+            counted: self.counted,
         }))
     }
 
@@ -1769,7 +1772,7 @@ impl CallerSession for ArrowSourceSession {
         }))
     }
 
-    fn query_arrow(&self, query: &str, into: &Path) -> Result<(), SessionError> {
+    fn query_arrow(&self, query: &str, into: &Path) -> Result<Option<u64>, SessionError> {
         record(&self.calls, format!("query_arrow {query}"))?;
         self.folders
             .lock()
@@ -1785,7 +1788,7 @@ impl CallerSession for ArrowSourceSession {
             true => Err(SessionError::new(format!(
                 "refused for the test after writing: {query}"
             ))),
-            false => Ok(()),
+            false => Ok(self.counted.or(Some(self.served.len() as u64))),
         }
     }
 }
@@ -1897,6 +1900,38 @@ pub(crate) fn arrow_source_loads(
         "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
     )?;
     Ok((queries, rows))
+}
+
+/// Each of `loads` (table settings, rows served, row count its client reports) through a fake BigQuery session in turn: each load's failure (`""` when it loads), each load's `query_arrow` reads and other queries through the session that ran the table's read or counted it, and the destination's rows after the last as `id:amount:updated_at` by id.
+pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let mut errors: Vec<String> = Vec::new();
+    let mut reads: Vec<usize> = Vec::new();
+    for (settings, served, counted) in loads {
+        let caller = ArrowSourceCaller {
+            served: served.to_vec(),
+            counted: *counted,
+            ..ArrowSourceCaller::on(Warehouse::BigQuery)
+        };
+        let calls = caller.calls.clone();
+        let project = arrow_source_project(&target, settings);
+        let (outcomes, queries, folders) = arrow_source_load(&project, caller)?;
+        no_folder_left(&folders)?;
+        errors.push(loaded(outcomes).err().unwrap_or_default());
+        let calls = calls.lock().map_err(|_| "poisoned".to_owned())?.clone();
+        let recounts = calls
+            .iter()
+            .filter(|call| call.starts_with("SELECT COUNT(*)") && !call.contains("IS NULL"))
+            .count();
+        reads.push(queries.len() + recounts);
+    }
+    let rows = rows_at(
+        &target,
+        "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
+    )?;
+    Ok((errors, reads, rows))
 }
 
 /// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.

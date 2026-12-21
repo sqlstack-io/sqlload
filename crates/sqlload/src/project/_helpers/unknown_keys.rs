@@ -4,8 +4,8 @@ use toml::Value;
 
 use crate::project::constants::{
     PYTHON_SETTING_KEYS, PYTHON_SOURCE_KEYS, RENAMED_CONNECTION_KEYS, RENAMED_SCHEMA_KEY,
-    REPLACED_CONNECTION_KEYS, SOURCE_ONLY_KEYS, TABLE_ONLY_KEYS, TABLE_SETTING_KEYS,
-    WAREHOUSE_CONNECTION_KINDS,
+    REPLACED_CONNECTION_KEYS, SESSION_SETTING_KEYS, SESSION_SOURCE_KIND, SOURCE_ONLY_KEYS,
+    TABLE_ONLY_KEYS, TABLE_SETTING_KEYS, WAREHOUSE_CONNECTION_KINDS,
 };
 use crate::similar_names::main::nearest_name::nearest_name;
 
@@ -84,7 +84,7 @@ pub(crate) fn unknown_python_keys(value: &Value, module: &dyn Fn(&str) -> String
     keys_problems(value, (&source_keys, PYTHON_SETTING_KEYS), &place)
 }
 
-/// Problems for unknown keys; `keys` are the source's keys and the keys tables take besides the shared ones.
+/// Problems for unknown keys; `keys` are the source's keys and the keys tables take besides the shared ones; a `session` source and its tables also take [`SESSION_SETTING_KEYS`].
 fn keys_problems(
     value: &Value,
     (source_keys, table_extra): (&[&str], &[&str]),
@@ -104,12 +104,16 @@ fn keys_problems(
         let Some(source) = source.as_table() else {
             continue;
         };
+        let session = source.get("kind").and_then(Value::as_str) == Some(SESSION_SOURCE_KIND);
+        let extra: &[&str] = if session { SESSION_SETTING_KEYS } else { &[] };
+        let source_keys: Vec<&str> = source_keys.iter().chain(extra).copied().collect();
+        let table_keys: Vec<&str> = table_keys.iter().chain(extra).copied().collect();
         let source_place = place(source_name, None);
         problems.extend(source.keys().filter(|key| *key == RENAMED_SCHEMA_KEY).map(|_| {
             format!("{source_place}: schema was renamed destination_schema (the schema tables land in); the source schema goes in include, such as \"dbo.*\"")
         }));
         let keys = source.keys().filter(|key| *key != RENAMED_SCHEMA_KEY);
-        problems.extend(unknown_in(keys, source_keys, &source_place));
+        problems.extend(unknown_in(keys, &source_keys, &source_place));
         let tables = source.get("tables").and_then(Value::as_table);
         for (table_name, table) in tables.into_iter().flatten() {
             let keys = table.as_table().map(|table| table.keys());

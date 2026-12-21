@@ -32,22 +32,23 @@ use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
 use crate::loader::_helpers::sources::{column_fix, sheet_rule};
 use crate::loader::_helpers::table_plan::source_cursor;
+use crate::loader::constants::EMPTY_SESSION_READ_PROBLEM;
 use crate::loader::constants::{
     ODBC_SOURCE, PRIMARY_KEY, PRIMARY_KEY_PLACEHOLDER, PYTHON_MISSING_COLUMN, SNOWFLAKE_SOURCE,
     UNNEST_ALL,
 };
 use crate::loader::errors::LoaderError;
+use crate::loader::models::{CommitRule, Publisher, SourceReader, TablePlan, WholeReason};
 use crate::loader::models::{
     CursorSpec, FilesTransform, PlanOptions, TableSpec, WarehouseRoute, WarehouseSource,
 };
-use crate::loader::models::{SourceReader, TablePlan};
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::postgres_source::models::{ReadColumn, WireType};
 use crate::project::constants::DEFAULT_DESTINATION_PATH;
 use crate::project::models::{
-    NullCursor, NullKeys, PathsSetting, ProjectConfig, SourceConfig, SourceKind, StateMode,
-    TableOverride, TableSettings, UnloadStage, WriteStrategy,
+    BatchStep, NullCursor, NullKeys, PathsSetting, ProjectConfig, SourceConfig, SourceKind,
+    StateMode, TableOverride, TableSettings, UnloadStage, WriteStrategy,
 };
 use crate::python_sources::types::PythonHost;
 use crate::routing::models::Store;
@@ -544,6 +545,7 @@ pub(crate) fn build_spec(
                         && context.target.session_connection.as_ref()
                             == Some(&context.source.connection),
                 },
+                session: kind == SourceKind::Session,
             }),
             _ => warehouse_source(context, overrides),
         },
@@ -666,6 +668,7 @@ fn warehouse_source(
                     == Some(&source.connection)
                     && source.warehouse.is_none(),
             },
+            session: false,
         }
     })
 }
@@ -1559,4 +1562,78 @@ pub(crate) async fn found_plan<'a>(
         .problems
         .extend(memory_problem(project, (destinations, options)).await);
     Ok(found)
+}
+
+/// Fail with `problem` (naming the table where it says `{table}`) when `table`'s destination has rows; a destination that runs no SQL is taken to have some.
+pub(crate) async fn refuse_if_rows(
+    table: &TablePlan,
+    destination: &Destination,
+    problem: &str,
+) -> Result<(), LoaderError> {
+    let adapter = sql_adapter(table.spec.warehouse);
+    let has_rows = match adapter.runs_sql() {
+        false => true,
+        true => {
+            let query = adapter.render_any_row_query(&table.spec.destination);
+            single_text(destination, query).await?.is_some()
+        }
+    };
+    match has_rows {
+        true => Err(LoaderError::Invalid(
+            problem.replace("{table}", &table.outcome_name()),
+        )),
+        false => Ok(()),
+    }
+}
+
+/// Fail a `session` table whose read staged no rows, before its publisher commits any, when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, `--sync-deletes`) and its destination has rows, unless it sets `allow_empty`: an empty result must not wipe a table by accident. The read's own rows decide, so its query never runs again to count them. An empty incremental read, or a keyed one, writes nothing and loads as usual.
+pub(crate) async fn refuse_empty_session_read(
+    reader: &SourceReader,
+    publisher: &Publisher,
+) -> Result<(), LoaderError> {
+    let table = &publisher.table;
+    let removes = matches!(
+        table.mode,
+        WriteMode::Replace
+            | WriteMode::Recreate
+            | WriteMode::MarkMissing(_)
+            | WriteMode::DeleteInsert {
+                cursor_column: Some(_),
+                ..
+            }
+    );
+    let session = matches!(reader, SourceReader::Session(_));
+    if !session
+        || publisher.staged_ordinal > 0
+        || !removes
+        || table.spec.allow_empty
+        || !table.exists
+    {
+        return Ok(());
+    }
+    refuse_if_rows(table, &publisher.destination, EMPTY_SESSION_READ_PROBLEM).await
+}
+
+/// Why a table commits its whole read at once, if it must: `batch_size = "none"`, or a `session` table's cursor `delete_insert`, whose `batch_size` windows would each delete their range before the read was known to hold any rows.
+pub(crate) fn whole_reason(spec: &TableSpec, mode: &WriteMode) -> Option<WholeReason> {
+    let session_range = matches!(
+        mode,
+        WriteMode::DeleteInsert {
+            cursor_column: Some(_),
+            ..
+        }
+    ) && spec.session_source();
+    match (spec.batch == Some(BatchStep::Whole), session_range) {
+        (true, _) => Some(WholeReason::Chosen),
+        (false, true) => Some(WholeReason::SessionCount),
+        (false, false) => None,
+    }
+}
+
+/// The commits of a table without a cursor that would commit about every 1 GB: a session table's whole read instead, so its rows are checked against its client's count, and an empty read caught, before any publishes.
+pub(crate) fn sized_commits(spec: &TableSpec) -> CommitRule {
+    match spec.session_source() {
+        true => CommitRule::Whole(WholeReason::SessionCount),
+        false => CommitRule::Size,
+    }
 }

@@ -18,7 +18,7 @@ pub fn write_refusal(
         .or_else(|| (spec.cdc.is_some() && options.reload).then(|| CDC_RELOAD_PROBLEM.to_owned()))
 }
 
-/// Why SQLLoad won't load `spec` into the existing table it adopts (see [`adopts`]), refused here, the one place, at plan time: every write that would replace its rows or the table itself (`replace`, `delete_insert` by cursor range or `replace_key`, any `postgres_cdc` load, `--reload`), and every one that would lose rows other writers add meanwhile or needs `_sqlload_*` columns the table lacks (see [`unloadable`]); `append` and `merge` load it otherwise.
+/// Why SQLLoad won't load `spec` into the existing table it adopts (see [`adopts`]), refused here, the one place, at plan time: every write that would replace its rows or the table itself (`replace`, `delete_insert` by cursor range, any `postgres_cdc` load, `--reload`), and every one that would lose rows other writers add meanwhile or needs `_sqlload_*` columns the table lacks (see [`unloadable`]); `append`, `merge` and `delete_insert` by `replace_key` (which replaces only the rows of the keys it loads) load it otherwise.
 fn adopted_refusal(
     spec: &TableSpec,
     live: Option<&[LiveColumn]>,
@@ -40,15 +40,13 @@ fn adopted_refusal(
             "write_strategy replace would replace all of its rows".to_owned(),
             "load it with write_strategy = \"append\" or \"merge\"",
         ),
-        (false, false, WriteStrategy::DeleteInsert) if !spec.replace_key.is_empty() => (
-            "write_strategy delete_insert would replace the rows of every replace_key value it loads".to_owned(),
-            "load it with write_strategy = \"append\" or \"merge\"",
-        ),
-        (false, false, WriteStrategy::DeleteInsert) => (
+        (false, false, WriteStrategy::DeleteInsert) if spec.replace_key.is_empty() => (
             "write_strategy delete_insert would replace the rows of every cursor range it reads".to_owned(),
             "load it with write_strategy = \"append\" or \"merge\"",
         ),
-        (false, false, WriteStrategy::Append | WriteStrategy::Merge) => unloadable(spec)?,
+        (false, false, WriteStrategy::Append | WriteStrategy::Merge | WriteStrategy::DeleteInsert) => {
+            unloadable(spec)?
+        }
     };
     let name = sql_adapter(spec.warehouse).render_display_name(&spec.destination);
     Some(format!(

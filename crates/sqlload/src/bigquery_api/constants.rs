@@ -78,3 +78,6 @@ pub const JOB_POLL_MAX: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How a check names where jobs run when the connection names no location.
 pub const BIGQUERY_PICKED_LOCATION: &str = "the location BigQuery picks for each job";
+
+/// The permission that sets a table's IAM policy, which a BigQuery relayout needs to keep a table's bindings.
+pub const SET_IAM_POLICY: &str = "bigquery.tables.setIamPolicy";

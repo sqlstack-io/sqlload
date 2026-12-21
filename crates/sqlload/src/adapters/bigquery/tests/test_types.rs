@@ -97,3 +97,24 @@ pub(crate) struct FakeProbeTestCase {
     /// The answer's text; `None` when it must be refused for reading a table without its partition filter.
     pub(crate) expected_answer: Option<&'static str>,
 }
+
+/// A swap of `raw.orders` whose IAM policy holds `bindings`, run against a fake BigQuery through SQLLoad's own client.
+pub(crate) struct RelayoutIamTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) bindings: Option<serde_json::Value>,
+    pub(crate) relayout: bool,
+    /// The identity lacks `bigquery.tables.setIamPolicy`.
+    pub(crate) denies_set: bool,
+    pub(crate) expected_error: &'static str,
+    pub(crate) expected_bindings: serde_json::Value,
+    /// The rows `raw.orders` holds after: 2 when the build table's rows replaced its 1.
+    pub(crate) expected_rows: usize,
+    pub(crate) expected_calls: &'static [&'static str],
+}
+
+/// A statement, and the table it renames out of the way for a relayout.
+pub(crate) struct RelayoutRenameTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) statement: &'static str,
+    pub(crate) expected_table: Option<[&'static str; 3]>,
+}

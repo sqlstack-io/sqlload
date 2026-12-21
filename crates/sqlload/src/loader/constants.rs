@@ -74,6 +74,12 @@ pub const NO_DATA_NOTE: &str = "(table created on first data)";
 /// Why an empty Python load fails under `replace`; `{table}` is the table's name.
 pub const EMPTY_REPLACE_PROBLEM: &str = "yielded no rows; replace would empty {table}; set allow_empty=True on the table if an empty result is real";
 
+/// The failure of a `session` read whose Arrow files hold other than the rows the client says its result holds (Snowflake checks its unload's own count instead): a lost file or page must not publish a partial table.
+pub const SESSION_COUNT_PROBLEM: &str = "the session's client says the query returned {expected} rows, but SQLLoad read {read} from the files it wrote; nothing was published";
+
+/// The failure of a `session` table whose read selects no rows while its write would remove the table's rows anyway: `replace`, `--reload`, a cursor `delete_insert`'s range, or `--sync-deletes`.
+pub const EMPTY_SESSION_READ_PROBLEM: &str = "the session's query returned no rows, and this load would remove {table}'s rows; nothing was written. Set allow_empty = true on the table if an empty result is real";
+
 /// Why a Python table with an enforced contract needs declared columns.
 pub const ENFORCED_UNDECLARED_PROBLEM: &str = "contract enforced needs declared columns: the first load would create a table with only metadata columns";
 

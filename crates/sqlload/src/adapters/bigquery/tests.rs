@@ -10,6 +10,8 @@ mod helpers;
 mod layout;
 #[path = "tests/test_pull_query.rs"]
 mod pull_query;
+#[path = "tests/test_relayout_iam.rs"]
+mod relayout_iam;
 #[path = "tests/test_selected_insert.rs"]
 mod selected_insert;
 #[path = "tests/test_types.rs"]

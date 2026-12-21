@@ -15,5 +15,6 @@ pub mod query_schema;
 pub mod read_stream;
 pub mod run_query;
 pub mod signed_in_client;
+pub mod table_iam_policy;
 pub mod table_metadata;
 pub mod table_path;
