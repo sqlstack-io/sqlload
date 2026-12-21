@@ -159,6 +159,12 @@ pub(crate) struct CallbackSnapshotTestCase {
 /// A load through the library waiting for a shared budget another load holds, dropped as it waits, with the runtime it ran on.
 pub(crate) struct CancelledLoadTestCase {
     pub(crate) description: &'static str,
+    /// How the second load, with its project's text and options, stops once its receiver says it waits for memory, and why it ended.
+    pub(crate) second: fn(
+        &str,
+        &crate::loader::models::PlanOptions,
+        tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<String, String>,
     /// What happens, in order.
     pub(crate) expected_trace: &'static [&'static str],
 }

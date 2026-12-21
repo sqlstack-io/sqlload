@@ -787,10 +787,8 @@ pub(crate) mod loads {
     /// How long a dropped load's runtime may take to shut down: far past the 50 ms a wait takes to see it was cancelled.
     const SHUTDOWN: std::time::Duration = std::time::Duration::from_secs(10);
 
-    /// A load at concurrency 1, which takes the whole of the shared budget, held at its first commit, while a second load like it waits for memory and is dropped as it waits, with its runtime: whether the second's runtime shut down in time and why its load ended, the waits it heard, what the first loaded, and what the budget reserved.
-    pub(crate) fn cancelled_load(
-        _test_case: &CancelledLoadTestCase,
-    ) -> Result<Vec<String>, String> {
+    /// A load at concurrency 1, which takes the whole of the shared budget, held at its first commit, while a second load like it waits for memory and is stopped as the case's `second` stops it: whether the second's runtime shut down in time and why its load ended, the waits it heard, what the first loaded, and what the budget reserved.
+    pub(crate) fn cancelled_load(test_case: &CancelledLoadTestCase) -> Result<Vec<String>, String> {
         let shared = SharedBudget::new(held_bytes(None)? + OUT_OF_REACH)?;
         let folders = (orders_folder(3)?, orders_folder(5)?);
         let options = |on_memory_wait| PlanOptions {
@@ -821,11 +819,12 @@ pub(crate) mod loads {
             });
         }));
         let (ended, end) = channel();
+        let second = test_case.second;
         let second = {
             let text = orders_project(folders.1.path(), "second.duckdb", ("", ""));
             let options = options(Some(on_wait));
             on_load_thread(move || {
-                let outcome = dropped_while_waiting(&text, &options, waits);
+                let outcome = (second)(&text, &options, waits);
                 let _ = ended.send(outcome);
             })
         };
@@ -851,11 +850,11 @@ pub(crate) mod loads {
     }
 
     /// `text`'s load with `options` on a runtime of its own, dropped once `waits` says it waits for memory, and the runtime with it: why it ended.
-    fn dropped_while_waiting(
+    pub(crate) fn dropped_while_waiting(
         text: &str,
         options: &PlanOptions,
         waits: tokio::sync::oneshot::Receiver<()>,
-    ) -> Result<&'static str, String> {
+    ) -> Result<String, String> {
         let project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -868,12 +867,38 @@ pub(crate) mod loads {
                 .await
                 .map_err(|error| error.to_string())?;
             tokio::select! {
-                _ = loaded(&project, &destinations, options, Arc::new(|_| {})) => Ok("it loaded"),
-                _ = waits => Ok("it was dropped while waiting"),
+                _ = loaded(&project, &destinations, options, Arc::new(|_| {})) => Ok("it loaded".to_owned()),
+                _ = waits => Ok("it was dropped while waiting".to_owned()),
             }
         });
         drop(runtime);
         ended
+    }
+
+    /// `text`'s load with `options` and a [`LoadCancel`] of its own, cancelled once `waits` says it waits for memory (a load that never waits is never cancelled): what it loaded.
+    pub(crate) fn cancelled_while_waiting(
+        text: &str,
+        options: &PlanOptions,
+        waits: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<String, String> {
+        let cancel = crate::load_cancel::models::LoadCancel::default();
+        let options = PlanOptions {
+            cancel: Some(cancel.clone()),
+            ..options.clone()
+        };
+        let project = parse_project(text, &|_| None).map_err(|error| error.to_string())?;
+        load_runtime()?.block_on(async {
+            let destinations = connect_targets(&project)
+                .await
+                .map_err(|error| error.to_string())?;
+            let canceller = tokio::spawn(async move {
+                let _ = waits.await;
+                cancel.cancel();
+            });
+            let loaded = loaded(&project, &destinations, &options, Arc::new(|_| {})).await;
+            canceller.abort();
+            Ok(format!("it loaded {loaded:?}"))
+        })
     }
 
     /// Why the case's load fails before it loads (or what it loaded).
