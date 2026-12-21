@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.114.0](https://github.com/sqlstack-io/sqlload/compare/v0.113.1...v0.114.0) (2026-12-21)
+
+
+### Features
+
+* cancel a load from outside it, and resolve destinations through the connection ([#504](https://github.com/sqlstack-io/sqlload/issues/504)) ([6d06c0f](https://github.com/sqlstack-io/sqlload/commit/6d06c0f5bf92e48938debeb827062673cda34565))
+
 ## [0.113.1](https://github.com/sqlstack-io/sqlload/compare/v0.113.0...v0.113.1) (2026-12-21)
 
 
