@@ -1596,11 +1596,11 @@ pub(crate) async fn refuse_if_rows(
     }
 }
 
-/// Fail a `session` table's commit that read no rows (`staged`, counted by its publisher before the commit publishes anything) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.
+/// Fail a `session` table's commit that read no rows (the rows its publisher was given since `before`, 0 for the whole read, whether staged or written to files) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.
 pub(crate) async fn refuse_empty_session_read(
     reader: &SourceReader,
     publisher: &Publisher,
-    (staged, range): (i64, Option<CommitRange>),
+    (before, range): (u64, Option<CommitRange>),
 ) -> Result<(), LoaderError> {
     let table = &publisher.table;
     let removes = matches!(
@@ -1614,7 +1614,12 @@ pub(crate) async fn refuse_empty_session_read(
             }
     );
     let session = matches!(reader, SourceReader::Session(_));
-    if !session || staged > 0 || !removes || table.spec.allow_empty || !table.exists {
+    if !session
+        || publisher.read_rows > before
+        || !removes
+        || table.spec.allow_empty
+        || !table.exists
+    {
         return Ok(());
     }
     let problem = match &range {

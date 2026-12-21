@@ -674,6 +674,7 @@ impl Publisher {
             progressed_at: std::time::Instant::now(),
             child: false,
             staged_ordinal: 0,
+            read_rows: 0,
             waiting_rows: 0,
             waiting_range: None,
             committed_rows: 0,
@@ -721,6 +722,7 @@ impl Publisher {
         if masked.num_rows() == 0 {
             return Ok(());
         }
+        self.read_rows += masked.num_rows() as u64;
         self.maximum = fold_maximum(self.run.as_ref(), &masked, self.maximum.take())
             .map_err(LoaderError::Invalid)?;
         let constants: Vec<&(String, ColumnType, String)> =
@@ -1713,15 +1715,15 @@ async fn feed(
                         batch_bytes,
                         ..ReadPart::default()
                     };
-                    let before = publisher.staged_ordinal;
+                    let before = publisher.read_rows;
                     publisher.pass_part(reader, part).await?;
                     let range = CommitRange::Window {
                         from: window.from.clone(),
                         to: window.to.clone(),
                     };
                     if !publisher.at_end {
-                        let staged = (publisher.staged_ordinal - before, Some(range.clone()));
-                        refuse_empty_session_read(reader, &publisher, staged).await?;
+                        let window = (before, Some(range.clone()));
+                        refuse_empty_session_read(reader, &publisher, window).await?;
                     }
                     publisher.cut(range).await?;
                 }
@@ -1804,13 +1806,12 @@ async fn feed(
                 };
                 publisher.pass_part(reader, part).await?;
                 if deletes_range(&table.mode) {
-                    let staged = (publisher.staged_ordinal, None);
-                    refuse_empty_session_read(reader, &publisher, staged).await?;
+                    refuse_empty_session_read(reader, &publisher, (0, None)).await?;
                     publisher.cut(CommitRange::Planned).await?;
                 }
             }
         }
-        refuse_empty_session_read(reader, &publisher, (publisher.staged_ordinal, None)).await?;
+        refuse_empty_session_read(reader, &publisher, (0, None)).await?;
         let rows = publisher.finish(None).await?;
         let fed_files = std::mem::take(&mut publisher.fed_files);
         publisher.settled_files.extend(fed_files);
