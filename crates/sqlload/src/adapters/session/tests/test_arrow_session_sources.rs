@@ -561,7 +561,7 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
             ],
         },
         SessionReadCheckTestCase {
-            description: "a cursor delete_insert with batch_size windows commits whole, so an empty read fails before any window deletes its range",
+            description: "each batch_size window of a cursor delete_insert checks its own read, so an empty window fails before it deletes its range",
             loads: &[
                 (
                     "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",

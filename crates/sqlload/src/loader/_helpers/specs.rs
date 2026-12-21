@@ -47,8 +47,8 @@ use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::postgres_source::models::{ReadColumn, WireType};
 use crate::project::constants::DEFAULT_DESTINATION_PATH;
 use crate::project::models::{
-    BatchStep, NullCursor, NullKeys, PathsSetting, ProjectConfig, SourceConfig, SourceKind,
-    StateMode, TableOverride, TableSettings, UnloadStage, WriteStrategy,
+    NullCursor, NullKeys, PathsSetting, ProjectConfig, SourceConfig, SourceKind, StateMode,
+    TableOverride, TableSettings, UnloadStage, WriteStrategy,
 };
 use crate::python_sources::types::PythonHost;
 use crate::routing::models::Store;
@@ -1586,10 +1586,11 @@ pub(crate) async fn refuse_if_rows(
     }
 }
 
-/// Fail a `session` table whose read staged no rows, before its publisher commits any, when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, `--sync-deletes`) and its destination has rows, unless it sets `allow_empty`: an empty result must not wipe a table by accident. The read's own rows decide, so its query never runs again to count them. An empty incremental read, or a keyed one, writes nothing and loads as usual.
+/// Fail a `session` table's commit that read no rows (`staged`, counted by its publisher before the commit publishes anything) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, each `batch_size` window's for one, `--sync-deletes`) and its destination has rows, unless it sets `allow_empty`: an empty result must not wipe a table by accident. The read's own rows decide, so its query never runs again to count them. An empty incremental read, or a keyed one, writes nothing and loads as usual.
 pub(crate) async fn refuse_empty_session_read(
     reader: &SourceReader,
     publisher: &Publisher,
+    staged: i64,
 ) -> Result<(), LoaderError> {
     let table = &publisher.table;
     let removes = matches!(
@@ -1603,31 +1604,10 @@ pub(crate) async fn refuse_empty_session_read(
             }
     );
     let session = matches!(reader, SourceReader::Session(_));
-    if !session
-        || publisher.staged_ordinal > 0
-        || !removes
-        || table.spec.allow_empty
-        || !table.exists
-    {
+    if !session || staged > 0 || !removes || table.spec.allow_empty || !table.exists {
         return Ok(());
     }
     refuse_if_rows(table, &publisher.destination, EMPTY_SESSION_READ_PROBLEM).await
-}
-
-/// Why a table commits its whole read at once, if it must: `batch_size = "none"`, or a `session` table's cursor `delete_insert`, whose `batch_size` windows would each delete their range before the read was known to hold any rows.
-pub(crate) fn whole_reason(spec: &TableSpec, mode: &WriteMode) -> Option<WholeReason> {
-    let session_range = matches!(
-        mode,
-        WriteMode::DeleteInsert {
-            cursor_column: Some(_),
-            ..
-        }
-    ) && spec.session_source();
-    match (spec.batch == Some(BatchStep::Whole), session_range) {
-        (true, _) => Some(WholeReason::Chosen),
-        (false, true) => Some(WholeReason::SessionCount),
-        (false, false) => None,
-    }
 }
 
 /// The commits of a table without a cursor that would commit about every 1 GB: a session table's whole read instead, so its rows are checked against its client's count, and an empty read caught, before any publishes.

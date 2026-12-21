@@ -1713,7 +1713,12 @@ async fn feed(
                         batch_bytes,
                         ..ReadPart::default()
                     };
+                    let before = publisher.staged_ordinal;
                     publisher.pass_part(reader, part).await?;
+                    if !publisher.at_end {
+                        let staged = publisher.staged_ordinal - before;
+                        refuse_empty_session_read(reader, &publisher, staged).await?;
+                    }
                     publisher
                         .cut(CommitRange::Window {
                             from: window.from.clone(),
@@ -1800,12 +1805,13 @@ async fn feed(
                 };
                 publisher.pass_part(reader, part).await?;
                 if deletes_range(&table.mode) {
-                    refuse_empty_session_read(reader, &publisher).await?;
+                    let staged = publisher.staged_ordinal;
+                    refuse_empty_session_read(reader, &publisher, staged).await?;
                     publisher.cut(CommitRange::Planned).await?;
                 }
             }
         }
-        refuse_empty_session_read(reader, &publisher).await?;
+        refuse_empty_session_read(reader, &publisher, publisher.staged_ordinal).await?;
         let rows = publisher.finish(None).await?;
         let fed_files = std::mem::take(&mut publisher.fed_files);
         publisher.settled_files.extend(fed_files);
