@@ -4,6 +4,7 @@ pub mod count_rows;
 pub mod cursor_end;
 pub mod decode_copy;
 pub mod end_snapshot;
+pub(crate) mod interrupt_source_on_cancel;
 pub mod plan_read;
 pub mod read_catalog;
 pub mod relay_tls;

@@ -49,9 +49,6 @@ use crate::files_source::models::{
     FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
 };
 use crate::kept_tables::main::adopts::adopts;
-use crate::load_cancel::constants::LOAD_CANCELLED;
-use crate::load_cancel::main::interrupt_error::interrupt_error;
-use crate::load_cancel::main::load_cancelled::load_cancelled;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
@@ -68,11 +65,11 @@ use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
     file_column_problem, loaded_file, logs_files, merge_ledger, reload_order,
 };
-use crate::loader::_helpers::source_interrupt::interrupt_source_on_cancel;
 use crate::loader::_helpers::specs::integer_cursor;
 use crate::loader::_helpers::specs::{flattened_object_problems, referenced_columns, table_name};
 use crate::loader::_helpers::specs::{path_values, pinned_unsampled};
 use crate::loader::_helpers::specs::{returned_columns, runnable_transform, transform_input};
+use crate::loader::_helpers::table_queue::as_load_cancel;
 #[cfg(not(feature = "duckdb"))]
 use crate::loader::constants::NO_DUCKDB_SOURCE;
 use crate::loader::constants::NO_TRANSFORM_HOST;
@@ -94,6 +91,7 @@ use crate::postgres_source::constants::DEFAULT_BATCH_BYTES;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::postgres_source::main::copy_table::copy_table;
 use crate::postgres_source::main::cursor_end::cursor_end;
+use crate::postgres_source::main::interrupt_source_on_cancel::interrupt_source_on_cancel;
 use crate::postgres_source::main::read_catalog::read_catalog;
 use crate::postgres_source::models::{
     CopyRequest, PgType, PostgresAddress, ReadColumn, SourceColumn, SourceTable,
@@ -156,8 +154,7 @@ pub(crate) async fn connect_source(
 ) -> Result<(Client, Encryption), LoaderError> {
     let address = postgres_address(project, &source.connection).map_err(LoaderError::Invalid)?;
     let connected = connect_postgres(address).await?;
-    interrupt_source_on_cancel(project, &source.connection, &connected.0).await;
-    Ok(connected)
+    Ok(interrupt_source_on_cancel(project, &source.connection, connected).await)
 }
 
 /// The folder a files source reads: its `path` within its connection.
@@ -267,14 +264,13 @@ pub(crate) async fn source_tables(
             let (client, encryption) = match connected {
                 Ok(connected) => {
                     ended(true);
-                    connected
+                    interrupt_source_on_cancel(project, &source.connection, connected).await
                 }
                 Err(error) => {
                     ended(false);
                     return Ok(Err(LoaderError::from(error).into()));
                 }
             };
-            interrupt_source_on_cancel(project, &source.connection, &client).await;
             let server = match pinned_server(&address).await {
                 Ok(server) => server,
                 Err(error) => return Ok(Err(LoaderError::from(error).into())),
@@ -286,10 +282,7 @@ pub(crate) async fn source_tables(
             Ok(
                 match read_catalog(&client, &source.include, &source.exclude).await {
                     Ok(discovered) => Ok((discovered, None, warnings)),
-                    Err(error) if load_cancelled() && interrupt_error(&error.to_string()) => {
-                        Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()).into())
-                    }
-                    Err(error) => Err(LoaderError::from(error).into()),
+                    Err(error) => Err(as_load_cancel(LoaderError::from(error)).into()),
                 },
             )
         }

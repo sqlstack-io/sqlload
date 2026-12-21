@@ -24,20 +24,8 @@ pub(crate) struct TargetRoleTestCase {
     pub(crate) description: &'static str,
     /// The connection's `role` line, if any.
     pub(crate) settings: &'static str,
-    /// What it reads back: the new table's owner and row count, or the cancelled load's outcome and the target's codes.
+    /// What it reads back: the new table's owner and row count, the cancelled load's outcome and the target's codes, or what a cancelled source read reports.
     pub(crate) expected_result: &'static str,
-}
-
-pub(crate) struct SourceCancelTestCase {
-    pub(crate) description: &'static str,
-    /// SQL run before the load, on the test database.
-    pub(crate) setup: &'static str,
-    /// The source table the load reads.
-    pub(crate) table: &'static str,
-    /// Whether another session holds `ACCESS EXCLUSIVE` on the table while the load runs.
-    pub(crate) locked: bool,
-    /// Settings added to the source's connection.
-    pub(crate) settings: &'static str,
 }
 
 pub(crate) struct TargetTlsTestCase {

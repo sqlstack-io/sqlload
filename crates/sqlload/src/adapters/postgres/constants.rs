@@ -83,7 +83,5 @@ pub const BLOCK_QUOTE: &str = "$sqlload$";
 pub const UNBOUNDED_NUMERIC: &str = "numeric";
 /// The backend a session runs on, which a cancel of its table's load stops.
 pub(crate) const BACKEND_PID_SQL: &str = "SELECT pg_backend_pid()";
-/// Act as the signed-in user, whose backends a session may cancel, rather than the connection's `role`, which may not.
-pub(crate) const SIGNED_IN_ROLE_SQL: &str = "SET ROLE NONE";
 /// Cancel the statement a backend runs, as a cancel of its table's load does from a session of its own.
 pub(crate) const CANCEL_BACKEND_SQL: &str = "SELECT pg_cancel_backend($1)";
