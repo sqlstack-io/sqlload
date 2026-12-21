@@ -50,7 +50,7 @@ pub(crate) async fn session(
     Ok(held)
 }
 
-/// Have a cancel of the table's load stop the statement `client`, the table's own session, runs: it reads the session's backend, and on cancel, while the session is still open, asks the server on a new session opened as this one was (the same address, TLS and tunnel), as the signed-in user (a connection's `role` may not cancel it), to cancel that backend's statement, rolling back its open transaction's work. The cancel holds the session only weakly, so a closed session is never kept open for it, and its backend, which may then serve another session, is never cancelled. A backend it can't read leaves the statement to finish on a cancel, with a warning.
+/// Have a cancel of the table's load stop the statement `client`, the table's own session, runs: it reads the session's backend, and on cancel, while the session is still open, asks the server on a new session opened as this one was (the same address, TLS and tunnel), as the signed-in user (a connection's `role` may not cancel it), to cancel that backend's statement, rolling back its open transaction's work. The cancel holds the session only weakly, so a dropped session is never kept open for it, and a session the server closed is skipped, since its backend may serve another session by then. A backend it can't read leaves the statement to finish on a cancel, with a warning.
 async fn interrupt_cancelled(destination: &PostgresOwn, client: &Client) {
     let backend: i32 = match client.query_one(BACKEND_PID_SQL, &[]).await {
         Ok(row) => row.get(0),
@@ -70,6 +70,13 @@ async fn interrupt_cancelled(destination: &PostgresOwn, client: &Client) {
             return;
         };
         runtime.spawn(async move {
+            let ended = match open.try_lock() {
+                Ok(held) => held.as_ref().is_none_or(|(client, _)| client.is_closed()),
+                Err(_) => false,
+            };
+            if ended {
+                return;
+            }
             let cancelled = async {
                 let (client, _) = connect_session(&destination).await?;
                 client
