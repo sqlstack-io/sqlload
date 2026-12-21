@@ -272,6 +272,46 @@ let options = PlanOptions {
 - `shared.snapshot()` gives the budget, the overhead, what is reserved now, and the most ever
   reserved and committed (overhead and reservations) at once.
 
+## Cancelling a load
+
+To stop a load from outside it, such as when your program is cancelled or terminated, give its
+`PlanOptions` a `LoadCancel` and call `cancel()` on a clone:
+
+```rust
+use sqlload::load_cancel::models::LoadCancel;
+
+let cancel = LoadCancel::default();
+let options = PlanOptions {
+    cancel: Some(cancel.clone()),
+    ..PlanOptions::default()
+};
+// From your cancel or signal handler:
+cancel.cancel();
+```
+
+Once cancelled, no table starts, and each table loading stops before its next batch write or
+commit. Each of them fails with `the load was cancelled`, or `not started: the load was cancelled`.
+
+| Write | What a cancelled table leaves |
+|-------|-------------------------------|
+| `replace`, `--reload` | The table as it was: the load never swaps in |
+| `append`, `merge`, `delete_insert` | The batches it committed before the cancel. A DuckDB `append` split into pieces to fit a memory budget removes its pieces instead, as on any failure |
+
+A statement already running, such as one large `COPY`, finishes before the table stops. To stop
+it sooner, cancel it on your own session as well. The committed-rows callback tells you how many
+rows landed before the cancel.
+
+## Where a table lands, before it is read
+
+`resolved_destinations(&project)` names the table or folder each query table loads, without
+connecting. A warehouse load can still move into a table the warehouse already has under the
+source's own spelling, such as `BATCH2FTOTALS` for `batch2_f_totals`, which only a connection can
+see. `connected_destinations(&project, &destinations)` gives the table the load writes after that
+move. It takes the targets `connect_targets` opened, lists each destination schema that could hold
+such a table once, and reads no source, so it works before the source's tables exist. It knows
+only the source's query tables, so it can differ from the load when the same source also loads
+catalog tables (`include`) into that schema.
+
 ## What changes
 
 Write strategies, schema changes, checks and cursors work as on SQLLoad's own connection, except:

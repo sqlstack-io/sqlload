@@ -433,6 +433,40 @@ pub(crate) struct ResolvedDestinationTestCase {
     pub(crate) expected_place: &'static str,
 }
 
+pub(crate) struct CancelledLoadTestCase {
+    pub(crate) description: &'static str,
+    /// The rows `sales.bulk` holds when the cancelled load reads it.
+    pub(crate) bulk_rows: u64,
+    /// Each table's outcome, in plan order.
+    pub(crate) expected_outcomes: &'static [&'static str],
+    /// The totals the load heard.
+    pub(crate) expected_heard: &'static [u64],
+    /// Each destination table's rows as `count:min:max`: `raw.a__events`, then `raw.b__bulk`.
+    pub(crate) expected_rows: [&'static str; 2],
+}
+
+pub(crate) struct CancelledReplaceTestCase {
+    pub(crate) description: &'static str,
+    /// The rows `sales.bulk` holds when its replace reads it.
+    pub(crate) bulk_rows: u64,
+    /// The replace's outcome.
+    pub(crate) expected_outcome: &'static str,
+    /// Each destination table's rows as `count:min:max`: `raw.a__events`, then `raw.b__bulk`.
+    pub(crate) expected_rows: [&'static str; 2],
+}
+
+pub(crate) struct ConnectedDestinationTestCase {
+    pub(crate) description: &'static str,
+    /// SQL the DuckDB warehouse runs before the table is resolved, such as a table another tool made.
+    pub(crate) existing: &'static str,
+    /// The keys of query table `Daily Orders` after its `sql`.
+    pub(crate) table: &'static str,
+    /// Where `resolved_destinations` says it loads, without connecting.
+    pub(crate) expected_resolved: &'static str,
+    /// Where `connected_destinations` says it loads, and where a real load leaves it.
+    pub(crate) expected_place: &'static str,
+}
+
 pub(crate) struct ResolvedNameTestCase {
     pub(crate) description: &'static str,
     /// The project, with no files or database behind it.

@@ -33,6 +33,7 @@ pub mod http_source;
 #[cfg(feature = "kafka")]
 pub mod kafka;
 pub mod kept_tables;
+pub mod load_cancel;
 pub mod load_events;
 pub mod load_naming;
 pub mod loader;

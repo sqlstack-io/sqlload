@@ -28,6 +28,7 @@ use crate::loader::tests::test_types::{
 };
 #[cfg(feature = "duckdb")]
 use crate::loader::tests::test_types::{
+    CancelledLoadTestCase, CancelledReplaceTestCase, ConnectedDestinationTestCase,
     ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase,
     ResolvedDestinationTestCase,
 };
@@ -1156,21 +1157,10 @@ pub(crate) fn resolved_and_loaded(
 ) -> Result<(String, String, String), String> {
     use crate::loader::main::resolved_destinations::resolved_destinations;
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let (warehouse, out) = (folder.path().join("wh.duckdb"), folder.path().join("out"));
-    std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
-    duckdb::Connection::open(folder.path().join("src.duckdb"))
-        .map_err(|error| error.to_string())?;
-    let project = format!(
-        "default_target = \"dev\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.out]\nkind = \"filesystem\"\nroot = {:?}\n[targets.dev]\n{}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"src\"\n{}\n[sources.shop.tables.\"Daily Orders\"]\nsql = \"SELECT 1 AS id\"\nwrite_strategy = \"replace\"\n{}\n",
-        folder.path().join("src.duckdb").display().to_string(),
-        warehouse.display().to_string(),
-        out.display().to_string(),
-        test_case.target,
-        test_case.source,
-        test_case.table
-    );
-    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
-        .map_err(|error| error.to_string())?;
+    let (parsed, warehouse, out) = query_project(
+        folder.path(),
+        (test_case.target, test_case.source, test_case.table),
+    )?;
     let root = format!("{}/", out.display());
     let resolved: Vec<String> = resolved_destinations(&parsed)?
         .into_iter()
@@ -1189,6 +1179,271 @@ pub(crate) fn resolved_and_loaded(
         .chain(parquet_folders(&out, &out)?)
         .collect();
     Ok((resolved.join(", "), written.join(", "), problems))
+}
+
+/// The places `resolved_destinations` and `connected_destinations` give the query table of `test_case`'s project once its DuckDB warehouse ran `test_case.existing`, the tables a real plan and load of it leave there, and the load's problems.
+#[cfg(feature = "duckdb")]
+pub(crate) fn connected_and_loaded(
+    test_case: &ConnectedDestinationTestCase,
+) -> Result<(String, String, String, String), String> {
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::main::connected_destinations::connected_destinations;
+    use crate::loader::main::resolved_destinations::resolved_destinations;
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (parsed, warehouse, _) = query_project(
+        folder.path(),
+        (
+            "connection = \"wh\"\nloader_schema = \"raw\"",
+            "",
+            test_case.table,
+        ),
+    )?;
+    duckdb::Connection::open(&warehouse)
+        .and_then(|connection| connection.execute_batch(test_case.existing))
+        .map_err(|error| error.to_string())?;
+    let shown = |found: Vec<crate::loader::models::ResolvedDestination>| -> String {
+        let places: Vec<String> = found.iter().map(|found| found.place.to_string()).collect();
+        places.join(", ")
+    };
+    let resolved = shown(resolved_destinations(&parsed)?);
+    let connected = on_large_stack(|| async {
+        let destinations = connect_targets(&parsed)
+            .await
+            .map_err(|error| error.to_string())?;
+        connected_destinations(&parsed, &destinations).await
+    })?;
+    let (_, _, problems) = on_large_stack(|| plan_and_load(&parsed, &[]))?;
+    let written: Vec<String> = duckdb_texts(&warehouse, LOADED_TABLES)?
+        .into_iter()
+        .flatten()
+        .collect();
+    Ok((resolved, shown(connected), written.join(", "), problems))
+}
+
+/// A project in `folder` whose source `shop` (a DuckDB file) has one query table, `Daily Orders`, loading through target `dev` into a DuckDB file or a folder, with `(target, source, table)`'s keys after each one's connection, kind or `sql`; the project, the DuckDB file, and the folder.
+#[cfg(feature = "duckdb")]
+fn query_project(
+    folder: &std::path::Path,
+    (target, source, table): (&str, &str, &str),
+) -> Result<
+    (
+        crate::project::models::ProjectConfig,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ),
+    String,
+> {
+    let (warehouse, out) = (folder.join("wh.duckdb"), folder.join("out"));
+    std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
+    duckdb::Connection::open(folder.join("src.duckdb")).map_err(|error| error.to_string())?;
+    let project = format!(
+        "default_target = \"dev\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.out]\nkind = \"filesystem\"\nroot = {:?}\n[targets.dev]\n{target}\n[sources.shop]\nkind = \"duckdb\"\nconnection = \"src\"\n{source}\n[sources.shop.tables.\"Daily Orders\"]\nsql = \"SELECT 1 AS id\"\nwrite_strategy = \"replace\"\n{table}\n",
+        folder.join("src.duckdb").display().to_string(),
+        warehouse.display().to_string(),
+        out.display().to_string(),
+    );
+    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    Ok((parsed, warehouse, out))
+}
+
+/// A cancelled load's table outcomes, the totals it heard, and its destination tables' rows (see [`cancelled_load`]).
+#[cfg(feature = "duckdb")]
+pub(crate) type CancelledLoad = (Vec<String>, Vec<u64>, Vec<String>);
+
+/// The project of two sources loading into the DuckDB file `wh.duckdb` in `folder`: `a` (`sales.events`, a day at a time, each day's rows replacing its own) and `b` (`sales.bulk`, replaced), loaded uncancelled with event 0 (on 31 December) and bulk rows 1 to 3; then event 6 joins event 0, events 1 to 5 arrive on later days, and `sales.bulk` holds `bulk_rows` rows. The project and the DuckDB file.
+#[cfg(feature = "duckdb")]
+fn cancel_project(
+    folder: &std::path::Path,
+    bulk_rows: u64,
+) -> Result<(crate::project::models::ProjectConfig, std::path::PathBuf), String> {
+    use crate::loader::models::PlanOptions;
+    let (events, bulk, warehouse) = (
+        folder.join("a.duckdb"),
+        folder.join("b.duckdb"),
+        folder.join("wh.duckdb"),
+    );
+    let run_sql = |path: &std::path::Path, sql: &str| {
+        duckdb::Connection::open(path)
+            .and_then(|connection| connection.execute_batch(sql))
+            .map_err(|error| error.to_string())
+    };
+    run_sql(
+        &events,
+        "CREATE SCHEMA sales; CREATE TABLE sales.events (id BIGINT NOT NULL, happened_on DATE NOT NULL); INSERT INTO sales.events VALUES (0, '2025-12-31');",
+    )?;
+    run_sql(
+        &bulk,
+        "CREATE SCHEMA sales; CREATE TABLE sales.bulk AS SELECT range + 1 AS id FROM range(3);",
+    )?;
+    let project = format!(
+        "default_target = \"dev\"\n[connections.a]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.b]\nkind = \"duckdb\"\ndatabase = {:?}\n[connections.wh]\nkind = \"duckdb\"\ndatabase = {:?}\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n[sources.a]\nkind = \"duckdb\"\nconnection = \"a\"\ndescription = \"Events.\"\ninclude = [\"sales.events\"]\n[sources.a.tables.\"sales.events\"]\ndescription = \"Events.\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"happened_on\"\ncursor_start = \"2025-12-31\"\nbatch_size = \"1d\"\n[sources.b]\nkind = \"duckdb\"\nconnection = \"b\"\ndescription = \"Bulk.\"\ninclude = [\"sales.bulk\"]\n[sources.b.tables.\"sales.bulk\"]\ndescription = \"Bulk.\"\nwrite_strategy = \"replace\"\n",
+        events.display().to_string(),
+        bulk.display().to_string(),
+        warehouse.display().to_string(),
+    );
+    let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None)
+        .map_err(|error| error.to_string())?;
+    let first = PlanOptions::default();
+    let loaded = on_large_stack(|| load_cancellable(&parsed, &first, None))?;
+    (loaded.iter())
+        .all(|outcome| !outcome.contains(": failed: "))
+        .then_some(())
+        .ok_or_else(|| loaded.join("\n"))?;
+    run_sql(
+        &events,
+        "INSERT INTO sales.events VALUES (6, '2025-12-31'), (1, '2026-01-01'), (2, '2026-01-01'), (3, '2026-01-02'), (4, '2026-01-03'), (5, '2026-01-03');",
+    )?;
+    run_sql(
+        &bulk,
+        &format!(
+            "CREATE OR REPLACE TABLE sales.bulk AS SELECT range + 1 AS id FROM range({bulk_rows});"
+        ),
+    )?;
+    Ok((parsed, warehouse))
+}
+
+/// Each destination table's rows in the DuckDB file `warehouse` as `count:min:max`: `raw.a__events`, then `raw.b__bulk`.
+#[cfg(feature = "duckdb")]
+fn cancel_rows(warehouse: &std::path::Path) -> Result<Vec<String>, String> {
+    ["raw.a__events", "raw.b__bulk"]
+        .iter()
+        .map(|table| {
+            duckdb_texts(
+                warehouse,
+                &format!("SELECT count(*) || ':' || coalesce(min(id), 0) || ':' || coalesce(max(id), 0) FROM {table}"),
+            )
+            .map(|texts| texts.into_iter().flatten().collect::<String>())
+        })
+        .collect()
+}
+
+/// Load [`cancel_project`]'s changed sources one table at a time, cancelling the load at its first commit: each table's outcome as `table: rows N` or `table: failed: why`, the totals the load heard, and each destination table's rows after it (see [`cancel_rows`]).
+#[cfg(feature = "duckdb")]
+pub(crate) fn cancelled_load(test_case: &CancelledLoadTestCase) -> Result<CancelledLoad, String> {
+    use crate::committed_rows::types::CommittedRows;
+    use crate::load_cancel::models::LoadCancel;
+    use crate::loader::models::PlanOptions;
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (parsed, warehouse) = cancel_project(folder.path(), test_case.bulk_rows)?;
+    let cancel = LoadCancel::default();
+    let options = PlanOptions {
+        concurrency: Some(1),
+        cancel: Some(cancel.clone()),
+        ..PlanOptions::default()
+    };
+    let heard: std::sync::Arc<std::sync::Mutex<Vec<u64>>> = std::sync::Arc::default();
+    let hearing = heard.clone();
+    let committed: CommittedRows = std::sync::Arc::new(move |total| {
+        hearing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(total);
+        cancel.cancel();
+    });
+    let outcomes = on_large_stack(|| load_cancellable(&parsed, &options, Some(committed)))?;
+    let heard = heard
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    Ok((outcomes, heard, cancel_rows(&warehouse)?))
+}
+
+/// Start loading [`cancel_project`]'s `sales.bulk`, its `replace` reading `test_case.bulk_rows` rows, in a load already cancelled, past the queue that would keep it from starting: its outcome as `table: failed: why` (or `table: rows N`), and each destination table's rows after it (see [`cancel_rows`]).
+#[cfg(feature = "duckdb")]
+pub(crate) fn cancelled_replace(
+    test_case: &CancelledReplaceTestCase,
+) -> Result<(String, Vec<String>), String> {
+    use crate::load_cancel::models::LoadCancel;
+    use crate::loader::_helpers::table_queue::{load_task, shared_run};
+    use crate::loader::main::apply_project::apply_project;
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::main::plan_project::plan_project;
+    use crate::loader::models::{LoadRun, PlanOptions};
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (parsed, warehouse) = cancel_project(folder.path(), test_case.bulk_rows)?;
+    let cancel = LoadCancel::default();
+    cancel.cancel();
+    let options = PlanOptions {
+        cancel: Some(cancel),
+        ..PlanOptions::default()
+    };
+    let outcome = on_large_stack(|| async {
+        let destinations = connect_targets(&parsed)
+            .await
+            .map_err(|error| error.to_string())?;
+        let plan = plan_project(&parsed, &destinations, &options)
+            .await
+            .map_err(|error| error.to_string())?;
+        apply_project(&plan, &destinations)
+            .await
+            .map_err(|error| error.to_string())?;
+        let table = (plan.tables.iter())
+            .find(|table| table.spec.source_name == "b")
+            .ok_or("no plan for sales.bulk")?
+            .clone();
+        let run = LoadRun {
+            project: &parsed,
+            destinations: &destinations,
+            host: None,
+            options: &options,
+        };
+        Ok(said(&load_task(shared_run(&run, None), table, None).await))
+    })?;
+    Ok((outcome, cancel_rows(&warehouse)?))
+}
+
+/// `outcome` as `table: rows N`, or `table: failed: why`.
+#[cfg(feature = "duckdb")]
+fn said(outcome: &crate::loader::models::TableOutcome) -> String {
+    outcome.loaded.as_ref().map_or_else(
+        |why| format!("{}: failed: {why}", outcome.table),
+        |loaded| format!("{}: rows {}", outcome.table, loaded.rows),
+    )
+}
+
+/// Plan, apply and load `parsed` with `options` and `committed`: each table's outcome (see [`said`]), or the plan's problems, a blocked table's among them.
+#[cfg(feature = "duckdb")]
+async fn load_cancellable(
+    parsed: &crate::project::models::ProjectConfig,
+    options: &crate::loader::models::PlanOptions,
+    committed: Option<crate::committed_rows::types::CommittedRows>,
+) -> Result<Vec<String>, String> {
+    use crate::loader::main::apply_project::apply_project;
+    use crate::loader::main::connect_targets::connect_targets;
+    use crate::loader::main::load_tables::load_tables;
+    use crate::loader::main::plan_project::plan_project;
+    use crate::loader::models::LoadRun;
+    let destinations = connect_targets(parsed)
+        .await
+        .map_err(|error| error.to_string())?;
+    let plan = plan_project(parsed, &destinations, options)
+        .await
+        .map_err(|error| error.to_string())?;
+    let problems: Vec<String> = (plan.problems.iter().cloned())
+        .chain(
+            (plan.tables.iter())
+                .filter_map(|table| table.schema.blocked.as_ref())
+                .flat_map(|blocked| blocked.reasons.iter().cloned()),
+        )
+        .collect();
+    (problems.is_empty())
+        .then_some(())
+        .ok_or_else(|| problems.join("\n"))?;
+    apply_project(&plan, &destinations)
+        .await
+        .map_err(|error| error.to_string())?;
+    let run = LoadRun {
+        project: parsed,
+        destinations: &destinations,
+        host: None,
+        options,
+    };
+    Ok(load_tables(&run, &plan, None, (committed, None))
+        .await
+        .iter()
+        .map(said)
+        .collect())
 }
 
 /// The user tables a load made in a DuckDB file, as `schema.table`, leaving out SQLLoad's own.
