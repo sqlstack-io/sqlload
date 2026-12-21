@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.113.0](https://github.com/sqlstack-io/sqlload/compare/v0.112.1...v0.113.0) (2026-12-21)
+
+
+### Features
+
+* guard sink deliveries into existing and BigQuery tables ([#500](https://github.com/sqlstack-io/sqlload/issues/500)) ([1ea83bd](https://github.com/sqlstack-io/sqlload/commit/1ea83bdce3b27ed18db75977e44e33bec783350f))
+
 ## [0.112.1](https://github.com/sqlstack-io/sqlload/compare/v0.112.0...v0.112.1) (2026-12-20)
 
 
