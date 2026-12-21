@@ -69,6 +69,7 @@ use crate::loader::_helpers::specs::integer_cursor;
 use crate::loader::_helpers::specs::{flattened_object_problems, referenced_columns, table_name};
 use crate::loader::_helpers::specs::{path_values, pinned_unsampled};
 use crate::loader::_helpers::specs::{returned_columns, runnable_transform, transform_input};
+use crate::loader::_helpers::table_queue::as_load_cancel;
 #[cfg(not(feature = "duckdb"))]
 use crate::loader::constants::NO_DUCKDB_SOURCE;
 use crate::loader::constants::NO_TRANSFORM_HOST;
@@ -90,6 +91,7 @@ use crate::postgres_source::constants::DEFAULT_BATCH_BYTES;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::postgres_source::main::copy_table::copy_table;
 use crate::postgres_source::main::cursor_end::cursor_end;
+use crate::postgres_source::main::interrupt_source_on_cancel::interrupt_source_on_cancel;
 use crate::postgres_source::main::read_catalog::read_catalog;
 use crate::postgres_source::models::{
     CopyRequest, PgType, PostgresAddress, ReadColumn, SourceColumn, SourceTable,
@@ -151,7 +153,8 @@ pub(crate) async fn connect_source(
     source: &SourceConfig,
 ) -> Result<(Client, Encryption), LoaderError> {
     let address = postgres_address(project, &source.connection).map_err(LoaderError::Invalid)?;
-    Ok(connect_postgres(address).await?)
+    let connected = connect_postgres(address).await?;
+    Ok(interrupt_source_on_cancel(project, &source.connection, connected).await)
 }
 
 /// The folder a files source reads: its `path` within its connection.
@@ -261,7 +264,7 @@ pub(crate) async fn source_tables(
             let (client, encryption) = match connected {
                 Ok(connected) => {
                     ended(true);
-                    connected
+                    interrupt_source_on_cancel(project, &source.connection, connected).await
                 }
                 Err(error) => {
                     ended(false);
@@ -279,7 +282,7 @@ pub(crate) async fn source_tables(
             Ok(
                 match read_catalog(&client, &source.include, &source.exclude).await {
                     Ok(discovered) => Ok((discovered, None, warnings)),
-                    Err(error) => Err(LoaderError::from(error).into()),
+                    Err(error) => Err(as_load_cancel(LoaderError::from(error)).into()),
                 },
             )
         }

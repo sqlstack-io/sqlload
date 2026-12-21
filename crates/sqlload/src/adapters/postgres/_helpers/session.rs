@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use tokio_postgres::Client;
 
-use crate::adapters::postgres::constants::{
-    BACKEND_PID_SQL, CANCEL_BACKEND_SQL, SIGNED_IN_ROLE_SQL,
-};
+use crate::adapters::postgres::constants::{BACKEND_PID_SQL, CANCEL_BACKEND_SQL};
 use crate::adapters::postgres::models::PostgresOwn;
 use crate::load_cancel::main::interrupt_on_cancel::interrupt_on_cancel;
 use crate::load_cancel::main::load_cancellable::load_cancellable;
 use crate::loader::errors::LoaderError;
+use crate::postgres_source::constants::SIGNED_IN_ROLE_SQL;
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::project::main::postgres_address::postgres_address;

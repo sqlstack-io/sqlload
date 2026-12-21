@@ -7,6 +7,8 @@ use crate::adapters::dispatch::models::Destination;
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::files_source::models::{AfterLoad, OnEmpty};
 use crate::http_source::main::http_connection_line::http_connection_lines;
+use crate::load_cancel::main::interrupt_error::interrupt_error;
+use crate::load_cancel::main::load_cancelled::load_cancelled;
 use crate::load_events::main::begin_step::begin_step;
 use crate::load_events::main::end_step::end_step;
 use crate::load_events::models::StepEnd;
@@ -1848,7 +1850,7 @@ pub(crate) async fn found_sources<'a>(
     Ok(found)
 }
 
-/// `planned`, each table blocked whose `where` fails on source `source_name`: the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery (through a caller's BigQuery session too), so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
+/// `planned`, each table blocked whose `where` fails on source `source_name` (a count a cancel interrupted blocks nothing): the table's read narrowed to no rows (`(<where>) AND (1 = 0)`, which a database answers without scanning the table) is counted, or dry-run on BigQuery (through a caller's BigQuery session too), so nothing is billed; the source is opened only when an unblocked table has a `where`. Then, on an ODBC source, each table still unblocked whose cursor bounds its driver refuses (see `block_refused_bounds`).
 pub(crate) async fn block_failing_reads(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
@@ -1866,6 +1868,9 @@ pub(crate) async fn block_failing_reads(
             .read_filter(Some(crate::loader::constants::NO_ROWS.to_owned()))
             .unwrap_or_default();
         if let Some(error) = failed_count(reader.as_ref(), &spec.source_table, &filter).await {
+            if load_cancelled() && interrupt_error(&error) {
+                continue;
+            }
             let row_filter = spec.row_filter.clone().unwrap_or_default();
             table.schema = blocked_plan(vec![format!(
                 "where {row_filter:?} fails on the source: {error}"

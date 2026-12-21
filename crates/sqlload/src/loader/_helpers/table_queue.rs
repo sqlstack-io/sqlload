@@ -181,8 +181,7 @@ pub(crate) async fn load_task(
     let guard = shared.project.memory.guard.as_ref();
     let name = table.outcome_name();
     let cancel = shared.options.cancel.clone();
-    let loading = Box::pin(interrupted_as_cancelled(load_one(&run, &table)));
-    let counted = with_committed(total, with_cancel(cancel, loading));
+    let counted = with_committed(total, cancellable(cancel, load_one(&run, &table)));
     let watched = watch_table(guard, &name, counted);
     let ((loaded, tripped), peak_memory_bytes) =
         with_table_peak(shared.options.memory_per_table, Box::pin(watched)).await;
@@ -216,15 +215,20 @@ pub(crate) async fn load_task(
     }
 }
 
-/// `work`, one table's load, its failure reported as the load's cancel when it is the interrupt a cancel sent the statement a connection of the table ran, as the interrupt's own error says only that the statement stopped; any other failure stays as it is.
-async fn interrupted_as_cancelled<T>(
-    work: impl Future<Output = Result<T, LoaderError>>,
-) -> Result<T, LoaderError> {
-    match work.await {
-        Err(error) if load_cancelled() && interrupt_error(&error.to_string()) => {
-            Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
-        }
-        loaded => loaded,
+/// `work` run in `cancel`'s scope, so a cancel interrupts the statements its connections run, its failure reported as the load's cancel when it is that interrupt (see [`as_load_cancel`]). `work` is boxed as it is passed, so its state is never copied through the wrappers around it.
+pub(crate) fn cancellable<'a, T: 'a>(
+    cancel: Option<LoadCancel>,
+    work: impl Future<Output = Result<T, LoaderError>> + 'a,
+) -> impl Future<Output = Result<T, LoaderError>> + 'a {
+    let work = Box::pin(work);
+    with_cancel(cancel, async move { work.await.map_err(as_load_cancel) })
+}
+
+/// `error` reported as the load's cancel when it is the interrupt a cancel sent the statement a connection of the load ran, as the interrupt's own error says only that the statement stopped; any other error stays as it is.
+pub(crate) fn as_load_cancel(error: LoaderError) -> LoaderError {
+    match load_cancelled() && interrupt_error(&error.to_string()) {
+        true => LoaderError::Invalid(LOAD_CANCELLED.to_owned()),
+        false => error,
     }
 }
 
