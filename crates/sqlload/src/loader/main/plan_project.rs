@@ -6,6 +6,9 @@ use std::sync::atomic::Ordering;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::folder_conflict::folder_conflict;
 use crate::adapters::files::models::FolderClaim;
+use crate::load_cancel::constants::LOAD_CANCELLED;
+use crate::load_cancel::main::interrupt_error::interrupt_error;
+use crate::load_cancel::main::load_cancelled::load_cancelled;
 use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::loader::_helpers::destination::{
     block_shared_destinations, mark_shared_destinations, unknown_sharing,
@@ -33,16 +36,20 @@ use crate::project::models::SourceKind;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::row_deletes::main::link_tombstones::link_tombstones;
 
-/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its sources' own Postgres clients run, and a source it stopped reading is a problem saying the load was cancelled.
+/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its sources' own Postgres clients run, and a source it stopped reading is a problem, or the plan an error, saying the load was cancelled.
 pub async fn plan_project(
     project: &ProjectConfig,
     destinations: &BTreeMap<String, Destination>,
     options: &PlanOptions,
 ) -> Result<ProjectPlan, LoaderError> {
-    with_cancel(
-        options.cancel.clone(),
-        planned(project, destinations, options),
-    )
+    with_cancel(options.cancel.clone(), async {
+        match planned(project, destinations, options).await {
+            Err(error) if load_cancelled() && interrupt_error(&error.to_string()) => {
+                Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
+            }
+            planned => planned,
+        }
+    })
     .await
 }
 
