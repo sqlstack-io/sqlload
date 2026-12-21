@@ -1715,16 +1715,15 @@ async fn feed(
                     };
                     let before = publisher.staged_ordinal;
                     publisher.pass_part(reader, part).await?;
+                    let range = CommitRange::Window {
+                        from: window.from.clone(),
+                        to: window.to.clone(),
+                    };
                     if !publisher.at_end {
-                        let staged = publisher.staged_ordinal - before;
+                        let staged = (publisher.staged_ordinal - before, Some(range.clone()));
                         refuse_empty_session_read(reader, &publisher, staged).await?;
                     }
-                    publisher
-                        .cut(CommitRange::Window {
-                            from: window.from.clone(),
-                            to: window.to.clone(),
-                        })
-                        .await?;
+                    publisher.cut(range).await?;
                 }
                 snapshot(reader, COMMIT_STATEMENT).await?;
             }
@@ -1805,13 +1804,13 @@ async fn feed(
                 };
                 publisher.pass_part(reader, part).await?;
                 if deletes_range(&table.mode) {
-                    let staged = publisher.staged_ordinal;
+                    let staged = (publisher.staged_ordinal, None);
                     refuse_empty_session_read(reader, &publisher, staged).await?;
                     publisher.cut(CommitRange::Planned).await?;
                 }
             }
         }
-        refuse_empty_session_read(reader, &publisher, publisher.staged_ordinal).await?;
+        refuse_empty_session_read(reader, &publisher, (publisher.staged_ordinal, None)).await?;
         let rows = publisher.finish(None).await?;
         let fed_files = std::mem::take(&mut publisher.fed_files);
         publisher.settled_files.extend(fed_files);

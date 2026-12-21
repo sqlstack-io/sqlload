@@ -80,6 +80,9 @@ pub const SESSION_COUNT_PROBLEM: &str = "the session's client says the query ret
 /// The failure of a `session` table whose read selects no rows while its write would remove the table's rows anyway: `replace`, `--reload`, a cursor `delete_insert`'s range, or `--sync-deletes`.
 pub const EMPTY_SESSION_READ_PROBLEM: &str = "the session's query returned no rows, and this load would remove {table}'s rows; nothing was written. Set allow_empty = true on the table if an empty result is real";
 
+/// The failure of one `batch_size` window of a `session` table's cursor `delete_insert` whose read selects no rows while the table holds rows in its range, which its delete would remove; the windows before it stay loaded.
+pub const EMPTY_SESSION_WINDOW_PROBLEM: &str = "the session's query returned no rows for the window from {from} to {to}, and its delete would remove {table}'s rows in it; nothing in that window was written. Set allow_empty = true on the table if an empty result is real";
+
 /// Why a Python table with an enforced contract needs declared columns.
 pub const ENFORCED_UNDECLARED_PROBLEM: &str = "contract enforced needs declared columns: the first load would create a table with only metadata columns";
 

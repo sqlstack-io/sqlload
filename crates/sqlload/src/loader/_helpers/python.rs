@@ -511,7 +511,7 @@ pub(crate) async fn refuse_emptying(
     if !replaces || table.spec.allow_empty || !table.exists {
         return Ok(());
     }
-    refuse_if_rows(table, destination, EMPTY_REPLACE_PROBLEM).await
+    refuse_if_rows(table, destination, (EMPTY_REPLACE_PROBLEM, None)).await
 }
 
 /// Whether a target's connection `name` may also be a Python source's own: only an s3 or filesystem one, which holds no credentials (project checks refuse the rest).

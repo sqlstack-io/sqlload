@@ -19,6 +19,8 @@ const FIRST: (i64, &str, &str) = (1, "1.000000000", "2026-01-01 00:00:00");
 const SECOND: (i64, &str, &str) = (2, "2.000000000", "2026-01-02 00:00:00");
 const THIRD: (i64, &str, &str) = (3, "3.000000000", "2026-01-03 00:00:00");
 
+const EMPTY_WINDOW: &str = "the session's query returned no rows for the window from 2026-01-02";
+
 const EMPTY_READ: &str = "the session's query returned no rows, and this load would remove raw.shop__orders's rows; nothing was written. Set allow_empty = true";
 
 #[test]
@@ -561,7 +563,27 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
             ],
         },
         SessionReadCheckTestCase {
-            description: "each batch_size window of a cursor delete_insert checks its own read, so an empty window fails before it deletes its range",
+            description: "a sparse batch_size backfill of a cursor delete_insert loads: each quiet window after the first reads no rows and holds none in the table, so its delete removes nothing",
+            loads: &[
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+                    &[FIRST, SECOND],
+                    None,
+                ),
+                (
+                    "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\nbatch_size = \"1d\"",
+                    &[SECOND],
+                    None,
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_rows: &[
+                "1:1.000000000:2026-01-01 00:00:00",
+                "2:2.000000000:2026-01-02 00:00:00",
+            ],
+        },
+        SessionReadCheckTestCase {
+            description: "a batch_size window that reads no rows while the table holds rows in its range fails, naming the window, before its delete removes them",
             loads: &[
                 (
                     "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
@@ -574,7 +596,7 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
                     None,
                 ),
             ],
-            expected_errors: &["", EMPTY_READ],
+            expected_errors: &["", EMPTY_WINDOW],
             expected_rows: &[
                 "1:1.000000000:2026-01-01 00:00:00",
                 "2:2.000000000:2026-01-02 00:00:00",
@@ -625,12 +647,12 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
     for test_case in test_cases {
         let result = session_read_checks(test_case.loads);
 
-        let (errors, reads, rows) =
+        let (errors, recounts, rows) =
             result.unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         assert_eq!(
-            reads,
-            vec![1; test_case.loads.len()],
-            "{}: each load runs its query once, and never again to count it",
+            recounts,
+            vec![0; test_case.loads.len()],
+            "{}: no load runs its query again to count it",
             test_case.description
         );
         assert_eq!(

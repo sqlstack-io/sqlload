@@ -114,9 +114,11 @@ returns, so a lost file or page fails the table and leaves the destination as it
   about 85 KiB and more outgrow the table's share of it stops, as it can't be cut into smaller commits.
 - A read that returns no rows fails before anything is published, naming the table, when the
   write would remove the table's rows anyway: `replace`, `--reload`, a cursor `delete_insert`, whose
-  range deletes rows the read didn't return, and `--sync-deletes`. With `batch_size`, each window of
-  a cursor `delete_insert` checks its own read before it deletes its range, so an empty window fails
-  while the windows before it stay loaded. Set `allow_empty = true` on the source or the table when
+  range deletes rows the read didn't return, and `--sync-deletes`. A cursor `delete_insert` fails
+  only when the table holds rows in the range it would delete. With `batch_size`, each window checks
+  its own read and range before its delete: a quiet window over an empty range loads, and one that
+  would remove rows fails, naming it, while the windows before it stay loaded. The range is checked
+  just before the delete, so a row another writer adds to it in between is deleted unchecked. Set `allow_empty = true` on the source or the table when
   an empty result is real. An empty `append`, `merge` or `delete_insert` by `replace_key` writes
   nothing and loads as usual, as does the first load into a table that doesn't exist yet.
 
