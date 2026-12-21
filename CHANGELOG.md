@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.113.1](https://github.com/sqlstack-io/sqlload/compare/v0.113.0...v0.113.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* count rows written to a files target as read ([#502](https://github.com/sqlstack-io/sqlload/issues/502)) ([d53375b](https://github.com/sqlstack-io/sqlload/commit/d53375bc55f8b9d816a29ecc11c1d8d76b2d1a31))
+
 ## [0.113.0](https://github.com/sqlstack-io/sqlload/compare/v0.112.1...v0.113.0) (2026-12-21)
 
 
