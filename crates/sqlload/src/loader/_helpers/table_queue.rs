@@ -14,17 +14,19 @@ use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
+use crate::load_cancel::constants::LOAD_CANCELLED;
 use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::loader::_helpers::publish::publish_table;
+use crate::loader::_helpers::run_log::reconcile_before_read;
 use crate::loader::_helpers::run_log::record_numbered;
 use crate::loader::_helpers::sources::open_source;
 use crate::loader::constants::DEFAULT_THREADS;
 use crate::loader::constants::{FILES_MISSING_COLUMN, NO_PYTHON_HOST};
 use crate::loader::errors::LoaderError;
-use crate::loader::main::_load_python::load_python;
+use crate::loader::models::PythonFeed;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
 use crate::memory_budget::main::memory_shape::memory_shape;
@@ -167,8 +169,10 @@ pub(crate) async fn load_task(
     let watched = watch_table(guard, &name, counted);
     let ((loaded, tripped), peak_memory_bytes) =
         with_table_peak(shared.options.memory_per_table, Box::pin(watched)).await;
+    let cancelled = (shared.options.cancel.as_ref()).is_some_and(LoadCancel::is_cancelled);
     let loaded = match (loaded, tripped) {
         (Err(_), Some(tripped)) => Err(LoaderError::Invalid(tripped)),
+        (Err(_), None) if cancelled => Err(LoaderError::Invalid(LOAD_CANCELLED.to_owned())),
         (loaded, _) => loaded,
     };
     match loaded {
@@ -656,5 +660,37 @@ fn with_files_missing(planned: &TablePlan, mut loaded: TableLoaded) -> TableLoad
     );
     loaded.warnings.extend(warnings.unwrap_or_default());
     loaded.missing_columns = spec.missing_columns.clone();
+    loaded
+}
+
+/// Load the table; a failure stops it at the batch that failed, keeping what committed before. A first load without rows or declared columns creates nothing.
+async fn load_python(load: &PythonLoad<'_>) -> Result<TableLoaded, LoaderError> {
+    let reconciled = reconcile_before_read(load.table, load.destination).await?;
+    let state = load
+        .table
+        .logged
+        .as_ref()
+        .and_then(|logged| logged.current.as_ref())
+        .and_then(|record| record.state.clone())
+        .filter(|_| !load.options.reload);
+    let mut feed = PythonFeed {
+        table: load.table.clone(),
+        merged: arrow_schema::Schema::empty(),
+        rows: 0,
+        outside: Default::default(),
+        warnings: Vec::new(),
+        unshown: (0, 0),
+        null_cursors: 0,
+        publisher: None,
+        changes: Vec::new(),
+        state,
+        reconciled,
+        flattened: std::collections::BTreeMap::new(),
+        names: crate::load_naming::models::NameMemo::default(),
+    };
+    let loaded = feed.load(load).await;
+    if let Some(publisher) = &mut feed.publisher {
+        publisher.close().await;
+    }
     loaded
 }

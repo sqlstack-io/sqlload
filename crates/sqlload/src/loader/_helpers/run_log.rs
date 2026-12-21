@@ -1377,6 +1377,7 @@ impl Publisher {
                 .unwrap_or_default();
             let later = self.held_back(&merged[span.end.min(merged.len())..]);
             let run_footers = footers_of(footers, &files[span.clone()]);
+            self.stopped()?;
             let loaded = self
                 .load_direct((&files[span], &run_footers, folder), range)
                 .await;
@@ -1724,6 +1725,7 @@ impl Publisher {
 
     /// Before a merge rebuilding its table beside itself swaps it in: checkpoint first, so deletes any load committed (a load beside it on the same database too) are vacuumed before a row id is read, as vacuuming them renumbers the rows after them (a checkpoint other transactions keep refusing is left, and [`Self::check_copied`] stops a copy whose row ids moved); then copy into it the table's rows whose key it lacks, which the merge leaves, in pieces of up to [`COPIED_VECTORS`] vectors whose strings one commit holds, each piece's rows found by a query of their keys alone and the build table's last row group checked before it commits (the copied strings counted as this load's), DuckDB checkpointing once the pieces copied as many strings as its share checkpoints at. Every vector is checked first ([`copied_vectors`]), so where one doesn't fit the table stops before anything is copied, and stays as it was.
     pub(in crate::loader) async fn copy_kept_rows(&mut self) -> Result<(), LoaderError> {
+        self.stopped()?;
         let Some(build) = (self.rebuild.as_ref())
             .filter(|rebuild| rebuild.keeps)
             .map(|rebuild| rebuild.build.clone())
@@ -1749,6 +1751,7 @@ impl Publisher {
         let vectors = copied_vectors(&table, text, &share).map_err(LoaderError::Invalid)?;
         let mut copied = 0;
         for (index, piece) in kept_pieces(&vectors, share.commit_bytes).iter().enumerate() {
+            self.stopped()?;
             if let Some(statement) = self.copy_statement((&build, merged), piece).await? {
                 let statements = vec!["BEGIN".to_owned(), statement, "COMMIT".to_owned()];
                 self.pieces.rows += piece.iter().map(|vector| vector.kept.0).sum::<u64>();
@@ -1774,7 +1777,7 @@ impl Publisher {
         };
         let text = (single_text(&self.destination, query).await?).unwrap_or_default();
         match text.split_once(',') {
-            Some((kept, copied)) if kept == copied => Ok(()),
+            Some((kept, copied)) if kept == copied => self.stopped(),
             _ => Err(LoaderError::Invalid(format!(
                 "{}: the rebuilt table holds other rows than the merge leaves in the table (kept,copied: {text}), so it isn't swapped in; the table is as it was, and the next load merges again",
                 self.table.spec.destination.table

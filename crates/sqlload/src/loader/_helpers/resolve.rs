@@ -22,7 +22,6 @@ use crate::load_naming::models::{
 };
 use crate::load_naming::types::RenameFunction;
 use crate::loader::_helpers::destination::folder_claims;
-use crate::loader::_helpers::destination::{ListedTables, existing_table};
 use crate::loader::_helpers::run_log::kept_numbered;
 use crate::loader::_helpers::sources::scoped_tables;
 use crate::loader::_helpers::specs::ColumnSelection;
@@ -30,6 +29,7 @@ use crate::loader::_helpers::specs::table_name;
 use crate::loader::_helpers::specs::{
     ColumnChoices, SourceContext, build_spec, column_selection, pinned_types,
 };
+use crate::loader::_helpers::specs::{ListedTables, existing_table};
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::table_plan::block_refused_bounds;
 use crate::loader::_helpers::table_plan::{blocked_plan, blocked_table, plan_table};

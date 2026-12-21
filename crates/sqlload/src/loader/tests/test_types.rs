@@ -435,14 +435,22 @@ pub(crate) struct ResolvedDestinationTestCase {
 
 pub(crate) struct CancelledLoadTestCase {
     pub(crate) description: &'static str,
-    /// The tables loading at once.
-    pub(crate) concurrency: usize,
     /// The rows `sales.bulk` holds when the cancelled load reads it.
     pub(crate) bulk_rows: u64,
     /// Each table's outcome, in plan order.
     pub(crate) expected_outcomes: &'static [&'static str],
     /// The totals the load heard.
     pub(crate) expected_heard: &'static [u64],
+    /// Each destination table's rows as `count:min:max`: `raw.a__events`, then `raw.b__bulk`.
+    pub(crate) expected_rows: [&'static str; 2],
+}
+
+pub(crate) struct CancelledReplaceTestCase {
+    pub(crate) description: &'static str,
+    /// The rows `sales.bulk` holds when its replace reads it.
+    pub(crate) bulk_rows: u64,
+    /// The replace's outcome.
+    pub(crate) expected_outcome: &'static str,
     /// Each destination table's rows as `count:min:max`: `raw.a__events`, then `raw.b__bulk`.
     pub(crate) expected_rows: [&'static str; 2],
 }

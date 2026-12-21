@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::{CommittedRows, CommittedTotal};
+use crate::load_cancel::main::with_cancel::with_cancel;
 use crate::load_cancel::models::LoadCancel;
 use crate::loader::_helpers::destination::clean_stages;
 use crate::loader::_helpers::destination::clean_staging;
@@ -101,7 +102,13 @@ async fn load_queued(
             .map(outcome)
             .inspect(emit_outcome)
             .collect(),
-        None => queue.cdc_outcomes(run, captured).await,
+        None => {
+            with_cancel(
+                run.options.cancel.clone(),
+                queue.cdc_outcomes(run, captured),
+            )
+            .await
+        }
     };
     let mut outcomes = queue.outcomes();
     outcomes.extend(cdc);

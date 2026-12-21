@@ -5,7 +5,6 @@ use crate::adapters::contract::main::escape_literal::escape_literal;
 use crate::adapters::contract::models::BoundParameter;
 use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::models::WriteMode;
-use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
@@ -14,7 +13,6 @@ use crate::adapters::dispatch::main::session::drop_stale_staging::drop_stale_sta
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::single_text::single_text;
-use crate::adapters::dispatch::main::session::table_names::table_names;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::constants::PARQUET_SUFFIX;
 use crate::adapters::files::main::close_writer::close_writer;
@@ -32,7 +30,7 @@ use crate::adapters::files::models::{PartitionFolder, PendingPhase, PendingRun, 
 use crate::batch_plan::main::read_in_order::read_in_order;
 use crate::batch_plan::main::window_at::window_at;
 use crate::batch_plan::models::{CursorWindow, WindowPlan};
-use crate::column_types::models::{ColumnType, Warehouse};
+use crate::column_types::models::ColumnType;
 use crate::commit_spool::main::held_rows::held_rows;
 use crate::commit_spool::models::Spool;
 use crate::committed_rows::main::add_committed::add_committed;
@@ -54,7 +52,7 @@ use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::models::MetadataRole;
 use crate::loader::_helpers::publish::window_filter;
 use crate::loader::_helpers::publish::{staged_columns, write_target};
-use crate::loader::_helpers::resolve::{display_name, source_spelled_table};
+use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::{ReadPart, read_source};
 use crate::loader::_helpers::specs::folder_of;
 use crate::loader::_helpers::table_plan::blocked_plan;
@@ -80,8 +78,8 @@ use crate::number_text::main::memory_text::memory_text;
 use crate::number_text::main::thousands::thousands;
 use crate::postgres_source::main::end_snapshot::end_snapshot;
 use crate::postgres_source::main::share_snapshot::share_snapshot;
-use crate::postgres_source::models::{ReadColumn, SourceTable};
-use crate::project::models::{SourceConfig, WriteStrategy};
+use crate::postgres_source::models::ReadColumn;
+use crate::project::models::WriteStrategy;
 use crate::run_log::main::record_object_name::record_object_name;
 use crate::run_log::main::runs_location::runs_location;
 use crate::run_log::main::unfinished_marker::unfinished_marker;
@@ -1827,208 +1825,4 @@ pub(crate) async fn unpublished_on_error<T>(
         tracing::warn!(error = %dropped, table = %name, "cannot drop the table the failed load created");
     }
     Err(error)
-}
-
-/// The tables of each destination schema a source's tables may already load into, by target, database and schema.
-pub(crate) type ListedTables = BTreeMap<(String, Option<String>, String), SchemaTables>;
-
-/// One destination schema's tables; the ones the source's tables load into under their own names, which no other table of it takes; and the names the source spells its tables by, as a table two of them spell alike is neither's.
-#[derive(Debug, Default)]
-pub(crate) struct SchemaTables {
-    tables: Vec<String>,
-    claimed: Vec<String>,
-    spelled: Vec<String>,
-}
-
-/// Where one table of a source lands, as [`listed_tables`] and [`existing_name`] read it: from its spec at plan, or from its resolved destination before the source is read.
-pub(crate) struct Landing<'a> {
-    pub(crate) target: &'a str,
-    pub(crate) destination: &'a TableName,
-    pub(crate) warehouse: Warehouse,
-    pub(crate) source_table: &'a SourceTable,
-    /// Whether the table loads into a files path rather than a warehouse table.
-    pub(crate) path: bool,
-}
-
-impl TableSpec {
-    /// Where the table lands, as [`listed_tables`] and [`existing_name`] read it.
-    pub(crate) fn landing(&self) -> Landing<'_> {
-        Landing {
-            target: &self.target,
-            destination: &self.destination,
-            warehouse: self.warehouse,
-            source_table: &self.source_table,
-            path: self.destination_path.is_some(),
-        }
-    }
-}
-
-/// The tables of each destination schema where one of `landings` (from `source`) is spelled otherwise by the source than `naming` names it, or whose warehouse resolves table names ignoring case, listed once each: where [`existing_name`] looks for the table it already has. Elsewhere the destination's own lookup finds the table under the exact name the warehouse stores, which no case-insensitive match can second-guess.
-pub(crate) async fn listed_tables(
-    source: (&str, &SourceConfig),
-    landings: &[Landing<'_>],
-    destinations: &BTreeMap<String, Destination>,
-) -> Result<ListedTables, LoaderError> {
-    let mut listed = ListedTables::new();
-    for landing in landings {
-        let Some(destination) = destinations.get(landing.target) else {
-            continue;
-        };
-        let key = schema_key(landing);
-        if listed.contains_key(&key)
-            || (source_spelled_table(source, landing.source_table) == landing.destination.table
-                && !sql_adapter(landing.warehouse).identifiers_ignore_case())
-            || landing.path
-            || files_destination(destination).is_some()
-        {
-            continue;
-        }
-        let query = sql_adapter(landing.warehouse).list_schema_tables_sql(landing.destination);
-        let tables = table_names(destination, query).await?;
-        let schema = SchemaTables {
-            tables,
-            ..SchemaTables::default()
-        };
-        listed.insert(key, schema);
-    }
-    for landing in landings {
-        if let Some(schema) = listed.get_mut(&schema_key(landing)) {
-            schema.claimed.push(landing.destination.table.clone());
-            schema
-                .spelled
-                .push(source_spelled_table(source, landing.source_table));
-        }
-    }
-    Ok(listed)
-}
-
-/// The target, database and schema `landing` loads into.
-fn schema_key(landing: &Landing<'_>) -> (String, Option<String>, String) {
-    (
-        landing.target.to_owned(),
-        landing.destination.database.clone(),
-        landing.destination.schema.clone(),
-    )
-}
-
-/// `spec` loading into the table its destination already has under the name the source spells (see [`existing_name`]), or the problem naming why it can't tell which.
-pub(crate) fn existing_table(
-    source: (&str, &SourceConfig),
-    mut spec: TableSpec,
-    listed: &ListedTables,
-) -> (TableSpec, Option<String>) {
-    match existing_name(source, &spec.landing(), listed) {
-        Ok(Some(name)) => {
-            spec.destination.table = name;
-            (spec, None)
-        }
-        Ok(None) => (spec, None),
-        Err(problem) => (spec, Some(problem)),
-    }
-}
-
-/// The table `landing` loads into when its destination schema already has it (`listed`) under another name than `naming` gives, `None` to load under that name: one another tool created, `BATCH2F_TOTALS`, keeps its rows coming rather than a new `batch2_f_totals` taking them, as the source spells it ignoring case. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
-pub(crate) fn existing_name(
-    source: (&str, &SourceConfig),
-    landing: &Landing<'_>,
-    listed: &ListedTables,
-) -> Result<Option<String>, String> {
-    let Some(schema) = listed.get(&schema_key(landing)) else {
-        return Ok(None);
-    };
-    let adapter = sql_adapter(landing.warehouse);
-    if let Some(name) = named_table(adapter, landing, schema)? {
-        return Ok(Some(name));
-    }
-    let spelled = source_spelled_table(source, landing.source_table);
-    if spelled == landing.destination.table {
-        return Ok(None);
-    }
-    let exact = adapter.stored_table_name(&spelled);
-    let candidates: Vec<&String> = schema
-        .tables
-        .iter()
-        .filter(|name| name.eq_ignore_ascii_case(&spelled))
-        .filter(|name| !claimed(schema, name))
-        .filter(|name| adapter.stored_table_name(name) == **name)
-        .collect();
-    let (shared, matched): (Vec<&String>, Vec<&String>) = candidates
-        .into_iter()
-        .partition(|name| spelled_alike(schema, name) > 1);
-    let found = match (
-        matched.iter().find(|name| ***name == exact),
-        matched.as_slice(),
-    ) {
-        (Some(name), _) | (None, [name]) => Some((*name).clone()),
-        _ => None,
-    };
-    if let Some(name) = found {
-        return Ok(Some(name));
-    }
-    let qualified = landing.source_table.qualified_name();
-    match (matched.as_slice(), shared.first()) {
-        ([_, _, ..], _) => {
-            let shown: Vec<&str> = matched.iter().map(|name| name.as_str()).collect();
-            Err(format!(
-                "table {qualified} would load into the table the destination has under its name, and tables {} all match it ignoring case; set name to the one it loads into",
-                shown.join(" and ")
-            ))
-        }
-        (_, Some(name)) => Err(format!(
-            "table {qualified} would load into the table the destination has under its name, {name}, which another of the source's tables spells the same way ignoring case; set name on each to the table it loads into"
-        )),
-        _ => Ok(None),
-    }
-}
-
-/// The table `schema` has under the name `naming` gives `landing`, by the warehouse's own identifier rules, or `None` when it has none: the one stored under exactly that name keeps the planned name; on a warehouse resolving names ignoring case (DuckDB), one stored in another case is that table, under its stored spelling, so its columns are found and a `--reload` keeps them; elsewhere a table differing just in case is another object, so the table the source spells is looked for next, else the planned name. With no exact one, several differing only in case, or one SQLLoad can't name (Snowflake's quoted lower case), is the problem naming them, never a guess or a new table beside them.
-fn named_table(
-    adapter: &dyn SqlAdapter,
-    landing: &Landing<'_>,
-    schema: &SchemaTables,
-) -> Result<Option<String>, String> {
-    let named = &landing.destination.table;
-    let stored = adapter.stored_table_name(named);
-    let alike: Vec<&String> = schema
-        .tables
-        .iter()
-        .filter(|name| name.eq_ignore_ascii_case(named))
-        .collect();
-    if alike.iter().any(|name| **name == stored) {
-        return Ok(Some(named.clone()));
-    }
-    match alike.as_slice() {
-        [] => Ok(None),
-        [name] if adapter.identifiers_ignore_case() => Ok(Some((*name).clone())),
-        [name] if adapter.stored_table_name(name) == **name => Ok(None),
-        [name] => Err(format!(
-            "table {} loads into {stored}, and the destination has {name}, which differs from it only in case and can't be loaded into by name; rename {name} in the warehouse, or set name to load elsewhere",
-            landing.source_table.qualified_name(),
-        )),
-        names => {
-            let shown: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
-            Err(format!(
-                "table {} loads into {stored}, and the destination has tables {} that differ only in case; rename all but one in the warehouse, or set name to load elsewhere",
-                landing.source_table.qualified_name(),
-                shown.join(" and ")
-            ))
-        }
-    }
-}
-
-/// Whether another of the source's tables in `schema` loads into `name`, ignoring case.
-fn claimed(schema: &SchemaTables, name: &str) -> bool {
-    schema
-        .claimed
-        .iter()
-        .any(|claimed| claimed.eq_ignore_ascii_case(name))
-}
-
-/// How many of the source's tables in `schema` spell `name`, ignoring case.
-fn spelled_alike(schema: &SchemaTables, name: &str) -> usize {
-    schema
-        .spelled
-        .iter()
-        .filter(|spelled| spelled.eq_ignore_ascii_case(name))
-        .count()
 }

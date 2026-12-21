@@ -1019,6 +1019,7 @@ impl Publisher {
 
     /// Load the batch where it goes: `COPY` its staged files (straight into the table, committing, or into the staging table) and remove them; DuckDB commits a straight batch's transaction. Then start the next batch.
     pub(crate) async fn flush_batch(&mut self) -> Result<(), LoaderError> {
+        self.stopped()?;
         self.write_pending().await?;
         match self.spool.is_some() {
             true if self.batch_rows == 0 => return Ok(()),
