@@ -1141,7 +1141,6 @@ impl Publisher {
                 ))
             })?;
         self.note_direct(&loaded);
-        self.read_rows += loaded.rows();
         self.batch += 1;
         Ok(loaded)
     }

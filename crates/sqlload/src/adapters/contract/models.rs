@@ -288,15 +288,6 @@ pub enum DirectLoaded {
     Staged(u64),
 }
 
-impl DirectLoaded {
-    /// The rows the destination loaded, committed or waiting.
-    pub fn rows(self) -> u64 {
-        match self {
-            Self::Committed(rows) | Self::Staged(rows) => rows,
-        }
-    }
-}
-
 /// One files batch the destination may load straight from the source's own files.
 #[derive(Debug, Clone, Copy)]
 pub struct DirectBatch<'a> {
