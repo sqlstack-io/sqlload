@@ -341,6 +341,23 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
+            description: "a pin past a ClickHouse key column's type is refused for the key, not with advice to pin a wider type",
+            desired: vec![pinned("qty", DECIMAL)],
+            live: Some(vec![
+                LiveColumn {
+                    key: true,
+                    ..live("qty", ColumnType::Int)
+                },
+                live("_sqlload_load_id", ColumnType::Text),
+            ]),
+            rules: clickhouse_rules(),
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `qty` Nullable(Decimal(21, 2)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
             description: "the same widening of a ClickHouse column in no key runs in place",
             desired: vec![pinned("qty", WIDE_INT)],
             live: Some(vec![
