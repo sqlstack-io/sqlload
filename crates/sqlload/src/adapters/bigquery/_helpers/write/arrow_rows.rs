@@ -32,7 +32,7 @@ fn write_api_type(column_type: &ColumnType, arrived: &DataType) -> Result<DataTy
     }
     Ok(match column_type {
         ColumnType::Bool => DataType::Boolean,
-        ColumnType::SmallInt | ColumnType::Int => DataType::Int64,
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => DataType::Int64,
         ColumnType::Decimal { precision, scale } => {
             let (precision, scale, big) = decimal_digits(*precision, *scale);
             let scale = i8::try_from(scale)

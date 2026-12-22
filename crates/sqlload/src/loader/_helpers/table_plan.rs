@@ -174,9 +174,8 @@ pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<Desi
             ) {
                 (true, _) => ColumnOrigin::Metadata,
                 (false, true) => ColumnOrigin::Pinned,
-                (false, false) if queried || (sampled && !partition(&column.name)) => {
-                    ColumnOrigin::Inferred
-                }
+                (false, false) if queried => ColumnOrigin::Queried,
+                (false, false) if sampled && !partition(&column.name) => ColumnOrigin::Inferred,
                 (false, false) => ColumnOrigin::Source,
             },
         })
@@ -594,7 +593,7 @@ fn coalesce_problem(spec: &TableSpec, desired: &[DesiredColumn]) -> Option<Strin
         .as_ref()
         .filter(|cursor| !cursor.coalesce.is_empty())?;
     let family = |column_type: &ColumnType| match column_type {
-        ColumnType::SmallInt | ColumnType::Int => "integer".to_owned(),
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => "integer".to_owned(),
         ColumnType::Text | ColumnType::Varchar(_) => "text".to_owned(),
         other => other.to_string(),
     };
@@ -1397,7 +1396,11 @@ fn fraction_digits(source_type: &str) -> Option<u16> {
 fn numeric_cursor(column_type: &ColumnType) -> bool {
     matches!(
         column_type,
-        ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. } | ColumnType::Float
+        ColumnType::SmallInt
+            | ColumnType::Int32
+            | ColumnType::Int
+            | ColumnType::Decimal { .. }
+            | ColumnType::Float
     )
 }
 

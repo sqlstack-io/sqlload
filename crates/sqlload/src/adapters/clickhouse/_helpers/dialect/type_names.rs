@@ -28,6 +28,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("Bool"),
         ColumnType::SmallInt => exact("Int16"),
+        ColumnType::Int32 => exact("Int32"),
         ColumnType::Int => exact("Int64"),
         ColumnType::Decimal { precision, scale } => {
             exact(&format!("Decimal({precision}, {scale})"))
@@ -104,7 +105,7 @@ fn decimal(precision: u8, scale: Option<&str>) -> Option<ColumnType> {
         .then_some(ColumnType::Decimal { precision, scale })
 }
 
-/// A column type as `system.columns` reports it, such as `Nullable(Decimal(18, 2))` or `DateTime64(6, 'UTC')`: a time with a zone argument is a zoned timestamp, one without a wall-clock one. Only a type holding every value of its portable type has a portable name; a narrower one (`Int32`, `UInt16`, `Float32`, `Date`, `DateTime`, `DateTime64(3)`) has none, as ClickHouse would wrap or cut the values put into it rather than fail.
+/// A column type as `system.columns` reports it, such as `Nullable(Decimal(18, 2))` or `DateTime64(6, 'UTC')`: a time with a zone argument is a zoned timestamp, one without a wall-clock one. Only a type holding every value of its portable type has a portable name; a narrower one (`UInt16`, `Float32`, `Date`, `DateTime`, `DateTime64(3)`) has none, as ClickHouse would wrap or cut the values put into it rather than fail.
 pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
     let text = unwrapped(&live.data_type);
     if let Some(element) = text
@@ -113,13 +114,14 @@ pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
         .filter(|element| element.starts_with("Nullable("))
     {
         let element = portable_type(&array_element(live, element))?;
-        return Some(ColumnType::Array(Box::new(element)));
+        return Some(ColumnType::Array(Box::new(element.array_element())));
     }
     let base = text.split('(').next().unwrap_or_default().trim();
     let arguments = arguments(text);
     Some(match base {
         "Bool" => ColumnType::Bool,
         "Int16" => ColumnType::SmallInt,
+        "Int32" => ColumnType::Int32,
         "Int64" => ColumnType::Int,
         "Float64" => ColumnType::Float,
         "String" => ColumnType::Text,

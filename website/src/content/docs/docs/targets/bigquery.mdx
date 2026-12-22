@@ -248,6 +248,7 @@ changing anything.
 |------|----------|
 | `bool` | `BOOL` |
 | `smallint` | `INT64` ¹ |
+| `int32` | `INT64` ¹ |
 | `int` | `INT64` |
 | `decimal(p,s)` | `NUMERIC(p,s)`, or `BIGNUMERIC(p,s)` for more than 29 digits before the point or a scale over 9 |
 | `float` | `FLOAT64` |
@@ -261,7 +262,7 @@ changing anything.
 | `uuid` | `STRING` ¹ |
 | `binary` | `BYTES` |
 
-¹ Held with a loss: `smallint` is stored as a 64-bit integer, `uuid` as text, and `timestamp_tz`
+¹ Held with a loss: `smallint` and `int32` are stored as 64-bit integers, `uuid` as text, and `timestamp_tz`
 as a UTC instant without its offset.
 
 ## Limitations

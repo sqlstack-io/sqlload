@@ -81,7 +81,8 @@ loading fewer rows.
 | Databricks type | Loads as |
 |-----------------|----------|
 | `TINYINT`, `SMALLINT` | `smallint` |
-| `INT`, `BIGINT` | `int` |
+| `INT` | `int32` |
+| `BIGINT` | `int` |
 | `DECIMAL(p,s)`, p up to 38 | `decimal(p,s)`; a `DECIMAL` with no precision is `decimal(10,0)` |
 | `FLOAT`, `DOUBLE` | `float` |
 | `BOOLEAN` | `bool` |

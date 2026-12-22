@@ -22,7 +22,7 @@ pub(crate) fn partition_key(
         (PartitionBy::Date, _) | (PartitionBy::Value, ColumnType::Date) => {
             Ok(PartitionKey::Date(date(value)?))
         }
-        (PartitionBy::Value, ColumnType::SmallInt | ColumnType::Int) => value
+        (PartitionBy::Value, ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int) => value
             .parse::<i64>()
             .map(PartitionKey::Int)
             .map_err(|_| format!("{value:?} is not an integer")),

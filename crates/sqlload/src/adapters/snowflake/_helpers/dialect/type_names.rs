@@ -29,6 +29,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("BOOLEAN"),
         ColumnType::SmallInt => lossy("NUMBER(38,0)", "stored as a 38-digit integer"),
+        ColumnType::Int32 => lossy("NUMBER(38,0)", "stored as a 38-digit integer"),
         ColumnType::Int => exact("NUMBER(38,0)"),
         ColumnType::Decimal { precision, scale } => exact(format!("NUMBER({precision},{scale})")),
         ColumnType::Float => exact("FLOAT"),

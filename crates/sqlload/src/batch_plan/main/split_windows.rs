@@ -14,9 +14,10 @@ pub fn split_windows(split: &WindowSplit<'_>) -> Result<WindowPlan, String> {
         );
     };
     let plan = match (split.step, split.cursor_type) {
-        (BatchStep::Integer(step), Some(ColumnType::Int | ColumnType::SmallInt) | None) => {
-            integer_plan(split, from, step)?
-        }
+        (
+            BatchStep::Integer(step),
+            Some(ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt) | None,
+        ) => integer_plan(split, from, step)?,
         (BatchStep::Integer(_), Some(other)) => {
             return Err(format!(
                 "an integer batch needs an integer cursor, but the cursor is {other}; give a duration such as \"1d\""

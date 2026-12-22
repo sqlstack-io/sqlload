@@ -1,7 +1,7 @@
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_types::main::is_variant::is_variant;
 use crate::column_types::main::widened_type::widened_type;
-use crate::column_types::models::{ColumnType, TypeFit};
+use crate::column_types::models::{ColumnType, TypeFit, Warehouse};
 use crate::project::models::{Contract, OnSchemaChange, Policy};
 use crate::schema_plan::constants::ALLOW_REBUILD_FLAG;
 use crate::schema_plan::models::{
@@ -23,9 +23,9 @@ pub(crate) struct ColumnDecision {
 pub(crate) fn live_column<'a>(
     live: &'a [LiveColumn],
     name: &str,
-    rules: SchemaRules,
+    warehouse: Warehouse,
 ) -> Option<&'a LiveColumn> {
-    let stored = sql_adapter(rules.warehouse).stored_name(name);
+    let stored = sql_adapter(warehouse).stored_name(name);
     live.iter()
         .find(|column| column.name == stored)
         .or_else(|| {
@@ -98,7 +98,9 @@ pub(crate) fn existing_column(
         (&column.column_type, &live.column_type),
         (ColumnType::Json, live) if is_variant(live)
     );
+    let untyped_into_narrower = untyped_integer(column, live) && !rules.auto_widen;
     let fit = match adapter.type_fit(&column.column_type, &live.column_type) {
+        _ if untyped_into_narrower => TypeFit::Fits,
         TypeFit::Incompatible if json_switch => {
             TypeFit::NeedsRebuild(adapter.render_loader_logical_type(&column.column_type).sql)
         }
@@ -113,6 +115,7 @@ pub(crate) fn existing_column(
     };
     let narrower = column.origin == ColumnOrigin::Pinned
         && fit == TypeFit::Fits
+        && !(column.column_type == ColumnType::Int32 && live.column_type == ColumnType::Int)
         && !matches!(
             column.column_type,
             ColumnType::Native(_) | ColumnType::Array(_)
@@ -182,7 +185,23 @@ pub(crate) fn existing_column(
         };
     }
     let widens = matches!(fit, TypeFit::WidenInPlace(_) | TypeFit::NeedsRebuild(_));
-    if widens && column.origin == ColumnOrigin::Inferred && !retyped && adapter.runs_sql() {
+    let pinned_over_int32 = column.origin == ColumnOrigin::Pinned
+        && column.column_type == ColumnType::Int
+        && live.column_type == ColumnType::Int32;
+    if widens && pinned_over_int32 && !rules.auto_widen && adapter.runs_sql() {
+        return ColumnDecision {
+            problem: Some(format!(
+                "{} is int32 in the table but pinned as int; set auto_widen = true to widen it, or pin int32 to keep it (columns = {{ {} = \"int32\" }})",
+                live.name, column.name
+            )),
+            ..ColumnDecision::default()
+        };
+    }
+    let inferred = matches!(
+        column.origin,
+        ColumnOrigin::Inferred | ColumnOrigin::Queried
+    );
+    if widens && inferred && !retyped && adapter.runs_sql() {
         let wider = format!(
             "{} is {} in the table but {} in the source; pin the wider type to widen it, for example columns = {{ {} = \"{holding}\" }}",
             live.name, live.column_type, column.column_type, column.name
@@ -192,6 +211,7 @@ pub(crate) fn existing_column(
             (
                 true,
                 ColumnType::SmallInt
+                | ColumnType::Int32
                 | ColumnType::Int
                 | ColumnType::Decimal { .. }
                 | ColumnType::TimestampTz,
@@ -232,6 +252,13 @@ pub(crate) fn existing_column(
             ..ColumnDecision::default()
         },
     }
+}
+
+/// Whether `column` is an integer inferred from sampled values, which have no declared width, meeting a narrower live integer column: it fits, and a value the column can't hold fails the load at insert (see [`narrow_integer_problem`](crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem)).
+pub(crate) fn untyped_integer(column: &DesiredColumn, live: &LiveColumn) -> bool {
+    column.origin == ColumnOrigin::Inferred
+        && column.column_type == ColumnType::Int
+        && matches!(live.column_type, ColumnType::SmallInt | ColumnType::Int32)
 }
 
 fn rebuild(

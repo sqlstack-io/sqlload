@@ -8,6 +8,7 @@ import sys
 import sysconfig
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -507,3 +508,55 @@ def test_given_a_script_read_from_stdin_when_it_runs_the_console_script_then_sql
 	done = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, env=env)
 	assert done.returncode == 0, done.stderr
 	assert done.stdout.splitlines()[0] == "run" and done.stdout.splitlines()[-1].startswith("sqlload "), done.stdout
+
+
+@pytest.mark.parametrize(
+	("settings", "csv", "command", "expected_code", "expected_text", "expected_table"),
+	[
+		("", "metric,value\nrevenue,7\n", "load", 0, "loaded", ("INTEGER", [("revenue", 7)])),
+		(
+			"",
+			"metric,value\nrevenue,3000000000\n",
+			"load",
+			1,
+			"value is int32 in the table, which can't hold 3000000000; set auto_widen = true to widen it to int",
+			("INTEGER", []),
+		),
+		("auto_widen = true\n", "metric,value\nrevenue,3000000000\n", "load", 0, "widen  value int32 -> int (BIGINT)  in place", ("BIGINT", [("revenue", 3000000000)])),
+		(
+			"\n[sources.metrics.tables.metrics]\ncolumns = { value = \"int\" }\n",
+			"metric,value\nrevenue,7\n",
+			"plan",
+			1,
+			"value is int32 in the table but pinned as int; set auto_widen = true to widen it, or pin int32 to keep it",
+			("INTEGER", []),
+		),
+		(
+			"auto_widen = true\n\n[sources.metrics.tables.metrics]\ncolumns = { value = \"int\" }\n",
+			"metric,value\nrevenue,7\n",
+			"plan",
+			0,
+			"widen  value int32 -> int (BIGINT)  in place",
+			("INTEGER", []),
+		),
+	],
+	ids=["fits", "too-wide-fails", "auto-widen-widens", "old-int-pin-waits", "old-int-pin-widens-in-plan"],
+)
+def test_given_an_integer_table_when_csv_integers_load_into_it_then_only_values_that_do_not_fit_stop_the_load(
+	tmp_path: Path, settings: str, csv: str, command: str, expected_code: int, expected_text: str, expected_table: tuple[str, list[tuple[Any, ...]]]
+) -> None:
+	import duckdb
+
+	config = headerless_project(tmp_path, 'format = "csv"\nwrite_strategy = "merge"\nunique_key = ["metric"]\n' + settings)
+	with duckdb.connect(str(tmp_path / "wh.duckdb")) as connection:
+		connection.execute('CREATE SCHEMA "RAW"; CREATE TABLE "RAW"."metrics" (metric VARCHAR, value INTEGER)')
+	(tmp_path / "data" / "a.csv").write_text(csv)
+	done = run(command, "-c", str(config))
+	with duckdb.connect(str(tmp_path / "wh.duckdb"), read_only=True) as connection:
+		column_type = connection.execute(
+			"SELECT data_type FROM information_schema.columns WHERE table_schema = 'RAW' AND table_name = 'metrics' AND column_name = 'value'"
+		).fetchone()
+		rows = connection.execute('SELECT metric, value FROM "RAW"."metrics"').fetchall()
+	assert done.returncode == expected_code, done.stdout + done.stderr
+	assert " ".join(expected_text.split()) in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr
+	assert (column_type[0], rows) == expected_table, done.stdout + done.stderr

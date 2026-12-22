@@ -2,6 +2,7 @@
 pub const PORTABLE_NAMES: &[&str] = &[
     "bool",
     "smallint",
+    "int32",
     "int",
     "decimal(p,s)",
     "float",
@@ -44,6 +45,9 @@ pub const PYTHON_BYTES_METADATA_KEY: &str = "sqlload.python_bytes";
 
 /// Digits an `int` needs: 64-bit integers have up to 19.
 pub const INT_DIGITS: u8 = 19;
+
+/// Digits an `int32` needs: 32-bit integers have up to 10.
+pub const INT32_DIGITS: u8 = 10;
 
 /// Digits a `smallint` needs.
 pub const SMALLINT_DIGITS: u8 = 5;

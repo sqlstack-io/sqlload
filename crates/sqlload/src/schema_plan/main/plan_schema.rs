@@ -1,6 +1,7 @@
 //! Decide a table's schema changes for one load.
 
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::column_types::models::ColumnType;
 use crate::project::models::Contract;
 use crate::schema_plan::_helpers::changes::{ColumnDecision, column_decision, live_column};
 use crate::schema_plan::main::owned_table::owned_table;
@@ -18,7 +19,10 @@ pub fn plan_schema(
     let mut warnings: Vec<String> = Vec::new();
     let mut kept: Vec<&DesiredColumn> = Vec::with_capacity(desired.len());
     for column in desired {
-        let undeclared = matches!(column.origin, ColumnOrigin::Source | ColumnOrigin::Inferred);
+        let undeclared = matches!(
+            column.origin,
+            ColumnOrigin::Source | ColumnOrigin::Inferred | ColumnOrigin::Queried
+        );
         if rules.contract == Contract::Enforced && undeclared {
             warnings.push(format!(
                 "{} is not in the enforced contract and is not loaded",
@@ -31,7 +35,10 @@ pub fn plan_schema(
     let Some(live) = live else {
         return SchemaPlan {
             action: TableAction::Create,
-            write_columns: kept.into_iter().cloned().collect(),
+            write_columns: kept
+                .into_iter()
+                .map(|column| promoted(column, None))
+                .collect(),
             warnings,
             blocked: None,
         };
@@ -43,14 +50,15 @@ pub fn plan_schema(
     let mut problems: Vec<String> = Vec::new();
     let mut fix_flag: Option<&'static str> = None;
     for column in kept {
-        let existing = live_column(live, &column.name, rules);
-        let decision: ColumnDecision = column_decision(column, (existing, kept_as_is), rules);
+        let existing = live_column(live, &column.name, rules.warehouse);
+        let column = promoted(column, existing);
+        let decision: ColumnDecision = column_decision(&column, (existing, kept_as_is), rules);
         changes.extend(decision.change);
         warnings.extend(decision.warning);
         problems.extend(decision.problem);
         fix_flag = fix_flag.or(decision.fix_flag);
         if decision.write {
-            write_columns.push(column.clone());
+            write_columns.push(column);
         }
     }
     SchemaPlan {
@@ -64,5 +72,18 @@ pub fn plan_schema(
             reasons: problems,
             fix_flag,
         }),
+    }
+}
+
+/// `column` as the load writes it: an `int32` it didn't pin is an `int` unless the live column is an `int32` too, so a table it creates, a column it adds and a column it compares with a wider live one are as they were before SQLLoad read 32-bit integers apart.
+fn promoted(column: &DesiredColumn, live: Option<&LiveColumn>) -> DesiredColumn {
+    let unpinned = column.origin != ColumnOrigin::Pinned;
+    let held = live.is_some_and(|live| live.column_type == ColumnType::Int32);
+    match (&column.column_type, unpinned, held) {
+        (ColumnType::Int32, true, false) => DesiredColumn {
+            column_type: ColumnType::Int,
+            ..column.clone()
+        },
+        _ => column.clone(),
     }
 }

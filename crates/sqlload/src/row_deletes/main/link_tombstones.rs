@@ -102,9 +102,11 @@ fn compares(one: &ColumnType, other: &ColumnType) -> bool {
     let family = |column_type: &ColumnType| match column_type {
         ColumnType::TimestampTz => Some(0),
         ColumnType::Date | ColumnType::TimestampNtz => Some(1),
-        ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. } | ColumnType::Float => {
-            Some(2)
-        }
+        ColumnType::SmallInt
+        | ColumnType::Int32
+        | ColumnType::Int
+        | ColumnType::Decimal { .. }
+        | ColumnType::Float => Some(2),
         ColumnType::Text | ColumnType::Varchar(_) => Some(3),
         _ => None,
     };

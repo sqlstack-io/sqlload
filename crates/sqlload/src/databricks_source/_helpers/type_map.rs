@@ -40,7 +40,8 @@ fn scalar_type(shown: &str) -> Option<ColumnType> {
     Some(match base {
         "BOOLEAN" => ColumnType::Bool,
         "TINYINT" | "BYTE" | "SMALLINT" | "SHORT" => ColumnType::SmallInt,
-        "INT" | "INTEGER" | "BIGINT" | "LONG" => ColumnType::Int,
+        "INT" | "INTEGER" => ColumnType::Int32,
+        "BIGINT" | "LONG" => ColumnType::Int,
         "FLOAT" | "REAL" | "DOUBLE" => ColumnType::Float,
         "DECIMAL" | "DEC" | "NUMERIC" => {
             let (precision, scale) = match (

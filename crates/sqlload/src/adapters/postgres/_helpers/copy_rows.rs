@@ -3,8 +3,8 @@
 use arrow_array::builder::StringBuilder;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
-    Date32Type, Decimal128Type, Float64Type, Int16Type, Int64Type, Time64MicrosecondType,
-    TimestampMicrosecondType,
+    Date32Type, Decimal128Type, Float64Type, Int16Type, Int32Type, Int64Type,
+    Time64MicrosecondType, TimestampMicrosecondType,
 };
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
@@ -25,6 +25,7 @@ use crate::schema_plan::models::DesiredColumn;
 enum Wire {
     Bool,
     Int2,
+    Int4,
     Int8,
     Numeric { scale: u8 },
     Float8,
@@ -40,6 +41,7 @@ fn wire(column_type: &ColumnType) -> (Wire, DataType) {
     match column_type {
         ColumnType::Bool => (Wire::Bool, DataType::Boolean),
         ColumnType::SmallInt => (Wire::Int2, DataType::Int16),
+        ColumnType::Int32 => (Wire::Int4, DataType::Int32),
         ColumnType::Int => (Wire::Int8, DataType::Int64),
         ColumnType::Decimal { precision, scale } => (
             Wire::Numeric { scale: *scale },
@@ -183,6 +185,7 @@ fn put_field(
     match wire {
         Wire::Bool => fixed(&[u8::from(array.as_boolean().value(row))]),
         Wire::Int2 => fixed(&array.as_primitive::<Int16Type>().value(row).to_be_bytes()),
+        Wire::Int4 => fixed(&array.as_primitive::<Int32Type>().value(row).to_be_bytes()),
         Wire::Int8 => fixed(&array.as_primitive::<Int64Type>().value(row).to_be_bytes()),
         Wire::Float8 => fixed(&array.as_primitive::<Float64Type>().value(row).to_be_bytes()),
         Wire::Numeric { scale } => fixed(&numeric_bytes(

@@ -9,8 +9,10 @@ pub enum ColumnOrigin {
     Pinned,
     /// Mapped from the source's own type (catalog or file schema).
     Source,
-    /// Inferred from sampled values.
+    /// Inferred from sampled values, which give an integer no declared width.
     Inferred,
+    /// Typed by the query a caller's session reads the table by (`sql`), such as a model's rows: widening it needs `auto_widen`, as for an inferred column, but its integers keep their declared width.
+    Queried,
     /// A `_sqlload_*` column SQLLoad adds.
     Metadata,
     /// A `constant_columns` entry: the same value in every row of this load.

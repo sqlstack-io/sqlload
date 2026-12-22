@@ -22,7 +22,7 @@ fn cursor_kind(table: &TablePlan) -> Option<String> {
             .map(|(_, column_type)| column_type.clone())
     });
     Some(match read.or(partition) {
-        Some(ColumnType::Int | ColumnType::SmallInt) => "integer".to_owned(),
+        Some(ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt) => "integer".to_owned(),
         Some(ColumnType::Date | ColumnType::TimestampTz | ColumnType::TimestampNtz) => {
             "date or timestamp".to_owned()
         }

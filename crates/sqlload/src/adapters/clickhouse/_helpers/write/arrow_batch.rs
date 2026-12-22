@@ -26,6 +26,7 @@ fn clickhouse_type(column_type: &ColumnType, arrived: &DataType) -> Result<DataT
     Ok(match column_type {
         ColumnType::Bool => DataType::Boolean,
         ColumnType::SmallInt => DataType::Int16,
+        ColumnType::Int32 => DataType::Int32,
         ColumnType::Int => DataType::Int64,
         ColumnType::Float => DataType::Float64,
         ColumnType::Decimal { precision, scale } => {

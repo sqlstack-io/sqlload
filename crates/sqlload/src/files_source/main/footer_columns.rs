@@ -34,7 +34,7 @@ fn written_array(footers: &[Footer], name: &str) -> Option<ColumnType> {
     let DataType::List(item) = field.data_type() else {
         return None;
     };
-    let Ok(element) = portable_type(item) else {
+    let Ok(element) = portable_type(item).map(ColumnType::array_element) else {
         return None;
     };
     (ARRAY_ELEMENTS.contains(&element) || matches!(element, ColumnType::Decimal { .. }))

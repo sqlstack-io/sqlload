@@ -64,7 +64,8 @@ version of the file. Each read's DuckDB `memory_limit` is half the table's share
 | DuckDB type | Loads as |
 |-------------|----------|
 | `TINYINT`, `SMALLINT`, `UTINYINT` | `smallint` |
-| `INTEGER`, `BIGINT`, `USMALLINT`, `UINTEGER` | `int` |
+| `INTEGER`, `USMALLINT` | `int32` |
+| `BIGINT`, `UINTEGER` | `int` |
 | `DECIMAL(p,s)`, p up to 38 | `decimal(p,s)` |
 | `FLOAT`, `DOUBLE` | `float` |
 | `BOOLEAN` | `bool` |

@@ -50,7 +50,12 @@ pub(crate) fn source_drift(
     };
     let loaded: Vec<&DesiredColumn> = desired
         .iter()
-        .filter(|column| matches!(column.origin, ColumnOrigin::Source | ColumnOrigin::Inferred))
+        .filter(|column| {
+            matches!(
+                column.origin,
+                ColumnOrigin::Source | ColumnOrigin::Inferred | ColumnOrigin::Queried
+            )
+        })
         .filter(|column| undeclared(&column.name))
         .collect();
     let mut found: Vec<ContractFinding> = loaded

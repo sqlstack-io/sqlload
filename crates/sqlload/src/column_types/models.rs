@@ -4,6 +4,8 @@ use std::borrow::Cow;
 pub enum ColumnType {
     Bool,
     SmallInt,
+    /// 32-bit integer: what a live 32-bit column or an Arrow `Int32` reads as, so a 64-bit source widens it; a table SQLLoad creates or a column it adds still takes `int` unless pinned `int32`.
+    Int32,
     /// 64-bit integer.
     Int,
     Decimal {
@@ -27,11 +29,22 @@ pub enum ColumnType {
     Array(Box<ColumnType>),
 }
 
+impl ColumnType {
+    /// The type an array read from a table or file holds its elements as: an `int32` element is an `int`, as arrays never widen, so an array pinned `array(int)` keeps fitting a 32-bit integer array.
+    pub(crate) fn array_element(self) -> Self {
+        match self {
+            Self::Int32 => Self::Int,
+            other => other,
+        }
+    }
+}
+
 impl std::fmt::Display for ColumnType {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Bool => formatter.write_str("bool"),
             Self::SmallInt => formatter.write_str("smallint"),
+            Self::Int32 => formatter.write_str("int32"),
             Self::Int => formatter.write_str("int"),
             Self::Decimal { precision, scale } => write!(formatter, "decimal({precision},{scale})"),
             Self::Float => formatter.write_str("float"),

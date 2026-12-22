@@ -133,7 +133,7 @@ Columns are written in the table's order, `_sqlload_load_id` and `_sqlload_loade
 | Type | Written as |
 |------|------------|
 | `text`, `varchar`, `uuid` | As is |
-| `int`, `smallint` | Digits, with `-` when negative |
+| `int`, `int32`, `smallint` | Digits, with `-` when negative |
 | `decimal(p,s)` | Plain digits with exactly `s` decimals, such as `-0.05` |
 | `float` | The shortest digits that read back the same value, never an exponent, such as `0.0000001`; `NaN`, `Infinity`, `-Infinity` |
 | `bool` | `true`, `false` |

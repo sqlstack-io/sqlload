@@ -70,12 +70,19 @@ impl SqlAdapter for PostgresSql {
 
     /// Also a narrower integer, a shorter `varchar`, or a `numeric` with no fewer digits after the point: Postgres refuses a value those cannot hold rather than rounding it.
     fn assigns_exactly(&self, desired: &ColumnType, live: &ColumnType) -> bool {
-        let integer = matches!(desired, ColumnType::SmallInt | ColumnType::Int);
+        let integer = matches!(
+            desired,
+            ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int
+        );
         match (desired, live) {
             _ if self.type_fit(desired, live) == TypeFit::Fits => true,
-            (_, ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. }) if integer => {
-                true
-            }
+            (
+                _,
+                ColumnType::SmallInt
+                | ColumnType::Int32
+                | ColumnType::Int
+                | ColumnType::Decimal { .. },
+            ) if integer => true,
             (ColumnType::Text | ColumnType::Varchar(_), ColumnType::Varchar(_)) => true,
             (ColumnType::Decimal { scale: from, .. }, ColumnType::Decimal { scale: to, .. }) => {
                 from <= to

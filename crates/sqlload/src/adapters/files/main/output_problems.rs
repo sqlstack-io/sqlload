@@ -48,6 +48,7 @@ fn cursor_type_problems(
             PartitionBy::Value,
             Some(
                 ColumnType::SmallInt
+                | ColumnType::Int32
                 | ColumnType::Int
                 | ColumnType::Date
                 | ColumnType::Text

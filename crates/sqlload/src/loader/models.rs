@@ -6,6 +6,7 @@ use crate::column_parse::models::ColumnParse;
 use crate::load_events::models::PhaseTiming;
 use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming};
 use crate::row_batches::models::{Flatten, Unnest};
+use crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -839,6 +840,24 @@ impl ProjectPlan {
 }
 
 impl TablePlan {
+    /// `Err` naming the table and the first value of an integer column inferred from sampled values that its narrower live column can't hold; without `auto_widen`, the plan loads those integers as they are, so SQLLoad checks them before the destination would fail or wrap them.
+    pub(crate) fn checked_integers(
+        &self,
+        batch: &arrow_array::RecordBatch,
+    ) -> Result<(), crate::loader::errors::LoaderError> {
+        let (Some(live), false) = (self.live.as_deref(), self.spec.auto_widen) else {
+            return Ok(());
+        };
+        let columns = (self.schema.write_columns.as_slice(), live);
+        match narrow_integer_problem(batch, columns, self.spec.warehouse) {
+            Some(problem) => Err(crate::loader::errors::LoaderError::Invalid(format!(
+                "{}: {problem}",
+                self.spec.destination.table
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Where the table comes from and goes, and how it is written, for its outcome.
     pub fn origin(&self) -> OutcomeOrigin {
         OutcomeOrigin {

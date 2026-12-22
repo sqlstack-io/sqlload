@@ -13,6 +13,7 @@ pub(crate) fn copyable_type(column_type: &ColumnType) -> bool {
         column_type,
         ColumnType::Bool
             | ColumnType::SmallInt
+            | ColumnType::Int32
             | ColumnType::Int
             | ColumnType::Decimal { .. }
             | ColumnType::Float
