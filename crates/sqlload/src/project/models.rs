@@ -132,6 +132,46 @@ pub enum LoadMethod {
     Insert {},
 }
 
+/// An existing external stage on an S3 prefix that Snowflake reads files sources' files under in place, beside a connection's `load_method`; SQLLoad never writes, stages or removes anything under it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileStage {
+    /// The stage, `DATABASE.SCHEMA.STAGE`.
+    pub name: String,
+    /// The stage's location, `s3://bucket/prefix/`.
+    pub url: String,
+    /// An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad lists the stage's files with. Without it, keys come from the environment, the shared credentials file or the AWS credential chain.
+    #[serde(default)]
+    pub connection: Option<String>,
+}
+
+impl FileStage {
+    /// This stage as the `external_stage` load method on the same existing stage, URL and connection, keeping every file: what SQLLoad checks and reads the stage by.
+    pub fn as_load_method(&self) -> LoadMethod {
+        LoadMethod::ExternalStage {
+            url: self.url.clone(),
+            storage_integration: None,
+            name: Some(self.name.clone()),
+            region: None,
+            endpoint: None,
+            connection: self.connection.clone(),
+            keep_staged_files: true,
+        }
+    }
+
+    /// Why this stage's name, under `place`, is not `DATABASE.SCHEMA.STAGE`; `None` when it is.
+    pub fn name_problem(&self, place: &str) -> Option<String> {
+        (self.name.split('.').filter(|part| !part.is_empty()).count()
+            != crate::project::constants::STAGE_NAME_PARTS)
+            .then(|| {
+                format!(
+                    "{place} name {:?} must be DATABASE.SCHEMA.STAGE, an existing external stage",
+                    self.name
+                )
+            })
+    }
+}
+
 /// How a MotherDuck connection's rows get into MotherDuck; a stage it cannot use fails at plan, never falling back.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
@@ -226,6 +266,9 @@ pub enum ConnectionConfig {
         /// How loads get into Snowflake; required (`None` only so that its absence is reported with a fix).
         #[serde(default)]
         load_method: Option<Box<LoadMethod>>,
+        /// An existing external stage Snowflake `COPY`s a files source's files from where they lie, for every files table it covers; other tables load by `load_method`. SQLLoad only lists and reads the files under it, never writing there.
+        #[serde(default)]
+        file_stage: Option<FileStage>,
         /// Session parameters every session starts with, such as `QUERY_TAG`, as the Snowflake connector's `session_parameters`; through Snowflake's SQL API only those it allows, and none that change how results come back.
         #[serde(default)]
         session_parameters: std::collections::BTreeMap<String, serde_json::Value>,
@@ -743,6 +786,9 @@ pub struct SourceConfig {
     /// For files no external stage of the warehouse can read: download them and upload them unchanged to the user stage `@~`, where the warehouse loads them itself (much slower than an external stage; files sources).
     #[serde(default)]
     pub copy_to_internal_stage: bool,
+    /// Refuse, at plan, a table whose files the destination would not read in place: one SQLLoad would read, or `copy_to_internal_stage` would upload, naming why (files sources).
+    #[serde(default)]
+    pub in_place_only: bool,
     #[serde(default)]
     pub exclude_columns: Vec<String>,
     #[serde(default)]

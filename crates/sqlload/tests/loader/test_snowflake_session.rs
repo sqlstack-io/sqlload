@@ -6,6 +6,8 @@ use crate::session_helpers::snowflake_session_project;
 use crate::test_types::SnowflakeSessionTestCase;
 
 const EXISTING: &str = "type = \"external_stage\"\nurl = \"s3://fake-bucket/\"\nname = \"DB.RAW.LAKE_STAGE\"\nregion = \"us-east-1\"\nendpoint = \"FAKE\"";
+const FILE_STAGE: &str =
+    "name = \"DB.RAW.LAKE_STAGE\"\nurl = \"s3://fake-bucket/\"\nconnection = \"lake\"";
 const IN_PLACE: &str =
     "Snowflake COPYs directly from s3://fake-bucket/src/ (nothing through the loader)";
 const FROM_STAGE: &str = "FROM @DB.RAW.LAKE_STAGE/src/";
@@ -17,7 +19,7 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
     let test_cases = [
         SnowflakeSessionTestCase {
             description: "an existing external stage covering the files: Snowflake COPYs them from it, and nothing is put",
-            load_method: EXISTING,
+            options: (EXISTING, ""),
             stages: &["LAKE_STAGE"],
             expected_plan: &[IN_PLACE],
             expected_sent: &[FROM_STAGE],
@@ -27,7 +29,7 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
         },
         SnowflakeSessionTestCase {
             description: "no load_method: the user stage, which reaches no file in S3, so the plan refuses the table with the fix, as through SQLLoad's own connection",
-            load_method: "",
+            options: ("", ""),
             stages: &["LAKE_STAGE"],
             expected_plan: &["cannot be read by Snowflake: no external stage covers it"],
             expected_sent: &[],
@@ -37,7 +39,7 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
         },
         SnowflakeSessionTestCase {
             description: "the named stage missing: the plan refuses the table, with no fallback",
-            load_method: EXISTING,
+            options: (EXISTING, ""),
             stages: &[],
             expected_plan: &["stage LAKE_STAGE does not exist or this role cannot see it"],
             expected_sent: &[],
@@ -47,7 +49,10 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
         },
         SnowflakeSessionTestCase {
             description: "a stage SQLLoad creates with a storage integration: created through the session, then COPYed from, as through SQLLoad's own connection",
-            load_method: "type = \"external_stage\"\nurl = \"s3://fake-bucket/\"\nstorage_integration = \"LAKE_INT\"\nregion = \"us-east-1\"\nendpoint = \"FAKE\"",
+            options: (
+                "type = \"external_stage\"\nurl = \"s3://fake-bucket/\"\nstorage_integration = \"LAKE_INT\"\nregion = \"us-east-1\"\nendpoint = \"FAKE\"",
+                "",
+            ),
             stages: &[],
             expected_plan: &[],
             expected_sent: &[
@@ -57,6 +62,39 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
             expected_unsent: &[PUT],
             expected_error: "",
             expected_loads: true,
+        },
+        SnowflakeSessionTestCase {
+            description: "a file stage beside the default user stage: Snowflake COPYs the files it covers from it, and nothing is put",
+            options: ("", FILE_STAGE),
+            stages: &["LAKE_STAGE"],
+            expected_plan: &[IN_PLACE],
+            expected_sent: &[FROM_STAGE],
+            expected_unsent: &[PUT],
+            expected_error: "",
+            expected_loads: true,
+        },
+        SnowflakeSessionTestCase {
+            description: "a file stage named without its database and schema: the session refuses it with the fix",
+            options: (
+                "",
+                "name = \"LAKE_STAGE\"\nurl = \"s3://fake-bucket/\"\nconnection = \"lake\"",
+            ),
+            stages: &["LAKE_STAGE"],
+            expected_plan: &[],
+            expected_sent: &[],
+            expected_unsent: &[FROM_STAGE],
+            expected_error: "the session's file_stage name \"LAKE_STAGE\" must be DATABASE.SCHEMA.STAGE",
+            expected_loads: false,
+        },
+        SnowflakeSessionTestCase {
+            description: "a file stage beside an external_stage load_method: the session refuses it",
+            options: (EXISTING, FILE_STAGE),
+            stages: &["LAKE_STAGE"],
+            expected_plan: &[],
+            expected_sent: &[],
+            expected_unsent: &[FROM_STAGE],
+            expected_error: "file_stage is for a connection whose load_method is internal",
+            expected_loads: false,
         },
     ];
     run_async(|| async move {
@@ -74,7 +112,7 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
                     )
                 }));
             fake.state.lock().integrations.insert("LAKE_INT".to_owned());
-            let project = snowflake_session_project(&fake, test_case.load_method).await?;
+            let project = snowflake_session_project(&fake, test_case.options).await?;
             let (plan, outcome) = async {
                 let destinations = connect_targets(&project)
                     .await

@@ -1,4 +1,7 @@
+pub(in crate::adapters) mod _check_file_stage;
 pub(in crate::adapters) mod _check_stage;
+pub(in crate::adapters) mod _file_stage;
+pub(in crate::adapters) mod _file_stage_route;
 pub(in crate::adapters) mod _forced_stage;
 pub(in crate::adapters) mod _remove_staged;
 pub(in crate::adapters) mod _remove_stale;

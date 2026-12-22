@@ -9,6 +9,11 @@ use crate::adapters::contract::models::WriteMode;
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::dispatch::main::route::check_file_stage::check_file_stage;
+use crate::adapters::dispatch::main::route::checks_build_table::checks_build_table;
+use crate::adapters::dispatch::main::route::choose_stage::choose_stage;
+use crate::adapters::dispatch::main::route::file_stage_route::file_stage_route;
+use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::main::session::clean_stage::clean_stage;
 use crate::adapters::dispatch::main::session::drop_stale_staging::drop_stale_staging;
 use crate::adapters::dispatch::main::session::execute::execute;
@@ -28,6 +33,7 @@ use crate::adapters::files::main::write_rows::write_rows;
 use crate::adapters::files::models::{FilesDestination, FolderClaim, TableFiles, TablePath};
 use crate::adapters::files::models::{FilesWriter, WriterRequest};
 use crate::adapters::files::models::{PartitionFolder, PendingPhase, PendingRun, ReplacedFiles};
+use crate::adapters::snowflake::models::{PlannedStage, StageRoute};
 use crate::batch_plan::main::read_in_order::read_in_order;
 use crate::batch_plan::main::window_at::window_at;
 use crate::batch_plan::models::{CursorWindow, WindowPlan};
@@ -44,6 +50,7 @@ use crate::files_source::constants::{
 use crate::files_source::main::footer_columns::footer_columns;
 use crate::files_source::main::read_footers::read_footers;
 use crate::files_source::main::text_charset::text_charset;
+use crate::files_source::models::FilesRead;
 use crate::files_source::models::{DataFile, LoadedFile};
 use crate::files_source::models::{FileColumn, SourceFormat, StoredRead};
 use crate::kept_tables::main::adopts::adopts;
@@ -57,7 +64,9 @@ use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::{ReadPart, read_source};
 use crate::loader::_helpers::specs::folder_of;
 use crate::loader::_helpers::table_plan::blocked_plan;
+use crate::loader::_helpers::table_plan::table_route;
 use crate::loader::_helpers::table_plan::{change_lines, schema_statements};
+use crate::loader::constants::CHECKS_LOADER_WARNING;
 use crate::loader::constants::{CATALOG_CONFLICT, CATALOG_CONFLICT_TRIES, COALESCED_BYTES};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::SourceReader;
@@ -80,7 +89,9 @@ use crate::number_text::main::thousands::thousands;
 use crate::postgres_source::main::end_snapshot::end_snapshot;
 use crate::postgres_source::main::share_snapshot::share_snapshot;
 use crate::postgres_source::models::ReadColumn;
+use crate::project::models::MaskMethod;
 use crate::project::models::WriteStrategy;
+use crate::routing::models::{Route, Step, Store};
 use crate::run_log::main::record_object_name::record_object_name;
 use crate::run_log::main::runs_location::runs_location;
 use crate::run_log::main::unfinished_marker::unfinished_marker;
@@ -1837,4 +1848,87 @@ pub(crate) async fn unpublished_on_error<T>(
         tracing::warn!(error = %dropped, table = %name, "cannot drop the table the failed load created");
     }
     Err(error)
+}
+
+/// Whether a files table's checks run in the warehouse on the build table its files are copied into, before it replaces the table: a Snowflake `replace`, so its files keep the direct route. Other tables' checks run on the rows SQLLoad stages.
+pub(crate) fn checks_candidate(spec: &TableSpec) -> bool {
+    spec.files.is_some()
+        && checks_build_table(spec.warehouse)
+        && spec.strategy == WriteStrategy::Replace
+}
+
+/// The stage route `spec` loads through on `destination`: its connection's `file_stage` when that covers the table's files and the destination copies them from it in place, so nothing is ever written under it, only then checked; otherwise the route `load_method` sets, only then probed (`exists` and `direct_append` as [`choose_stage`] takes them). `None` when the destination loads without a stage; an error says why the table cannot load.
+pub(crate) async fn load_stage(
+    spec: &TableSpec,
+    files: Option<&FilesRead>,
+    destination: &Destination,
+    (exists, direct_append): (bool, bool),
+) -> Result<Option<(StageRoute, Option<PlannedStage>)>, String> {
+    if let Some(covering) = file_stage_route(destination, spec).transpose()? {
+        match table_route(spec, files, Some(&covering), destination).await {
+            Ok(route) if !route.is_direct() => {}
+            Ok(_) => {
+                check_file_stage(destination, &covering).await?;
+                return Ok(Some((covering, None)));
+            }
+            Err(_) => return Ok(Some((covering, None))),
+        }
+    }
+    choose_stage(destination, (&spec.destination, exists, direct_append))
+        .await
+        .transpose()
+}
+
+/// Why `in_place_only` refuses a files table whose `route` does not have the destination read its files in place, naming the route's reason; `None` when it does, or the table does not set it.
+pub(crate) fn in_place_refusal(spec: &TableSpec, route: &Route) -> Option<String> {
+    let in_place = matches!(
+        route.steps.as_slice(),
+        [Step::UseFiles(_), Step::DestinationPulls(_)]
+    );
+    (spec.files.as_ref().is_some_and(|files| files.in_place_only) && !in_place).then(|| {
+        format!(
+            "in_place_only: the destination would not read the files in place: {}",
+            route.reason
+        )
+    })
+}
+
+/// A warning for each `hmac`-masked column of a files source whose files `destination` would otherwise read itself: every file then goes through SQLLoad.
+pub(crate) fn hmac_warnings(
+    spec: &TableSpec,
+    stage: Option<&StageRoute>,
+    destination: &Destination,
+) -> Vec<String> {
+    let reads_itself = writer_accepts(destination, stage)
+        .reads_files_itself
+        .is_some();
+    let checked =
+        reads_itself && spec.files.is_some() && spec.checks.is_some() && !checks_candidate(spec);
+    spec.masked
+        .columns
+        .iter()
+        .filter(|(_, method)| reads_itself && spec.files.is_some() && **method == MaskMethod::Hmac)
+        .map(|(name, _)| {
+            format!(
+                "{name}: hmac masking pulls every file through the loader (the key must never be in SQL), which is much slower than a direct load. mask = \"hash\" stays on the direct route."
+            )
+        })
+        .chain(checked.then(|| CHECKS_LOADER_WARNING.to_owned()))
+        .collect()
+}
+
+/// The warning for files `copy_to_internal_stage` downloads and uploads, which a storage integration would spare.
+pub(crate) fn copy_warning(route: Option<&Route>) -> Option<String> {
+    let [
+        Step::UseFiles(files),
+        Step::CopyFiles(Store::InternalStage(stage)),
+        Step::DestinationPulls(_),
+    ] = route?.steps.as_slice()
+    else {
+        return None;
+    };
+    Some(format!(
+        "copy_to_internal_stage: every file is downloaded and uploaded to {stage} (much slower than a direct load).\nA storage integration for {} avoids this.",
+        files.store
+    ))
 }

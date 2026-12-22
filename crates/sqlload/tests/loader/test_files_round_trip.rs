@@ -21,6 +21,7 @@ const APPEND: FilesToFilesTestCase = FilesToFilesTestCase {
     runs: &[two_days, no_files, third_day],
     expected_held: &["6|1", "6|1", "8|2"],
     expected_reads: "",
+    expected_error: "",
 };
 
 const PLANTED: PlantedTestCase = PlantedTestCase {
@@ -201,6 +202,32 @@ fn given_a_files_target_left_in_an_odd_state_when_a_files_source_loads_into_it_a
                     test_case.expected_state.to_owned()
                 ),
                 "{}: {error:?}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_in_place_only_on_a_files_source_when_loading_it_into_a_files_target_then_the_plan_refuses_it()
+-> Result<(), String> {
+    let test_cases = [FilesToFilesTestCase {
+        description: "in_place_only into a files target: refused, as SQLLoad writes every file",
+        settings: "write_strategy = \"append\"\nin_place_only = true",
+        runs: &[two_days],
+        expected_error: "in_place_only: the destination would not read the files in place: a files target is written by SQLLoad",
+        ..APPEND
+    }];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            let outcome = run_files_to_files("", directory.path(), test_case).await;
+            assert!(
+                outcome
+                    .as_ref()
+                    .is_err_and(|error| error.contains(test_case.expected_error)),
+                "{}: {outcome:?}",
                 test_case.description
             );
         }

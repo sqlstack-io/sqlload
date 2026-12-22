@@ -142,7 +142,7 @@ pub const SESSION_FOLDER_PREFIX: &str = "sqlload-session-source-";
 pub const SESSION_FILE: &str = "rows.parquet";
 
 /// The plan warning for a files table whose checks pull its files through SQLLoad instead of the destination's own read.
-pub const CHECKS_LOADER_WARNING: &str = "checks run on rows SQLLoad stages, so every file goes through the loader rather than the destination's own read, which is slower; without checks the table stays on the direct route.";
+pub const CHECKS_LOADER_WARNING: &str = "checks run on rows SQLLoad stages, so every file goes through the loader rather than the destination's own read, which is slower; without checks, or as a Snowflake replace, whose checks run on its build table, the table stays on the direct route.";
 
 /// The `system` of a Snowflake source's tables.
 pub const SNOWFLAKE_SOURCE: &str = "snowflake";
@@ -245,3 +245,5 @@ pub const COPIED_VECTORS: usize = 16;
 
 /// The fix for a merge that can neither update its rows in place within DuckDB's memory share nor rebuild the table beside itself.
 pub const REBUILD_FIX: &str = "raise memory_limit until DuckDB can update the rows in place";
+/// Why `in_place_only` refuses a files source loading into a files target.
+pub const FILES_TARGET_IN_PLACE: &str = "in_place_only: the destination would not read the files in place: a files target is written by SQLLoad";

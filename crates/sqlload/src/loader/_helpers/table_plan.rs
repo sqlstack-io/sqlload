@@ -18,7 +18,6 @@ use crate::adapters::dispatch::main::dialect::source_binds_text::source_binds_te
 use crate::adapters::dispatch::main::dialect::source_dialect::source_dialect;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::route::check_reach::check_reach;
-use crate::adapters::dispatch::main::route::choose_stage::choose_stage;
 use crate::adapters::dispatch::main::route::direct_blocked::direct_blocked;
 use crate::adapters::dispatch::main::route::in_place_refused::in_place_refused;
 use crate::adapters::dispatch::main::route::route_warning::route_warning;
@@ -58,6 +57,9 @@ use crate::kept_tables::main::write_refusal::write_refusal;
 use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
 use crate::loader::_helpers::destination::truncated_nanoseconds;
+use crate::loader::_helpers::destination::{
+    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage,
+};
 use crate::loader::_helpers::python::list_choices;
 use crate::loader::_helpers::python::live_child_tables;
 use crate::loader::_helpers::python::python_problems;
@@ -73,8 +75,8 @@ use crate::loader::_helpers::sources::{column_fix, cursorless_fix};
 use crate::loader::_helpers::specs::{
     cursorless_rows, files_read_columns, inclusive_append_warning,
 };
-use crate::loader::constants::CHECKS_LOADER_WARNING;
 use crate::loader::constants::FILES_MISSING_COLUMN;
+use crate::loader::constants::FILES_TARGET_IN_PLACE;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;
@@ -104,7 +106,6 @@ use crate::routing::main::plan_route::plan_route;
 use crate::routing::models::FileFormat;
 use crate::routing::models::FileSet;
 use crate::routing::models::ReaderOffer;
-use crate::routing::models::Step;
 use crate::routing::models::Store;
 use crate::routing::models::{Route, RouteOverrides};
 use crate::row_batches::models::Unnest;
@@ -859,13 +860,12 @@ async fn plan_table_once(
     let chosen = match &schema.blocked {
         None => {
             let direct_append = mode == WriteMode::Append && !spec.logged;
-            match choose_stage(destination, (&spec.destination, exists, direct_append)).await {
-                Some(Ok(chosen)) => Some(chosen),
-                Some(Err(problem)) => {
+            match load_stage(spec, files.as_ref(), destination, (exists, direct_append)).await {
+                Ok(chosen) => chosen,
+                Err(problem) => {
                     schema = blocked_plan(vec![problem]);
                     None
                 }
-                None => None,
             }
         }
         Some(_) => None,
@@ -883,7 +883,10 @@ async fn plan_table_once(
         .extend(truncated_nanoseconds(spec, live.as_deref()));
     let route = match schema.blocked {
         Some(_) => None,
-        None => match table_route(spec, files.as_ref(), stage.as_ref(), destination).await {
+        None => match table_route(spec, files.as_ref(), stage.as_ref(), destination)
+            .await
+            .and_then(|route| in_place_refusal(spec, &route).map_or(Ok(route), Err))
+        {
             Ok(route) => Some(route),
             Err(problem) => {
                 schema = blocked_plan(vec![problem]);
@@ -1039,7 +1042,8 @@ pub(crate) fn reader_offer(
         (true, false, true) => Some("the table flattens objects into columns, which SQLLoad does"),
         (true, false, false) => None,
     };
-    let needs_loader = match (hmac.is_empty(), spec.test_loader_route, &spec.checks) {
+    let checks = spec.checks.as_ref().filter(|_| !checks_candidate(spec));
+    let needs_loader = match (hmac.is_empty(), spec.test_loader_route, checks) {
         (false, _, _) => Some(format!(
             "{} masked with hmac, whose key must never appear in SQL",
             hmac.join(", ")
@@ -1154,45 +1158,6 @@ fn one_file_each(count: usize) -> Vec<FileGroup> {
             values: Vec::new(),
         })
         .collect()
-}
-
-/// A warning for each `hmac`-masked column of a files source whose files `destination` would otherwise read itself: every file then goes through SQLLoad.
-fn hmac_warnings(
-    spec: &TableSpec,
-    stage: Option<&StageRoute>,
-    destination: &Destination,
-) -> Vec<String> {
-    let reads_itself = writer_accepts(destination, stage)
-        .reads_files_itself
-        .is_some();
-    let checked = reads_itself && spec.files.is_some() && spec.checks.is_some();
-    spec.masked
-        .columns
-        .iter()
-        .filter(|(_, method)| reads_itself && spec.files.is_some() && **method == MaskMethod::Hmac)
-        .map(|(name, _)| {
-            format!(
-                "{name}: hmac masking pulls every file through the loader (the key must never be in SQL), which is much slower than a direct load. mask = \"hash\" stays on the direct route."
-            )
-        })
-        .chain(checked.then(|| CHECKS_LOADER_WARNING.to_owned()))
-        .collect()
-}
-
-/// The warning for files `copy_to_internal_stage` downloads and uploads, which a storage integration would spare.
-fn copy_warning(route: Option<&Route>) -> Option<String> {
-    let [
-        Step::UseFiles(files),
-        Step::CopyFiles(Store::InternalStage(stage)),
-        Step::DestinationPulls(_),
-    ] = route?.steps.as_slice()
-    else {
-        return None;
-    };
-    Some(format!(
-        "copy_to_internal_stage: every file is downloaded and uploaded to {stage} (much slower than a direct load).\nA storage integration for {} avoids this.",
-        files.store
-    ))
 }
 
 /// The route a table's data takes into `destination`; `read` is a files table's planned read. For files in S3, or an unload to S3, that nothing sends through SQLLoad, it first checks that the destination reaches them (Databricks' external locations, MotherDuck's servers).
@@ -1820,7 +1785,7 @@ fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// The cursor's type, and why the table's strategy and cursor do not suit its path; a captured table's path is checked by [`captured_problems`] instead.
+/// The cursor's type, and why the table's strategy and cursor do not suit its path; a captured table's path is checked by [`files_target_problems`] instead.
 pub(crate) fn check_output(
     spec: &TableSpec,
     path: &TablePath,
@@ -1843,8 +1808,8 @@ pub(crate) fn check_output(
     (cursor_type, problems)
 }
 
-/// Why a captured table cannot load into its files: its changes are one changelog, which partition folders by a cursor would split, and `--reload` would leave as it is (`--resnapshot` copies it again).
-pub(crate) fn captured_problems(
+/// Why a table cannot load into its files target: a captured table's changes are one changelog, which partition folders by a cursor would split, and `--reload` would leave as it is (`--resnapshot` copies it again); a files source's `in_place_only` cannot hold, as SQLLoad writes every file.
+pub(crate) fn files_target_problems(
     spec: &TableSpec,
     path: &TablePath,
     options: &PlanOptions,
@@ -1853,6 +1818,10 @@ pub(crate) fn captured_problems(
     [
         (captured && path.partition.is_some(), CDC_PARTITION_PROBLEM),
         (captured && options.reload, CDC_RELOAD_PROBLEM),
+        (
+            spec.files.as_ref().is_some_and(|files| files.in_place_only),
+            FILES_TARGET_IN_PLACE,
+        ),
     ]
     .into_iter()
     .filter(|(applies, _)| *applies)

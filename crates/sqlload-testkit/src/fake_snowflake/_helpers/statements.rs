@@ -268,5 +268,13 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
             ]],
         ));
     }
+    if let Some((_, values)) = guard
+        .answers
+        .iter()
+        .find(|(text, _)| statement.starts_with("SELECT") && statement.contains(text.as_str()))
+    {
+        let rows: Vec<Vec<Value>> = values.iter().map(|value| vec![json!(value)]).collect();
+        return Ok(result(&["V"], rows));
+    }
     Ok(result(&["name"], Vec::new()))
 }

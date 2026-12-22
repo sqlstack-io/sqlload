@@ -33,6 +33,33 @@
       ],
       "type": "object"
     },
+    "FileStage": {
+      "additionalProperties": false,
+      "description": "An existing external stage on an S3 prefix that Snowflake reads files sources' files under in place, beside a connection's `load_method`; SQLLoad never writes, stages or removes anything under it.",
+      "properties": {
+        "connection": {
+          "default": null,
+          "description": "An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad lists the stage's files with. Without it, keys come from the environment, the shared credentials file or the AWS credential chain.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The stage, `DATABASE.SCHEMA.STAGE`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The stage's location, `s3://bucket/prefix/`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "type": "object"
+    },
     "LoadMethod": {
       "description": "How a Snowflake connection's loads get into Snowflake: required, with no default; one it cannot use fails at plan, never falling back.",
       "oneOf": [
@@ -255,8 +282,21 @@
     },
     "SnowflakeCallerOptions": {
       "additionalProperties": false,
-      "description": "The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. Every table the session loads stages by it, a Python table's rows too.",
+      "description": "The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset, which every table the session loads stages by, a Python table's rows too; and `file_stage`, which the files tables it covers load through in place.",
       "properties": {
+        "file_stage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "x-sqlload-applies-to": [
+            "sources"
+          ]
+        },
         "load_method": {
           "anyOf": [
             {

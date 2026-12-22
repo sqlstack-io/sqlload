@@ -701,6 +701,7 @@ fn files_spec(store: StoreKind) -> Result<TableSpec, String> {
         notes: Vec::new(),
         unsampled: Vec::new(),
         copy_to_internal_stage: false,
+        in_place_only: false,
         transform: None,
         archive: None,
     });

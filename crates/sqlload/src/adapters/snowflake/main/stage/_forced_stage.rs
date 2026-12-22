@@ -73,5 +73,6 @@ pub(in crate::adapters) fn forced_stage(
         home,
         keep_staged_files,
         connection_named,
+        files_only: false,
     })))
 }

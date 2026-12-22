@@ -45,7 +45,9 @@ under these strategies, except as above.
 - A source's `checks` apply to all its tables. A table's own `checks` replaces the whole block.
 - [Python tables](/docs/sources/python/#settings) take `checks=`.
 - Named columns must be loaded columns, matched ignoring case; `plan` fails otherwise.
-- Tables with checks always stage their rows. A files source the destination would read directly
-  goes through SQLLoad instead, which is slower, and `plan` warns.
+- Tables with checks stage their rows. A files source the destination would read directly goes
+  through SQLLoad instead, which is slower, and `plan` warns. A Snowflake `replace` is the
+  exception: its files stay direct and its checks run on the table the load builds, before it
+  replaces the table ([Files into Snowflake](/docs/targets/snowflake/#files-into-snowflake)).
 - [Files targets](/docs/targets/files/) and [`postgres_cdc`](/docs/sources/postgres-cdc/) sources
   take no checks.

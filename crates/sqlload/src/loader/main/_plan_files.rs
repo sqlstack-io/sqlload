@@ -12,8 +12,8 @@ use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, plan_file
 use crate::loader::_helpers::specs::encoding_problems;
 use crate::loader::_helpers::table_plan::{CommitRequest, Window, commit_rule};
 use crate::loader::_helpers::table_plan::{
-    blocked_plan, blocked_table, captured_columns, captured_mode, captured_problems, check_output,
-    desired_columns, read_columns, read_window,
+    blocked_plan, blocked_table, captured_columns, captured_mode, check_output, desired_columns,
+    files_target_problems, read_columns, read_window,
 };
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;
@@ -190,7 +190,7 @@ async fn files_context(
         Err(problem) => return Ok(Err(blocked_table(spec, vec![problem]))),
     };
     let (cursor_type, mut problems) = check_output(spec, &path, &desired);
-    problems.extend(captured_problems(spec, &path, options));
+    problems.extend(files_target_problems(spec, &path, options));
     problems.extend(encoding_problems(spec, &path, &destination.encoding));
     let folder = open_folder(&path.folder)?;
     let state = read_table_state(&folder, &path, cursor_type.as_ref()).await?;

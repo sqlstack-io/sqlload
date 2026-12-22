@@ -44,6 +44,7 @@ pub(in crate::adapters) fn connect_snowflake(
         database: account.database,
         ddl: Arc::default(),
         stage: account.stage,
+        file_stage: account.file_stage,
         stage_checks: Arc::default(),
     })
 }

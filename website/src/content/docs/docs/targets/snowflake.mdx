@@ -29,7 +29,9 @@ load_method.storage_integration = "LAKE_INT"
 | `streaming` | Snowpipe Streaming into a transient staging table. | None. |
 | `insert` | Batched multi-row `INSERT` into a transient staging table. Very slow; `plan` warns. | None. |
 
-A method the role can't use fails at `plan`. SQLLoad never falls back to another one.
+A method the role can't use fails at `plan`. SQLLoad never falls back to another one. To load
+files in place from an existing stage while other tables use an internal method, add a
+[`file_stage`](#file-stage).
 
 The role needs `CREATE SCHEMA` on the database only when the schema a table loads into doesn't
 exist yet. A role that owns an existing schema loads into it without that grant.
@@ -159,10 +161,38 @@ secret_access_key = "${ENV:LAKE_SECRET}"
 load_method = { type = "external_stage", url = "s3://example-bucket/sqlload/", storage_integration = "LAKE_INT", connection = "lake" }
 ```
 
+## File stage
+
+`file_stage` names an existing external stage that Snowflake reads files sources' files from in
+place. Every other table loads by `load_method`, which must be an internal method. SQLLoad only
+lists and reads the files under the stage, so a read-only S3 principal is enough.
+
+```toml
+[connections.wh]
+# ...
+load_method = { type = "internal_user_stage" }
+file_stage = { name = "RAW.LANDING.LAKE", url = "s3://example-bucket/landing/", connection = "lake" }
+```
+
+| Key | Meaning |
+|-----|---------|
+| `name` | The existing stage, `DATABASE.SCHEMA.STAGE`. |
+| `url` | The stage's location, `s3://bucket/prefix/`. |
+| `connection` | An [`s3`](/docs/configuration/#s3) connection to the stage's bucket, which SQLLoad lists the files with. Give it the connection the files source reads. |
+
+- A files table under `url` that Snowflake can `COPY` loads from the stage. One whose files SQLLoad
+  must read, such as one with `hmac` masking, stages its rows by `load_method` instead, never
+  under the file stage.
+- A missing stage, files outside `url`, or a stage SQLLoad lists on another S3 endpoint than the
+  source's fails `plan`.
+- `file_stage` with an `external_stage` load method fails, since that method already reads the files
+  it covers.
+
 ## Files into Snowflake
 
-Files of a files source (Parquet, JSON, NDJSON or CSV) under the external stage's `url` load
-directly: Snowflake reads them itself, with the same values as SQLLoad's own reader.
+Files of a files source (Parquet, JSON, NDJSON or CSV) under the external stage's `url`, or the
+[`file_stage`](#file-stage)'s, load directly: Snowflake reads them itself, with the same values as
+SQLLoad's own reader.
 
 - A column the direct `COPY` can't load exactly, such as `Float16`, a decimal over 38 digits or a
   nested type, fails `plan`, or the load for a later batch, naming the column.
@@ -173,6 +203,12 @@ directly: Snowflake reads them itself, with the same values as SQLLoad's own rea
   session, and is hashed there.
   `hmac`-masked files go through SQLLoad, since the key must never appear in SQL; `plan` warns that
   it's much slower.
+- A `replace` with [`checks`](/docs/concepts/checks/) stays direct: Snowflake copies the files into the
+  table the load builds, the checks run there, and the build replaces the table only if they pass.
+  Other strategies' checks run on rows SQLLoad stages, so their files go through SQLLoad, and
+  `plan` warns.
+- A source with `in_place_only = true` fails `plan` instead of loading any way but in place, naming
+  why.
 - CSV `encoding` and `skip_rows` become `ENCODING` and `SKIP_HEADER`. An encoding Snowflake
   doesn't support fails `plan`. See [CSV encodings](/docs/sources/file-formats/#csv-encodings).
 

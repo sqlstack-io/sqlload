@@ -141,6 +141,14 @@ impl SnowflakeWriter {
         target: &WriteTarget<'_>,
         body: Vec<u8>,
     ) -> Result<(), LoaderError> {
+        if let Some(StageRoute::External(stage)) = &self.route
+            && stage.files_only
+        {
+            return Err(LoaderError::Invalid(format!(
+                "file_stage {} only holds the source's files; SQLLoad never stages rows there",
+                stage.location
+            )));
+        }
         let name = format!("part-{:05}.parquet", self.staged.len() + 1);
         let key = format!("{}{name}", batch_folder(self, target));
         self.staged.push(name);

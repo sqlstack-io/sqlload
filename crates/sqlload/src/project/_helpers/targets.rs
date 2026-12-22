@@ -1,3 +1,4 @@
+use crate::adapters::snowflake::constants::FILE_STAGE_WITH_EXTERNAL;
 use crate::project::constants::{
     CLICKHOUSE_CONNECTION_KIND, FILES_CONNECTION_KINDS, STAGE_NAME_PARTS,
     WAREHOUSE_CONNECTION_KINDS,
@@ -27,12 +28,46 @@ fn unbuilt_destination(
     })
 }
 
-/// Problems with where a warehouse connection stages files: a Databricks `volume`, required when a target loads into the connection (`targeted`), must be `catalog.schema.volume`; a Snowflake `load_method` is required when a target loads into the connection (`targeted`), and an `external_stage` needs an `s3://` URL and exactly one of `storage_integration` (SQLLoad creates the stage) or `name` (an existing one).
+/// Problems with where a warehouse connection stages files: a Databricks `volume`, required when a target loads into the connection (`targeted`), must be `catalog.schema.volume`; a Snowflake `load_method` is required when a target loads into the connection (`targeted`), and an `external_stage` needs an `s3://` URL and exactly one of `storage_integration` (SQLLoad creates the stage) or `name` (an existing one); a Snowflake `file_stage` needs an `s3://` URL and a `DATABASE.SCHEMA.STAGE` name, beside a `load_method` that is not an `external_stage`.
 pub(crate) fn stage_problems(
     name: &str,
     connection: &ConnectionConfig,
     targeted: bool,
 ) -> Vec<String> {
+    let mut problems = load_method_problems(name, connection, targeted);
+    if let ConnectionConfig::Snowflake {
+        load_method,
+        file_stage: Some(stage),
+        ..
+    } = connection
+    {
+        let place = format!("[connections.{name}] file_stage");
+        problems.extend(s3_url_problem(&place, &stage.url));
+        problems.extend(stage.name_problem(&place));
+        if matches!(
+            load_method.as_deref(),
+            Some(LoadMethod::ExternalStage { .. })
+        ) {
+            problems.push(format!("{place}: {FILE_STAGE_WITH_EXTERNAL}"));
+        }
+    }
+    problems
+}
+
+/// Why `url`, under `place`, is not an `s3://` URL; `None` when it is.
+fn s3_url_problem(place: &str, url: &str) -> Option<String> {
+    match resolve_location(None, url) {
+        Ok(Location {
+            store: StoreKind::S3 { .. },
+            ..
+        }) => None,
+        Ok(_) => Some(format!("{place} url {url:?} must be an s3:// URL")),
+        Err(error) => Some(format!("{place} url {url:?}: {error}")),
+    }
+}
+
+/// [`stage_problems`] other than a Snowflake `file_stage`'s.
+fn load_method_problems(name: &str, connection: &ConnectionConfig, targeted: bool) -> Vec<String> {
     let load_method = match connection {
         ConnectionConfig::Snowflake { load_method, .. } => load_method,
         ConnectionConfig::Databricks { volume, .. } => {
@@ -71,15 +106,7 @@ pub(crate) fn stage_problems(
         return Vec::new();
     };
     let place = format!("[connections.{name}] load_method");
-    let mut problems: Vec<String> = Vec::new();
-    match resolve_location(None, url) {
-        Ok(Location {
-            store: StoreKind::S3 { .. },
-            ..
-        }) => {}
-        Ok(_) => problems.push(format!("{place} url {url:?} must be an s3:// URL")),
-        Err(error) => problems.push(format!("{place} url {url:?}: {error}")),
-    }
+    let mut problems: Vec<String> = s3_url_problem(&place, url).into_iter().collect();
     match (storage_integration, stage_name) {
         (Some(_), Some(_)) | (None, None) => problems.push(format!(
             "{place} needs exactly one of storage_integration (SQLLoad creates _SQLLOAD_STAGE in each loader schema) or name (an existing stage)"

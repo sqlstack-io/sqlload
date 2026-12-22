@@ -27,6 +27,8 @@ pub struct SnowflakeDestination {
     pub ddl: Arc<tokio::sync::Mutex<()>>,
     /// The route the connection's `load_method` sets.
     pub stage: ForcedStage,
+    /// The connection's `file_stage`, which a files table it covers loads through when Snowflake can `COPY` the files where they lie.
+    pub file_stage: Option<Box<ExternalStage>>,
     /// What this run's plan already found out about stages, by what was probed: usable (and whether `apply` must create it), or why not.
     pub stage_checks: Arc<Mutex<BTreeMap<String, Result<bool, StepFailure>>>>,
 }
@@ -73,6 +75,8 @@ pub struct ExternalStage {
     pub keep_staged_files: bool,
     /// `load_method` names the s3 connection whose credentials SQLLoad uses on the stage; otherwise it uses this process's own AWS credentials.
     pub connection_named: bool,
+    /// A `file_stage`: SQLLoad only lists and reads the files under it, and never writes, stages or removes anything there.
+    pub files_only: bool,
 }
 
 /// Which Snowflake stage object reads the URL.
@@ -115,6 +119,7 @@ pub struct SnowflakeAccount {
     pub base_url: Option<String>,
     pub session: sqlload_auth::auth::models::SnowflakeSessionSettings,
     pub stage: ForcedStage,
+    pub file_stage: Option<Box<ExternalStage>>,
 }
 
 /// One batch's staged files and where they load.
@@ -371,11 +376,14 @@ pub(in crate::adapters) struct HashedScript {
     pub(in crate::adapters) drop_delta: String,
 }
 
-/// The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset. Every table the session loads stages by it, a Python table's rows too.
+/// The keys a caller's Snowflake session takes: `load_method`, any but `streaming`, `internal_user_stage` when unset, which every table the session loads stages by, a Python table's rows too; and `file_stage`, which the files tables it covers load through in place.
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SnowflakeCallerOptions {
     #[serde(default)]
     #[schemars(extend("x-sqlload-applies-to" = ["sources", "python_tables"]))]
     pub load_method: Option<Box<crate::project::models::LoadMethod>>,
+    #[serde(default)]
+    #[schemars(extend("x-sqlload-applies-to" = ["sources"]))]
+    pub file_stage: Option<crate::project::models::FileStage>,
 }

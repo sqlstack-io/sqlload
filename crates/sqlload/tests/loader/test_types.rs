@@ -221,8 +221,7 @@ pub(crate) struct TextFilesRun {
 pub(crate) struct TextFilesScenarioTestCase {
     pub(crate) description: &'static str,
     /// The store and its connection TOML, given the S3 endpoint and a fresh temporary directory.
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     /// Source settings appended after `[sources.scores]`, starting with its format.
     pub(crate) settings: &'static str,
     pub(crate) runs: &'static [TextFilesRun],
@@ -233,8 +232,7 @@ pub(crate) struct TextFilesScenarioTestCase {
 pub(crate) struct FilesScenarioTestCase {
     pub(crate) description: &'static str,
     /// The store and its connection TOML, given the S3 endpoint and a fresh temporary directory.
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     /// Source settings appended after `[sources.scores]`.
     pub(crate) settings: &'static str,
     pub(crate) runs: &'static [FilesRun],
@@ -263,8 +261,7 @@ pub(crate) struct FilesTargetRun {
 pub(crate) struct FilesTargetScenarioTestCase {
     pub(crate) description: &'static str,
     /// The store and its connection TOML, given the S3 endpoint and a fresh temporary directory.
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     /// SQL creating the source table `public.orders` in a fresh `public` schema.
     pub(crate) setup: &'static str,
     /// TOML added under `[targets.lake]`.
@@ -318,8 +315,7 @@ pub(crate) struct DebugProjectTestCase {
 /// What a files scenario runs: each run's files, already encoded, and the error it expects.
 pub(crate) struct FilesScenario<'a> {
     pub(crate) description: &'a str,
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     pub(crate) settings: &'a str,
     pub(crate) runs: Vec<WrittenRun<'a>>,
     pub(crate) check_query: &'a str,
@@ -335,6 +331,10 @@ pub(crate) struct WrittenRun<'a> {
     pub(crate) expected_plan: &'a str,
 }
 
+/// A case's store and its connection TOML, given the S3 endpoint and a fresh temporary directory.
+pub(crate) type StoreSetup =
+    fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String);
+
 /// The source files a run adds, as `(relative key, bytes)`.
 pub(crate) type SourceFiles = fn() -> Result<Vec<(String, bytes::Bytes)>, String>;
 
@@ -342,8 +342,7 @@ pub(crate) type SourceFiles = fn() -> Result<Vec<(String, bytes::Bytes)>, String
 pub(crate) struct FilesToFilesTestCase {
     pub(crate) description: &'static str,
     /// The store and its connection TOML, given the S3 endpoint and a fresh temporary directory.
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     /// TOML added to `[sources.orders]`; `PREFIX` is replaced by the case's own folder.
     pub(crate) settings: &'static str,
     /// The source files added before each run.
@@ -352,6 +351,8 @@ pub(crate) struct FilesToFilesTestCase {
     pub(crate) expected_held: &'static [&'static str],
     /// Text a run's plan holds, such as its `reads` line; empty for none.
     pub(crate) expected_reads: &'static str,
+    /// Text the error holds of a load the plan refuses; empty when every run loads.
+    pub(crate) expected_error: &'static str,
 }
 
 /// Postgres into a files target, then those files through a files source into DuckDB, loaded twice.
@@ -715,8 +716,7 @@ pub(crate) struct CdcFilesTestCase {
     pub(crate) tag: &'static str,
     pub(crate) steps: &'static [CdcStep],
     /// The target's store (see [`local_store`](crate::helpers::local_store)), from an S3 endpoint and a local folder.
-    pub(crate) store:
-        fn(&str, &std::path::Path) -> (sqlload::store_paths::models::StoreKind, String),
+    pub(crate) store: StoreSetup,
     /// The most bytes of changes a load keeps in memory before spilling them to disk; empty for the default.
     pub(crate) spill_bytes: &'static str,
     /// More `sqlload.toml` text appended to the project's.
@@ -1963,8 +1963,8 @@ pub(crate) struct SnowflakeCallerSession {
 
 pub(crate) struct SnowflakeSessionTestCase {
     pub(crate) description: &'static str,
-    /// The caller's connection's `load_method`, `FAKE` standing for the fake's URL.
-    pub(crate) load_method: &'static str,
+    /// The caller's connection's `load_method` and `file_stage`, each empty when unset, `FAKE` standing for the fake's URL.
+    pub(crate) options: (&'static str, &'static str),
     /// The stages that exist, by name, each on `s3://fake-bucket/`.
     pub(crate) stages: &'static [&'static str],
     pub(crate) expected_plan: &'static [&'static str],

@@ -25,7 +25,9 @@ pub fn open_table_writer(
         })),
         Destination::Snowflake(snowflake) => {
             let external_folder = match &route {
-                Some(StageRoute::External(stage)) => Some(open_folder(&stage.location)?),
+                Some(StageRoute::External(stage)) if !stage.files_only => {
+                    Some(open_folder(&stage.location)?)
+                }
                 _ => None,
             };
             Ok(Writer::Snowflake(Box::new(SnowflakeWriter {

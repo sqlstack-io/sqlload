@@ -133,3 +133,6 @@ pub const UTF8_ENCODING: &str = "UTF8";
 
 /// Snowflake's name for ISO-8859-1, which `latin-1` reads byte for byte.
 pub const LATIN1_ENCODING: &str = "ISO88591";
+
+/// Why a connection cannot set both `file_stage` and an `external_stage` `load_method`.
+pub const FILE_STAGE_WITH_EXTERNAL: &str = "file_stage is for a connection whose load_method is internal; an external_stage load_method already reads the files it covers in place, so set one of them";

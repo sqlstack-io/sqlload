@@ -216,6 +216,17 @@
                 "null"
               ]
             },
+            "file_stage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FileStage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An existing external stage Snowflake `COPY`s a files source's files from where they lie, for every files table it covers; other tables load by `load_method`. SQLLoad only lists and reads the files under it, never writing there."
+            },
             "kind": {
               "const": "snowflake",
               "type": "string"
@@ -1434,6 +1445,33 @@
       },
       "type": "object"
     },
+    "FileStage": {
+      "additionalProperties": false,
+      "description": "An existing external stage on an S3 prefix that Snowflake reads files sources' files under in place, beside a connection's `load_method`; SQLLoad never writes, stages or removes anything under it.",
+      "properties": {
+        "connection": {
+          "default": null,
+          "description": "An `s3` connection to the bucket, whose credentials, region and endpoint SQLLoad lists the stage's files with. Without it, keys come from the environment, the shared credentials file or the AWS credential chain.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The stage, `DATABASE.SCHEMA.STAGE`.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The stage's location, `s3://bucket/prefix/`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "type": "object"
+    },
     "FilesFormat": {
       "description": "The file formats a files target writes.",
       "enum": [
@@ -2199,6 +2237,7 @@
       "enable_stage_s3_privatelink_for_us_east_1": "not_in_sqlload_yet",
       "external_browser_timeout": "not_in_sqlload_yet",
       "external_session_id": "not_in_sqlload_yet",
+      "file_stage": "connection",
       "host": "not_in_sqlload_yet",
       "inject_client_pause": "not_in_sqlload_yet",
       "internal_application_name": "not_in_sqlload_yet",

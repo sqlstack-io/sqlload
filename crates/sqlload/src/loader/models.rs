@@ -453,6 +453,8 @@ pub struct FilesSource {
     pub unsampled: Vec<String>,
     /// `copy_to_internal_stage`: files no external stage reads are uploaded unchanged to an internal stage, and loaded from there by the warehouse.
     pub copy_to_internal_stage: bool,
+    /// `in_place_only`: the plan refuses the table unless the destination reads its files in place.
+    pub in_place_only: bool,
     /// How each file is read for its table's `transform`; `None` without one, when `table`'s columns are the files'.
     pub transform: Option<FilesTransform>,
     /// Under `--reload` with `after_load.move_to`, the folder the loaded files were moved to, whose files `table` lists too (keeping their keys, so their names); they stay there after the load.
