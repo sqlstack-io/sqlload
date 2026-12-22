@@ -468,10 +468,13 @@ fn unwritten_text(database: &std::path::Path, query: &str) -> Result<String, Str
         .map_err(|error| format!("{query}: {error}"))
 }
 
+/// Rewrite the table in key order, keeping its comment: a load appends a file's row vectors in whichever order its readers finish them, so without this the vector holding ids 0 to 2,047 can take row ids 2,048 onward, and a case choosing rows by row id would choose other rows than it means to.
+const IN_KEY_ORDER: &str = "CREATE OR REPLACE TABLE raw.wide AS FROM raw.wide ORDER BY id; COMMENT ON TABLE raw.wide IS 'Test table.'";
+
 /// The table's rows, distinct ids and rows holding the new value, `rows:ids:changed`.
 const MERGED_ROWS: &str = "SELECT count(*) || ':' || count(DISTINCT id) || ':' || count(*) FILTER (WHERE v = 'b') FROM raw.wide";
 
-/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case assumes: the table's rows and the row id past its last just before the faulted load ([`UNVACUUMED`], read without checkpointing), then the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
+/// Load `test_case.rows` rows into a DuckDB file by `merge` on `id`, rewrite them [`IN_KEY_ORDER`], run `test_case.prepare` on it, then merge a file changing the first ten under a 1.1 GiB budget, rebuilding the table beside itself (test builds only) with `test_case.environment` set, then run that load again, rebuilding without faults: `succeeded|error|unchanged|tables|rows|status|rows|tables`, of the faulted load (its table's error up to its first comma, whether the table and its run log are row for row as before it, the database's tables and the table's rows after it, as [`TABLES_CHECK`] and [`MERGED_ROWS`] give them), then of the rerun (its status, the table's rows, the database's tables); and first, what a case assumes: the table's rows and the row id past its last just before the faulted load ([`UNVACUUMED`], read without checkpointing), then the rows its `SQLLOAD_TEST_MOVE_ROWS` move put past the table's end, their row ids and the table's row groups, as the load logs them after checkpointing (empty without a move).
 pub(crate) fn run_rebuild_fault(
     test_case: &RebuildFaultTestCase,
 ) -> Result<(String, String), String> {
@@ -487,6 +490,7 @@ pub(crate) fn run_rebuild_fault(
     std::fs::write(folder.join("a.csv"), format!("id,v\n{rows}"))
         .map_err(|error| error.to_string())?;
     local_load(&config, "off", &[])?;
+    duckdb_execute(&database, IN_KEY_ORDER)?;
     duckdb_execute(&database, test_case.prepare)?;
     let changed: String = (0..10).map(|row| format!("{row},b\n")).collect();
     std::fs::write(folder.join("b.csv"), format!("id,v\n{changed}"))
