@@ -191,6 +191,7 @@ fn given_declared_and_live_columns_when_compared_then_each_difference_is_one_fin
                     name: (*name).to_owned(),
                     column_type: column_type.clone(),
                     fraction_digits: None,
+                    key: false,
                 })
                 .collect()
         });

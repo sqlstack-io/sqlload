@@ -146,6 +146,21 @@ pub(crate) fn existing_column(
             ..ColumnDecision::default()
         };
     }
+    if let (true, TypeFit::WidenInPlace(sql_type) | TypeFit::NeedsRebuild(sql_type)) =
+        (live.key, &fit)
+    {
+        return ColumnDecision {
+            problem: Some(format!(
+                "{} ({}) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN {} {sql_type} would fail mid-load; pin the table's type (columns = {{ {} = \"{}\" }})",
+                live.name,
+                live.column_type,
+                adapter.render_identifier(&live.name),
+                column.name,
+                live.column_type
+            )),
+            ..ColumnDecision::default()
+        };
+    }
     let retyped = as_text || json_switch;
     let target = match &fit {
         TypeFit::WidenInPlace(sql) | TypeFit::NeedsRebuild(sql) if !retyped => Some(sql),

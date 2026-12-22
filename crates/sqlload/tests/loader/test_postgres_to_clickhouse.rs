@@ -10,7 +10,7 @@ use crate::clickhouse_helpers::{
     clickhouse_project, plan_apply_load_with, run_clickhouse_stops, select_only,
 };
 use crate::helpers::{described_project, run_async};
-use crate::test_types::{LoadRunTestCase, StoppedLoadTestCase};
+use crate::test_types::{LoadRunTestCase, RefusedRunTestCase, StoppedLoadTestCase};
 
 const SETUP: &str = "
 CREATE TABLE public.accounts (id int8 PRIMARY KEY, name text, balance numeric(12,2), updated_at timestamptz NOT NULL);
@@ -435,6 +435,86 @@ fn given_a_load_stopped_at_every_statement_when_it_runs_again_then_the_table_was
             assert!(
                 unstopped.is_some_and(|stops| stops >= test_case.expected_minimum_stops),
                 "{}: a run finished unstopped after {unstopped:?} stop points",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_source_columns_widened_when_loading_into_clickhouse_then_a_key_column_is_refused_at_plan_and_others_widen()
+-> Result<(), String> {
+    run_async(|| async move {
+        let postgres = start_postgres().await?;
+        let clickhouse = start_clickhouse().await?;
+        let client = connect(&postgres).await?;
+        client
+            .batch_execute(
+                "CREATE TABLE public.lots (id numeric(10,0), qty numeric(10,0)); INSERT INTO public.lots VALUES (1, 7);",
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        run_client(&clickhouse, "CREATE DATABASE keys", &[]).await?;
+        let project = described_project(&clickhouse_project(
+            postgres.port,
+            clickhouse.port,
+            "keys",
+            "[sources.app.tables.\"public.lots\"]\nwrite_strategy = \"append\"\norder_by = \"id\"\n",
+        ))
+        .await?;
+        let destinations = connect_targets(&project)
+            .await
+            .map_err(|error| error.to_string())?;
+        let serving = destinations
+            .get("dev")
+            .ok_or_else(|| "no ClickHouse destination".to_owned())?;
+        let shape = "SELECT arrayStringConcat(groupArray(name || ' ' || type), ', ') || ' / ' || toString((SELECT count() FROM keys.app__lots)) FROM (SELECT name, type FROM system.columns WHERE database = 'keys' AND table = 'app__lots' AND name IN ('id', 'qty') ORDER BY position)";
+        let test_cases = [
+            RefusedRunTestCase {
+                description: "the first load creates the table sorted by id",
+                source_change: "",
+                expected_refusal: "",
+                check_query: shape,
+                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(10, 0)) / 1",
+            },
+            RefusedRunTestCase {
+                description: "a widened column in no key is widened in place",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN qty TYPE numeric(20,0); INSERT INTO public.lots VALUES (2, 12345678901234567890);",
+                expected_refusal: "",
+                check_query: shape,
+                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(20, 0)) / 3",
+            },
+            RefusedRunTestCase {
+                description: "a widened column in the sorting key is refused at plan, naming the MODIFY COLUMN ClickHouse would refuse mid-load, and the table keeps its type and rows",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN id TYPE numeric(20,0); INSERT INTO public.lots VALUES (12345678901234567890, 8);",
+                expected_refusal: "id (decimal(10,0)) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `id`",
+                check_query: shape,
+                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(20, 0)) / 3",
+            },
+        ];
+        for test_case in test_cases {
+            client
+                .batch_execute(test_case.source_change)
+                .await
+                .map_err(|error| error.to_string())?;
+            let outcome =
+                plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await;
+            let refusal = outcome.err().unwrap_or_default();
+            assert!(
+                (refusal.is_empty() && test_case.expected_refusal.is_empty())
+                    || (!test_case.expected_refusal.is_empty()
+                        && refusal.contains(test_case.expected_refusal)),
+                "{}: {refusal}",
+                test_case.description
+            );
+            let result = single_text(serving, test_case.check_query.to_owned())
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            assert_eq!(
+                result.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
                 test_case.description
             );
         }

@@ -106,6 +106,7 @@ fn printed(test_case: &AdoptionTestCase) -> Result<Vec<String>, String> {
             name: (*name).to_owned(),
             column_type: column_type.clone(),
             fraction_digits: None,
+            key: false,
         })
         .collect();
     let report = ContractReport {
@@ -171,6 +172,7 @@ fn live_of(columns: &[(&str, ColumnType)]) -> Vec<LiveColumn> {
             name: (*name).to_owned(),
             column_type: column_type.clone(),
             fraction_digits: None,
+            key: false,
         })
         .collect()
 }

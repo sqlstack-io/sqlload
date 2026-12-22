@@ -75,6 +75,7 @@ pub(crate) fn inferred_columns(test_case: &InferredTableTestCase) -> String {
             name: (*name).to_owned(),
             column_type: column_type.clone(),
             fraction_digits: None,
+            key: false,
         })
         .collect();
     let live = Some(live.as_slice()).filter(|live| !live.is_empty());
@@ -995,6 +996,7 @@ pub(crate) fn cursorless_fix_for(test_case: &CursorlessFixTestCase) -> Result<St
             name: (*name).to_owned(),
             column_type: crate::column_types::models::ColumnType::Text,
             fraction_digits: None,
+            key: false,
         })
         .collect();
     Ok(crate::loader::_helpers::sources::cursorless_fix(
@@ -1137,6 +1139,7 @@ pub(crate) fn write_refusal_for(test_case: &WriteRefusalTestCase) -> Result<Stri
             name: (*name).to_owned(),
             column_type: crate::column_types::models::ColumnType::Text,
             fraction_digits: None,
+            key: false,
         })
         .collect();
     let options = crate::loader::models::PlanOptions {

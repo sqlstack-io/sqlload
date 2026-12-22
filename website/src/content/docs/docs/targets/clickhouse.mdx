@@ -79,8 +79,9 @@ and targets other than ClickHouse and
 [BigQuery](/docs/targets/bigquery/#partitioning-and-clustering) refuse these settings.
 
 The layout applies only when SQLLoad creates a table; `--reload` keeps it. To lay a table out again,
-drop it and load. ClickHouse can't change the type of a sorting or partition key column, so a key
-column whose source type widens fails the load.
+drop it and load. ClickHouse can't change the type of a column in a sorting, primary, partition or
+sampling key, so `plan` refuses to widen one, naming the column, and the table keeps its type. Pin
+the column's current type to keep loading, or drop the table and load.
 
 ## How rows arrive
 

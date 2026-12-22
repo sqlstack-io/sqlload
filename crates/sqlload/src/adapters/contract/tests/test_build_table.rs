@@ -16,6 +16,7 @@ fn given_a_replace_when_building_the_table_then_it_has_the_tables_own_types_and_
         name: name.to_owned(),
         column_type,
         fraction_digits: None,
+        key: false,
     };
     let same = vec![
         live("ID", ColumnType::Int),
@@ -180,6 +181,7 @@ fn given_a_build_table_holding_a_column_the_source_lacks_when_changing_it_then_t
         name: "NOTE".to_owned(),
         column_type: ColumnType::Text,
         fraction_digits: None,
+        key: false,
     };
     let old = vec![column("score", ColumnType::Int)];
     let test_cases = [

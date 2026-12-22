@@ -1,3 +1,7 @@
+#[path = "clickhouse/test_types.rs"]
+mod clickhouse_cases;
+pub(crate) use clickhouse_cases::{EventsFile, FilesPullTestCase, RefusedRunTestCase};
+
 pub(crate) struct PostgresColumnTestCase {
     pub(crate) description: &'static str,
     pub(crate) column: &'static str,
@@ -986,23 +990,6 @@ pub(crate) struct OdbcLoadTestCase {
     pub(crate) max_text_size: usize,
     /// Whether the load succeeds, and text its output holds.
     pub(crate) expected_output: (bool, &'static str),
-    pub(crate) check_query: &'static str,
-    pub(crate) expected_result: &'static str,
-}
-
-/// A Parquet events file a ClickHouse pull test writes.
-pub(crate) struct EventsFile {
-    pub(crate) key: &'static str,
-    pub(crate) ids: std::ops::RangeInclusive<i64>,
-    pub(crate) note: Option<&'static str>,
-}
-
-/// One load of the ClickHouse pull test: the files written before it, and what it must show.
-pub(crate) struct FilesPullTestCase {
-    pub(crate) description: &'static str,
-    pub(crate) files: Vec<EventsFile>,
-    /// Text the plan holds, or the error the load fails with.
-    pub(crate) expected_plan: Result<&'static str, &'static str>,
     pub(crate) check_query: &'static str,
     pub(crate) expected_result: &'static str,
 }

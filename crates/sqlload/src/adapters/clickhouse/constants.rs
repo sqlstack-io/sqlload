@@ -54,6 +54,9 @@ pub const EXCEPTION_CODE_HEADER: &str = "X-ClickHouse-Exception-Code";
 /// What precedes the error code in a ClickHouse exception's text, `Code: 48. DB::Exception: ...`.
 pub const EXCEPTION_CODE_PREFIX: &str = "Code: ";
 
+/// The describe query's key flag for a column in one of the table's sorting, primary, partition or sampling keys.
+pub const IN_A_KEY: &str = "1";
+
 /// The header carrying a finished query's progress, such as the rows it wrote.
 pub const SUMMARY_HEADER: &str = "X-ClickHouse-Summary";
 

@@ -49,6 +49,7 @@ pub(in crate::adapters) async fn describe_table(
                     char_length: number(&field["maxLength"])?,
                 }),
                 fraction_digits: None,
+                key: false,
             })
         })
         .collect::<Result<Vec<LiveColumn>, ApiError>>()?;
