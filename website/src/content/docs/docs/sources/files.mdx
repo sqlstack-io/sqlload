@@ -45,6 +45,7 @@ cursor_column = "dt"
 | `constant_columns` | The same value in every row, such as `{ region = "eu" }`. |
 | `transform` | A Python function run on each file. |
 | `copy_to_internal_stage` | Snowflake only: upload files no external stage covers ([Load methods](/docs/targets/snowflake/#files-into-snowflake)). |
+| `in_place_only` | Fail `plan` unless the destination reads the files in place, rather than SQLLoad reading or uploading them, naming why. Default `false`. |
 
 ## Choosing files
 

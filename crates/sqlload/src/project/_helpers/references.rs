@@ -106,15 +106,26 @@ pub(crate) fn reference_problems(project: &ProjectConfig) -> Vec<String> {
         }
         problems.extend(motherduck_stage(project, name).err());
         if let ConnectionConfig::Snowflake {
-            load_method: Some(load_method),
+            load_method,
+            file_stage,
             ..
         } = connection
         {
-            let place = format!("[connections.{name}] load_method");
-            if let Err(problem) = snowflake_stage_location(project, &place, load_method)
-                && !problems.contains(&problem)
-            {
-                problems.push(problem);
+            let methods = [
+                load_method
+                    .as_deref()
+                    .map(|method| ("load_method", method.clone())),
+                file_stage
+                    .as_ref()
+                    .map(|stage| ("file_stage", stage.as_load_method())),
+            ];
+            for (key, method) in methods.into_iter().flatten() {
+                let place = format!("[connections.{name}] {key}");
+                if let Err(problem) = snowflake_stage_location(project, &place, &method)
+                    && !problems.contains(&problem)
+                {
+                    problems.push(problem);
+                }
             }
         }
         problems.extend(odbc_connection_problems(name, connection));
@@ -598,12 +609,13 @@ fn files_only_problems(place: &str, source: &SourceConfig) -> Vec<String> {
         || source.unmatched_paths.is_some()
         || source.relative_path_column.is_some()
         || source.copy_to_internal_stage
+        || source.in_place_only
         || source.after_load != AfterLoad::Keep
         || source.order != FilesOrder::default()
         || source.on_empty != OnEmpty::default()
     {
         problems.push(format!(
-            "{place} path, partition_columns, path_columns, unmatched_paths, relative_path_column, copy_to_internal_stage, after_load, order and on_empty are for kind = \"files\""
+            "{place} path, partition_columns, path_columns, unmatched_paths, relative_path_column, copy_to_internal_stage, in_place_only, after_load, order and on_empty are for kind = \"files\""
         ));
     }
     if source.format != SourceFormat::Parquet

@@ -59,26 +59,7 @@ pub async fn check_destination(destination: Destination) -> Result<String, Loade
             let answer = single_text(&destination, query.to_owned()).await?;
             Ok(answer.unwrap_or_default())
         }
-        Destination::Snowflake(snowflake) => {
-            let query = "SELECT CURRENT_USER() || ' as ' || CURRENT_ROLE() || ', warehouse ' || COALESCE(CURRENT_WAREHOUSE(), '-')";
-            let destination = Destination::Snowflake(snowflake.clone());
-            let answer = single_text(&destination, query.to_owned())
-                .await?
-                .unwrap_or_default();
-            let answer = match &snowflake.link {
-                SnowflakeLink::Api(api) => {
-                    format!("{answer}, signed in with {}", api.auth.describe())
-                }
-                SnowflakeLink::Caller(session) => {
-                    format!("{answer}, through {}", session.connection.caller.describe())
-                }
-            };
-            let ForcedStage::External(stage) = &snowflake.stage else {
-                return Ok(answer);
-            };
-            let checked = check_stage(&snowflake, stage).await?;
-            Ok(format!("{answer}; {checked}"))
-        }
+        Destination::Snowflake(snowflake) => check_snowflake(snowflake).await,
         Destination::Postgres(postgres) => check_session(&postgres).await,
         destination @ Destination::DuckDb(_) => {
             let answer = single_text(&destination, version_query(&destination).to_owned()).await?;
@@ -95,4 +76,36 @@ fn version_query(destination: &Destination) -> &'static str {
         }
         _ => "SELECT 'DuckDB ' || version()",
     }
+}
+
+/// What a Snowflake destination connects as, then whether each external stage it reads works: its `load_method`'s and its `file_stage`.
+async fn check_snowflake(
+    snowflake: Box<crate::adapters::snowflake::models::SnowflakeDestination>,
+) -> Result<String, LoaderError> {
+    let query = "SELECT CURRENT_USER() || ' as ' || CURRENT_ROLE() || ', warehouse ' || COALESCE(CURRENT_WAREHOUSE(), '-')";
+    let destination = Destination::Snowflake(snowflake.clone());
+    let answer = single_text(&destination, query.to_owned())
+        .await?
+        .unwrap_or_default();
+    let answer = match &snowflake.link {
+        SnowflakeLink::Api(api) => {
+            format!("{answer}, signed in with {}", api.auth.describe())
+        }
+        SnowflakeLink::Caller(session) => {
+            format!("{answer}, through {}", session.connection.caller.describe())
+        }
+    };
+    let stages = [
+        match &snowflake.stage {
+            ForcedStage::External(stage) => Some(stage),
+            _ => None,
+        },
+        snowflake.file_stage.as_ref(),
+    ];
+    let mut answer = answer;
+    for stage in stages.into_iter().flatten() {
+        let checked = check_stage(&snowflake, stage).await?;
+        answer = format!("{answer}; {checked}");
+    }
+    Ok(answer)
 }

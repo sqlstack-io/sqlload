@@ -10,6 +10,7 @@ use crate::adapters::duckdb::main::_open_target::open_target;
 use crate::adapters::files::models::FilesDestination;
 use crate::adapters::postgres::main::session::_open_postgres::open_postgres;
 use crate::adapters::snowflake::main::session::_connect_snowflake::connect_snowflake;
+use crate::adapters::snowflake::main::stage::_file_stage::file_stage;
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::SnowflakeAccount;
 use crate::loader::errors::LoaderError;
@@ -104,6 +105,7 @@ fn snowflake(
         database,
         base_url,
         load_method,
+        file_stage: file_stage_config,
         ..
     } = connection
     else {
@@ -125,6 +127,20 @@ fn snowflake(
                 "target {name:?} loads into Snowflake: name the database, in the target or its connection"
             ))
         })?;
+    let home = TableName {
+        database: Some(database.clone()),
+        schema: target.loader_schema.clone().unwrap_or_default(),
+        table: String::new(),
+    };
+    let file_stage = file_stage(
+        project,
+        file_stage_config.as_ref(),
+        (
+            home.clone(),
+            &format!("[connections.{}] file_stage", target.connection),
+        ),
+    )
+    .map_err(LoaderError::Invalid)?;
     Ok(connect_snowflake(SnowflakeAccount {
         account: account.clone(),
         user: user.clone(),
@@ -138,11 +154,7 @@ fn snowflake(
             .map_err(|problem| LoaderError::Invalid(format!("target {name:?}: {problem}")))?,
         stage: forced_stage(
             load_method,
-            TableName {
-                database: Some(database),
-                schema: target.loader_schema.clone().unwrap_or_default(),
-                table: String::new(),
-            },
+            home,
             snowflake_stage_location(
                 project,
                 &format!("[connections.{}] load_method", target.connection),
@@ -151,5 +163,6 @@ fn snowflake(
             .map_err(LoaderError::Invalid)?,
         )
         .map_err(LoaderError::Invalid)?,
+        file_stage,
     })?)
 }

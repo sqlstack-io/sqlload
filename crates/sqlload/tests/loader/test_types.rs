@@ -1963,8 +1963,8 @@ pub(crate) struct SnowflakeCallerSession {
 
 pub(crate) struct SnowflakeSessionTestCase {
     pub(crate) description: &'static str,
-    /// The caller's connection's `load_method`, `FAKE` standing for the fake's URL.
-    pub(crate) load_method: &'static str,
+    /// The caller's connection's `load_method` and `file_stage`, each empty when unset, `FAKE` standing for the fake's URL.
+    pub(crate) options: (&'static str, &'static str),
     /// The stages that exist, by name, each on `s3://fake-bucket/`.
     pub(crate) stages: &'static [&'static str],
     pub(crate) expected_plan: &'static [&'static str],

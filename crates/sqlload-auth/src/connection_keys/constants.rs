@@ -112,6 +112,11 @@ pub(crate) const CONNECTION_KEYS: &[ConnectionKey] = &[
     },
     ConnectionKey {
         kind: "snowflake",
+        key: "file_stage",
+        owner: Connection,
+    },
+    ConnectionKey {
+        kind: "snowflake",
         key: "session_parameters",
         owner: Connection,
     },

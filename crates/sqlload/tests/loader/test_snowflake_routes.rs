@@ -1,17 +1,18 @@
 use crate::helpers::{
-    every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type, flaky_probes,
-    found, half_float_later, int96_in_a_later_batch, int96_newest, integration,
-    integration_and_orders, json_layouts, long_names, long_names_with_text, nanos_in_a_later_batch,
-    nanos_newest, no_stage_or_channel, no_stage_or_host, no_user_stage, not_found, not_owned,
-    nothing, old_leftovers, run_async, run_debug, run_route, similar_integration, stage_exists,
-    stage_on_other_integration, two_batches, two_days, unquoted_csv, with_text, words,
+    checks_pass, every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type,
+    flaky_probes, found, half_float_later, int96_in_a_later_batch, int96_newest, integration,
+    integration_and_orders, json_layouts, lake_stage, long_names, long_names_with_text,
+    nanos_in_a_later_batch, nanos_newest, no_stage_or_channel, no_stage_or_host, no_user_stage,
+    not_found, not_owned, nothing, old_leftovers, repeated_id, run_async, run_debug, run_route,
+    similar_integration, stage_exists, stage_on_other_integration, two_batches, two_days,
+    unquoted_csv, with_text, words,
 };
 use crate::names_helpers::{
     case_twin_names, id_table, mixed_case_names, mixed_id_name, twin_id_table, twin_tables,
     upper_case_table,
 };
 use crate::test_types::{
-    DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteTestCase,
+    DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,
 };
 
 const MANAGED: &str = "{ type = \"external_stage\", url = \"s3://fake-bucket/\", storage_integration = \"LAKE_INT\", region = \"us-east-1\", endpoint = \"FAKE\" }";
@@ -40,6 +41,11 @@ const READS: &str = " into Arrow";
 const PULLS: &str =
     "Snowflake COPYs directly from s3://fake-bucket/src/ (nothing through the loader)";
 
+const FILE_STAGE: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/\", connection = \"lake\" }";
+const FILE_STAGE_ELSEWHERE: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/other/\", connection = \"lake\" }";
+const FILE_STAGE_UNCONNECTED: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/\" }";
+const FROM_FILE_STAGE: &str = "FROM @DB.RAW.LAKE_STAGE/src/";
+const CHECKED_REPLACE: &str = "write_strategy = \"replace\"\nchecks = { unique = [\"id\"], not_null = [\"id\"], min_rows = 1, max_row_drop = \"20%\" }";
 const USER: &str = "{ type = \"internal_user_stage\" }";
 const TABLE: &str = "{ type = \"internal_table_stage\" }";
 const STREAMING: &str = "{ type = \"streaming\" }";
@@ -883,6 +889,186 @@ fn given_an_external_stage_when_debugging_then_its_state_is_reported() -> Result
                 Vec::<&str>::new(),
                 "{}: {sent:#?}",
                 test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_files_copy_in_place_and_nothing_is_written_to_the_bucket()
+-> Result<(), String> {
+    let base = RouteTestCase {
+        stage: FILE_STAGE,
+        settings: DIRECT,
+        files: RouteFiles::Bucket,
+        prepare: lake_stage,
+        ..BASE
+    };
+    let test_cases = [
+        RouteTestCase {
+            description: "covered files: Snowflake COPYs them from the file stage, and no rows pass through SQLLoad",
+            expected_plan: &[PULLS],
+            expected_sent: &[OWN_STAGE, FROM_FILE_STAGE],
+            expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "covered files a replace loads: COPYed from the file stage into the build table",
+            settings: "write_strategy = \"replace\"",
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE],
+            expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "covered files a checked replace loads: COPYed from the file stage into the build table, whose checks run in Snowflake before it replaces the table",
+            settings: CHECKED_REPLACE,
+            prepare: checks_pass,
+            expected_plan: &[PULLS],
+            expected_unplanned: &[READS, "checks run on rows SQLLoad stages"],
+            expected_sent: &[FROM_FILE_STAGE, "repeated_keys", "SWAP WITH"],
+            expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a checked replace under an external_stage load_method on the same stage: COPYed from it into the build table, checked in Snowflake, then swapped in",
+            stage: "{ type = \"external_stage\", url = \"s3://fake-bucket/\", name = \"DB.RAW.LAKE_STAGE\", connection = \"lake\" }",
+            settings: CHECKED_REPLACE,
+            prepare: checks_pass,
+            expected_plan: &[PULLS],
+            expected_unplanned: &[READS],
+            expected_sent: &[FROM_FILE_STAGE, "repeated_keys", "SWAP WITH"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a checked replace whose build table repeats a key: the check fails in Snowflake, and the build table never replaces the table",
+            settings: CHECKED_REPLACE,
+            prepare: repeated_id,
+            expected_error: "checks.unique failed",
+            expected_sent: &[FROM_FILE_STAGE, "repeated_keys"],
+            expected_unsent: &["SWAP WITH", "FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "covered files a checked append loads: still read by SQLLoad, as only a replace checks a build table; staged on @~",
+            settings: "write_strategy = \"append\"\nchecks = { unique = [\"id\"] }",
+            prepare: checks_pass,
+            expected_plan: &[
+                "Parquet -> PUT to @~ -> COPY",
+                "checks run on rows SQLLoad stages",
+            ],
+            expected_unsent: &[FROM_FILE_STAGE],
+            ..base
+        },
+        RouteTestCase {
+            description: "covered files SQLLoad must read: their rows are staged on @~ by load_method, never under the file stage",
+            settings: VIA_LOADER,
+            expected_plan: &["Parquet -> PUT to @~ -> COPY"],
+            expected_sent: &[OWN_STAGE, "FROM @~/sqlload/"],
+            expected_unsent: &[FROM_FILE_STAGE],
+            ..base
+        },
+        RouteTestCase {
+            description: "in_place_only on covered files Snowflake COPYs from the file stage: loads as without it",
+            settings: "write_strategy = \"append\"\nin_place_only = true",
+            expected_plan: &[PULLS],
+            expected_sent: &[OWN_STAGE, FROM_FILE_STAGE],
+            ..base
+        },
+        RouteTestCase {
+            description: "in_place_only on covered files a checked append has SQLLoad read: refused at plan, naming why, and nothing loads",
+            settings: "write_strategy = \"append\"\nchecks = { unique = [\"id\"] }\nin_place_only = true",
+            expected_error: "in_place_only: the destination would not read the files in place: SQLLoad reads the files because the table has checks, which run on the rows SQLLoad stages",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "in_place_only on files copy_to_internal_stage would upload: refused at plan, naming why",
+            stage: FILE_STAGE_ELSEWHERE,
+            settings: "write_strategy = \"append\"\ncopy_to_internal_stage = true\nin_place_only = true",
+            expected_error: "in_place_only: the destination would not read the files in place: copy_to_internal_stage",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "the file stage missing: the plan refuses the table, with no fallback",
+            prepare: nothing,
+            expected_error: "file_stage @DB.RAW.LAKE_STAGE cannot be used",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "files outside the file stage's URL: refused with the fix, as without one",
+            stage: FILE_STAGE_ELSEWHERE,
+            expected_error: "no external stage covers it",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "files outside the file stage's URL with copy_to_internal_stage: uploaded unchanged to @~, as asked",
+            stage: FILE_STAGE_ELSEWHERE,
+            settings: "write_strategy = \"append\"\ncopy_to_internal_stage = true",
+            expected_plan: &["src/ uploaded unchanged to @~ -> COPY"],
+            expected_sent: &[OWN_STAGE, "FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a file stage on another S3 endpoint than the files' connection: refused at plan, not loaded another way",
+            stage: FILE_STAGE_UNCONNECTED,
+            expected_error: "on another S3 endpoint",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a file stage beside an external_stage load_method: refused, as the two would both read the files",
+            stage: "{ type = \"external_stage\", url = \"s3://fake-bucket/\", name = \"DB.RAW.LAKE_STAGE\", connection = \"lake\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/\", connection = \"lake\" }",
+            expected_error: "file_stage is for a connection whose load_method is internal",
+            ..base
+        },
+        RouteTestCase {
+            description: "a file stage given a storage integration: refused, as SQLLoad creates nothing for one",
+            stage: "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/\", storage_integration = \"LAKE_INT\" }",
+            expected_error: "unknown field `storage_integration`",
+            ..base
+        },
+    ];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            let outcome = run_route(directory.path(), test_case)
+                .await
+                .unwrap_or_else(|error| RouteOutcome {
+                    error,
+                    ..RouteOutcome::default()
+                });
+            assert_eq!(
+                (
+                    words(&outcome.error).contains(&words(test_case.expected_error)),
+                    outcome.error.is_empty(),
+                    not_found(std::slice::from_ref(&outcome.plan), test_case.expected_plan),
+                    found(
+                        std::slice::from_ref(&outcome.plan),
+                        test_case.expected_unplanned
+                    ),
+                    not_found(&outcome.sent, test_case.expected_sent),
+                    found(&outcome.sent, test_case.expected_unsent),
+                    found(&outcome.sent, &["put fake-bucket/", "removed fake-bucket/"]),
+                ),
+                (
+                    true,
+                    test_case.expected_error.is_empty(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::<&str>::new(),
+                ),
+                "{}: {}\n{}\n{:#?}",
+                test_case.description,
+                outcome.error,
+                outcome.plan,
+                outcome.sent
             );
         }
         Ok(())

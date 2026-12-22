@@ -526,10 +526,10 @@ impl Drop for SnowflakeCallerSession {
     }
 }
 
-/// A files project loading `src/` of the fake's bucket into `DB.RAW` through a caller's Snowflake session on `fake`, its connection's `load_method` set to `load_method` (none when empty).
+/// A files project loading `src/` of the fake's bucket into `DB.RAW` through a caller's Snowflake session on `fake`, its connection's `load_method` and `file_stage` set to those tables' keys (none when empty).
 pub(crate) async fn snowflake_session_project(
     fake: &FakeSnowflake,
-    load_method: &str,
+    (load_method, file_stage): (&str, &str),
 ) -> Result<ProjectConfig, String> {
     let base = fake.base_url.clone();
     let source = open_folder(&Location {
@@ -551,15 +551,18 @@ pub(crate) async fn snowflake_session_project(
     let text = format!(
         "[connections.lake]\nkind = \"s3\"\nbucket = \"fake-bucket\"\nregion = \"us-east-1\"\nendpoint = \"{base}\"\n\n[targets.dev]\nconnection = \"caller\"\nloader_schema = \"RAW\"\n\n[sources.orders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"lake\"\npath = \"src/\"\npartition_columns = {{ day = \"date\" }}\nwrite_strategy = \"append\"\n"
     );
-    let options: serde_json::Map<String, serde_json::Value> = (!load_method.is_empty())
-        .then(|| toml::from_str::<toml::Value>(&load_method.replace("FAKE", &base)))
-        .transpose()
-        .map_err(|error| error.to_string())?
-        .map(|method| serde_json::to_value(method).map(|value| ("load_method".to_owned(), value)))
-        .transpose()
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .collect();
+    let options: serde_json::Map<String, serde_json::Value> =
+        [("load_method", load_method), ("file_stage", file_stage)]
+            .into_iter()
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(key, text)| {
+                let value = toml::from_str::<toml::Value>(&text.replace("FAKE", &base))
+                    .map_err(|error| error.to_string())?;
+                serde_json::to_value(value)
+                    .map(|value| (key.to_owned(), value))
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<_, String>>()?;
     let sessions = BTreeMap::from([(
         "caller".to_owned(),
         SessionConnection {

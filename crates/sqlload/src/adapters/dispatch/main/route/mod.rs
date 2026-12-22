@@ -1,6 +1,8 @@
 pub mod check_reach;
+pub mod checks_build_table;
 pub mod choose_stage;
 pub mod direct_blocked;
+pub mod file_stage_route;
 pub mod in_place_refused;
 pub mod route_warning;
 pub mod sends_rows;

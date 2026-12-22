@@ -1028,6 +1028,10 @@ pub(crate) async fn run_route(
         test_case.settings
     );
     let project = described_project(&text).await?;
+    let (written, puts_before): (Vec<String>, usize) = {
+        let state = fake.state.lock();
+        (state.objects.keys().cloned().collect(), state.puts.len())
+    };
     let destinations = connect_targets(&project)
         .await
         .map_err(|error| error.to_string())?;
@@ -1052,6 +1056,7 @@ pub(crate) async fn run_route(
                     .values()
                     .flat_map(|table| table.rows.iter().map(ToString::to_string)),
             )
+            .chain(bucket_changes(&state, (&written, puts_before)))
             .collect(),
         fetches: state
             .driver_queries
@@ -1933,4 +1938,49 @@ pub(crate) fn s3_credentials_file() -> String {
     format!(
         "[default]\nregion = eu-west-2\n\n[lake]\naws_access_key_id = {key_id}\naws_secret_access_key = {secret}\n\n[stale]\naws_access_key_id = {key_id}\naws_secret_access_key = not-{secret}\n"
     )
+}
+
+/// Each write to `fake-bucket` since `puts_before` of its uploads, internal stages' (under `internal/`) aside, as `put KEY`, and each of the `written` source files gone, as `removed KEY`.
+pub(crate) fn bucket_changes(
+    state: &sqlload_testkit::fake_snowflake::models::FakeState,
+    (written, puts_before): (&[String], usize),
+) -> Vec<String> {
+    state.puts[puts_before..]
+        .iter()
+        .filter(|key| key.starts_with("fake-bucket/") && !key.starts_with("fake-bucket/internal/"))
+        .map(|key| format!("put {key}"))
+        .chain(
+            written
+                .iter()
+                .filter(|key| !state.objects.contains_key(*key))
+                .map(|key| format!("removed {key}")),
+        )
+        .collect()
+}
+
+/// The existing stage `LAKE_STAGE` on `s3://fake-bucket/`.
+pub(crate) fn lake_stage(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    fake.state.lock().stages.insert(
+        "LAKE_STAGE".to_owned(),
+        ("s3://fake-bucket/".to_owned(), String::new()),
+    );
+}
+
+/// [`lake_stage`], the build table's checks finding 4 rows, none with a NULL `id` and no repeated `id`.
+pub(crate) fn checks_pass(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    lake_stage(fake);
+    fake.state.lock().answers.extend([
+        ("repeated_keys".to_owned(), vec!["0".to_owned()]),
+        ("COUNT(*) - COUNT(".to_owned(), vec!["4,0".to_owned()]),
+    ]);
+}
+
+/// [`checks_pass`], but `id` 7 is in two rows.
+pub(crate) fn repeated_id(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    lake_stage(fake);
+    fake.state.lock().answers.extend([
+        ("repeated_keys".to_owned(), vec!["1".to_owned()]),
+        ("AS example".to_owned(), vec!["7".to_owned()]),
+        ("COUNT(*) - COUNT(".to_owned(), vec!["4,0".to_owned()]),
+    ]);
 }

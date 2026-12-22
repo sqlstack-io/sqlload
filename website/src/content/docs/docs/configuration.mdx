@@ -108,6 +108,7 @@ The `ssh` table:
 | `warehouse` | none | |
 | `database` | required, here or in the target | A target's `database` overrides it. A Snowflake source reads through this one. |
 | [`load_method`](/docs/targets/snowflake/) | required for targets | How data gets into Snowflake. |
+| [`file_stage`](/docs/targets/snowflake/#file-stage) | none | `{ name = "DB.SCHEMA.STAGE", url = "s3://…", connection = "…" }`: an existing stage files sources load from in place, beside an internal `load_method`. |
 
 ### `databricks`
 
@@ -358,6 +359,7 @@ A source or table may override `naming`, `compat` and `send`.
 | [`order`](/docs/sources/files/#merging-files) | files | `modified` (default) or `path`: the order `merge` and `delete_insert` by `replace_key` apply files in; the last wins. |
 | [`on_empty`](/docs/sources/files/#empty-folders) | files | `fail` (default) or `skip` when the folder holds no files. |
 | `copy_to_internal_stage` | files into Snowflake | Upload files no external stage covers to `@~`. Much slower. |
+| `in_place_only` | files | Fail `plan` unless the destination reads the files in place, naming why. Default `false`. |
 | `[sources.NAME.tables."schema.table"]` | all | Per-table settings. A files source's table is named after the source. |
 
 Database sources are `postgres`, `postgres_cdc`, `snowflake`, `odbc`, `bigquery`, `databricks`,

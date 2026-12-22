@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use crate::adapters::contract::models::TableName;
 use crate::adapters::session::models::{Primitive, SessionDestination};
+use crate::adapters::snowflake::constants::FILE_STAGE_WITH_EXTERNAL;
+use crate::adapters::snowflake::main::stage::_file_stage::file_stage;
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
 use crate::adapters::snowflake::models::{
     ForcedStage, SnowflakeCallerOptions, SnowflakeDestination, SnowflakeLink,
@@ -12,7 +14,7 @@ use crate::loader::errors::LoaderError;
 use crate::project::main::snowflake_stage_location::snowflake_stage_location;
 use crate::project::models::{LoadMethod, ProjectConfig};
 
-/// The destination through the caller's `session`, loading into the session's database by the route its `load_method` sets, the user stage when it sets none, with `schema` the target's loader schema, where a managed external stage lives. Refused without a database, without named results, or with `streaming`, which needs SQLLoad's own credentials.
+/// The destination through the caller's `session`, loading into the session's database by the route its `load_method` sets, the user stage when it sets none, and each files table its `file_stage` covers through that stage, with `schema` the target's loader schema, where a managed external stage lives. Refused without a database, without named results, or with `streaming`, which needs SQLLoad's own credentials.
 pub(in crate::adapters) fn connect_caller(
     project: &ProjectConfig,
     session: SessionDestination,
@@ -46,7 +48,17 @@ pub(in crate::adapters) fn connect_caller(
         .map_or(LoadMethod::InternalUserStage {}, |method| *method);
     let connected = snowflake_stage_location(project, "the session's load_method", &method)
         .map_err(|reason| refused(&reason))?;
-    let stage = forced_stage(&method, home, connected).map_err(|reason| refused(&reason))?;
+    let stage =
+        forced_stage(&method, home.clone(), connected).map_err(|reason| refused(&reason))?;
+    let file_stage = file_stage(
+        project,
+        options.file_stage.as_ref(),
+        (home, "the session's file_stage"),
+    )
+    .map_err(|reason| refused(&reason))?;
+    (file_stage.is_none() || !matches!(stage, ForcedStage::External(_)))
+        .then_some(())
+        .ok_or_else(|| refused(FILE_STAGE_WITH_EXTERNAL))?;
     (stage != ForcedStage::Streaming)
         .then_some(())
         .ok_or_else(|| {
@@ -56,6 +68,7 @@ pub(in crate::adapters) fn connect_caller(
         database,
         ddl: session.ddl.clone(),
         stage,
+        file_stage,
         stage_checks: Arc::default(),
         link: SnowflakeLink::Caller(Box::new(session)),
     })

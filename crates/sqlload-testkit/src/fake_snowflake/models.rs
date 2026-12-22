@@ -88,6 +88,8 @@ pub struct FakeState {
     pub objects_modified: Option<String>,
     /// What each statement of a multi-statement request returned, by handle.
     pub script_results: BTreeMap<String, Value>,
+    /// Single-column answers to `SELECT`s holding a text, first match first; any other `SELECT` returns no rows.
+    pub answers: Vec<(String, Vec<String>)>,
 }
 
 impl FakeState {
