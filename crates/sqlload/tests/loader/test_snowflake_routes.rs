@@ -1037,6 +1037,14 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             ..base
         },
         RouteTestCase {
+            description: "in_place_only on files outside the file stage's URL: refused as in_place_only, whose fix is a storage integration, not copy_to_internal_stage",
+            stage: FILE_STAGE_ELSEWHERE,
+            settings: "write_strategy = \"append\"\nin_place_only = true",
+            expected_error: "in_place_only: the destination would not read the files in place: s3://fake-bucket/src/ cannot be read by Snowflake: no external stage covers it\n    └── fix     add a storage integration that allows this bucket (copy_to_internal_stage would download and upload the files, which in_place_only refuses)",
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
             description: "files outside the file stage's URL with copy_to_internal_stage: uploaded unchanged to @~, as asked",
             stage: FILE_STAGE_ELSEWHERE,
             settings: "write_strategy = \"append\"\ncopy_to_internal_stage = true",

@@ -108,6 +108,8 @@ pub(crate) struct RetypedDefinitionTestCase {
     /// Each retyped column as ClickHouse quotes it, and its new type.
     pub(crate) retyped: &'static [(&'static str, &'static str)],
     pub(crate) expected_definition: &'static str,
+    /// The retyped columns no line of the definition defines, left for `MODIFY COLUMN`.
+    pub(crate) expected_unmatched: &'static [&'static str],
 }
 
 /// A `--reload` of a ClickHouse table whose key column `id` is `int`, pinned to a new type.

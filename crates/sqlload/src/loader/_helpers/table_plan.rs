@@ -58,7 +58,8 @@ use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
 use crate::loader::_helpers::destination::truncated_nanoseconds;
 use crate::loader::_helpers::destination::{
-    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage,
+    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage, not_in_place,
+    unroutable,
 };
 use crate::loader::_helpers::python::list_choices;
 use crate::loader::_helpers::python::live_child_tables;
@@ -1185,15 +1186,18 @@ pub(crate) async fn table_route(
         unload_refused(destination, &reader.unload_to).or_else(|| in_place_refused(destination));
     reader.direct_blocked = reader.direct_blocked.or(refused);
     let in_place = reader.needs_loader.is_none() && reader.direct_blocked.is_none();
+    let in_place_only = spec.files.as_ref().is_some_and(|files| files.in_place_only);
     if in_place {
-        check_reach(destination, (spec.files.as_ref(), &reader.unload_to), read).await?;
+        check_reach(destination, (spec.files.as_ref(), &reader.unload_to), read)
+            .await
+            .map_err(|problem| not_in_place(in_place_only, problem))?;
     }
     plan_route(
         &reader,
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| unroutable(in_place_only, error))
 }
 
 /// What decides one table's read window.

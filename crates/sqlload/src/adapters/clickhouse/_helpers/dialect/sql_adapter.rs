@@ -221,23 +221,23 @@ impl SqlAdapter for ClickHouseSql {
                 .map(|column| sql_type(&column.column_type))
                 .filter(|planned| *planned != sql_type(&known.column_type))
         };
-        let mut statements = vec![match (differing, definition) {
-            (Some(live), Some(definition)) => retyped_definition(
-                &name,
-                definition,
-                &live
-                    .iter()
-                    .filter_map(|known| {
-                        retyped(known)
-                            .map(|planned| (self.render_exact_identifier(&known.name), planned))
-                    })
-                    .collect::<Vec<_>>(),
+        let mut retypes: Vec<(String, String)> = Vec::new();
+        for known in differing.unwrap_or_default() {
+            if let Some(planned) = retyped(known) {
+                retypes.push((self.render_exact_identifier(&known.name), planned));
+            }
+        }
+        let (create, unmatched) = match (differing, definition) {
+            (Some(_), Some(definition)) => retyped_definition(&name, definition, &retypes),
+            _ => (
+                format!(
+                    "CREATE TABLE {name} AS {}",
+                    self.render_qualified_name(table)
+                ),
+                Vec::new(),
             ),
-            _ => format!(
-                "CREATE TABLE {name} AS {}",
-                self.render_qualified_name(table)
-            ),
-        }];
+        };
+        let mut statements = vec![create];
         let Some(live) = differing else {
             return statements;
         };
@@ -248,7 +248,11 @@ impl SqlAdapter for ClickHouseSql {
                     self.render_identifier(&column.name),
                     sql_type(&column.column_type)
                 )),
-                Some(known) if definition.is_none() && retyped(known).is_some() => {
+                Some(known)
+                    if retyped(known).is_some()
+                        && (definition.is_none()
+                            || unmatched.contains(&self.render_exact_identifier(&known.name))) =>
+                {
                     statements.push(self.render_alter_column_type(
                         &name,
                         &self.render_exact_identifier(&known.name),
@@ -382,7 +386,7 @@ impl SqlAdapter for ClickHouseSql {
         }
     }
 
-    /// From `system.columns`, with what holds each column's type: one of the table's keys, else the first skip index or aggregating projection naming it (any identifier in its expression or query, so a name only in a string literal counts too); the database is the table's schema.
+    /// From `system.columns`, with what holds each column's type: one of the table's keys, else the first skip index or aggregating projection naming it (any identifier in its expression or query but a function's name, so a name only in a string literal counts too); the database is the table's schema.
     fn render_describe_table(&self, table: &TableName, _database: Option<&str>) -> Option<String> {
         let (database, name) = (
             self.render_loader_value_literal(&table.schema),
@@ -390,7 +394,7 @@ impl SqlAdapter for ClickHouseSql {
         );
         let names = |text: &str| {
             format!(
-                "has(arrayConcat(extractAll({text}, '[A-Za-z_][A-Za-z0-9_]*'), extractAll({text}, '`([^`]*)`')), name)"
+                "has(arrayConcat(extractAll(replaceRegexpAll({text}, '[A-Za-z_][A-Za-z0-9_]*\\\\s*\\\\(', '('), '[A-Za-z_][A-Za-z0-9_]*'), extractAll({text}, '`([^`]*)`')), name)"
             )
         };
         let (index_names, projection_names) = (names("i.2"), names("p.2"));

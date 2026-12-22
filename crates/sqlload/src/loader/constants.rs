@@ -245,5 +245,8 @@ pub const COPIED_VECTORS: usize = 16;
 
 /// The fix for a merge that can neither update its rows in place within DuckDB's memory share nor rebuild the table beside itself.
 pub const REBUILD_FIX: &str = "raise memory_limit until DuckDB can update the rows in place";
+/// How `in_place_only` begins its refusal of a table whose files the destination would not read where they are.
+pub const IN_PLACE_REFUSAL: &str =
+    "in_place_only: the destination would not read the files in place";
 /// Why `in_place_only` refuses a files source loading into a files target.
 pub const FILES_TARGET_IN_PLACE: &str = "in_place_only: the destination would not read the files in place: a files target is written by SQLLoad";

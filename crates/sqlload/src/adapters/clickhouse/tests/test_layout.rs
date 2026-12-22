@@ -197,6 +197,7 @@ PARTITION BY toYYYYMM(day)
 ORDER BY (id, `odd name`)
 SETTINGS allow_nullable_key = 1, index_granularity = 1024
 COMMENT 'tc'",
+            expected_unmatched: &[],
         },
         RetypedDefinitionTestCase {
             description: "a quoted name with a space keeps its comment, and a codec stays after a retyped column; a column named in a projection's query is left alone",
@@ -225,6 +226,35 @@ PARTITION BY toYYYYMM(day)
 ORDER BY (id, `odd name`)
 SETTINGS allow_nullable_key = 1, index_granularity = 1024
 COMMENT 'tc'",
+            expected_unmatched: &[],
+        },
+        RetypedDefinitionTestCase {
+            description: "a column no line defines, such as a Nested sub-column, is returned unmatched beside the retyped key column, so the caller still changes its type",
+            retyped: &[
+                ("`id`", "Nullable(Decimal(20, 0))"),
+                ("`n.a`", "Array(Nullable(Int64))"),
+            ],
+            expected_definition: "CREATE TABLE k.`t__build`
+(
+    `id` Nullable(Decimal(20, 0)),
+    `odd name` Nullable(String) COMMENT 'c, d',
+    `day` Nullable(Date32),
+    `qty` Nullable(Int64) CODEC(ZSTD(1)),
+    INDEX qi qty TYPE minmax GRANULARITY 1,
+    PROJECTION p
+    (
+        SELECT
+            day,
+            count()
+        GROUP BY day
+    )
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(day)
+ORDER BY (id, `odd name`)
+SETTINGS allow_nullable_key = 1, index_granularity = 1024
+COMMENT 'tc'",
+            expected_unmatched: &["`n.a`"],
         },
     ];
     for test_case in test_cases {
@@ -233,9 +263,17 @@ COMMENT 'tc'",
             .iter()
             .map(|(column, planned)| ((*column).to_owned(), (*planned).to_owned()))
             .collect();
+        let (definition, unmatched) = retyped_definition("k.`t__build`", DEFINITION, &retyped);
         assert_eq!(
-            retyped_definition("k.`t__build`", DEFINITION, &retyped),
-            test_case.expected_definition,
+            (definition.as_str(), unmatched),
+            (
+                test_case.expected_definition,
+                test_case
+                    .expected_unmatched
+                    .iter()
+                    .map(|column| (*column).to_owned())
+                    .collect::<Vec<_>>()
+            ),
             "{}",
             test_case.description
         );

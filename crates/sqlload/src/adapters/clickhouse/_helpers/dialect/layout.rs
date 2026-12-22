@@ -114,17 +114,19 @@ fn type_end(text: &str) -> usize {
     text.len()
 }
 
-/// `definition`, a table's `SHOW CREATE TABLE`, creating `name` instead, with each column of `retyped` (as ClickHouse quotes it) given its type: engine, keys, settings, projections, indexes, codecs and comments stay as they are.
+/// `definition`, a table's `SHOW CREATE TABLE`, creating `name` instead, with each column of `retyped` (as ClickHouse quotes it) given its type: engine, keys, settings, projections, indexes, codecs and comments stay as they are. Also the columns of `retyped` no line defines, such as one a non-default `show_create_query_identifier_quoting_style` quotes otherwise, whose type the caller must still change.
 pub(crate) fn retyped_definition(
     name: &str,
     definition: &str,
     retyped: &[(String, String)],
-) -> String {
+) -> (String, Vec<String>) {
     let mut lines: Vec<String> = vec![format!("CREATE TABLE {name}")];
+    let mut matched: Vec<&str> = Vec::new();
     for line in definition.lines().skip(1) {
         let column = line.strip_prefix(COLUMN_INDENT).and_then(|element| {
             retyped.iter().find_map(|(column, planned)| {
                 let rest = element.strip_prefix(column.as_str())?.strip_prefix(' ')?;
+                matched.push(column);
                 Some(format!(
                     "{COLUMN_INDENT}{column} {planned}{}",
                     &rest[type_end(rest)..]
@@ -133,5 +135,11 @@ pub(crate) fn retyped_definition(
         });
         lines.push(column.unwrap_or_else(|| line.to_owned()));
     }
-    lines.join("\n")
+    let unmatched: Vec<String> = retyped
+        .iter()
+        .map(|(column, _)| column)
+        .filter(|column| !matched.contains(&column.as_str()))
+        .cloned()
+        .collect();
+    (lines.join("\n"), unmatched)
 }
