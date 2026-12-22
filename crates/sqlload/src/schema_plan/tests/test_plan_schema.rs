@@ -7,7 +7,9 @@ use crate::schema_plan::tests::helpers::{
     adopting_rules, clickhouse_rules, constant, inferred, live, metadata, pinned, postgres_rules,
     queried, snowflake_rules, source,
 };
-use crate::schema_plan::tests::test_types::{PlanSchemaTestCase, WrittenIntegersTestCase};
+use crate::schema_plan::tests::test_types::{
+    NarrowedTestCase, PlanSchemaTestCase, WrittenIntegersTestCase,
+};
 
 const DECIMAL: ColumnType = ColumnType::Decimal {
     precision: 18,
@@ -999,25 +1001,25 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
-            description: "an int pin over an int32 column waits for auto_widen rather than widen it",
+            description: "an int pin over an int32 column, which read as int before, fits it as it is",
             desired: vec![pinned("id", ColumnType::Int)],
             live: Some(vec![live("id", ColumnType::Int32)]),
             rules: clickhouse_rules(),
             expected_action: &["unchanged"],
-            expected_written: &[],
-            expected_blocked: "id is int32 in the table but pinned as int; set auto_widen = true to widen it, or pin int32 to keep it",
+            expected_written: &["id"],
+            expected_blocked: "",
             expected_fix_flag: None,
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
-            description: "with auto_widen, an int pin widens an int32 column",
+            description: "auto_widen widens only inferred columns, so an int pin still fits an int32 column as it is",
             desired: vec![pinned("id", ColumnType::Int)],
             live: Some(vec![live("id", ColumnType::Int32)]),
             rules: SchemaRules {
                 auto_widen: true,
                 ..clickhouse_rules()
             },
-            expected_action: &["widen  id int32 -> int (Nullable(Int64))  in place"],
+            expected_action: &["unchanged"],
             expected_written: &["id"],
             expected_blocked: "",
             expected_fix_flag: None,
@@ -1186,5 +1188,152 @@ fn given_an_unpinned_int32_when_planning_then_it_creates_and_adds_the_64_bit_col
             .map(|column| column.column_type)
             .collect();
         assert_eq!(types, test_case.expected_types, "{}", test_case.description);
+    }
+}
+
+#[test]
+fn given_64_bit_integers_and_a_narrower_live_column_when_planning_then_the_plan_lists_the_column_its_insert_checks()
+ {
+    let test_cases = [
+        NarrowedTestCase {
+            description: "sampled integers into an int32 column of a table SQLLoad owns are checked",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: clickhouse_rules(),
+            expected_narrowed: &["id:int32:true"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "sampled integers into a smallint column are checked against it",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::SmallInt),
+            rules: clickhouse_rules(),
+            expected_narrowed: &["id:smallint:true"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "with auto_widen the column widens, so nothing is checked",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: SchemaRules {
+                auto_widen: true,
+                ..clickhouse_rules()
+            },
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "a table the plan creates, as --reload recreates one, takes int, so nothing is checked against the old column",
+            desired: inferred("id", ColumnType::Int),
+            live: None,
+            rules: clickhouse_rules(),
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "a kept table SQLLoad didn't create takes sampled integers into its int32 column, checked",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_narrowed: &["id:int32:false"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "a kept table never widens, so auto_widen still leaves its int32 column checked",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: SchemaRules {
+                auto_widen: true,
+                ..adopting_rules(Warehouse::ClickHouse)
+            },
+            expected_narrowed: &["id:int32:false"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "Postgres keeps a table it didn't create, and checks sampled integers into its integer column",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: postgres_rules(),
+            expected_narrowed: &["id:int32:false"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "an int pin over an int32 column is checked, and auto_widen, which widens only inferred columns, can't widen it",
+            desired: pinned("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: SchemaRules {
+                auto_widen: true,
+                ..clickhouse_rules()
+            },
+            expected_narrowed: &["id:int32:false"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "an int pin over a kept table's int32 column is checked",
+            desired: pinned("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: adopting_rules(Warehouse::Databricks),
+            expected_narrowed: &["id:int32:false"],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "an int pin over a smallint column isn't let through: it widens the column, as before",
+            desired: pinned("id", ColumnType::Int),
+            live: Some(ColumnType::SmallInt),
+            rules: clickhouse_rules(),
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "a typed 64-bit source column isn't checked: it widens the column instead",
+            desired: source("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: clickhouse_rules(),
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "sampled integers into a 64-bit column need no check",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int),
+            rules: adopting_rules(Warehouse::DuckDb),
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+    ];
+    for test_case in test_cases {
+        let live = test_case
+            .live
+            .clone()
+            .map(|column_type| vec![live("id", column_type)]);
+        let plan = plan_schema(
+            std::slice::from_ref(&test_case.desired),
+            live.as_deref(),
+            test_case.rules,
+        );
+        let narrowed: Vec<String> = plan
+            .narrowed
+            .iter()
+            .map(|(name, live, widenable)| format!("{name}:{}:{widenable}", live.column_type))
+            .collect();
+        let written: Vec<&str> = plan
+            .write_columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect();
+        assert_eq!(
+            (narrowed, written, plan.blocked),
+            (
+                test_case
+                    .expected_narrowed
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+                test_case.expected_written.to_vec(),
+                None
+            ),
+            "{}",
+            test_case.description
+        );
     }
 }

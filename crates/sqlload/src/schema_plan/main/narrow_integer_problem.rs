@@ -1,20 +1,18 @@
-//! Check a batch's untyped integers against the narrower live columns they load into.
+//! Check a batch's 64-bit integers against the narrower live columns they load into as they are.
 
 use arrow_array::{Array, Int64Array, RecordBatch};
 
-use crate::column_types::models::{ColumnType, Warehouse};
-use crate::schema_plan::main::narrowed_columns::narrowed_columns;
-use crate::schema_plan::models::{DesiredColumn, LiveColumn};
+use crate::column_types::models::ColumnType;
+use crate::schema_plan::models::LiveColumn;
 
-/// Why `batch` can't load: the first value of an integer inferred from sampled values that its narrower live column (`smallint` or `int32`) can't hold, which the plan let load as fitting; `None` when every value fits.
+/// Why `batch` can't load: the first value of a 64-bit integer column that the narrower live column the plan let it load into as it is can't hold (`narrowed`, as [`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed) lists them); `None` when every value fits.
 pub fn narrow_integer_problem(
     batch: &RecordBatch,
-    (write_columns, live): (&[DesiredColumn], &[LiveColumn]),
-    warehouse: Warehouse,
+    narrowed: &[(String, LiveColumn, bool)],
 ) -> Option<String> {
-    for (column, existing) in narrowed_columns(write_columns, live, warehouse) {
+    for (name, existing, widenable) in narrowed {
         let Some(values) = batch
-            .column_by_name(&column.name)
+            .column_by_name(name)
             .and_then(|values| values.as_any().downcast_ref::<Int64Array>())
         else {
             continue;
@@ -24,8 +22,12 @@ pub fn narrow_integer_problem(
             _ => i64::from(i32::MIN)..=i64::from(i32::MAX),
         };
         if let Some(outside) = values.iter().flatten().find(|value| !range.contains(value)) {
+            let remedy = match widenable {
+                true => "set auto_widen = true to widen it to int",
+                false => "alter the column to a 64-bit integer yourself",
+            };
             return Some(format!(
-                "{} is {} in the table, which can't hold {outside}; set auto_widen = true to widen it to int",
+                "{} is {} in the table, which can't hold {outside}; {remedy}",
                 existing.name, existing.column_type
             ));
         }

@@ -17,6 +17,8 @@ pub(crate) struct ColumnDecision {
     pub(crate) warning: Option<String>,
     pub(crate) problem: Option<String>,
     pub(crate) fix_flag: Option<&'static str>,
+    /// The narrower live column the column's 64-bit integers load into as they are, which SQLLoad checks their values against, and whether `auto_widen` would widen it instead (as [`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed) holds them).
+    pub(crate) narrowed: Option<(LiveColumn, bool)>,
 }
 
 /// The live column for the desired column `name`: the one of exactly the name the warehouse stores, else one matching when case is ignored.
@@ -98,9 +100,10 @@ pub(crate) fn existing_column(
         (&column.column_type, &live.column_type),
         (ColumnType::Json, live) if is_variant(live)
     );
-    let untyped_into_narrower = untyped_integer(column, live) && !rules.auto_widen;
+    let widenable = column.origin != ColumnOrigin::Pinned;
+    let checked_into_narrower = checked_integer(column, live) && !(widenable && rules.auto_widen);
     let fit = match adapter.type_fit(&column.column_type, &live.column_type) {
-        _ if untyped_into_narrower => TypeFit::Fits,
+        _ if checked_into_narrower => TypeFit::Fits,
         TypeFit::Incompatible if json_switch => {
             TypeFit::NeedsRebuild(adapter.render_loader_logical_type(&column.column_type).sql)
         }
@@ -115,6 +118,7 @@ pub(crate) fn existing_column(
     };
     let narrower = column.origin == ColumnOrigin::Pinned
         && fit == TypeFit::Fits
+        && !checked_into_narrower
         && !(column.column_type == ColumnType::Int32 && live.column_type == ColumnType::Int)
         && !matches!(
             column.column_type,
@@ -185,18 +189,6 @@ pub(crate) fn existing_column(
         };
     }
     let widens = matches!(fit, TypeFit::WidenInPlace(_) | TypeFit::NeedsRebuild(_));
-    let pinned_over_int32 = column.origin == ColumnOrigin::Pinned
-        && column.column_type == ColumnType::Int
-        && live.column_type == ColumnType::Int32;
-    if widens && pinned_over_int32 && !rules.auto_widen && adapter.runs_sql() {
-        return ColumnDecision {
-            problem: Some(format!(
-                "{} is int32 in the table but pinned as int; set auto_widen = true to widen it, or pin int32 to keep it (columns = {{ {} = \"int32\" }})",
-                live.name, column.name
-            )),
-            ..ColumnDecision::default()
-        };
-    }
     let inferred = matches!(
         column.origin,
         ColumnOrigin::Inferred | ColumnOrigin::Queried
@@ -229,6 +221,10 @@ pub(crate) fn existing_column(
         }
     }
     match (fit, adapter.runs_sql()) {
+        (TypeFit::Fits, _) if checked_into_narrower => ColumnDecision {
+            narrowed: Some((live.clone(), widenable)),
+            ..written
+        },
         (TypeFit::Fits, _) => written,
         (_, false) => ColumnDecision {
             problem: Some(format!(
@@ -254,11 +250,16 @@ pub(crate) fn existing_column(
     }
 }
 
-/// Whether `column` is an integer inferred from sampled values, which have no declared width, meeting a narrower live integer column: it fits, and a value the column can't hold fails the load at insert (see [`narrow_integer_problem`](crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem)).
-pub(crate) fn untyped_integer(column: &DesiredColumn, live: &LiveColumn) -> bool {
-    column.origin == ColumnOrigin::Inferred
-        && column.column_type == ColumnType::Int
-        && matches!(live.column_type, ColumnType::SmallInt | ColumnType::Int32)
+/// Whether `column`'s 64-bit integers load into its narrower live integer column as they are, a value the column can't hold failing the load at insert (see [`narrow_integer_problem`](crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem)): integers inferred from sampled values, which have no declared width, into a `smallint` or `int32` column, and an `int` pin into an `int32` column, which a 32-bit column read as `int` before SQLLoad read 32-bit integers apart.
+pub(crate) fn checked_integer(column: &DesiredColumn, live: &LiveColumn) -> bool {
+    column.column_type == ColumnType::Int
+        && match column.origin {
+            ColumnOrigin::Inferred => {
+                matches!(live.column_type, ColumnType::SmallInt | ColumnType::Int32)
+            }
+            ColumnOrigin::Pinned => live.column_type == ColumnType::Int32,
+            _ => false,
+        }
 }
 
 fn rebuild(
@@ -333,9 +334,10 @@ pub(crate) fn column_decision(
 fn existing_as_is(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules) -> ColumnDecision {
     let adapter = sql_adapter(rules.warehouse);
     let stored = adapter.stored_name(&column.name);
+    let checked = checked_integer(column, live);
     let problem = match (
         live.name == stored,
-        adapter.assigns_exactly(&column.column_type, &live.column_type),
+        checked || adapter.assigns_exactly(&column.column_type, &live.column_type),
     ) {
         (false, _) => format!(
             "{} matches the table's column {} only when case is ignored, and the table's column names are case-sensitive; rename one of them, or exclude {}",
@@ -348,6 +350,7 @@ fn existing_as_is(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules)
         (true, true) => {
             return ColumnDecision {
                 write: true,
+                narrowed: checked.then(|| (live.clone(), false)),
                 ..ColumnDecision::default()
             };
         }

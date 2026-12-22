@@ -54,6 +54,7 @@ pub fn scan_plan(planned: &TablePlan, before: &str) -> Option<TablePlan> {
         schema: SchemaPlan {
             action: TableAction::Unchanged,
             write_columns,
+            narrowed: Vec::new(),
             warnings: Vec::new(),
             blocked: None,
         },

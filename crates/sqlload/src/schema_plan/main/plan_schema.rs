@@ -39,6 +39,7 @@ pub fn plan_schema(
                 .into_iter()
                 .map(|column| promoted(column, None))
                 .collect(),
+            narrowed: Vec::new(),
             warnings,
             blocked: None,
         };
@@ -47,6 +48,7 @@ pub fn plan_schema(
         && (rules.keep_existing || sql_adapter(rules.warehouse).keeps_tables());
     let mut changes: Vec<ColumnChange> = Vec::new();
     let mut write_columns: Vec<DesiredColumn> = Vec::new();
+    let mut narrowed: Vec<(String, LiveColumn, bool)> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut fix_flag: Option<&'static str> = None;
     for column in kept {
@@ -58,6 +60,9 @@ pub fn plan_schema(
         problems.extend(decision.problem);
         fix_flag = fix_flag.or(decision.fix_flag);
         if decision.write {
+            narrowed.extend(
+                (decision.narrowed).map(|(live, widenable)| (column.name.clone(), live, widenable)),
+            );
             write_columns.push(column);
         }
     }
@@ -67,6 +72,7 @@ pub fn plan_schema(
             false => TableAction::Alter(changes),
         },
         write_columns,
+        narrowed,
         warnings,
         blocked: (!problems.is_empty()).then_some(Blocked {
             reasons: problems,

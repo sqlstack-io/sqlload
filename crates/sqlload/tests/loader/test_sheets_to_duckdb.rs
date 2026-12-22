@@ -1,6 +1,6 @@
 use sqlload_testkit::fake_sheets::main::start_fake_sheets::start_fake_sheets;
 
-use crate::helpers::{duckdb_text, run_async, run_sqlload, words};
+use crate::helpers::{duckdb_execute, duckdb_text, run_async, run_sqlload, words};
 use crate::sheets_helpers::{
     duplicated_tabs, edited_tabs, first_tabs, project_text, retyped_tabs, run_with_cache,
     user_project_text,
@@ -24,6 +24,7 @@ fn given_a_google_sheets_source_when_loading_then_each_tab_or_range_loads_typed_
                 description: "every tab loads as a table named after it: dates, booleans and whole numbers typed, numbers stored as text kept with their zeros, a ragged row padded with NULLs, a blank row skipped, and the empty tab left out with a warning",
                 tabs: first_tabs,
                 refused_reads: 0,
+                prepare: "",
                 expected_output: "tab \"Empty\" is empty, so it loads no table",
                 query: LOCATIONS,
                 expected_result: "L1:North:2026-01-15:true:120:2026-11-08 09:30:00:00123,L2:South, Upper:2025-12-31:false:::|code VARCHAR,name VARCHAR,opened DATE,active BOOLEAN,capacity BIGINT,updated_at TIMESTAMP,ref VARCHAR",
@@ -32,6 +33,7 @@ fn given_a_google_sheets_source_when_loading_then_each_tab_or_range_loads_typed_
                 description: "a range below title rows takes its header from header_row and stops at the range's last column; the header-only tab is an empty table; each row's _sqlload_source_row is its row in the sheet, skipped blank rows leaving gaps",
                 tabs: first_tabs,
                 refused_reads: 0,
+                prepare: "",
                 expected_output: "",
                 query: "SELECT string_agg(Item || ':' || CAST(Qty AS VARCHAR) || ':' || CAST(_sqlload_source_row AS VARCHAR), ',' ORDER BY Item) || '|' || (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'report__items' AND column_name = 'note') || '|' || (SELECT count(*) FROM raw.reference__header_only) || '|' || (SELECT string_agg(Code || ':' || CAST(_sqlload_source_row AS VARCHAR), ',' ORDER BY Code) FROM raw.reference__locations) FROM raw.report__items",
                 expected_result: "alpha:1.0:4,beta:2.5:5|0|0|L1:2,L2:4",
@@ -40,6 +42,7 @@ fn given_a_google_sheets_source_when_loading_then_each_tab_or_range_loads_typed_
                 description: "after the sheet is edited, the next load replaces the table with the sheet as it is now, reading again with a new token when the old one is refused",
                 tabs: edited_tabs,
                 refused_reads: 1,
+                prepare: "",
                 expected_output: "",
                 query: "SELECT string_agg(Code || ':' || Name || ':' || CAST(Capacity AS VARCHAR), ',' ORDER BY Code) FROM raw.reference__locations",
                 expected_result: "L1:North Gate:150,L3:East:90",
@@ -48,14 +51,25 @@ fn given_a_google_sheets_source_when_loading_then_each_tab_or_range_loads_typed_
                 description: "values that fit the table's types keep them: whole quantities in a float column stay float, numbers typed into a column first loaded empty load as its text, and a date in a timestamp column loads at midnight",
                 tabs: retyped_tabs,
                 refused_reads: 0,
+                prepare: "",
                 expected_output: "",
                 query: "SELECT string_agg(Item || ':' || CAST(Qty AS VARCHAR), ',' ORDER BY Item) || '|' || (SELECT string_agg(id || ':' || name, ',') FROM raw.reference__header_only) || '|' || (SELECT string_agg(data_type, ',' ORDER BY table_name) FROM information_schema.columns WHERE table_schema = 'raw' AND column_name IN ('qty', 'id')) || '|' || (SELECT CAST(updated_at AS VARCHAR) FROM raw.reference__locations WHERE Code = 'L1') FROM raw.report__items",
                 expected_result: "alpha:3.0,beta:4.0|7:seven|VARCHAR,DOUBLE|2026-01-15 00:00:00",
+            },
+            SheetsLoadTestCase {
+                description: "a sheet's whole numbers have no declared width, so they load into a 32-bit INTEGER column as it is rather than widen it",
+                tabs: edited_tabs,
+                refused_reads: 0,
+                prepare: "ALTER TABLE raw.reference__locations ALTER Capacity TYPE INTEGER",
+                expected_output: "",
+                query: "SELECT string_agg(Code || ':' || CAST(Capacity AS VARCHAR), ',' ORDER BY Code) || '|' || (SELECT data_type FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'reference__locations' AND column_name = 'capacity') FROM raw.reference__locations",
+                expected_result: "L1:150,L3:90|INTEGER",
             },
         ];
         for test_case in test_cases {
             fake.place("fake-sheet", (test_case.tabs)());
             fake.state.lock().refuse_requests = test_case.refused_reads;
+            duckdb_execute(&database, test_case.prepare)?;
             let (succeeded, output) = run_sqlload(&config, &["load"], ("", ""))?;
             assert!(
                 succeeded && words(&output).contains(&words(test_case.expected_output)),
@@ -94,6 +108,7 @@ fn given_a_sheet_s_date_time_column_when_loading_with_parse_and_tz_then_its_wall
             description: "the sheet's 09:30 in Paris loads as 08:30 UTC, typed timestamp_tz, and plan names the column's tz",
             tabs: first_tabs,
             refused_reads: 0,
+            prepare: "",
             expected_output: "",
             query: "SELECT string_agg(Code || ':' || coalesce(CAST(timezone('UTC', updated_at) AS VARCHAR), ''), ',' ORDER BY Code) || '|' || (SELECT data_type FROM information_schema.columns WHERE table_name = 'reference__locations' AND column_name = 'updated_at') FROM raw.reference__locations",
             expected_result: "L1:2026-11-08 08:30:00,L2:|TIMESTAMP WITH TIME ZONE",
@@ -136,6 +151,7 @@ fn given_a_sheet_range_under_infer_types_false_when_loading_then_every_column_bu
             description: "dates, booleans and codes load as the text the sheet shows, the pinned Capacity as int, and plan says so",
             tabs: first_tabs,
             refused_reads: 0,
+            prepare: "",
             expected_output: "schema  every column text except columns pinned, objects and lists (infer_types = false)",
             query: "SELECT string_agg(Code || ':' || coalesce(Opened, '') || ':' || coalesce(Active, '') || ':' || coalesce(CAST(Capacity AS VARCHAR), '') || ':' || coalesce(Ref, ''), ',' ORDER BY Code) || '|' || (SELECT string_agg(column_name || ' ' || data_type, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'reference__locations' AND column_name NOT LIKE '\\_sqlload%' ESCAPE '\\') FROM raw.reference__locations",
             expected_result: "L1:2026-01-15:TRUE:120:00123,L2:2025-12-31:FALSE::|code VARCHAR,name VARCHAR,opened VARCHAR,active VARCHAR,capacity BIGINT,updated_at VARCHAR,ref VARCHAR",

@@ -22,3 +22,15 @@ pub(crate) struct WrittenIntegersTestCase {
     /// The types the two columns are written as, created then added.
     pub(crate) expected_types: [ColumnType; 4],
 }
+
+/// An `id` column planned against a live table, and the columns the plan lets load into a narrower live integer column, which SQLLoad checks at insert.
+pub(crate) struct NarrowedTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) desired: DesiredColumn,
+    /// The live `id` column's type; `None` when the plan creates the table, as `--reload` does.
+    pub(crate) live: Option<ColumnType>,
+    pub(crate) rules: SchemaRules,
+    /// `column:live type:widenable` for each checked column, `widenable` when `auto_widen` would widen it instead.
+    pub(crate) expected_narrowed: &'static [&'static str],
+    pub(crate) expected_written: &'static [&'static str],
+}

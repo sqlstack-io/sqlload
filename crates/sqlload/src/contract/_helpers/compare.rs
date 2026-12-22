@@ -68,14 +68,16 @@ pub(crate) fn is_live(live: &[LiveColumn], name: &str) -> bool {
         .any(|column| column.name.eq_ignore_ascii_case(name))
 }
 
-/// Whether `live` stores what `declared` declares: the same type, or one the warehouse renders the same way.
+/// Whether `live` stores what `declared` declares: the same type, one the warehouse renders the same way, or an `int32` column declared `int`, which a load fits as it is, checking each value.
 pub(crate) fn agrees(warehouse: Warehouse, declared: &ColumnType, live: &ColumnType) -> bool {
     let sql = |column_type: &ColumnType| {
         sql_adapter(warehouse)
             .render_loader_logical_type(column_type)
             .sql
     };
-    declared == live || sql(declared).eq_ignore_ascii_case(&sql(live))
+    declared == live
+        || (*declared == ColumnType::Int && *live == ColumnType::Int32)
+        || sql(declared).eq_ignore_ascii_case(&sql(live))
 }
 
 /// The finding for one live column, if it has one.

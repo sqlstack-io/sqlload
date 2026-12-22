@@ -840,16 +840,12 @@ impl ProjectPlan {
 }
 
 impl TablePlan {
-    /// `Err` naming the table and the first value of an integer column inferred from sampled values that its narrower live column can't hold; without `auto_widen`, the plan loads those integers as they are, so SQLLoad checks them before the destination would fail or wrap them.
+    /// `Err` naming the table and the first value of an integer column inferred from sampled values that the narrower live column the plan lets it load into as it is can't hold, which the destination would fail on or wrap.
     pub(crate) fn checked_integers(
         &self,
         batch: &arrow_array::RecordBatch,
     ) -> Result<(), crate::loader::errors::LoaderError> {
-        let (Some(live), false) = (self.live.as_deref(), self.spec.auto_widen) else {
-            return Ok(());
-        };
-        let columns = (self.schema.write_columns.as_slice(), live);
-        match narrow_integer_problem(batch, columns, self.spec.warehouse) {
+        match narrow_integer_problem(batch, &self.schema.narrowed) {
             Some(problem) => Err(crate::loader::errors::LoaderError::Invalid(format!(
                 "{}: {problem}",
                 self.spec.destination.table

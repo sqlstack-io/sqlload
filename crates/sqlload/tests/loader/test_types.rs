@@ -1001,6 +1001,8 @@ pub(crate) struct SheetsLoadTestCase {
     pub(crate) tabs: fn() -> Vec<sqlload_testkit::fake_sheets::models::FakeTab>,
     /// How many reads the fake refuses with 401 first.
     pub(crate) refused_reads: usize,
+    /// Statements run on the database before the load.
+    pub(crate) prepare: &'static str,
     /// Text the load's output holds.
     pub(crate) expected_output: &'static str,
     pub(crate) query: &'static str,

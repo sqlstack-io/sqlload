@@ -63,11 +63,14 @@ What happens when a 64-bit `int` meets an existing `int32` column depends on whe
 
 - Integers from CSV, JSON, Python and Google Sheets have no declared width, so they load into an
   `int32` or `smallint` column as it is. A value the column can't hold fails the load, naming it;
-  with `auto_widen = true` the column widens to `int` instead.
-- A typed 64-bit source column, such as a `BIGINT` or a model's `BIGINT` column, widens the column
-  under the usual rules: inferred columns need `auto_widen = true`.
-- A column pinned `int` waits for `auto_widen = true` before `plan` widens it; pin `int32` to keep
-  it.
+  with `auto_widen = true` the column widens to `int` instead. A table SQLLoad didn't create and
+  keeps as it is never widens, so its values are always checked.
+- A typed 64-bit source column, such as a Postgres `bigint`, widens the column to `int`.
+- A model's `BIGINT` column, or any column a session reads by `sql`, widens the column only with
+  `auto_widen = true`.
+- A column pinned `int` also loads into an `int32` column as it is, so pins written before SQLLoad
+  read 32-bit integers keep loading. Each value is checked the same way, and `auto_widen` never
+  widens a pinned column.
 
 A column pinned `int32` fits an existing 64-bit column as it is.
 

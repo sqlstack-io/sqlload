@@ -156,6 +156,8 @@ pub struct SchemaPlan {
     pub action: TableAction,
     /// The columns each loaded row carries, in table order.
     pub write_columns: Vec<DesiredColumn>,
+    /// Each written column of 64-bit integers the plan lets load as they are into its narrower live column (integers inferred from sampled values into a `smallint` or `int32`, an `int` pin into an `int32`), with that column and whether `auto_widen` would widen it (an inferred column of a table SQLLoad may alter): SQLLoad checks their values at insert.
+    pub narrowed: Vec<(String, LiveColumn, bool)>,
     pub warnings: Vec<String>,
     pub blocked: Option<Blocked>,
 }
