@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.119.0](https://github.com/sqlstack-io/sqlload/compare/v0.118.0...v0.119.0) (2026-12-22)
+
+
+### Features
+
+* gate a session query's widens by auto_widen, and rebuild ClickHouse index and projection columns on --reload ([#518](https://github.com/sqlstack-io/sqlload/issues/518)) ([3e45dfa](https://github.com/sqlstack-io/sqlload/commit/3e45dfafab1bd5b1ec2170c78fdeea87223614ea))
+
+
+### Bug Fixes
+
+* refuse at plan to widen a ClickHouse key column ([#516](https://github.com/sqlstack-io/sqlload/issues/516)) ([86bdf3c](https://github.com/sqlstack-io/sqlload/commit/86bdf3c48743ef8641b9bfeffec0b92cf0294d09))
+
 ## [0.118.0](https://github.com/sqlstack-io/sqlload/compare/v0.117.0...v0.118.0) (2026-12-22)
 
 
