@@ -498,3 +498,13 @@ pub(crate) struct ChangeStatementTestCase {
     ) -> crate::schema_plan::models::ColumnChange,
     pub(crate) expected_line: &'static str,
 }
+
+/// A table's several column changes, and the change line each prints.
+pub(crate) struct ChangeGroupTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    /// The table's live columns, as `(name, type)`.
+    pub(crate) live: Vec<(&'static str, crate::column_types::models::ColumnType)>,
+    pub(crate) changes: Vec<crate::schema_plan::models::ColumnChange>,
+    pub(crate) expected_lines: Vec<&'static str>,
+}
