@@ -79,9 +79,16 @@ and targets other than ClickHouse and
 [BigQuery](/docs/targets/bigquery/#partitioning-and-clustering) refuse these settings.
 
 The layout applies only when SQLLoad creates a table; `--reload` keeps it. To lay a table out again,
-drop it and load. ClickHouse can't change the type of a column in a sorting, primary, partition or
-sampling key, so `plan` refuses to widen one, naming the column, and the table keeps its type. Pin
-the column's current type to keep loading, or drop the table and load.
+drop it and load.
+
+ClickHouse can't change a column's type in place when it is in a sorting, primary, partition or
+sampling key, a skip index covers it, or a projection groups by or aggregates it. `plan` refuses to
+widen such a column, naming what holds it, and the table keeps its type. Pin the column's current
+type to keep loading, or `--reload`: SQLLoad then builds the new table from the table's own
+`SHOW CREATE TABLE` with the new type, keeping its keys, settings, indexes and projections. `plan`
+refuses a `--reload` only when a key would get a type no ClickHouse key can hold, such as `JSON`.
+SQLLoad finds the columns an index or projection uses by their names in its expression, so a name
+that only appears in a string there counts too.
 
 ## How rows arrive
 

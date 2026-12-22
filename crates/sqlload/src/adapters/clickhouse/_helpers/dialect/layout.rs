@@ -1,7 +1,7 @@
 //! A created table's layout: its engine, keys and settings, with SQLBuild's ClickHouse field names.
 
 use crate::adapters::clickhouse::constants::{
-    DEFAULT_ENGINE, EMPTY_SORTING_KEY, NULLABLE_KEY_SETTING,
+    COLUMN_INDENT, DEFAULT_ENGINE, EMPTY_SORTING_KEY, NULLABLE_KEY_SETTING,
 };
 use crate::adapters::clickhouse::models::ClickHouseSql;
 use crate::adapters::contract::types::SqlAdapter;
@@ -91,4 +91,55 @@ pub(crate) fn layout_problems(layout: &TableLayout) -> Vec<String> {
             "engine {engine:?}: SQLLoad loads ClickHouse tables of the MergeTree family on one server (such as MergeTree or ReplacingMergeTree), as it swaps their partitions; replicated and distributed tables are not supported yet"
         )],
     }
+}
+
+/// Where a column definition's type ends in `text`, the definition after its name: at the first space or comma outside parentheses and quotes, or at its end.
+fn type_end(text: &str) -> usize {
+    let mut depth: usize = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (index, character) in text.char_indices() {
+        match (quoted, escaped, character) {
+            (true, true, _) => escaped = false,
+            (true, false, '\\') => escaped = true,
+            (true, false, '\'') => quoted = false,
+            (true, false, _) => {}
+            (false, _, '\'') => quoted = true,
+            (false, _, '(') => depth += 1,
+            (false, _, ')') => depth = depth.saturating_sub(1),
+            (false, _, ' ' | ',') if depth == 0 => return index,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// `definition`, a table's `SHOW CREATE TABLE`, creating `name` instead, with each column of `retyped` (as ClickHouse quotes it) given its type: engine, keys, settings, projections, indexes, codecs and comments stay as they are. Also the columns of `retyped` no line defines, such as one a non-default `show_create_query_identifier_quoting_style` quotes otherwise, whose type the caller must still change.
+pub(crate) fn retyped_definition(
+    name: &str,
+    definition: &str,
+    retyped: &[(String, String)],
+) -> (String, Vec<String>) {
+    let mut lines: Vec<String> = vec![format!("CREATE TABLE {name}")];
+    let mut matched: Vec<&str> = Vec::new();
+    for line in definition.lines().skip(1) {
+        let column = line.strip_prefix(COLUMN_INDENT).and_then(|element| {
+            retyped.iter().find_map(|(column, planned)| {
+                let rest = element.strip_prefix(column.as_str())?.strip_prefix(' ')?;
+                matched.push(column);
+                Some(format!(
+                    "{COLUMN_INDENT}{column} {planned}{}",
+                    &rest[type_end(rest)..]
+                ))
+            })
+        });
+        lines.push(column.unwrap_or_else(|| line.to_owned()));
+    }
+    let unmatched: Vec<String> = retyped
+        .iter()
+        .map(|(column, _)| column)
+        .filter(|column| !matched.contains(&column.as_str()))
+        .cloned()
+        .collect();
+    (lines.join("\n"), unmatched)
 }

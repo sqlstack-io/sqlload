@@ -17,6 +17,7 @@ use crate::adapters::dispatch::main::session::ddl_guard::ddl_guard;
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
+use crate::adapters::dispatch::main::session::rebuild_definition::rebuild_definition;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_shape::table_shape;
 use crate::adapters::dispatch::main::session::text_values::text_values;
@@ -1234,10 +1235,15 @@ pub(crate) async fn merge_rebuild(
         chrono::Utc::now().naive_utc(),
     );
     let build = adapter.staging_relation_name(&spec.destination, &id);
+    let definition = rebuild_definition(destination, spec, table.live.as_deref()).await?;
     let create = adapter.render_create_build_table(
         &build,
         &spec.destination,
-        (&table.schema.write_columns, table.live.as_deref(), None),
+        (
+            &table.schema.write_columns,
+            table.live.as_deref(),
+            definition.as_deref(),
+        ),
     );
     execute_ddl(destination, create).await?;
     Ok(Some(MergeRebuild {

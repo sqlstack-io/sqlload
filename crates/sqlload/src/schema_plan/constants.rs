@@ -1,3 +1,6 @@
+/// What holds a column in one of the table's keys, as a refusal names it.
+pub const KEY_HOLDER: &str = "one of the table's keys";
+
 /// A merge's staged rows numbered in source order, so the last of those sharing a key is kept; staging only, never the table.
 pub const MERGE_ROW_COLUMN: &str = "_sqlload_row";
 

@@ -19,6 +19,7 @@ use crate::adapters::dispatch::main::route::sends_rows::sends_rows;
 use crate::adapters::dispatch::main::session::ddl_guard::ddl_guard;
 use crate::adapters::dispatch::main::session::execute::execute;
 use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
+use crate::adapters::dispatch::main::session::rebuild_definition::rebuild_definition;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_destination::table_destination;
 use crate::adapters::dispatch::main::session::table_shape::table_shape;
@@ -598,19 +599,20 @@ impl Publisher {
             true => None,
             false if builds => {
                 let id = staging_id(&load_id, chrono::Utc::now().naive_utc());
-                shape = match table.mode {
-                    WriteMode::Replace => {
-                        table_shape(&destination, &table.spec.destination).await?
-                    }
-                    _ => None,
-                };
+                if table.mode == WriteMode::Replace {
+                    shape = table_shape(&destination, &table.spec.destination).await?;
+                }
                 let differing = table
                     .live
                     .as_deref()
                     .filter(|_| table.mode == WriteMode::Recreate);
                 let adapter = sql_adapter(table.spec.warehouse);
                 let build = adapter.staging_relation_name(&table.spec.destination, &id);
-                let definition = shape.as_ref().map(|shape| shape.definition.as_str());
+                let rebuilt = rebuild_definition(&destination, &table.spec, differing).await?;
+                let definition = shape
+                    .as_ref()
+                    .map(|shape| shape.definition.as_str())
+                    .or(rebuilt.as_deref());
                 let create = adapter.render_create_build_table(
                     &build,
                     &table.spec.destination,

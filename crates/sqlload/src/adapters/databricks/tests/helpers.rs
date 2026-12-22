@@ -17,7 +17,7 @@ pub(crate) fn live(name: &str, column_type: ColumnType) -> LiveColumn {
         name: name.to_owned(),
         column_type,
         fraction_digits: None,
-        key: false,
+        held_by: None,
     }
 }
 

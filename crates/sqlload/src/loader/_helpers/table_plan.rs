@@ -58,7 +58,8 @@ use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
 use crate::loader::_helpers::destination::truncated_nanoseconds;
 use crate::loader::_helpers::destination::{
-    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage,
+    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage, not_in_place,
+    unroutable,
 };
 use crate::loader::_helpers::python::list_choices;
 use crate::loader::_helpers::python::live_child_tables;
@@ -113,6 +114,7 @@ use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_
 use crate::schema_plan::main::metadata_columns::metadata_columns;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
 use crate::schema_plan::main::plan_schema::plan_schema;
+use crate::schema_plan::main::reload_key_problem::reload_key_problem;
 use crate::schema_plan::models::Blocked;
 use crate::schema_plan::models::ColumnChange;
 use crate::schema_plan::models::ColumnOrigin;
@@ -136,13 +138,17 @@ pub(crate) fn selected_columns(spec: &TableSpec) -> SourceTable {
     table
 }
 
-/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
+/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred: from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared, and from the query of a table a caller's session reads by `sql`, such as a model's rows; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
 pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<DesiredColumn> {
     let sampled = spec.python.is_some()
         || spec
             .files
             .as_ref()
             .is_some_and(|files| files.encoding.format != SourceFormat::Parquet);
+    let queried = spec
+        .warehouse_source
+        .as_ref()
+        .is_some_and(|source| source.session && source.sql.is_some());
     let partition = |name: &str| {
         spec.files.as_ref().is_some_and(|files| {
             files
@@ -168,7 +174,9 @@ pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<Desi
             ) {
                 (true, _) => ColumnOrigin::Metadata,
                 (false, true) => ColumnOrigin::Pinned,
-                (false, false) if sampled && !partition(&column.name) => ColumnOrigin::Inferred,
+                (false, false) if queried || (sampled && !partition(&column.name)) => {
+                    ColumnOrigin::Inferred
+                }
                 (false, false) => ColumnOrigin::Source,
             },
         })
@@ -735,8 +743,14 @@ async fn plan_table_once(
     let rebuilds = rebuilds_on_reload(spec, options);
     let compared = live.as_deref().filter(|_| !rebuilds);
     let mut schema = plan_schema(&desired, compared, rules);
-    if rebuilds && live.is_some() {
-        schema.action = TableAction::Recreate;
+    if let Some(live) = live.as_deref().filter(|_| rebuilds) {
+        schema = match reload_key_problem(spec.warehouse, live, &desired) {
+            Some(problem) => blocked_plan(vec![problem]),
+            None => SchemaPlan {
+                action: TableAction::Recreate,
+                ..schema
+            },
+        };
     }
     let read_columns = match spec.cdc {
         Some(_) => captured_read(spec, read_columns, &schema),
@@ -1172,15 +1186,18 @@ pub(crate) async fn table_route(
         unload_refused(destination, &reader.unload_to).or_else(|| in_place_refused(destination));
     reader.direct_blocked = reader.direct_blocked.or(refused);
     let in_place = reader.needs_loader.is_none() && reader.direct_blocked.is_none();
+    let in_place_only = spec.files.as_ref().is_some_and(|files| files.in_place_only);
     if in_place {
-        check_reach(destination, (spec.files.as_ref(), &reader.unload_to), read).await?;
+        check_reach(destination, (spec.files.as_ref(), &reader.unload_to), read)
+            .await
+            .map_err(|problem| not_in_place(in_place_only, problem))?;
     }
     plan_route(
         &reader,
         &writer_accepts(destination, stage),
         RouteOverrides::default(),
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| unroutable(in_place_only, error))
 }
 
 /// What decides one table's read window.

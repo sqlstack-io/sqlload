@@ -1,5 +1,6 @@
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::project::models::{Contract, OnSchemaChange, Policy};
+use crate::schema_plan::constants::KEY_HOLDER;
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::models::{LiveColumn, SchemaRules};
 use crate::schema_plan::tests::helpers::{
@@ -328,7 +329,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             desired: vec![pinned("qty", WIDE_INT)],
             live: Some(vec![
                 LiveColumn {
-                    key: true,
+                    held_by: Some(KEY_HOLDER.to_owned()),
                     ..live("qty", ColumnType::Int)
                 },
                 live("_sqlload_load_id", ColumnType::Text),
@@ -336,7 +337,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             rules: clickhouse_rules(),
             expected_action: &["unchanged"],
             expected_written: &[],
-            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `qty` Nullable(Decimal(38, 0)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
+            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change the type of a column there, so MODIFY COLUMN `qty` Nullable(Decimal(38, 0)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
             expected_fix_flag: None,
             expected_warnings: 0,
         },
@@ -345,7 +346,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             desired: vec![pinned("qty", DECIMAL)],
             live: Some(vec![
                 LiveColumn {
-                    key: true,
+                    held_by: Some(KEY_HOLDER.to_owned()),
                     ..live("qty", ColumnType::Int)
                 },
                 live("_sqlload_load_id", ColumnType::Text),
@@ -353,7 +354,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             rules: clickhouse_rules(),
             expected_action: &["unchanged"],
             expected_written: &[],
-            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `qty` Nullable(Decimal(21, 2)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
+            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change the type of a column there, so MODIFY COLUMN `qty` Nullable(Decimal(21, 2)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
             expected_fix_flag: None,
             expected_warnings: 0,
         },

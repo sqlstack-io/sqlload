@@ -1,12 +1,18 @@
 //! ClickHouse SQL, where it differs from the contract's shared rendering.
 
-use crate::adapters::clickhouse::_helpers::dialect::layout::{layout_clauses, layout_problems};
-use crate::adapters::clickhouse::_helpers::dialect::type_names::{logical_type, portable_type};
+use crate::adapters::clickhouse::_helpers::dialect::layout::{
+    layout_clauses, layout_problems, retyped_definition,
+};
+use crate::adapters::clickhouse::_helpers::dialect::type_names::{
+    logical_type, portable_type, unwrapped,
+};
 use crate::adapters::clickhouse::_helpers::dialect::write::{
     clear_statements, range_condition, swap_statements, write_statements,
 };
 use crate::adapters::clickhouse::_helpers::session::steps::publish_step;
-use crate::adapters::clickhouse::constants::{EMPTY_SORTING_KEY, IN_A_KEY};
+use crate::adapters::clickhouse::constants::{
+    EMPTY_SORTING_KEY, HELD_BY_INDEX, HELD_BY_KEY, HELD_BY_PROJECTION, UNKEYABLE_TYPES,
+};
 use crate::adapters::clickhouse::models::{ClickHouseSql, PublishStep};
 use crate::adapters::contract::models::{
     ChangeApply, CursorValue, TableName, WriteStatementsRequest,
@@ -14,6 +20,7 @@ use crate::adapters::contract::models::{
 use crate::adapters::contract::types::SqlAdapter;
 use crate::column_types::models::{ColumnType, LiveColumnType, Warehouse, WarehouseType};
 use crate::loader::models::{TableLayout, TableSpec};
+use crate::schema_plan::constants::KEY_HOLDER;
 use crate::schema_plan::models::{DesiredColumn, LiveColumn};
 
 impl ClickHouseSql {
@@ -198,22 +205,42 @@ impl SqlAdapter for ClickHouseSql {
         (staging, create)
     }
 
-    /// `AS` the table, so the build table has its engine, keys and settings and `EXCHANGE TABLES` keeps them; a `--reload` then gives the `differing` live columns their planned types, adds new columns and drops columns no longer planned.
+    /// `AS` the table, so the build table has its engine, keys and settings and `EXCHANGE TABLES` keeps them; a `--reload` then gives the `differing` live columns their planned types, adds new columns and drops columns no longer planned. Given the table's `SHOW CREATE TABLE` (`definition`), as a `--reload` changing a key column's type is, the build table is that statement with the planned types instead, since ClickHouse can't change a key column's type.
     fn render_create_build_table(
         &self,
         build: &TableName,
         table: &TableName,
-        (columns, differing, _): (&[DesiredColumn], Option<&[LiveColumn]>, Option<&str>),
+        (columns, differing, definition): (&[DesiredColumn], Option<&[LiveColumn]>, Option<&str>),
     ) -> Vec<String> {
         let name = self.render_qualified_name(build);
-        let mut statements = vec![format!(
-            "CREATE TABLE {name} AS {}",
-            self.render_qualified_name(table)
-        )];
+        let sql_type = |column_type: &ColumnType| self.render_loader_logical_type(column_type).sql;
+        let retyped = |known: &LiveColumn| {
+            columns
+                .iter()
+                .find(|column| column.name == known.name)
+                .map(|column| sql_type(&column.column_type))
+                .filter(|planned| *planned != sql_type(&known.column_type))
+        };
+        let mut retypes: Vec<(String, String)> = Vec::new();
+        for known in differing.unwrap_or_default() {
+            if let Some(planned) = retyped(known) {
+                retypes.push((self.render_exact_identifier(&known.name), planned));
+            }
+        }
+        let (create, unmatched) = match (differing, definition) {
+            (Some(_), Some(definition)) => retyped_definition(&name, definition, &retypes),
+            _ => (
+                format!(
+                    "CREATE TABLE {name} AS {}",
+                    self.render_qualified_name(table)
+                ),
+                Vec::new(),
+            ),
+        };
+        let mut statements = vec![create];
         let Some(live) = differing else {
             return statements;
         };
-        let sql_type = |column_type: &ColumnType| self.render_loader_logical_type(column_type).sql;
         for column in columns {
             match live.iter().find(|known| known.name == column.name) {
                 None => statements.push(format!(
@@ -221,7 +248,11 @@ impl SqlAdapter for ClickHouseSql {
                     self.render_identifier(&column.name),
                     sql_type(&column.column_type)
                 )),
-                Some(known) if sql_type(&known.column_type) != sql_type(&column.column_type) => {
+                Some(known)
+                    if retyped(known).is_some()
+                        && (definition.is_none()
+                            || unmatched.contains(&self.render_exact_identifier(&known.name))) =>
+                {
                     statements.push(self.render_alter_column_type(
                         &name,
                         &self.render_exact_identifier(&known.name),
@@ -244,6 +275,20 @@ impl SqlAdapter for ClickHouseSql {
 
     fn render_alter_column_type(&self, target: &str, column: &str, sql_type: &str) -> String {
         format!("ALTER TABLE {target} MODIFY COLUMN {column} {sql_type}")
+    }
+
+    fn key_type_problem(&self, sql_type: &str) -> Option<&'static str> {
+        UNKEYABLE_TYPES
+            .iter()
+            .any(|name| unwrapped(sql_type).starts_with(name))
+            .then_some("ClickHouse allows no JSON, Variant, Dynamic or Object column in a key")
+    }
+
+    fn render_show_create_table(&self, table: &TableName) -> Option<String> {
+        Some(format!(
+            "SHOW CREATE TABLE {}",
+            self.render_qualified_name(table)
+        ))
     }
 
     fn render_empty_staging(&self, staging: &TableName) -> String {
@@ -341,16 +386,24 @@ impl SqlAdapter for ClickHouseSql {
         }
     }
 
-    /// From `system.columns`, with whether each column is in one of the table's keys; the database is the table's schema.
+    /// From `system.columns`, with what holds each column's type: one of the table's keys, else the first skip index or aggregating projection naming it (any identifier in its expression or query but a function's name, so a name only in a string literal counts too); the database is the table's schema.
     fn render_describe_table(&self, table: &TableName, _database: Option<&str>) -> Option<String> {
-        Some(format!(
-            "SELECT name, type, toString(is_in_sorting_key OR is_in_primary_key OR is_in_partition_key OR is_in_sampling_key) FROM system.columns WHERE database = {} AND table = {} ORDER BY position",
+        let (database, name) = (
             self.render_loader_value_literal(&table.schema),
-            self.render_loader_value_literal(&table.table)
+            self.render_loader_value_literal(&table.table),
+        );
+        let names = |text: &str| {
+            format!(
+                "has(arrayConcat(extractAll(replaceRegexpAll({text}, '[A-Za-z_][A-Za-z0-9_]*\\\\s*\\\\(', '('), '[A-Za-z_][A-Za-z0-9_]*'), extractAll({text}, '`([^`]*)`')), name)"
+            )
+        };
+        let (index_names, projection_names) = (names("i.2"), names("p.2"));
+        Some(format!(
+            "WITH (SELECT groupArray((name, expr)) FROM system.data_skipping_indices WHERE database = {database} AND table = {name}) AS indices, (SELECT groupArray((name, query)) FROM system.projections WHERE database = {database} AND table = {name} AND type = 'Aggregate') AS projections SELECT name, type, multiIf(is_in_sorting_key OR is_in_primary_key OR is_in_partition_key OR is_in_sampling_key, '{HELD_BY_KEY}', notEmpty(arrayFilter(i -> {index_names}, indices)), concat('{HELD_BY_INDEX}', arrayFilter(i -> {index_names}, indices)[1].1), notEmpty(arrayFilter(p -> {projection_names}, projections)), concat('{HELD_BY_PROJECTION}', arrayFilter(p -> {projection_names}, projections)[1].1), '') FROM system.columns WHERE database = {database} AND table = {name} ORDER BY position"
         ))
     }
 
-    /// Each described row's name, type and key flag (`1` in a key), as the describe query selects them.
+    /// Each described row's name, type and what holds its type, as the describe query selects them.
     fn describe_text_rows(&self, rows: &[Vec<Option<String>>]) -> Result<Vec<LiveColumn>, String> {
         rows.iter()
             .map(|row| {
@@ -361,10 +414,24 @@ impl SqlAdapter for ClickHouseSql {
                         ..LiveColumnType::default()
                     }),
                     fraction_digits: None,
-                    key: text(2) == IN_A_KEY,
+                    held_by: held_by(&text(2)),
                     name: text(0),
                 })
             })
             .collect()
+    }
+}
+
+/// What the describe query's `holder` says holds a column's type, as a refusal names it; `None` for nothing.
+fn held_by(holder: &str) -> Option<String> {
+    match holder {
+        "" => None,
+        HELD_BY_KEY => Some(KEY_HOLDER.to_owned()),
+        _ => Some(
+            holder
+                .strip_prefix(HELD_BY_INDEX)
+                .map(|index| format!("skip index {index}"))
+                .unwrap_or_else(|| holder.to_owned()),
+        ),
     }
 }

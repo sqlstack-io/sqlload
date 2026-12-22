@@ -22,6 +22,8 @@ pub(crate) struct RefusedRunTestCase {
     pub(crate) description: &'static str,
     /// SQL run in Postgres before this load.
     pub(crate) source_change: &'static str,
+    /// `--reload`, rebuilding the table.
+    pub(crate) reload: bool,
     /// Empty when the load runs; otherwise text its refusal contains.
     pub(crate) expected_refusal: &'static str,
     /// A query on the destination and its expected single text result afterwards.

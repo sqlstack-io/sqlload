@@ -32,8 +32,8 @@ pub struct LiveColumn {
     pub column_type: ColumnType,
     /// Digits after the second a live time or timestamp column holds, where the warehouse reports them.
     pub fraction_digits: Option<i64>,
-    /// The column is in a ClickHouse table's sorting, primary, partition or sampling key, whose type ClickHouse can't alter.
-    pub key: bool,
+    /// What in the table holds the column's type, which the warehouse can't then change in place: on ClickHouse, [`KEY_HOLDER`](crate::schema_plan::constants::KEY_HOLDER) for a sorting, primary, partition or sampling key, or the skip index or aggregating projection using it; `None` when nothing does.
+    pub held_by: Option<String>,
 }
 
 /// The rules for one table.
