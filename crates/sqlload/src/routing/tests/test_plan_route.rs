@@ -6,7 +6,7 @@ use crate::routing::tests::helpers::{
     warehouse_destination, warehouse_source,
 };
 use crate::routing::tests::test_types::{
-    PlanRouteErrorTestCase, PlanRouteReasonTestCase, PlanRouteTestCase,
+    InPlaceRouteTestCase, PlanRouteErrorTestCase, PlanRouteReasonTestCase, PlanRouteTestCase,
 };
 
 const HMAC: &str = "email masked with hmac, whose key must never appear in SQL";
@@ -483,6 +483,48 @@ fn given_files_sqlload_must_read_when_planning_then_the_route_says_why() {
         assert!(
             reason.starts_with(test_case.expected_reason),
             "{}: {reason}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_files_route_when_asking_whether_it_is_in_place_then_only_files_read_where_they_lie_are()
+{
+    let test_cases = [
+        InPlaceRouteTestCase {
+            description: "files under the destination's stage are read where they lie",
+            reader: files_source("s3://lake/scores/", FileFormat::Parquet),
+            writer: warehouse_destination(vec![object_store(LAKE)]),
+            expected_flags: (true, true),
+        },
+        InPlaceRouteTestCase {
+            description: "copy_to_internal_stage uploads the files through SQLLoad first: the destination loads them itself, but not in place",
+            reader: ReaderOffer {
+                copy_to_internal_stage: true,
+                ..files_source("s3://other/scores/", FileFormat::Parquet)
+            },
+            writer: warehouse_destination(vec![user_stage()]),
+            expected_flags: (false, true),
+        },
+        InPlaceRouteTestCase {
+            description: "CSV SQLLoad reads into Arrow is neither",
+            reader: files_source("s3://lake/scores/", FileFormat::Csv),
+            writer: databricks_destination(),
+            expected_flags: (false, false),
+        },
+    ];
+    for test_case in test_cases {
+        let route = plan_route(
+            &test_case.reader,
+            &test_case.writer,
+            RouteOverrides::default(),
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (route.is_in_place(), route.is_direct()),
+            test_case.expected_flags,
+            "{}: {route:?}",
             test_case.description
         );
     }

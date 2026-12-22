@@ -146,12 +146,12 @@ pub(crate) fn existing_column(
             ..ColumnDecision::default()
         };
     }
-    if let (true, TypeFit::WidenInPlace(sql_type) | TypeFit::NeedsRebuild(sql_type)) =
-        (live.key, &fit)
+    if let (Some(held_by), TypeFit::WidenInPlace(sql_type) | TypeFit::NeedsRebuild(sql_type)) =
+        (&live.held_by, &fit)
     {
         return ColumnDecision {
             problem: Some(format!(
-                "{} ({}) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN {} {sql_type} would fail mid-load; pin the table's type (columns = {{ {} = \"{}\" }})",
+                "{} ({}) is in {held_by}, and ClickHouse can't change the type of a column there, so MODIFY COLUMN {} {sql_type} would fail mid-load; pin the table's type (columns = {{ {} = \"{}\" }}), or rebuild the table with the new type with --reload",
                 live.name,
                 live.column_type,
                 adapter.render_identifier(&live.name),

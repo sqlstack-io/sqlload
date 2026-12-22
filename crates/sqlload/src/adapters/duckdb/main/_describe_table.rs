@@ -40,7 +40,7 @@ pub(in crate::adapters) async fn describe_table(
                             char_length: row.get(4)?,
                         }),
                         fraction_digits: None,
-                        key: false,
+                        held_by: None,
                     })
                 })?;
                 Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -76,6 +76,6 @@ fn bridged_column(row: &[Option<String>]) -> Result<LiveColumn, DuckDbError> {
             char_length: number(4)?,
         }),
         fraction_digits: None,
-        key: false,
+        held_by: None,
     })
 }

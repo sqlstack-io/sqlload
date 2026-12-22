@@ -402,6 +402,16 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         staging_table(self, table, columns, staging_id)
     }
 
+    /// Why no key of the warehouse's tables can hold a column of `sql_type`; `None` when one can.
+    fn key_type_problem(&self, _sql_type: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// The query reading `table`'s own `CREATE TABLE` statement, which a `--reload` changing the type of a column in one of its keys builds the new table from; `None` where the warehouse changes any column's type.
+    fn render_show_create_table(&self, _table: &TableName) -> Option<String> {
+        None
+    }
+
     /// The statements creating `build` in `table`'s own shape, so batches land in their final form, what the destination added stays, and the swap copies nothing: from the table's `definition` by default. A `--reload` passes the `differing` live columns, as it rebuilds with the current columns.
     fn render_create_build_table(
         &self,

@@ -101,3 +101,19 @@ pub(crate) struct ConnectionRequestTestCase {
     /// The request's query parameters before SQLLoad's own settings, as `name=value` joined with `&`, or text the problem contains.
     pub(crate) expected_outcome: &'static str,
 }
+
+/// A `--reload` changing column types in a table's `SHOW CREATE TABLE`.
+pub(crate) struct RetypedDefinitionTestCase {
+    pub(crate) description: &'static str,
+    /// Each retyped column as ClickHouse quotes it, and its new type.
+    pub(crate) retyped: &'static [(&'static str, &'static str)],
+    pub(crate) expected_definition: &'static str,
+}
+
+/// A `--reload` of a ClickHouse table whose key column `id` is `int`, pinned to a new type.
+pub(crate) struct ReloadKeyTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) pinned: crate::column_types::models::ColumnType,
+    /// Text of the refusal, or `None` when the table can be rebuilt.
+    pub(crate) expected_problem: Option<&'static str>,
+}

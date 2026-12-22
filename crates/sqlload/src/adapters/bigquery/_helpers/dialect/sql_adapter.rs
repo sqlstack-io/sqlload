@@ -324,7 +324,7 @@ impl SqlAdapter for BigQuerySql {
                     name,
                     column_type: self.live_type(&live),
                     fraction_digits: None,
-                    key: false,
+                    held_by: None,
                 })
             })
             .collect()

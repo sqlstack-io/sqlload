@@ -50,6 +50,12 @@ const PUBLISH_PATH: &str = "SELECT toString(if((toUInt32(splitByChar('.', versio
 /// Whether every finished delta insert into a monthly-partitioned table was ordered by its partition key, and none into an unpartitioned one.
 const SORTED_DELTAS: &str = r"SELECT toString(countIf(partitioned AND NOT sorted) = 0 AND countIf(partitioned AND sorted) > 0 AND countIf(NOT partitioned AND sorted) = 0) FROM (SELECT match(query, '^INSERT INTO `raw`.`app__(accounts|events|visits|views|pings|days|ordered_days|versions)__') AS partitioned, query LIKE '% ORDER BY toYYYYMM(%' AS sorted FROM system.query_log WHERE type = 'QueryFinish' AND query LIKE 'INSERT INTO `raw`.%\_swap` (%')";
 
+/// What holds the widened columns' types in `keys.app__lots` beside its sorting key: a projection sorting by `qty`, which doesn't, a skip index on `a`, a projection grouping by `g` and one aggregating `s`.
+const HOLDERS: &str = "ALTER TABLE keys.app__lots ADD PROJECTION by_qty (SELECT * ORDER BY qty), ADD INDEX a_range a TYPE minmax GRANULARITY 1, ADD PROJECTION by_g (SELECT g, count() GROUP BY g), ADD PROJECTION sum_s (SELECT id, sum(s) GROUP BY id)";
+
+/// `keys.app__lots`'s data column types (without `Nullable`), rows, sorting key, and projection and index counts.
+const SHAPE: &str = "SELECT arrayStringConcat(groupArray(name || ' ' || replaceRegexpOne(type, '^Nullable\\((.*)\\)$', '\\1')), ', ') || ' / ' || toString((SELECT count() FROM keys.app__lots)) || ' rows / ' || (SELECT sorting_key FROM system.tables WHERE database = 'keys' AND name = 'app__lots') || ' / ' || toString((SELECT count() FROM system.projections WHERE database = 'keys' AND table = 'app__lots')) || ' projections, ' || toString((SELECT count() FROM system.data_skipping_indices WHERE database = 'keys' AND table = 'app__lots')) || ' index' FROM (SELECT name, type FROM system.columns WHERE database = 'keys' AND table = 'app__lots' AND NOT startsWith(name, '_sqlload') ORDER BY position)";
+
 /// The tables' settings: monthly partitions for the windowed and merged tables, a sorting key for the merged one and for an append one whose `unique_key` names no column (unused, as it has its own `order_by`), nothing for the rest.
 const TABLES: &str = r#"
 [sources.app.tables."public.accounts"]
@@ -443,7 +449,7 @@ fn given_a_load_stopped_at_every_statement_when_it_runs_again_then_the_table_was
 }
 
 #[test]
-fn given_source_columns_widened_when_loading_into_clickhouse_then_a_key_column_is_refused_at_plan_and_others_widen()
+fn given_source_columns_widened_when_loading_into_clickhouse_then_columns_a_key_index_or_aggregating_projection_holds_are_refused_until_a_reload_rebuilds_them()
 -> Result<(), String> {
     run_async(|| async move {
         let postgres = start_postgres().await?;
@@ -451,7 +457,7 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_a_key_column_i
         let client = connect(&postgres).await?;
         client
             .batch_execute(
-                "CREATE TABLE public.lots (id numeric(10,0), qty numeric(10,0)); INSERT INTO public.lots VALUES (1, 7);",
+                "CREATE TABLE public.lots (id numeric(10,0), qty numeric(10,0), a numeric(10,0), g numeric(10,0), s numeric(10,0)); INSERT INTO public.lots VALUES (1, 7, 1, 1, 1);",
             )
             .await
             .map_err(|error| error.to_string())?;
@@ -469,28 +475,56 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_a_key_column_i
         let serving = destinations
             .get("dev")
             .ok_or_else(|| "no ClickHouse destination".to_owned())?;
-        let shape = "SELECT arrayStringConcat(groupArray(name || ' ' || type), ', ') || ' / ' || toString((SELECT count() FROM keys.app__lots)) FROM (SELECT name, type FROM system.columns WHERE database = 'keys' AND table = 'app__lots' AND name IN ('id', 'qty') ORDER BY position)";
+        plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await?;
+        run_client(&clickhouse, HOLDERS, &[]).await?;
         let test_cases = [
             RefusedRunTestCase {
-                description: "the first load creates the table sorted by id",
+                description: "a widened column only a projection sorts by is widened in place",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN qty TYPE numeric(20,0); INSERT INTO public.lots VALUES (2, 12345678901234567890, 2, 2, 2);",
+                reload: false,
+                expected_refusal: "",
+                check_query: SHAPE,
+                expected_result: "id Decimal(10, 0), qty Decimal(20, 0), a Decimal(10, 0), g Decimal(10, 0), s Decimal(10, 0) / 3 rows / id / 3 projections, 1 index",
+            },
+            RefusedRunTestCase {
+                description: "a widened column a skip index covers is refused at plan, naming the index",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN a TYPE numeric(20,0);",
+                reload: false,
+                expected_refusal: "a (decimal(10,0)) is in skip index a_range, and ClickHouse can't change the type of a column there, so MODIFY COLUMN `a` Nullable(Decimal(20, 0)) would fail mid-load",
+                check_query: SHAPE,
+                expected_result: "id Decimal(10, 0), qty Decimal(20, 0), a Decimal(10, 0), g Decimal(10, 0), s Decimal(10, 0) / 3 rows / id / 3 projections, 1 index",
+            },
+            RefusedRunTestCase {
+                description: "a widened column a projection groups by is refused at plan, naming the projection",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN g TYPE numeric(20,0);",
+                reload: false,
+                expected_refusal: "g (decimal(10,0)) is in projection by_g, and ClickHouse can't change the type of a column there",
+                check_query: SHAPE,
+                expected_result: "id Decimal(10, 0), qty Decimal(20, 0), a Decimal(10, 0), g Decimal(10, 0), s Decimal(10, 0) / 3 rows / id / 3 projections, 1 index",
+            },
+            RefusedRunTestCase {
+                description: "a widened column a projection aggregates is refused at plan, naming the projection",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN s TYPE numeric(20,0);",
+                reload: false,
+                expected_refusal: "s (decimal(10,0)) is in projection sum_s, and ClickHouse can't change the type of a column there",
+                check_query: SHAPE,
+                expected_result: "id Decimal(10, 0), qty Decimal(20, 0), a Decimal(10, 0), g Decimal(10, 0), s Decimal(10, 0) / 3 rows / id / 3 projections, 1 index",
+            },
+            RefusedRunTestCase {
+                description: "a widened column in the sorting key is refused at plan, naming the MODIFY COLUMN ClickHouse would refuse mid-load and --reload, and the table keeps its types and rows",
+                source_change: "ALTER TABLE public.lots ALTER COLUMN id TYPE numeric(20,0); INSERT INTO public.lots VALUES (12345678901234567890, 8, 3, 3, 3);",
+                reload: false,
+                expected_refusal: "id (decimal(10,0)) is in one of the table's keys, and ClickHouse can't change the type of a column there, so MODIFY COLUMN `id` Nullable(Decimal(20, 0)) would fail mid-load; pin the table's type (columns = { id = \"decimal(10,0)\" }), or rebuild the table with the new type with --reload",
+                check_query: SHAPE,
+                expected_result: "id Decimal(10, 0), qty Decimal(20, 0), a Decimal(10, 0), g Decimal(10, 0), s Decimal(10, 0) / 3 rows / id / 3 projections, 1 index",
+            },
+            RefusedRunTestCase {
+                description: "--reload rebuilds the table with every column widened, keeping its sorting key, index and projections, and reloads every row",
                 source_change: "",
+                reload: true,
                 expected_refusal: "",
-                check_query: shape,
-                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(10, 0)) / 1",
-            },
-            RefusedRunTestCase {
-                description: "a widened column in no key is widened in place",
-                source_change: "ALTER TABLE public.lots ALTER COLUMN qty TYPE numeric(20,0); INSERT INTO public.lots VALUES (2, 12345678901234567890);",
-                expected_refusal: "",
-                check_query: shape,
-                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(20, 0)) / 3",
-            },
-            RefusedRunTestCase {
-                description: "a widened column in the sorting key is refused at plan, naming the MODIFY COLUMN ClickHouse would refuse mid-load, and the table keeps its type and rows",
-                source_change: "ALTER TABLE public.lots ALTER COLUMN id TYPE numeric(20,0); INSERT INTO public.lots VALUES (12345678901234567890, 8);",
-                expected_refusal: "id (decimal(10,0)) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `id`",
-                check_query: shape,
-                expected_result: "id Nullable(Decimal(10, 0)), qty Nullable(Decimal(20, 0)) / 3",
+                check_query: SHAPE,
+                expected_result: "id Decimal(20, 0), qty Decimal(20, 0), a Decimal(20, 0), g Decimal(20, 0), s Decimal(20, 0) / 3 rows / id / 3 projections, 1 index",
             },
         ];
         for test_case in test_cases {
@@ -498,8 +532,11 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_a_key_column_i
                 .batch_execute(test_case.source_change)
                 .await
                 .map_err(|error| error.to_string())?;
-            let outcome =
-                plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await;
+            let options = PlanOptions {
+                reload: test_case.reload,
+                ..PlanOptions::default()
+            };
+            let outcome = plan_apply_load_with(&project, &destinations, &options).await;
             let refusal = outcome.err().unwrap_or_default();
             assert!(
                 (refusal.is_empty() && test_case.expected_refusal.is_empty())

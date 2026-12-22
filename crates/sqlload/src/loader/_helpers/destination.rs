@@ -223,7 +223,7 @@ pub(crate) async fn live_schema(
                 name: column.name,
                 column_type: column.column_type.unwrap_or_else(ColumnType::Native),
                 fraction_digits: None,
-                key: false,
+                held_by: None,
             })
             .collect()
     });
@@ -1882,16 +1882,14 @@ pub(crate) async fn load_stage(
 
 /// Why `in_place_only` refuses a files table whose `route` does not have the destination read its files in place, naming the route's reason; `None` when it does, or the table does not set it.
 pub(crate) fn in_place_refusal(spec: &TableSpec, route: &Route) -> Option<String> {
-    let in_place = matches!(
-        route.steps.as_slice(),
-        [Step::UseFiles(_), Step::DestinationPulls(_)]
-    );
-    (spec.files.as_ref().is_some_and(|files| files.in_place_only) && !in_place).then(|| {
-        format!(
-            "in_place_only: the destination would not read the files in place: {}",
-            route.reason
-        )
-    })
+    (spec.files.as_ref().is_some_and(|files| files.in_place_only) && !route.is_in_place()).then(
+        || {
+            format!(
+                "in_place_only: the destination would not read the files in place: {}",
+                route.reason
+            )
+        },
+    )
 }
 
 /// A warning for each `hmac`-masked column of a files source whose files `destination` would otherwise read itself: every file then goes through SQLLoad.

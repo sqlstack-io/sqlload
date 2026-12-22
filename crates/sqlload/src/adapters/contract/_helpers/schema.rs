@@ -192,7 +192,7 @@ pub(crate) fn staging_changes<A: SqlAdapter + ?Sized>(
                     name: adapter.stored_name(&column.name),
                     column_type: column.column_type.clone(),
                     fraction_digits: None,
-                    key: false,
+                    held_by: None,
                 })
                 .collect();
             for column in started {

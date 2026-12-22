@@ -24,3 +24,12 @@ pub(crate) struct PlanRouteReasonTestCase {
     /// How the route's reason starts.
     pub(crate) expected_reason: &'static str,
 }
+
+/// A planned files route, and whether the destination reads its files where they are or only loads them itself.
+pub(crate) struct InPlaceRouteTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) reader: ReaderOffer,
+    pub(crate) writer: WriterAccepts,
+    /// `(is_in_place, is_direct)`.
+    pub(crate) expected_flags: (bool, bool),
+}

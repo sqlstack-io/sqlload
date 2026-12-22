@@ -113,6 +113,7 @@ use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_
 use crate::schema_plan::main::metadata_columns::metadata_columns;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
 use crate::schema_plan::main::plan_schema::plan_schema;
+use crate::schema_plan::main::reload_key_problem::reload_key_problem;
 use crate::schema_plan::models::Blocked;
 use crate::schema_plan::models::ColumnChange;
 use crate::schema_plan::models::ColumnOrigin;
@@ -136,13 +137,17 @@ pub(crate) fn selected_columns(spec: &TableSpec) -> SourceTable {
     table
 }
 
-/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
+/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred: from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared, and from the query of a table a caller's session reads by `sql`, such as a model's rows; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
 pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<DesiredColumn> {
     let sampled = spec.python.is_some()
         || spec
             .files
             .as_ref()
             .is_some_and(|files| files.encoding.format != SourceFormat::Parquet);
+    let queried = spec
+        .warehouse_source
+        .as_ref()
+        .is_some_and(|source| source.session && source.sql.is_some());
     let partition = |name: &str| {
         spec.files.as_ref().is_some_and(|files| {
             files
@@ -168,7 +173,9 @@ pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<Desi
             ) {
                 (true, _) => ColumnOrigin::Metadata,
                 (false, true) => ColumnOrigin::Pinned,
-                (false, false) if sampled && !partition(&column.name) => ColumnOrigin::Inferred,
+                (false, false) if queried || (sampled && !partition(&column.name)) => {
+                    ColumnOrigin::Inferred
+                }
                 (false, false) => ColumnOrigin::Source,
             },
         })
@@ -735,8 +742,14 @@ async fn plan_table_once(
     let rebuilds = rebuilds_on_reload(spec, options);
     let compared = live.as_deref().filter(|_| !rebuilds);
     let mut schema = plan_schema(&desired, compared, rules);
-    if rebuilds && live.is_some() {
-        schema.action = TableAction::Recreate;
+    if let Some(live) = live.as_deref().filter(|_| rebuilds) {
+        schema = match reload_key_problem(spec.warehouse, live, &desired) {
+            Some(problem) => blocked_plan(vec![problem]),
+            None => SchemaPlan {
+                action: TableAction::Recreate,
+                ..schema
+            },
+        };
     }
     let read_columns = match spec.cdc {
         Some(_) => captured_read(spec, read_columns, &schema),

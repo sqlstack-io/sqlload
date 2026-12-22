@@ -451,3 +451,14 @@ pub(crate) struct SessionReadCheckTestCase {
     /// The destination's rows after the last load, as `id:amount:updated_at` by id.
     pub(crate) expected_rows: &'static [&'static str],
 }
+
+/// A caller's session's query table loaded, its source column widened from `INTEGER` to `DECIMAL(38,0)`, planned and loaded again.
+pub(crate) struct SessionQueryWidenTestCase {
+    pub(crate) description: &'static str,
+    /// Settings added to the query table.
+    pub(crate) settings: &'static str,
+    /// Text the second plan holds: the widen, or its refusal.
+    pub(crate) expected_plan: &'static str,
+    /// The table's rows after the second load, as `id:name` by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}

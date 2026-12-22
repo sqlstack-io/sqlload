@@ -2,14 +2,15 @@ use std::time::Duration;
 
 use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
-    load_through, orders_files, owned, run_sql, session_source_folder, session_source_problem,
-    session_source_twice, session_source_types, snowflake_source_failure, snowflake_source_loads,
+    load_through, loaded, orders_files, owned, planned_lines, rows_at, run_sql,
+    session_source_folder, session_source_problem, session_source_project, session_source_twice,
+    session_source_types, snowflake_source_failure, snowflake_source_loads,
     snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
-    DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionSourceFolderTestCase,
-    SessionSourceRefusalTestCase, SessionSourceTestCase, SessionSourceTypesTestCase,
-    SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
+    DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionQueryWidenTestCase,
+    SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
+    SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
     SnowflakeSessionFailureTestCase, SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
@@ -125,6 +126,68 @@ fn given_a_query_table_when_a_session_source_loads_it_then_it_reads_the_query_no
         assert_eq!(
             (moved, rows),
             (test_case.expected_moved, owned(test_case.expected_rows)),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_query_tables_column_widened_when_a_session_source_loads_again_then_it_widens_only_as_declared_or_with_auto_widen()
+ {
+    let test_cases = [
+        SessionQueryWidenTestCase {
+            description: "a column typed by the query is inferred, so its widening is refused by default, naming the pin and auto_widen, and the table keeps its rows",
+            settings: "",
+            expected_plan: "id is int in the table but decimal(38,0) in the source; pin the wider type to widen it, for example columns = { id = \"decimal(38,0)\" }, or set auto_widen = true",
+            expected_rows: &["1:first", "2:second"],
+        },
+        SessionQueryWidenTestCase {
+            description: "auto_widen widens it in place",
+            settings: "auto_widen = true",
+            expected_plan: "widen  id int -> decimal(38,0)",
+            expected_rows: &["1:first", "2:second", "3:third"],
+        },
+        SessionQueryWidenTestCase {
+            description: "a declared column loads as declared from the first load, so the source's widening leaves nothing to refuse",
+            settings: "columns = { id = \"decimal(38,0)\" }",
+            expected_plan: "Plan complete",
+            expected_rows: &["1:first", "2:second", "3:third"],
+        },
+    ];
+    for test_case in test_cases {
+        let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let (shop, target) = orders_files(folder.path())
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let project = session_source_project(
+            &target,
+            &format!(
+                "connection = \"caller\"\n\n[sources.shop.tables.orders_query]\nsql = \"SELECT id, name FROM orders\"\nwrite_strategy = \"replace\"\n{}",
+                test_case.settings
+            ),
+        );
+        let first = load_through(&project, &shop, None).and_then(|(outcomes, _)| loaded(outcomes));
+        run_sql(
+            &shop,
+            "CREATE TABLE wide AS SELECT CAST(id AS DECIMAL(38,0)) AS id, name, updated_at FROM orders; DROP TABLE orders; ALTER TABLE wide RENAME TO orders; INSERT INTO orders VALUES (3, 'third', '2026-01-03 00:00:00');",
+        )
+        .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let plan = planned_lines(&project, &shop).map(|lines| lines.join("\n"));
+        let _ = load_through(&project, &shop, None);
+        let rows = rows_at(
+            &target,
+            "SELECT id, name FROM raw.shop__orders_query ORDER BY id",
+        );
+        assert_eq!(first, Ok(()), "{}", test_case.description);
+        assert!(
+            plan.as_deref()
+                .is_ok_and(|plan| plan.contains(test_case.expected_plan)),
+            "{}: {plan:?}",
+            test_case.description
+        );
+        assert_eq!(
+            rows,
+            Ok(owned(test_case.expected_rows)),
             "{}",
             test_case.description
         );

@@ -29,7 +29,7 @@ pub(in crate::adapters) fn described_columns<A: SqlAdapter + ?Sized>(
                 }),
                 fraction_digits: number(5)?,
                 name,
-                key: false,
+                held_by: None,
             })
         })
         .collect()

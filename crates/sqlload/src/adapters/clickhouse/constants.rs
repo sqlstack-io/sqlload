@@ -54,8 +54,20 @@ pub const EXCEPTION_CODE_HEADER: &str = "X-ClickHouse-Exception-Code";
 /// What precedes the error code in a ClickHouse exception's text, `Code: 48. DB::Exception: ...`.
 pub const EXCEPTION_CODE_PREFIX: &str = "Code: ";
 
-/// The describe query's key flag for a column in one of the table's sorting, primary, partition or sampling keys.
-pub const IN_A_KEY: &str = "1";
+/// The types, as a column's type starts once unwrapped from `Nullable` and `LowCardinality`, that ClickHouse refuses in a sorting, primary, partition or sampling key.
+pub const UNKEYABLE_TYPES: &[&str] = &["JSON", "Variant(", "Dynamic", "Object("];
+
+/// How far `SHOW CREATE TABLE` indents each column of the table, where nested parts such as a projection's query sit deeper.
+pub const COLUMN_INDENT: &str = "    ";
+
+/// What the describe query says holds a column in one of the table's keys.
+pub const HELD_BY_KEY: &str = "key";
+
+/// What precedes the name of the skip index the describe query says holds a column.
+pub const HELD_BY_INDEX: &str = "index ";
+
+/// What precedes the name of the aggregating projection the describe query says holds a column.
+pub const HELD_BY_PROJECTION: &str = "projection ";
 
 /// The header carrying a finished query's progress, such as the rows it wrote.
 pub const SUMMARY_HEADER: &str = "X-ClickHouse-Summary";

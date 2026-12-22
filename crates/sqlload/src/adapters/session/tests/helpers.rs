@@ -363,7 +363,7 @@ pub(crate) fn loaded(outcomes: Outcomes) -> Result<(), String> {
 }
 
 /// `query`'s rows on the database at `path`, each row's values joined by `:`.
-fn rows_at(path: &Path, query: &str) -> Result<Vec<String>, String> {
+pub(crate) fn rows_at(path: &Path, query: &str) -> Result<Vec<String>, String> {
     let connection = duckdb::Connection::open(path).map_err(|error| error.to_string())?;
     let rows = texts(&connection, query).map_err(|error| error.to_string())?;
     Ok(rows
