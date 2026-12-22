@@ -25,6 +25,7 @@ use crate::loader::_helpers::publish::publish_table;
 use crate::loader::_helpers::run_log::reconcile_before_read;
 use crate::loader::_helpers::run_log::record_numbered;
 use crate::loader::_helpers::sources::open_source;
+use crate::loader::_helpers::table_plan::skip_up_to_date;
 use crate::loader::constants::DEFAULT_THREADS;
 use crate::loader::constants::{FILES_MISSING_COLUMN, NO_PYTHON_HOST};
 use crate::loader::errors::LoaderError;
@@ -83,7 +84,7 @@ pub(crate) async fn shared_project(
     let _cancel_on_load_cancel = run.options.cancel.as_ref().map(|load| {
         let part = load.table();
         let waiting = cancel.clone();
-        part.on_cancel(Box::new(move || waiting.cancel()), load);
+        part.on_cancel(Box::new(move || waiting.cancel()), false, load);
         part
     });
     let reserved = tokio::task::spawn_blocking(move || {
@@ -230,6 +231,33 @@ pub(crate) fn as_load_cancel(error: LoaderError) -> LoaderError {
         true => LoaderError::Invalid(LOAD_CANCELLED.to_owned()),
         false => error,
     }
+}
+
+/// `work`, a step of a plan, run as [`cancellable`] runs it; a step that failed once `cancel` is cancelled fails as the load's cancel, whatever failed it, so a cancel stopping a plan surfaces one way.
+pub(crate) async fn cancellable_plan<T>(
+    cancel: &Option<LoadCancel>,
+    work: impl Future<Output = Result<T, LoaderError>>,
+) -> Result<T, LoaderError> {
+    let planned = cancellable(cancel.clone(), work).await;
+    planned.map_err(|error| stopped_plan(cancel).unwrap_or(error))
+}
+
+/// `plan` with its files tables that have nothing new to read skipped (see [`skip_up_to_date`]); the load's cancel instead when `cancel` is cancelled and the plan has problems, such as a source read the cancel stopped, whatever caused them, so a cancel is never one source's problem. A plan without problems is kept: its tables then load as cancelled.
+pub(crate) fn finished_plan(
+    cancel: &Option<LoadCancel>,
+    plan: ProjectPlan,
+    ranged: bool,
+) -> Result<ProjectPlan, LoaderError> {
+    match (plan.problems.is_empty(), stopped_plan(cancel)) {
+        (false, Some(cancelled)) => Err(cancelled),
+        _ => Ok(skip_up_to_date(plan, ranged)),
+    }
+}
+
+/// The load's cancel, when `cancel` is cancelled.
+fn stopped_plan(cancel: &Option<LoadCancel>) -> Option<LoaderError> {
+    (cancel.as_ref().is_some_and(LoadCancel::is_cancelled))
+        .then(|| LoaderError::Invalid(LOAD_CANCELLED.to_owned()))
 }
 
 /// Follow the plan's one `postgres_cdc` source until `stop` is cancelled (see [`follow_cdc`]), its unblocked tables reported started at once and their outcomes at the end.

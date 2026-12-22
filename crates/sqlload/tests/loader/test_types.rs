@@ -22,7 +22,7 @@ pub(crate) struct SplitReadTestCase {
 
 pub(crate) struct TargetRoleTestCase {
     pub(crate) description: &'static str,
-    /// The connection's `role` line, if any.
+    /// The connection's `role` or `ssh` line, if any; for a read through PgBouncer, its `pool_mode`.
     pub(crate) settings: &'static str,
     /// What it reads back: the new table's owner and row count, the cancelled load's outcome and the target's codes, or what a cancelled source read reports.
     pub(crate) expected_result: &'static str,

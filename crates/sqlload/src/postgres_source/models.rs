@@ -427,3 +427,20 @@ pub struct CopyRequest<'a> {
     /// More connections to the same database, idle and outside any transaction, to read a large table in parallel; empty reads in one pass.
     pub helpers: &'a [tokio_postgres::Client],
 }
+
+/// What cancels the statement one Postgres session runs: the session's own cancel key, the server it reached (as its bastion sees it, when it goes through one), and whether it is still open.
+#[derive(Clone)]
+pub(crate) struct SessionCancel {
+    pub(crate) key: tokio_postgres::CancelToken,
+    pub(crate) host: String,
+    pub(crate) hostaddr: Option<String>,
+    pub(crate) port: u16,
+    /// Gone once the session closed.
+    pub(crate) open: std::sync::Weak<()>,
+}
+
+impl std::fmt::Debug for SessionCancel {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "SessionCancel({}:{})", self.host, self.port)
+    }
+}

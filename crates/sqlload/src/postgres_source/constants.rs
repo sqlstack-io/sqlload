@@ -145,11 +145,3 @@ pub const SPLIT_READ_MIN_PAGES: i64 = 16_384;
 
 /// Postgres's `SSLRequest`: length 8, then code 80877103.
 pub const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
-
-/// The client's backend, the server's time once the session is open, and when the server started. Any role reads all three: a connection's `role` may hide the session's own `pg_stat_activity` row.
-pub(crate) const BACKEND_SQL: &str = "SELECT pg_backend_pid(), CAST(statement_timestamp() AS text), CAST(pg_postmaster_start_time() AS text)";
-/// Cancel the statement a backend runs, only on the server that started then, and only while the backend still serves a session that started by then, so neither another server behind the same address nor a session that reuses the backend's number later is cancelled.
-pub(crate) const CANCEL_SESSION_SQL: &str = "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid = $1 AND backend_start <= CAST(CAST($2 AS text) AS timestamptz) AND pg_postmaster_start_time() = CAST(CAST($3 AS text) AS timestamptz)";
-
-/// Act as the signed-in user, whose backends a session may cancel, rather than the connection's `role`, which may not.
-pub(crate) const SIGNED_IN_ROLE_SQL: &str = "SET ROLE NONE";

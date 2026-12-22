@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-/// Cancels a load from outside it, given as [`PlanOptions::cancel`](crate::loader::models::PlanOptions::cancel). Once cancelled, no table starts, and each one loading stops before its next batch write or commit, so a batch it has not committed never commits and a `replace` or `--reload` table never swaps in: its destination stays as it was. Batches an `append`, `merge` or `delete_insert` table committed before stay. A statement running on a table's own DuckDB, MotherDuck or Postgres connection is interrupted (rolling back); on any other connection it finishes first. Each table it stopped or kept from starting fails with [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED). Clones cancel the same load.
+use crate::load_cancel::types::Interrupt;
+
+/// Cancels a load from outside it, given as [`PlanOptions::cancel`](crate::loader::models::PlanOptions::cancel). Once cancelled, no table starts, and each one loading stops before its next batch write or commit, so a batch it has not committed never commits and a `replace` or `--reload` table never swaps in: its destination stays as it was. Batches an `append`, `merge` or `delete_insert` table committed before stay. A statement running on a table's own DuckDB, MotherDuck or Postgres connection, or reading a Postgres source, is interrupted (rolling back); on any other connection it finishes first. Each table it stopped or kept from starting fails with [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED), and once it is cancelled, a planning step that fails or a plan with problems is that error (see [`plan_project`](crate::loader::main::plan_project::plan_project)). Clones cancel the same load.
 #[derive(Debug, Clone, Default)]
 pub struct LoadCancel(Arc<CancelState>);
 
@@ -18,7 +20,7 @@ struct CancelState {
 /// One table's part of a cancel: the interrupts of the statements its connections run, each sent at most once, and dropped once the table closes.
 #[derive(Default)]
 pub(crate) struct TableCancel {
-    interrupts: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+    interrupts: Mutex<Vec<Interrupt>>,
 }
 
 impl std::fmt::Debug for TableCancel {
@@ -59,11 +61,16 @@ impl LoadCancel {
 }
 
 impl TableCancel {
-    /// Call `interrupt` when `cancel`, the table's load's, is cancelled while the table loads; at once when it already was. It is kept before the cancel is read, so a cancel arriving meanwhile sends it either way, and only once.
-    pub(crate) fn on_cancel(&self, interrupt: Box<dyn FnOnce() + Send>, cancel: &LoadCancel) {
+    /// Call `interrupt` when `cancel`, the table's load's, is cancelled while the table loads; at once when it already was. It is kept before the cancel is read, so a cancel arriving meanwhile sends it either way, and only once. A `kept` interrupt outlasts [`quiet`](Self::quiet).
+    pub(crate) fn on_cancel(
+        &self,
+        interrupt: Box<dyn FnOnce() + Send>,
+        kept: bool,
+        cancel: &LoadCancel,
+    ) {
         (self.interrupts.lock())
             .unwrap_or_else(PoisonError::into_inner)
-            .push(interrupt);
+            .push((interrupt, kept));
         if cancel.is_cancelled() {
             self.interrupt();
         }
@@ -71,14 +78,18 @@ impl TableCancel {
 
     /// Send, once, every interrupt the table's connections registered.
     fn interrupt(&self) {
-        for interrupt in self.quiet() {
+        let interrupts =
+            std::mem::take(&mut *(self.interrupts.lock()).unwrap_or_else(PoisonError::into_inner));
+        for (interrupt, _) in interrupts {
             interrupt();
         }
     }
 
-    /// Take the interrupts registered so far, so no cancel sends them: a closing table's clean-up statements finish.
-    pub(crate) fn quiet(&self) -> Vec<Box<dyn FnOnce() + Send>> {
-        std::mem::take(&mut *(self.interrupts.lock()).unwrap_or_else(PoisonError::into_inner))
+    /// Drop the interrupts registered so far, except the kept ones, so no cancel sends them: a closing table's clean-up statements finish, while a source session the table reads from again stays interruptible.
+    pub(crate) fn quiet(&self) {
+        (self.interrupts.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(_, kept)| *kept);
     }
 }
 

@@ -1068,7 +1068,7 @@ fn given_a_write_running_on_a_postgres_target_when_its_load_is_cancelled_then_th
             expected_result: "the load was cancelled / OLD",
         },
         TargetRoleTestCase {
-            description: "a write acting as a role, which may not cancel the signed-in user's statement",
+            description: "a write acting as a role, which the cancel request, needing no sign-in, ignores",
             settings: "role = \"Loader Team\"\n",
             expected_result: "the load was cancelled / OLD",
         },

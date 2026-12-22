@@ -20,8 +20,8 @@ use crate::loader::_helpers::sources::with_fetch_memory;
 use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends};
 use crate::loader::_helpers::specs::found_plan;
 use crate::loader::_helpers::specs::{Landing, landing, listed_tables};
-use crate::loader::_helpers::table_plan::{blocked_plan, skip_up_to_date};
-use crate::loader::_helpers::table_queue::cancellable;
+use crate::loader::_helpers::table_plan::blocked_plan;
+use crate::loader::_helpers::table_queue::{cancellable_plan, finished_plan};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_mixed_cursors::block_mixed_cursors;
@@ -33,18 +33,15 @@ use crate::project::models::SourceKind;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::row_deletes::main::link_tombstones::link_tombstones;
 
-/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its Postgres sources' own sessions run, and a source it stopped reading is a problem, or the plan an error, saying the load was cancelled.
+/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its Postgres sources' own sessions run, and once it is cancelled, a step of the plan that failed or a plan with problems is the error [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED), never a problem of one source (see [`cancellable_plan`] and [`finished_plan`]); a plan without problems is returned, its tables then loading as cancelled.
 pub async fn plan_project(
     project: &ProjectConfig,
     destinations: &BTreeMap<String, Destination>,
     options: &PlanOptions,
 ) -> Result<ProjectPlan, LoaderError> {
     PLANNED_SOURCES.store(0, Ordering::Relaxed);
-    let found = cancellable(
-        options.cancel.clone(),
-        found_plan(project, destinations, options),
-    )
-    .await?;
+    let found =
+        cancellable_plan(&options.cancel, found_plan(project, destinations, options)).await?;
     let (mut plan, claims, configured) = (found.plan, found.claims, found.configured);
     let (unresolved, drained) = (found.unresolved, found.drained);
     PLANNED_SOURCES.store(
@@ -79,21 +76,22 @@ pub async fn plan_project(
             shared,
             (destinations, options),
         );
-        let (planned, unselected) = cancellable(options.cancel.clone(), tables).await?;
-        plan = admit_tables(
+        let (planned, unselected) = cancellable_plan(&options.cancel, tables).await?;
+        let admitted = admit_tables(
             plan,
             (source_name, source),
             (planned, &unselected),
             (destinations, options),
-        )
-        .await?;
+        );
+        plan = cancellable_plan(&options.cancel, admitted).await?;
         PLANNED_SOURCES.fetch_add(1, Ordering::Relaxed);
     }
     let ranged = options.ranged();
-    Ok(skip_up_to_date(
+    finished_plan(
+        &options.cancel,
         block_conflicts(plan, (&claims, &configured, &drained), (project, options)),
         ranged,
-    ))
+    )
 }
 
 /// One source's `shared` specs, their cursor ends read (see [`source_ends`]): the selected ones (with the tombstone table of each selected `deletes_from`) planned against their destinations (into a table the destination already has under the name the source spells, see [`planned_into`]) and tied to their tombstone tables, with each table blocked whose `where` fails on the source, or whose cursor bounds its ODBC driver refuses, and the others.

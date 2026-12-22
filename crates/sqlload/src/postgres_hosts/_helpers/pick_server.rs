@@ -3,14 +3,16 @@
 use tokio_postgres::Client;
 
 use crate::postgres_source::errors::PostgresError;
-use crate::postgres_source::main::connect_postgres::connect_postgres;
-use crate::postgres_source::models::{LoadBalanceHosts, PostgresAddress, TargetSessionAttrs};
+use crate::postgres_source::main::open_postgres::open_postgres;
+use crate::postgres_source::models::{
+    LoadBalanceHosts, PostgresAddress, SessionCancel, TargetSessionAttrs,
+};
 use sqlload_auth::postgres_tls::models::Encryption;
 
-/// The first of `address`'s servers that accepts a session and is the kind `target_session_attrs` asks for, as libpq picks: in their order, or a random one with `load_balance_hosts = "random"`, and for `prefer-standby` any server once no standby is reachable. Its index and session, or every server's reason.
+/// The first of `address`'s servers that accepts a session and is the kind `target_session_attrs` asks for, as libpq picks: in their order, or a random one with `load_balance_hosts = "random"`, and for `prefer-standby` any server once no standby is reachable. Its index, session and what cancels the session's statements, or every server's reason.
 pub(crate) async fn pick_server(
     address: &PostgresAddress<'_>,
-) -> Result<(usize, (Client, Encryption)), PostgresError> {
+) -> Result<(usize, ((Client, Encryption), SessionCancel)), PostgresError> {
     let order: Vec<usize> = match address.load_balance_hosts {
         LoadBalanceHosts::Random => shuffled(address.servers.len()),
         LoadBalanceHosts::Disable => (0..address.servers.len()).collect(),
@@ -27,12 +29,12 @@ pub(crate) async fn pick_server(
     for wanted in passes {
         for &index in &order {
             let server = address.at(address.servers[index]);
-            match Box::pin(connect_postgres(server.clone())).await {
+            match Box::pin(open_postgres(server.clone())).await {
                 Err(error) => {
                     reasons.push(error.to_string());
                     failures.push(error);
                 }
-                Ok(connected) => match server_kind(&connected.0, wanted).await {
+                Ok(connected) => match server_kind(&connected.0.0, wanted).await {
                     Ok(None) => return Ok((index, connected)),
                     Ok(Some(kind)) => {
                         reasons.push(format!("{} is {kind}", server.shown()));
