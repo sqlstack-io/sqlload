@@ -272,9 +272,10 @@ pub(crate) fn layout_table_problems(spec: &TableSpec, columns: &[DesiredColumn])
                 ..
             } => (column, &[ColumnType::TimestampTz]),
             Partitioning::Time { column, .. } => (column, &[ColumnType::TimestampNtz]),
-            Partitioning::Range { column, .. } => {
-                (column, &[ColumnType::Int, ColumnType::SmallInt])
-            }
+            Partitioning::Range { column, .. } => (
+                column,
+                &[ColumnType::Int, ColumnType::Int32, ColumnType::SmallInt],
+            ),
         };
         let names: Vec<String> = wanted.iter().map(ToString::to_string).collect();
         match typed(column) {

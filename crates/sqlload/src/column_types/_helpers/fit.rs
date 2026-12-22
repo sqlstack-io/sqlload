@@ -1,12 +1,16 @@
-use crate::column_types::constants::{INT_DIGITS, SMALLINT_DIGITS, UUID_TEXT_LENGTH};
+use crate::column_types::constants::{INT_DIGITS, INT32_DIGITS, SMALLINT_DIGITS, UUID_TEXT_LENGTH};
 use crate::column_types::models::ColumnType;
 
 /// Whether every value of `desired` is also a value of `live`.
 pub(crate) fn holds(live: &ColumnType, desired: &ColumnType) -> bool {
     match (live, desired) {
-        (ColumnType::Int, ColumnType::SmallInt) => true,
+        (ColumnType::Int, ColumnType::SmallInt | ColumnType::Int32) => true,
+        (ColumnType::Int32, ColumnType::SmallInt) => true,
         (ColumnType::Decimal { precision, scale }, ColumnType::SmallInt) => {
             precision - scale >= SMALLINT_DIGITS
+        }
+        (ColumnType::Decimal { precision, scale }, ColumnType::Int32) => {
+            precision - scale >= INT32_DIGITS
         }
         (ColumnType::Decimal { precision, scale }, ColumnType::Int) => {
             precision - scale >= INT_DIGITS
@@ -39,12 +43,13 @@ pub(crate) fn widened_type(desired: &ColumnType, live: &ColumnType) -> Option<Co
         (ColumnType::Varchar(_), ColumnType::Text | ColumnType::Varchar(_)) => {
             Some(desired.clone())
         }
-        (ColumnType::SmallInt, ColumnType::Int) => Some(ColumnType::Int),
+        (ColumnType::SmallInt, ColumnType::Int32) => Some(ColumnType::Int32),
+        (ColumnType::SmallInt | ColumnType::Int32, ColumnType::Int) => Some(ColumnType::Int),
         (
-            ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. },
+            ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int | ColumnType::Decimal { .. },
             ColumnType::Decimal { .. },
         ) => widened_decimal(live, desired),
-        (ColumnType::Bool, ColumnType::Int) => Some(ColumnType::Int),
+        (ColumnType::Bool, ColumnType::Int32 | ColumnType::Int) => Some(desired.clone()),
         (ColumnType::TimestampNtz, ColumnType::TimestampTz) => Some(ColumnType::TimestampTz),
         _ => None,
     }
@@ -53,6 +58,7 @@ pub(crate) fn widened_type(desired: &ColumnType, live: &ColumnType) -> Option<Co
 fn widened_decimal(live: &ColumnType, desired: &ColumnType) -> Option<ColumnType> {
     let digits = |column_type: &ColumnType| match column_type {
         ColumnType::SmallInt => Some((SMALLINT_DIGITS, 0)),
+        ColumnType::Int32 => Some((INT32_DIGITS, 0)),
         ColumnType::Int => Some((INT_DIGITS, 0)),
         ColumnType::Decimal { precision, scale } => Some((precision - scale, *scale)),
         _ => None,

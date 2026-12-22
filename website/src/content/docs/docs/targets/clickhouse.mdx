@@ -188,7 +188,7 @@ load.
 Pin `native("JSON")` or `native("LowCardinality(String)")` on a text column in `columns` to use
 those types, exactly as written.
 
-`plan` reports an existing table's narrower types (`Int32`, `UInt16`, `Float32`, `Date`,
+`plan` reports an existing table's narrower types (`UInt16`, `UInt32`, `Float32`, `Date`,
 `DateTime`, `DateTime64(3)`) as incompatible, since they would wrap or cut wider values silently.
 
 ## Limitations

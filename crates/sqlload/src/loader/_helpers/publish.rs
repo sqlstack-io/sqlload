@@ -802,6 +802,7 @@ impl Publisher {
             Some(roots) => with_root_rows(batch, roots)?,
             None => batch,
         };
+        self.table.checked_integers(&batch)?;
         let adopted = adopts(&self.table.spec, self.table.live.as_deref());
         let batch = match (self.builds, adopted, self.direct) {
             (true, _, _) | (false, true, true) => {
@@ -1108,6 +1109,7 @@ impl Publisher {
             footers,
             mode: &mode,
             live: self.table.live.as_deref(),
+            narrowed: &self.table.schema.narrowed,
             source_folder: folder,
         };
         match load_files(&mut self.writer, &batch).await? {

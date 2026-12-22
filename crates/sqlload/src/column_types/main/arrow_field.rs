@@ -13,6 +13,7 @@ pub fn arrow_field(name: &str, column_type: &ColumnType) -> Option<Field> {
     let data_type = match column_type {
         ColumnType::Bool => DataType::Boolean,
         ColumnType::SmallInt => DataType::Int16,
+        ColumnType::Int32 => DataType::Int32,
         ColumnType::Int => DataType::Int64,
         ColumnType::Decimal { precision, scale } => {
             DataType::Decimal128(*precision, i8::try_from(*scale).unwrap_or(i8::MAX))

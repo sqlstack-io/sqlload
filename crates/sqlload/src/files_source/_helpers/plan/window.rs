@@ -24,7 +24,9 @@ pub(crate) fn in_window(
 
 fn compare(value: &str, bound: &str, column_type: &ColumnType) -> Result<Ordering, String> {
     match column_type {
-        ColumnType::SmallInt | ColumnType::Int => Ok(integer(value)?.cmp(&integer(bound)?)),
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => {
+            Ok(integer(value)?.cmp(&integer(bound)?))
+        }
         ColumnType::Date => Ok(date(value)?.cmp(&date(bound)?)),
         ColumnType::Text | ColumnType::Varchar(_) => Ok(value.cmp(bound)),
         other => Err(format!(

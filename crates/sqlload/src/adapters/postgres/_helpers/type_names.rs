@@ -28,6 +28,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("boolean"),
         ColumnType::SmallInt => exact("smallint"),
+        ColumnType::Int32 => exact("integer"),
         ColumnType::Int => exact("bigint"),
         ColumnType::Decimal { precision, scale } => exact(format!("numeric({precision},{scale})")),
         ColumnType::Float => exact("double precision"),
@@ -87,7 +88,7 @@ fn decimal(live: &LiveColumnType) -> Option<ColumnType> {
 pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
     if let Some(element) = live.data_type.trim().strip_suffix("[]") {
         let element = portable_type(&array_element(live, element))?;
-        return Some(ColumnType::Array(Box::new(element)));
+        return Some(ColumnType::Array(Box::new(element.array_element())));
     }
     let fewer_digits = live.data_type.starts_with("time")
         && live.data_type.contains('(')
@@ -111,7 +112,8 @@ pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
     Some(match base.trim() {
         "boolean" => ColumnType::Bool,
         "smallint" => ColumnType::SmallInt,
-        "integer" | "bigint" => ColumnType::Int,
+        "integer" => ColumnType::Int32,
+        "bigint" => ColumnType::Int,
         "numeric" => decimal(live)?,
         "double precision" => ColumnType::Float,
         "text" => ColumnType::Text,

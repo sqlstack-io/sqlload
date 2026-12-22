@@ -10,9 +10,10 @@ use crate::files_source::main::batch_refusals::batch_refusals;
 use crate::files_source::main::stored_read_of::stored_read_of;
 use crate::files_source::models::{BatchFooters, StoredRead};
 use crate::loader::models::FilesSource;
+use crate::schema_plan::main::narrowed_route_problem::narrowed_route_problem;
 use parquet::arrow::arrow_reader::ArrowReaderMetadata;
 
-/// Why `batch`'s own files cannot be loaded exactly by the destination reading them itself: `planned`, the problem plan's checks give, else a column the batch's files hold in a way only SQLLoad reads (`batch_refusals`), else a read column its footers hold in different ways.
+/// Why `batch`'s own files cannot be loaded exactly by the destination reading them itself: `planned`, the problem plan's checks give, else a column whose values SQLLoad checks (a replan found it after plan chose the route), else a column the batch's files hold in a way only SQLLoad reads (`batch_refusals`), else a read column its footers hold in different ways.
 pub(in crate::adapters) fn batch_direct_problem(
     batch: &DirectBatch<'_>,
     source: &FilesSource,
@@ -21,6 +22,7 @@ pub(in crate::adapters) fn batch_direct_problem(
     let refused = batch_refusals(batch.footers, batch.files, &source.table.columns);
     let read = |name: &str| batch.read.columns.iter().any(|column| column.name == name);
     planned
+        .or_else(|| narrowed_route_problem(batch.narrowed))
         .or_else(|| {
             refused
                 .iter()
@@ -37,7 +39,7 @@ pub(in crate::adapters) fn batch_direct_problem(
         })
 }
 
-/// Why the batch's footers disagree on `name`, or hold it in a way only SQLLoad reads exactly: a different portable type, or any file storing it as nanoseconds (whatever Arrow type it names), which plan's sample may not have seen and the destination would cast differently. Epoch integers fail earlier, in `batch_refusals`. Arrow-only differences (Int32 and Int64, Utf8 and LargeUtf8, dictionary strings) a destination's reader promotes exactly.
+/// Why the batch's footers disagree on `name`, or hold it in a way only SQLLoad reads exactly: a different portable type, or any file storing it as nanoseconds (whatever Arrow type it names), which plan's sample may not have seen and the destination would cast differently. Epoch integers fail earlier, in `batch_refusals`. Arrow-only differences (Int32 and Int64, Utf8 and LargeUtf8, dictionary strings) a destination's reader promotes exactly, so an `int32` counts as an `int` here.
 fn disagreeing(footers: &BatchFooters, name: &str) -> Option<String> {
     let typed = |footer: &ArrowReaderMetadata| {
         let schema = footer.schema().clone();
@@ -47,7 +49,9 @@ fn disagreeing(footers: &BatchFooters, name: &str) -> Option<String> {
             .find(|field| field.name() == name)
             .map(|field| {
                 (
-                    portable_type(field).map_err(|_| field.data_type().to_string()),
+                    portable_type(field)
+                        .map(ColumnType::array_element)
+                        .map_err(|_| field.data_type().to_string()),
                     stored_read_of(footer, name).unwrap_or_default(),
                 )
             })

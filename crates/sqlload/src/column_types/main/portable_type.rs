@@ -17,7 +17,8 @@ pub fn portable_type(field: &Field) -> Result<ColumnType, String> {
     Ok(match field.data_type() {
         DataType::Boolean => ColumnType::Bool,
         DataType::Int8 | DataType::Int16 | DataType::UInt8 => ColumnType::SmallInt,
-        DataType::Int32 | DataType::Int64 | DataType::UInt16 | DataType::UInt32 => ColumnType::Int,
+        DataType::Int32 | DataType::UInt16 => ColumnType::Int32,
+        DataType::Int64 | DataType::UInt32 => ColumnType::Int,
         DataType::UInt64 => ColumnType::Decimal {
             precision: 20,
             scale: 0,

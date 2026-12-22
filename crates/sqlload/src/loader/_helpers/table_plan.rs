@@ -113,6 +113,7 @@ use crate::row_batches::models::Unnest;
 use crate::schema_plan::constants::{CDC_PREFIX, CDC_UNCHANGED_COLUMN, MERGE_ROW_COLUMN};
 use crate::schema_plan::main::metadata_columns::metadata_columns;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
+use crate::schema_plan::main::narrowed_route_problem::narrowed_route_problem;
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::main::reload_key_problem::reload_key_problem;
 use crate::schema_plan::models::Blocked;
@@ -138,13 +139,14 @@ pub(crate) fn selected_columns(spec: &TableSpec) -> SourceTable {
     table
 }
 
-/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred: from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared, and from the query of a table a caller's session reads by `sql`, such as a model's rows; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
+/// The columns the table should have: the read columns (pinned, parsed, typed by the source, or inferred: from sampled values for Python tables and JSON, NDJSON and CSV files, whose partition columns are declared, and for a Google Sheets table's integers, whose cells give them no declared width, and from the query of a table a caller's session reads by `sql`, such as a model's rows; a files source reads its constant columns itself), then the constant columns the source does not read, then the metadata columns.
 pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<DesiredColumn> {
     let sampled = spec.python.is_some()
         || spec
             .files
             .as_ref()
             .is_some_and(|files| files.encoding.format != SourceFormat::Parquet);
+    let sheet_int = |column: &ReadColumn| spec.sheet.is_some() && column.output == ColumnType::Int;
     let queried = spec
         .warehouse_source
         .as_ref()
@@ -174,9 +176,9 @@ pub(crate) fn desired_columns(spec: &TableSpec, read: &[ReadColumn]) -> Vec<Desi
             ) {
                 (true, _) => ColumnOrigin::Metadata,
                 (false, true) => ColumnOrigin::Pinned,
-                (false, false) if queried || (sampled && !partition(&column.name)) => {
-                    ColumnOrigin::Inferred
-                }
+                (false, false) if queried => ColumnOrigin::Queried,
+                (false, false) if sampled && !partition(&column.name) => ColumnOrigin::Inferred,
+                (false, false) if sheet_int(column) => ColumnOrigin::Inferred,
                 (false, false) => ColumnOrigin::Source,
             },
         })
@@ -228,6 +230,7 @@ pub(crate) fn blocked_plan(reasons: Vec<String>) -> SchemaPlan {
     SchemaPlan {
         action: TableAction::Unchanged,
         write_columns: Vec::new(),
+        narrowed: Vec::new(),
         warnings: Vec::new(),
         blocked: Some(Blocked {
             reasons,
@@ -594,7 +597,7 @@ fn coalesce_problem(spec: &TableSpec, desired: &[DesiredColumn]) -> Option<Strin
         .as_ref()
         .filter(|cursor| !cursor.coalesce.is_empty())?;
     let family = |column_type: &ColumnType| match column_type {
-        ColumnType::SmallInt | ColumnType::Int => "integer".to_owned(),
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => "integer".to_owned(),
         ColumnType::Text | ColumnType::Varchar(_) => "text".to_owned(),
         other => other.to_string(),
     };
@@ -897,9 +900,14 @@ async fn plan_table_once(
         .extend(truncated_nanoseconds(spec, live.as_deref()));
     let route = match schema.blocked {
         Some(_) => None,
-        None => match table_route(spec, files.as_ref(), stage.as_ref(), destination)
-            .await
-            .and_then(|route| in_place_refusal(spec, &route).map_or(Ok(route), Err))
+        None => match table_route(
+            spec,
+            (files.as_ref(), &schema.narrowed),
+            stage.as_ref(),
+            destination,
+        )
+        .await
+        .and_then(|route| in_place_refusal(spec, &route).map_or(Ok(route), Err))
         {
             Ok(route) => Some(route),
             Err(problem) => {
@@ -1174,14 +1182,15 @@ fn one_file_each(count: usize) -> Vec<FileGroup> {
         .collect()
 }
 
-/// The route a table's data takes into `destination`; `read` is a files table's planned read. For files in S3, or an unload to S3, that nothing sends through SQLLoad, it first checks that the destination reaches them (Databricks' external locations, MotherDuck's servers).
+/// The route a table's data takes into `destination`; `read` is a files table's planned read, and `narrowed` the columns whose values SQLLoad checks against their narrower live columns ([`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed)), which SQLLoad must read itself, so the destination neither reads the files nor selects the rows. For files in S3, or an unload to S3, that nothing sends through SQLLoad, it first checks that the destination reaches them (Databricks' external locations, MotherDuck's servers).
 pub(crate) async fn table_route(
     spec: &TableSpec,
-    read: Option<&FilesRead>,
+    (read, narrowed): (Option<&FilesRead>, &[(String, LiveColumn, bool)]),
     stage: Option<&StageRoute>,
     destination: &Destination,
 ) -> Result<Route, String> {
     let mut reader = reader_offer(spec, read, stage);
+    reader.needs_loader = reader.needs_loader.or(narrowed_route_problem(narrowed));
     let refused =
         unload_refused(destination, &reader.unload_to).or_else(|| in_place_refused(destination));
     reader.direct_blocked = reader.direct_blocked.or(refused);
@@ -1397,7 +1406,11 @@ fn fraction_digits(source_type: &str) -> Option<u16> {
 fn numeric_cursor(column_type: &ColumnType) -> bool {
     matches!(
         column_type,
-        ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. } | ColumnType::Float
+        ColumnType::SmallInt
+            | ColumnType::Int32
+            | ColumnType::Int
+            | ColumnType::Decimal { .. }
+            | ColumnType::Float
     )
 }
 
@@ -1415,7 +1428,7 @@ fn is_number(value: &str) -> bool {
         && digits(exponent)
 }
 
-/// Where an integer cursor's read starts under `lookback = units`: the destination's `maximum` minus `units`, but never below the smallest value `cursor_type` holds (`smallint` is 16-bit, `int` 64-bit), which the read's bound must fit.
+/// Where an integer cursor's read starts under `lookback = units`: the destination's `maximum` minus `units`, but never below the smallest value `cursor_type` holds (`smallint` is 16-bit, `int32` 32-bit, `int` 64-bit), which the read's bound must fit.
 pub(crate) fn lookback_start(
     maximum: &str,
     units: i64,
@@ -1423,6 +1436,7 @@ pub(crate) fn lookback_start(
 ) -> Result<String, String> {
     let lowest = match cursor_type {
         ColumnType::SmallInt => i64::from(i16::MIN),
+        ColumnType::Int32 => i64::from(i32::MIN),
         _ => i64::MIN,
     };
     match maximum.trim().parse::<i64>() {

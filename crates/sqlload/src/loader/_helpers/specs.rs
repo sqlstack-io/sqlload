@@ -1201,7 +1201,7 @@ pub(crate) fn integer_cursor(spec: &TableSpec) -> Option<Vec<String>> {
             .find(|column| column.name == name)?;
         if !matches!(
             column.column_type,
-            Ok(ColumnType::Int | ColumnType::SmallInt)
+            Ok(ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt)
         ) {
             return None;
         }

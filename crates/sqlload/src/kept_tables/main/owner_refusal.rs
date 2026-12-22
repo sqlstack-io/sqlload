@@ -58,6 +58,7 @@ pub async fn owner_checked(
             Some(problem) => SchemaPlan {
                 action: TableAction::Unchanged,
                 write_columns: Vec::new(),
+                narrowed: Vec::new(),
                 warnings: Vec::new(),
                 blocked: Some(Blocked {
                     reasons: vec![problem],

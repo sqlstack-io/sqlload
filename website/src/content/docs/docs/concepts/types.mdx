@@ -18,6 +18,7 @@ columns = { total = "decimal(18,2)", closes_at = "timestamp_tz" }
 |------|-----------|------------|----------|------------|----------|--------|-----------------|
 | `bool` | `BOOLEAN` | `BOOLEAN` | `BOOL` | `Bool` | `boolean` | `BOOLEAN` | `Boolean` |
 | `smallint` | `NUMBER(38,0)` ¹ | `SMALLINT` | `INT64` ¹ | `Int16` | `smallint` | `SMALLINT` | `Int16` |
+| `int32` | `NUMBER(38,0)` ¹ | `INT` | `INT64` ¹ | `Int32` | `integer` | `INTEGER` | `Int32` |
 | `int` (64-bit) | `NUMBER(38,0)` | `BIGINT` | `INT64` | `Int64` | `bigint` | `BIGINT` | `Int64` |
 | `decimal(p,s)` | `NUMBER(p,s)` | `DECIMAL(p,s)` | `NUMERIC(p,s)` ² | `Decimal(p, s)` | `numeric(p,s)` | `DECIMAL(p,s)` | `Decimal128(p,s)` |
 | `float` (64-bit) | `FLOAT` | `DOUBLE` | `FLOAT64` | `Float64` | `double precision` | `DOUBLE` | `Float64` |
@@ -51,6 +52,29 @@ Every ClickHouse column is `Nullable`, such as `Nullable(Int64)`.
 `native("GEOGRAPHY")` passes a warehouse type through unchanged; SQLLoad doesn't widen or convert
 it. `plan` refuses a native type for a files target, for any source's `constant_columns`, and for a
 files source's `partition_columns` and `path_columns`.
+
+## 32-bit integers
+
+An existing 32-bit integer column, such as DuckDB's `INTEGER`, Postgres's `integer`, ClickHouse's
+`Int32` or Databricks' `INT`, reads as `int32`, and so does a 32-bit source column. A table or
+column SQLLoad creates still takes `int` unless you pin `int32`.
+
+What happens when a 64-bit `int` meets an existing `int32` column depends on where it comes from:
+
+- Integers from CSV, JSON, Python and Google Sheets have no declared width, so they load into an
+  `int32` or `smallint` column as it is. A value the column can't hold fails the load, naming it;
+  with `auto_widen = true` the column widens to `int` instead. A table SQLLoad didn't create and
+  keeps as it is never widens, so its values are always checked. A files target writes new files
+  as `int` and checks nothing. Google Sheets whole numbers widen other columns, such as a boolean
+  or a narrower `decimal`, only with `auto_widen = true`, as CSV's do.
+- A typed 64-bit source column, such as a Postgres `bigint`, widens the column to `int`.
+- A model's `BIGINT` column, or any column a session reads by `sql`, widens the column only with
+  `auto_widen = true`.
+- A column pinned `int` also loads into an `int32` column as it is, so pins written before SQLLoad
+  read 32-bit integers keep loading. Each value is checked the same way, and `auto_widen` never
+  widens a pinned column.
+
+A column pinned `int32` fits an existing 64-bit column as it is.
 
 ## Arrays
 
@@ -133,7 +157,8 @@ precision has more digits than any `decimal`, so it is refused.
 | Postgres | Portable type |
 |----------|---------------|
 | `boolean`, `smallint`, `text`, `varchar(n)`, `date`, `time`, `uuid` | The same type |
-| `integer`, `bigint`, `oid` | `int` |
+| `integer` | `int32` |
+| `bigint`, `oid` | `int` |
 | `real`, `double precision` | `float` |
 | `numeric(p,s)` | `decimal(p,s)` |
 | `numeric` without a precision | None: `plan` asks you to pin one, such as `decimal(38,10)` or `text`. |

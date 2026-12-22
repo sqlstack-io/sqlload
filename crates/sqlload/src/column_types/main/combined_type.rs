@@ -6,9 +6,13 @@ use crate::column_types::models::ColumnType;
 pub fn combined_type(seen: ColumnType, value: ColumnType) -> ColumnType {
     match (seen, value) {
         (seen, value) if seen == value => seen,
-        (ColumnType::Int | ColumnType::Float, ColumnType::Int | ColumnType::Float) => {
-            ColumnType::Float
+        (ColumnType::Int32 | ColumnType::Int, ColumnType::Int32 | ColumnType::Int) => {
+            ColumnType::Int
         }
+        (
+            ColumnType::Int32 | ColumnType::Int | ColumnType::Float,
+            ColumnType::Int32 | ColumnType::Int | ColumnType::Float,
+        ) => ColumnType::Float,
         _ => ColumnType::Text,
     }
 }

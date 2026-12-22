@@ -574,9 +574,9 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
         .iter()
         .filter(|column| sampled.is_some() && column.column_type == ColumnType::Json)
         .filter(|column| {
-            matches!(
+            !matches!(
                 column.origin,
-                ColumnOrigin::Source | ColumnOrigin::Inferred | ColumnOrigin::Pinned
+                ColumnOrigin::Metadata | ColumnOrigin::Constant
             )
         })
         .map(|column| column.name.clone())

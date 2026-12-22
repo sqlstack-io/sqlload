@@ -3,7 +3,8 @@ use std::sync::Arc;
 use arrow_array::ArrayRef;
 use arrow_array::builder::{
     BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder, Float64Builder, Int16Builder,
-    Int64Builder, StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
+    Int32Builder, Int64Builder, StringBuilder, Time64MicrosecondBuilder,
+    TimestampMicrosecondBuilder,
 };
 
 use crate::column_types::main::arrow_field::arrow_field;
@@ -19,6 +20,7 @@ use crate::row_batches::main::json_lists::json_lists;
 pub(crate) enum ColumnBuilder {
     Bool(BooleanBuilder),
     Int16(Int16Builder),
+    Int32(Int32Builder),
     Int64(Int64Builder),
     Float64(Float64Builder),
     Decimal {
@@ -44,6 +46,7 @@ impl ColumnBuilder {
         Ok(match output {
             ColumnType::Bool => Self::Bool(BooleanBuilder::new()),
             ColumnType::SmallInt => Self::Int16(Int16Builder::new()),
+            ColumnType::Int32 => Self::Int32(Int32Builder::new()),
             ColumnType::Int => Self::Int64(Int64Builder::new()),
             ColumnType::Float => Self::Float64(Float64Builder::new()),
             ColumnType::Decimal { precision, scale } => Self::Decimal {
@@ -91,6 +94,8 @@ impl ColumnBuilder {
                 builder.append_value(bytes.first().is_some_and(|byte| *byte != 0));
             }
             (Self::Int16(builder), WireType::Int2) => builder.append_value(read_i16(bytes)?),
+            (Self::Int32(builder), WireType::Int2) => builder.append_value(read_i16(bytes)?.into()),
+            (Self::Int32(builder), WireType::Int4) => builder.append_value(read_i32(bytes)?),
             (Self::Int64(builder), WireType::Int2) => builder.append_value(read_i16(bytes)?.into()),
             (Self::Int64(builder), WireType::Int4) => builder.append_value(read_i32(bytes)?.into()),
             (Self::Int64(builder), WireType::Int8) => builder.append_value(read_i64(bytes)?),
@@ -128,6 +133,7 @@ impl ColumnBuilder {
         match self {
             Self::Bool(builder) => builder.append_null(),
             Self::Int16(builder) => builder.append_null(),
+            Self::Int32(builder) => builder.append_null(),
             Self::Int64(builder) => builder.append_null(),
             Self::Float64(builder) => builder.append_null(),
             Self::Decimal { builder, .. } => builder.append_null(),
@@ -145,6 +151,7 @@ impl ColumnBuilder {
         Ok(match self {
             Self::Bool(builder) => Arc::new(builder.finish()),
             Self::Int16(builder) => Arc::new(builder.finish()),
+            Self::Int32(builder) => Arc::new(builder.finish()),
             Self::Int64(builder) => Arc::new(builder.finish()),
             Self::Float64(builder) => Arc::new(builder.finish()),
             Self::Decimal { builder, .. } => Arc::new(builder.finish()),

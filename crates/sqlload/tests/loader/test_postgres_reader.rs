@@ -115,9 +115,9 @@ fn given_a_postgres_table_of_every_type_when_copied_then_each_value_arrives_exac
                 expected_values: &["-32768", "", "7"],
             },
             PostgresColumnTestCase {
-                description: "int4 at its maximum widens to int",
+                description: "int4 at its maximum reads as int32",
                 column: "medium",
-                expected_type: "int",
+                expected_type: "int32",
                 expected_values: &["2147483647", "", "-1"],
             },
             PostgresColumnTestCase {

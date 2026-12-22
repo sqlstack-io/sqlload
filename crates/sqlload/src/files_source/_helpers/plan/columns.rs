@@ -330,6 +330,13 @@ pub(crate) fn merge_columns(
             (None, found_type) => existing.column_type = found_type,
             (Some(seen), Some(found_type)) if *seen == found_type => {}
             (Some(Ok(seen)), Some(Ok(found_type)))
+                if [seen, &found_type]
+                    .iter()
+                    .all(|kind| matches!(kind, ColumnType::Int32 | ColumnType::Int)) =>
+            {
+                existing.column_type = Some(Ok(ColumnType::Int));
+            }
+            (Some(Ok(seen)), Some(Ok(found_type)))
                 if merge.widen_numbers && is_number(seen) && is_number(&found_type) =>
             {
                 existing.column_type = Some(Ok(ColumnType::Float));
@@ -378,7 +385,10 @@ pub(crate) fn case_problems(columns: &[SampledColumn]) -> Vec<String> {
 }
 
 fn is_number(column_type: &ColumnType) -> bool {
-    matches!(column_type, ColumnType::Int | ColumnType::Float)
+    matches!(
+        column_type,
+        ColumnType::Int32 | ColumnType::Int | ColumnType::Float
+    )
 }
 
 /// `columns` plus `schema`'s new columns (except `replaced` ones), and a problem for each column whose type differs from an earlier file's.

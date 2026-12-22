@@ -9,8 +9,10 @@ pub enum ColumnOrigin {
     Pinned,
     /// Mapped from the source's own type (catalog or file schema).
     Source,
-    /// Inferred from sampled values.
+    /// Inferred from sampled values, which give an integer no declared width.
     Inferred,
+    /// Typed by the query a caller's session reads the table by (`sql`), such as a model's rows: widening it needs `auto_widen`, as for an inferred column, but its integers keep their declared width.
+    Queried,
     /// A `_sqlload_*` column SQLLoad adds.
     Metadata,
     /// A `constant_columns` entry: the same value in every row of this load.
@@ -154,6 +156,8 @@ pub struct SchemaPlan {
     pub action: TableAction,
     /// The columns each loaded row carries, in table order.
     pub write_columns: Vec<DesiredColumn>,
+    /// Each written column of 64-bit integers the plan lets load as they are into its narrower live column (integers inferred from sampled values into a `smallint` or `int32`, an `int` pin into an `int32`), with that column and whether `auto_widen` would widen it (an inferred column of a table SQLLoad may alter): SQLLoad checks their values at insert.
+    pub narrowed: Vec<(String, LiveColumn, bool)>,
     pub warnings: Vec<String>,
     pub blocked: Option<Blocked>,
 }

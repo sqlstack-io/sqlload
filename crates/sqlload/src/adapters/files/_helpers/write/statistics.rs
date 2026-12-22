@@ -59,7 +59,9 @@ pub(crate) fn largest(
             DataType::Int64,
         ),
         ColumnType::Date => (DataType::Date32, DataType::Int64),
-        ColumnType::SmallInt | ColumnType::Int => (DataType::Int64, DataType::Int64),
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => {
+            (DataType::Int64, DataType::Int64)
+        }
         _ => (DataType::Utf8, DataType::Utf8),
     };
     let mut texts: Vec<String> = Vec::new();

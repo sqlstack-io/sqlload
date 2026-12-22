@@ -135,7 +135,10 @@ pub(crate) fn unload_expression(
         (ColumnType::Date, Family::TimestampZoned) => {
             format!("CONVERT_TIMEZONE('UTC', {quoted})::DATE")
         }
-        (ColumnType::Int | ColumnType::SmallInt, Family::Number { scale: 0, .. }) => {
+        (
+            ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt,
+            Family::Number { scale: 0, .. },
+        ) => {
             format!("{quoted}::{UNLOAD_BIGINT}")
         }
         (ColumnType::Decimal { precision, scale }, Family::Number { .. } | Family::Float) => {

@@ -58,12 +58,14 @@ pub fn cursor_text(text: &str, column_type: &ColumnType, zone: Tz) -> Result<Str
             )),
         },
         (ColumnType::TimestampTz | ColumnType::TimestampNtz, Err(_), None) => Err(unreadable()),
-        (ColumnType::Int | ColumnType::SmallInt, _, _) => match text.parse::<i64>() {
-            Ok(value) => Ok(value.to_string()),
-            Err(_) => Err(format!(
-                "{text:?} is not an integer, which an integer cursor needs"
-            )),
-        },
+        (ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt, _, _) => {
+            match text.parse::<i64>() {
+                Ok(value) => Ok(value.to_string()),
+                Err(_) => Err(format!(
+                    "{text:?} is not an integer, which an integer cursor needs"
+                )),
+            }
+        }
         (ColumnType::Decimal { .. } | ColumnType::Float, _, _) => match text.parse::<f64>() {
             Ok(value) if value.is_finite() => Ok(text.to_owned()),
             _ => Err(format!(

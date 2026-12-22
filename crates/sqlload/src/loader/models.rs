@@ -6,6 +6,7 @@ use crate::column_parse::models::ColumnParse;
 use crate::load_events::models::PhaseTiming;
 use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming};
 use crate::row_batches::models::{Flatten, Unnest};
+use crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -839,6 +840,20 @@ impl ProjectPlan {
 }
 
 impl TablePlan {
+    /// `Err` naming the table and the first value of an integer column inferred from sampled values that the narrower live column the plan lets it load into as it is can't hold, which the destination would fail on or wrap.
+    pub(crate) fn checked_integers(
+        &self,
+        batch: &arrow_array::RecordBatch,
+    ) -> Result<(), crate::loader::errors::LoaderError> {
+        match narrow_integer_problem(batch, &self.schema.narrowed) {
+            Some(problem) => Err(crate::loader::errors::LoaderError::Invalid(format!(
+                "{}: {problem}",
+                self.spec.destination.table
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Where the table comes from and goes, and how it is written, for its outcome.
     pub fn origin(&self) -> OutcomeOrigin {
         OutcomeOrigin {

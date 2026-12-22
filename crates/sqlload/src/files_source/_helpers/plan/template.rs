@@ -186,7 +186,7 @@ fn format_pattern(name: &str, column_type: &ColumnType, format: &str) -> Result<
 fn value_pattern(column_type: &ColumnType) -> &'static str {
     match column_type {
         ColumnType::Date => "([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8})",
-        ColumnType::Int | ColumnType::SmallInt => "([0-9]+)",
+        ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt => "([0-9]+)",
         _ => "([^/]+?)",
     }
 }

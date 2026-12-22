@@ -130,7 +130,7 @@ fn given_typed_cursor_flags_when_planning_then_each_table_takes_its_cursor_famil
                     typed: [Some("2026-11-02"), None, None, None],
                     select: &["app__ledger"],
                     expected_plan: &[
-                        "--start-cursor-ts is for date and timestamp cursors, but cursor fiscal_year is int; give this table --start-cursor-int/--end-cursor-int",
+                        "--start-cursor-ts is for date and timestamp cursors, but cursor fiscal_year is int32; give this table --start-cursor-int/--end-cursor-int",
                     ],
                     ..PLAN_ONLY
                 }],

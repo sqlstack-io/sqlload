@@ -8,7 +8,7 @@ use crate::column_types::models::ColumnType;
 pub fn cursor_order(left: &str, right: &str, column_type: &ColumnType) -> Ordering {
     let (left, right) = (left.trim(), right.trim());
     let typed = match column_type {
-        ColumnType::Int | ColumnType::SmallInt => {
+        ColumnType::Int | ColumnType::Int32 | ColumnType::SmallInt => {
             match (left.parse::<i128>(), right.parse::<i128>()) {
                 (Ok(left), Ok(right)) => Some(left.cmp(&right)),
                 _ => None,

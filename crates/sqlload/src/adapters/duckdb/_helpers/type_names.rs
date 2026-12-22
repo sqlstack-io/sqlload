@@ -28,6 +28,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("BOOLEAN"),
         ColumnType::SmallInt => exact("SMALLINT"),
+        ColumnType::Int32 => exact("INTEGER"),
         ColumnType::Int => exact("BIGINT"),
         ColumnType::Decimal { precision, scale } => exact(format!("DECIMAL({precision},{scale})")),
         ColumnType::Float => exact("DOUBLE"),
@@ -72,14 +73,15 @@ fn decimal(live: &LiveColumnType) -> Option<ColumnType> {
 pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
     if let Some(element) = live.data_type.trim().strip_suffix("[]") {
         let element = portable_type(&array_element(live, element))?;
-        return Some(ColumnType::Array(Box::new(element)));
+        return Some(ColumnType::Array(Box::new(element.array_element())));
     }
     let upper = live.data_type.to_ascii_uppercase();
     let base = upper.split('(').next().unwrap_or_default().trim();
     Some(match base {
         "BOOLEAN" => ColumnType::Bool,
         "SMALLINT" | "TINYINT" | "UTINYINT" => ColumnType::SmallInt,
-        "INTEGER" | "BIGINT" | "USMALLINT" | "UINTEGER" => ColumnType::Int,
+        "INTEGER" | "USMALLINT" => ColumnType::Int32,
+        "BIGINT" | "UINTEGER" => ColumnType::Int,
         "DECIMAL" => decimal(live)?,
         "DOUBLE" | "FLOAT" => ColumnType::Float,
         "VARCHAR" => ColumnType::Text,

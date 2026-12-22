@@ -8,6 +8,7 @@ import sys
 import sysconfig
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -507,3 +508,116 @@ def test_given_a_script_read_from_stdin_when_it_runs_the_console_script_then_sql
 	done = subprocess.run([sys.executable, "-"], input=script, capture_output=True, text=True, env=env)
 	assert done.returncode == 0, done.stderr
 	assert done.stdout.splitlines()[0] == "run" and done.stdout.splitlines()[-1].startswith("sqlload "), done.stdout
+
+
+@pytest.mark.parametrize(
+	("settings", "csv", "command", "expected_code", "expected_text", "expected_table"),
+	[
+		("", "metric,value\nrevenue,7\n", "load", 0, "loaded", ("INTEGER", [("revenue", 7)])),
+		(
+			"",
+			"metric,value\nrevenue,3000000000\n",
+			"load",
+			1,
+			"value is int32 in the table, which can't hold 3000000000; set auto_widen = true to widen it to int",
+			("INTEGER", []),
+		),
+		("auto_widen = true\n", "metric,value\nrevenue,3000000000\n", "load", 0, "widen  value int32 -> int (BIGINT)  in place", ("BIGINT", [("revenue", 3000000000)])),
+		(
+			"\n[sources.metrics.tables.metrics]\ncolumns = { value = \"int\" }\n",
+			"metric,value\nrevenue,7\n",
+			"load",
+			0,
+			"loaded",
+			("INTEGER", [("revenue", 7)]),
+		),
+		(
+			"\n[sources.metrics.tables.metrics]\ncolumns = { value = \"int\" }\n",
+			"metric,value\nrevenue,3000000000\n",
+			"load",
+			1,
+			"value is int32 in the table, which can't hold 3000000000; alter the column to a 64-bit integer yourself",
+			("INTEGER", []),
+		),
+		(
+			"auto_widen = true\n\n[sources.metrics.tables.metrics]\ncolumns = { value = \"int\" }\n",
+			"metric,value\nrevenue,7\n",
+			"load",
+			0,
+			"loaded",
+			("INTEGER", [("revenue", 7)]),
+		),
+		("", "metric,value\nrevenue,3000000000\n", "load --reload --yes", 0, "loaded", ("BIGINT", [("revenue", 3000000000)])),
+	],
+	ids=["fits", "too-wide-fails", "auto-widen-widens", "old-int-pin-fits", "old-int-pin-too-wide-fails", "auto-widen-keeps-an-old-int-pin", "reload-recreates-as-int"],
+)
+def test_given_an_integer_table_when_csv_integers_load_into_it_then_only_values_that_do_not_fit_stop_the_load(
+	tmp_path: Path, settings: str, csv: str, command: str, expected_code: int, expected_text: str, expected_table: tuple[str, list[tuple[Any, ...]]]
+) -> None:
+	import duckdb
+
+	config = headerless_project(tmp_path, 'format = "csv"\nwrite_strategy = "merge"\nunique_key = ["metric"]\n' + settings)
+	with duckdb.connect(str(tmp_path / "wh.duckdb")) as connection:
+		connection.execute('CREATE SCHEMA "RAW"; CREATE TABLE "RAW"."metrics" (metric VARCHAR, value INTEGER)')
+	(tmp_path / "data" / "a.csv").write_text(csv)
+	done = run(*command.split(), "-c", str(config))
+	with duckdb.connect(str(tmp_path / "wh.duckdb"), read_only=True) as connection:
+		column_type = connection.execute(
+			"SELECT data_type FROM information_schema.columns WHERE table_schema = 'RAW' AND table_name = 'metrics' AND column_name = 'value'"
+		).fetchone()
+		rows = connection.execute('SELECT metric, value FROM "RAW"."metrics"').fetchall()
+	assert done.returncode == expected_code, done.stdout + done.stderr
+	assert " ".join(expected_text.split()) in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr
+	assert (column_type[0], rows) == expected_table, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+	("value", "expected_code", "expected_text", "expected_rows"),
+	[
+		(7, 0, "loaded", [("revenue", 7)]),
+		(3000000000, 1, "value is int32 in the table, which can't hold 3000000000; alter the column to a 64-bit integer yourself", []),
+	],
+	ids=["fits", "too-wide-fails-before-duckdb-reads-the-file"],
+)
+def test_given_parquet_int64s_pinned_int_when_they_load_into_an_integer_table_then_sqlload_checks_each_value(
+	tmp_path: Path, value: int, expected_code: int, expected_text: str, expected_rows: list[tuple[Any, ...]]
+) -> None:
+	import duckdb
+	import pyarrow as pa
+	import pyarrow.parquet as pq
+
+	config = headerless_project(
+		tmp_path, 'format = "parquet"\nwrite_strategy = "merge"\nunique_key = ["metric"]\n\n[sources.metrics.tables.metrics]\ncolumns = { value = "int" }\n'
+	)
+	with duckdb.connect(str(tmp_path / "wh.duckdb")) as connection:
+		connection.execute('CREATE SCHEMA "RAW"; CREATE TABLE "RAW"."metrics" (metric VARCHAR, value INTEGER)')
+	pq.write_table(pa.table({"metric": ["revenue"], "value": pa.array([value], pa.int64())}), tmp_path / "data" / "a.parquet")
+	done = run("load", "-c", str(config))
+	with duckdb.connect(str(tmp_path / "wh.duckdb"), read_only=True) as connection:
+		rows = connection.execute('SELECT metric, value FROM "RAW"."metrics"').fetchall()
+	assert done.returncode == expected_code, done.stdout + done.stderr
+	assert " ".join(expected_text.split()) in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr
+	assert rows == expected_rows, done.stdout + done.stderr
+
+
+def test_given_a_duckdb_source_pinned_int_when_it_loads_into_an_integer_column_then_sqlload_checks_each_value(tmp_path: Path) -> None:
+	import duckdb
+
+	database = tmp_path / "wh.duckdb"
+	config = tmp_path / "sqlload.toml"
+	config.write_text(
+		f'[connections.wh]\nkind = "duckdb"\ndatabase = "{database}"\n\n[targets.dev]\nconnection = "wh"\nloader_schema = "RAW"\n\n'
+		'[sources.metrics]\nkind = "duckdb"\nconnection = "wh"\ndescription = "Metrics."\ninclude = ["main.metrics"]\ntable_name = "{table}"\n'
+		'write_strategy = "append"\n\n[sources.metrics.tables."main.metrics"]\ncolumns = { value = "int" }\n'
+	)
+	with duckdb.connect(str(database)) as connection:
+		connection.execute(
+			"CREATE TABLE main.metrics (metric VARCHAR, value BIGINT); INSERT INTO main.metrics VALUES ('revenue', 3000000000);"
+			' CREATE SCHEMA "RAW"; CREATE TABLE "RAW"."metrics" (metric VARCHAR, value INTEGER)'
+		)
+	done = run("load", "-c", str(config))
+	with duckdb.connect(str(database), read_only=True) as connection:
+		rows = connection.execute('SELECT metric, value FROM "RAW"."metrics"').fetchall()
+	expected = "value is int32 in the table, which can't hold 3000000000; alter the column to a 64-bit integer yourself"
+	assert (done.returncode, rows) == (1, []), done.stdout + done.stderr
+	assert expected in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr

@@ -48,6 +48,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("BOOL"),
         ColumnType::SmallInt => lossy("INT64", "stored as a 64-bit integer"),
+        ColumnType::Int32 => lossy("INT64", "stored as a 64-bit integer"),
         ColumnType::Int => exact("INT64"),
         ColumnType::Decimal { precision, scale } => exact(decimal_type(*precision, *scale)),
         ColumnType::Float => exact("FLOAT64"),
@@ -142,7 +143,7 @@ pub(crate) fn widens_in_place(live: &ColumnType, target: &ColumnType) -> bool {
             ColumnType::Varchar(_),
             ColumnType::Text | ColumnType::Varchar(_)
         ) | (
-            ColumnType::SmallInt | ColumnType::Int | ColumnType::Decimal { .. },
+            ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int | ColumnType::Decimal { .. },
             ColumnType::Decimal { .. }
         )
     )

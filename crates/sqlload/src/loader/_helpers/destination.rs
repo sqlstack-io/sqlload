@@ -1868,7 +1868,7 @@ pub(crate) async fn load_stage(
     (exists, direct_append): (bool, bool),
 ) -> Result<Option<(StageRoute, Option<PlannedStage>)>, String> {
     if let Some(covering) = file_stage_route(destination, spec).transpose()? {
-        match table_route(spec, files, Some(&covering), destination).await {
+        match table_route(spec, (files, &[]), Some(&covering), destination).await {
             Ok(route) if !route.is_direct() => {}
             Ok(_) => {
                 check_file_stage(destination, &covering).await?;

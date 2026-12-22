@@ -29,6 +29,7 @@ const DUCKDB_SQLITE: &[&str] = &["DuckDB", "MotherDuck", "SQLite"];
 const PLAIN_NAMES: &[(&str, ColumnType, NameKind)] = &[
     ("bool", ColumnType::Bool, NameKind::Portable),
     ("smallint", ColumnType::SmallInt, NameKind::Portable),
+    ("int32", ColumnType::Int32, NameKind::Portable),
     ("int", ColumnType::Int, NameKind::Portable),
     ("float", ColumnType::Float, NameKind::Portable),
     ("text", ColumnType::Text, NameKind::Portable),
@@ -87,7 +88,6 @@ const PLAIN_NAMES: &[(&str, ColumnType, NameKind)] = &[
         ColumnType::SmallInt,
         NameKind::Specific(CLICKHOUSE),
     ),
-    ("int32", ColumnType::Int, NameKind::Specific(CLICKHOUSE)),
     ("bit", ColumnType::Bool, NameKind::Specific(SQL_SERVER)),
     ("nvarchar", ColumnType::Text, NameKind::Specific(SQL_SERVER)),
     (

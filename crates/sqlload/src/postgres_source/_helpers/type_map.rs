@@ -27,7 +27,8 @@ pub(crate) fn natural_type(pg_type: PgType, details: TypeDetails) -> Result<Colu
     Ok(match pg_type {
         PgType::Bool => ColumnType::Bool,
         PgType::Int2 => ColumnType::SmallInt,
-        PgType::Int4 | PgType::Int8 | PgType::Oid => ColumnType::Int,
+        PgType::Int4 => ColumnType::Int32,
+        PgType::Int8 | PgType::Oid => ColumnType::Int,
         PgType::Float4 | PgType::Float8 => ColumnType::Float,
         PgType::Numeric => return numeric_type(details),
         PgType::Varchar => match details.char_length.map(u32::try_from) {
@@ -68,8 +69,10 @@ fn read_as(pg_type: PgType, output: &ColumnType, quoted: &str) -> Option<(String
     let cast = |to: &str, wire: WireType| Some((format!("{quoted}::{to}"), wire));
     match (output, pg_type) {
         (ColumnType::Bool, PgType::Bool) => native(WireType::Bool),
-        (ColumnType::SmallInt | ColumnType::Int, PgType::Int2) => native(WireType::Int2),
-        (ColumnType::Int, PgType::Int4) => native(WireType::Int4),
+        (ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int, PgType::Int2) => {
+            native(WireType::Int2)
+        }
+        (ColumnType::Int32 | ColumnType::Int, PgType::Int4) => native(WireType::Int4),
         (ColumnType::Int, PgType::Int8) => native(WireType::Int8),
         (ColumnType::Int, PgType::Oid) => cast("int8", WireType::Int8),
         (ColumnType::Float, PgType::Float4) => native(WireType::Float4),

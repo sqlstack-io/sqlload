@@ -179,7 +179,7 @@ def cursor_value(text: str | None, column_type: str | None, zone: str | None = N
 	try:
 		if kind == "unknown":
 			return zoned(_guessed_value(text), zone)
-		if kind in ("int", "smallint"):
+		if kind in ("int", "int32", "smallint"):
 			return int(text)
 		if kind == "float":
 			return float(text)

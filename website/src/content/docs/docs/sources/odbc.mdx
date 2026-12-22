@@ -305,7 +305,8 @@ SQLLoad reads each column's type as the driver describes it:
 | ODBC type | Loads as |
 |-----------|----------|
 | `TINYINT`, `SMALLINT` | `smallint` |
-| `INTEGER`, `BIGINT` | `int` |
+| `INTEGER` | `int32` |
+| `BIGINT` | `int` |
 | `NUMERIC(p,s)`, `DECIMAL(p,s)`, p up to 38 | `decimal(p,s)`, read as text so no digit is lost |
 | `REAL`, `FLOAT`, `DOUBLE` | `float` |
 | `BIT` | `bool` |

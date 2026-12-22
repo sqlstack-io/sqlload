@@ -38,7 +38,8 @@ fn scalar_type(shown: &str) -> Option<ColumnType> {
     Some(match base {
         "BOOLEAN" => ColumnType::Bool,
         "TINYINT" | "SMALLINT" | "UTINYINT" => ColumnType::SmallInt,
-        "INTEGER" | "BIGINT" | "USMALLINT" | "UINTEGER" => ColumnType::Int,
+        "INTEGER" | "USMALLINT" => ColumnType::Int32,
+        "BIGINT" | "UINTEGER" => ColumnType::Int,
         "FLOAT" | "DOUBLE" => ColumnType::Float,
         "DECIMAL" => {
             let sizes = shown[end..].trim_start_matches('(').trim_end_matches(')');

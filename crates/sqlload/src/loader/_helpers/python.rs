@@ -1369,6 +1369,7 @@ fn child_plan(parent: &TablePlan, (path, table): (&str, &str)) -> TablePlan {
         schema: SchemaPlan {
             action: TableAction::Create,
             write_columns: Vec::new(),
+            narrowed: Vec::new(),
             warnings: Vec::new(),
             blocked: None,
         },

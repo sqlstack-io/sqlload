@@ -28,6 +28,7 @@ pub(crate) fn logical_type(column_type: &ColumnType) -> WarehouseType {
     match column_type {
         ColumnType::Bool => exact("BOOLEAN"),
         ColumnType::SmallInt => exact("SMALLINT"),
+        ColumnType::Int32 => exact("INT"),
         ColumnType::Int => exact("BIGINT"),
         ColumnType::Decimal { precision, scale } => exact(format!("DECIMAL({precision},{scale})")),
         ColumnType::Float => exact("DOUBLE"),
@@ -77,7 +78,7 @@ pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
         .and_then(|rest| rest.strip_suffix('>'))
     {
         let element = portable_type(&array_element(live, element))?;
-        return Some(ColumnType::Array(Box::new(element)));
+        return Some(ColumnType::Array(Box::new(element.array_element())));
     }
     let (base, argument) = match lower.split_once('(') {
         Some((base, rest)) => (base.trim(), rest.trim_end_matches(')').trim()),
@@ -86,7 +87,8 @@ pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
     Some(match base {
         "boolean" => ColumnType::Bool,
         "tinyint" | "byte" | "smallint" | "short" => ColumnType::SmallInt,
-        "int" | "integer" | "bigint" | "long" => ColumnType::Int,
+        "int" | "integer" => ColumnType::Int32,
+        "bigint" | "long" => ColumnType::Int,
         "decimal" | "numeric" | "dec" => decimal(live)?,
         "float" | "real" | "double" => ColumnType::Float,
         "string" => ColumnType::Text,
@@ -106,7 +108,8 @@ pub(crate) fn portable_type(live: &LiveColumnType) -> Option<ColumnType> {
 /// Whether Delta changes `live` to `target` without rewriting the table (type widening): a wider integer, or more digits at the same scale.
 pub(crate) fn widens_in_place(live: &ColumnType, target: &ColumnType) -> bool {
     match (live, target) {
-        (ColumnType::SmallInt, ColumnType::Int) => true,
+        (ColumnType::SmallInt | ColumnType::Int32, ColumnType::Int)
+        | (ColumnType::SmallInt, ColumnType::Int32) => true,
         (
             ColumnType::Decimal { scale, .. },
             ColumnType::Decimal {
