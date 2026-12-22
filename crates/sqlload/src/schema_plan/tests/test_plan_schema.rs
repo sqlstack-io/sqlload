@@ -1,16 +1,22 @@
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::project::models::{Contract, OnSchemaChange, Policy};
 use crate::schema_plan::main::plan_schema::plan_schema;
-use crate::schema_plan::models::SchemaRules;
+use crate::schema_plan::models::{LiveColumn, SchemaRules};
 use crate::schema_plan::tests::helpers::{
-    adopting_rules, constant, inferred, live, metadata, pinned, postgres_rules, snowflake_rules,
-    source,
+    adopting_rules, clickhouse_rules, constant, inferred, live, metadata, pinned, postgres_rules,
+    snowflake_rules, source,
 };
 use crate::schema_plan::tests::test_types::PlanSchemaTestCase;
 
 const DECIMAL: ColumnType = ColumnType::Decimal {
     precision: 18,
     scale: 2,
+};
+
+/// A Snowflake `NUMBER(38,0)`, as a model's integer column reaches a sink.
+const WIDE_INT: ColumnType = ColumnType::Decimal {
+    precision: 38,
+    scale: 0,
 };
 
 /// The narrowest two-place decimal that holds every `int`.
@@ -314,6 +320,39 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_action: &["unchanged"],
             expected_written: &[],
             expected_blocked: "amount is int in the table but pinned as decimal(18,2), which does not hold every int; pin decimal(21,2) to widen it (columns = { amount = \"decimal(21,2)\" })",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a ClickHouse key column a pin would widen is refused at plan, naming the MODIFY COLUMN that would fail",
+            desired: vec![pinned("qty", WIDE_INT)],
+            live: Some(vec![
+                LiveColumn {
+                    key: true,
+                    ..live("qty", ColumnType::Int)
+                },
+                live("_sqlload_load_id", ColumnType::Text),
+            ]),
+            rules: clickhouse_rules(),
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "qty (int) is in one of the table's keys, and ClickHouse can't change a key column's type, so MODIFY COLUMN `qty` Nullable(Decimal(38, 0)) would fail mid-load; pin the table's type (columns = { qty = \"int\" })",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "the same widening of a ClickHouse column in no key runs in place",
+            desired: vec![pinned("qty", WIDE_INT)],
+            live: Some(vec![
+                live("qty", ColumnType::Int),
+                live("_sqlload_load_id", ColumnType::Text),
+            ]),
+            rules: clickhouse_rules(),
+            expected_action: &[
+                "widen  qty int -> decimal(38,0) (Nullable(Decimal(38, 0)))  in place",
+            ],
+            expected_written: &["qty"],
+            expected_blocked: "",
             expected_fix_flag: None,
             expected_warnings: 0,
         },

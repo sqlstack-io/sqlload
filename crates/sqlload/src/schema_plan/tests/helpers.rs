@@ -47,6 +47,7 @@ pub(crate) fn live(name: &str, column_type: ColumnType) -> LiveColumn {
         name: name.to_owned(),
         column_type,
         fraction_digits: None,
+        key: false,
     }
 }
 
@@ -63,6 +64,14 @@ pub(crate) fn snowflake_rules() -> SchemaRules {
         infer_types: true,
         cdc: false,
         keep_existing: false,
+    }
+}
+
+/// ClickHouse, which alters a column's type in place, with every default policy.
+pub(crate) fn clickhouse_rules() -> SchemaRules {
+    SchemaRules {
+        warehouse: Warehouse::ClickHouse,
+        ..snowflake_rules()
     }
 }
 

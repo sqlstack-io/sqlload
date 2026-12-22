@@ -137,6 +137,7 @@ fn given_a_layout_when_rebuilding_the_table_then_the_layout_and_its_partition_fi
         name: "qty".to_owned(),
         column_type: ColumnType::Int,
         fraction_digits: None,
+        key: false,
     }];
     let test_cases = [
         RenderedTestCase {

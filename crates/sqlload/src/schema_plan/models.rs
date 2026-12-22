@@ -32,6 +32,8 @@ pub struct LiveColumn {
     pub column_type: ColumnType,
     /// Digits after the second a live time or timestamp column holds, where the warehouse reports them.
     pub fraction_digits: Option<i64>,
+    /// The column is in a ClickHouse table's sorting, primary, partition or sampling key, whose type ClickHouse can't alter.
+    pub key: bool,
 }
 
 /// The rules for one table.

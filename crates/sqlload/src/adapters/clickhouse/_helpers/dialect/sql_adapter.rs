@@ -6,7 +6,7 @@ use crate::adapters::clickhouse::_helpers::dialect::write::{
     clear_statements, range_condition, swap_statements, write_statements,
 };
 use crate::adapters::clickhouse::_helpers::session::steps::publish_step;
-use crate::adapters::clickhouse::constants::EMPTY_SORTING_KEY;
+use crate::adapters::clickhouse::constants::{EMPTY_SORTING_KEY, IN_A_KEY};
 use crate::adapters::clickhouse::models::{ClickHouseSql, PublishStep};
 use crate::adapters::contract::models::{
     ChangeApply, CursorValue, TableName, WriteStatementsRequest,
@@ -341,12 +341,30 @@ impl SqlAdapter for ClickHouseSql {
         }
     }
 
-    /// From `system.columns`; the database is the table's schema.
+    /// From `system.columns`, with whether each column is in one of the table's keys; the database is the table's schema.
     fn render_describe_table(&self, table: &TableName, _database: Option<&str>) -> Option<String> {
         Some(format!(
-            "SELECT name, type FROM system.columns WHERE database = {} AND table = {} ORDER BY position",
+            "SELECT name, type, toString(is_in_sorting_key OR is_in_primary_key OR is_in_partition_key OR is_in_sampling_key) FROM system.columns WHERE database = {} AND table = {} ORDER BY position",
             self.render_loader_value_literal(&table.schema),
             self.render_loader_value_literal(&table.table)
         ))
+    }
+
+    /// Each described row's name, type and key flag (`1` in a key), as the describe query selects them.
+    fn describe_text_rows(&self, rows: &[Vec<Option<String>>]) -> Result<Vec<LiveColumn>, String> {
+        rows.iter()
+            .map(|row| {
+                let text = |index: usize| row.get(index).cloned().flatten().unwrap_or_default();
+                Ok(LiveColumn {
+                    column_type: self.live_type(&LiveColumnType {
+                        data_type: text(1),
+                        ..LiveColumnType::default()
+                    }),
+                    fraction_digits: None,
+                    key: text(2) == IN_A_KEY,
+                    name: text(0),
+                })
+            })
+            .collect()
     }
 }

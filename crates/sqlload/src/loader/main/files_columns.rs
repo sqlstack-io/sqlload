@@ -91,6 +91,7 @@ async fn file_schemas(
                     name: column.name,
                     column_type: column.column_type.unwrap_or_else(ColumnType::Native),
                     fraction_digits: None,
+                    key: false,
                 })
                 .collect();
             schemas.push(FileSchema {
