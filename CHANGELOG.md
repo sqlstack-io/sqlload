@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.117.0](https://github.com/sqlstack-io/sqlload/compare/v0.116.0...v0.117.0) (2026-12-22)
+
+
+### Features
+
+* cancel Postgres statements with the protocol cancel request ([#512](https://github.com/sqlstack-io/sqlload/issues/512)) ([720d3d3](https://github.com/sqlstack-io/sqlload/commit/720d3d3624624b1b7c127bf0b664b65aa128e489))
+
 ## [0.116.0](https://github.com/sqlstack-io/sqlload/compare/v0.115.0...v0.116.0) (2026-12-21)
 
 
