@@ -291,9 +291,9 @@ cancel.cancel();
 
 Once cancelled, no table starts, and each table loading stops before its next batch write or
 commit. Each of them fails with `the load was cancelled`, or `not started: the load was cancelled`.
-A cancel during `plan_project` that stops a step of the plan, or leaves it with problems, makes
-`plan_project` fail with `the load was cancelled`; a plan it left whole is returned, and its tables
-then fail as not started.
+Once the load is cancelled, a planning step that fails, or a plan with problems, makes
+`plan_project` fail with `the load was cancelled`; otherwise the plan is returned and its tables
+fail as not started.
 
 | Write | What a cancelled table leaves |
 |-------|-------------------------------|

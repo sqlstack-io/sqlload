@@ -431,7 +431,7 @@ fn given_a_postgres_source_read_behind_pgbouncer_when_its_load_is_cancelled_then
 -> Result<(), String> {
     let test_cases = [
         TargetRoleTestCase {
-            description: "transaction pooling, where a session's statements may run on any server connection",
+            description: "transaction pooling: a positive check that the cancel request reaches only the load's statement",
             settings: "transaction",
             expected_result: "both slept: true, reported the cancel: true, within a minute: true, other client still running: true, still sleeping: 1",
         },

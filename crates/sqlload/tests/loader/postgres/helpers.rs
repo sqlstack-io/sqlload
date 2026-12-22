@@ -684,6 +684,8 @@ pub(crate) async fn cancelled_read_beside_pooled(
     let other_running = !other_sleep.is_finished();
     let sleeping = text(&client, WAITING).await?;
     let reported = outcome == LOAD_CANCELLED;
+    drop(postgres);
+    drop(pooler);
     let result = format!(
         "both slept: {both_slept}, reported the cancel: {reported}, within a minute: {stopped_soon}, other client still running: {other_running}, still sleeping: {sleeping}"
     );
