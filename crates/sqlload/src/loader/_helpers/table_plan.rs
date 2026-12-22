@@ -393,7 +393,7 @@ pub(crate) async fn replan_columns(
         };
         return Err(LoaderError::Invalid(format!(
             "{what} not fit the table: {}",
-            blocked.reasons.join("; ")
+            blocked.message()
         )));
     }
     Ok(ReplannedColumns {

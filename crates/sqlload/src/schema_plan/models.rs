@@ -137,6 +137,17 @@ pub struct Blocked {
     pub fix_flag: Option<&'static str>,
 }
 
+impl Blocked {
+    /// The reasons as one error, naming the flag that allows the table rebuild where one does.
+    pub fn message(&self) -> String {
+        let reasons = self.reasons.join("; ");
+        match self.fix_flag {
+            Some(flag) => format!("{reasons}; pass {flag} to allow the table rebuild"),
+            None => reasons,
+        }
+    }
+}
+
 /// The decision for one table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaPlan {

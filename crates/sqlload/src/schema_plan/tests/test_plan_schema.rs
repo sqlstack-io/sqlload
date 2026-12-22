@@ -2,7 +2,7 @@ use crate::column_types::models::{ColumnType, Warehouse};
 use crate::project::models::{Contract, OnSchemaChange, Policy};
 use crate::schema_plan::constants::KEY_HOLDER;
 use crate::schema_plan::main::plan_schema::plan_schema;
-use crate::schema_plan::models::{LiveColumn, SchemaRules};
+use crate::schema_plan::models::{Blocked, LiveColumn, SchemaRules};
 use crate::schema_plan::tests::helpers::{
     adopting_rules, clickhouse_rules, constant, inferred, live, metadata, pinned, postgres_rules,
     snowflake_rules, source,
@@ -137,7 +137,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             rules: snowflake_rules(),
             expected_action: &["unchanged"],
             expected_written: &[],
-            expected_blocked: "needs a table rebuild (type_change_rebuild = \"require_confirmation\")",
+            expected_blocked: "needs a table rebuild (type_change_rebuild = \"require_confirmation\"); pass --allow-type-change-rebuild to allow the table rebuild",
             expected_fix_flag: Some("--allow-type-change-rebuild"),
             expected_warnings: 0,
         },
@@ -977,7 +977,7 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
         let blocked = plan
             .blocked
             .as_ref()
-            .map(|blocked| blocked.reasons.join("; "))
+            .map(Blocked::message)
             .unwrap_or_default();
         assert_eq!(
             plan.action.summary(),

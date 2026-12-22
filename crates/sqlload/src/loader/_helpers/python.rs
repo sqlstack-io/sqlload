@@ -1515,7 +1515,7 @@ impl ChildTables {
         if let Some(blocked) = &read.schema.blocked {
             return Err(LoaderError::Invalid(format!(
                 "child table {table}: {}",
-                blocked.reasons.join("; ")
+                blocked.message()
             )));
         }
         Ok(TablePlan {

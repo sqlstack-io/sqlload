@@ -1441,7 +1441,7 @@ pub(crate) async fn follow_round<'a>(
                 reasons.push(format!(
                     "{} ({})",
                     table.spec.destination.table,
-                    blocked.reasons.join("; ")
+                    blocked.message()
                 ));
             }
         }
