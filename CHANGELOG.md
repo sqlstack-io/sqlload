@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.118.0](https://github.com/sqlstack-io/sqlload/compare/v0.117.0...v0.118.0) (2026-12-22)
+
+
+### Features
+
+* load Snowflake files in place from a file_stage, and check a replace on its build table ([#514](https://github.com/sqlstack-io/sqlload/issues/514)) ([ea4da8f](https://github.com/sqlstack-io/sqlload/commit/ea4da8f0dfcb71c348bdacc951e5e1dd36ced15e))
+
 ## [0.117.0](https://github.com/sqlstack-io/sqlload/compare/v0.116.0...v0.117.0) (2026-12-22)
 
 
