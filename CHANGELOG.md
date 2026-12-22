@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.120.0](https://github.com/sqlstack-io/sqlload/compare/v0.119.0...v0.120.0) (2026-12-22)
+
+
+### Features
+
+* name each column change's statement on its plan line ([#519](https://github.com/sqlstack-io/sqlload/issues/519)) ([373b5d5](https://github.com/sqlstack-io/sqlload/commit/373b5d563919b8e44b0c1f9c8e4c1e9bfa1a4f26))
+
 ## [0.119.0](https://github.com/sqlstack-io/sqlload/compare/v0.118.0...v0.119.0) (2026-12-22)
 
 
