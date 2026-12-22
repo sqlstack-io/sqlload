@@ -1520,3 +1520,53 @@ pub(crate) fn postgres_places(places: &[(&str, &str, &str)]) -> Vec<DestinationP
         })
         .collect()
 }
+
+/// `column` widened in place from `from` to `to`, as `sql_type`.
+pub(crate) fn widen(
+    column: String,
+    (from, to): (
+        crate::column_types::models::ColumnType,
+        crate::column_types::models::ColumnType,
+    ),
+    sql_type: String,
+) -> crate::schema_plan::models::ColumnChange {
+    crate::schema_plan::models::ColumnChange::Widen {
+        column,
+        from,
+        to,
+        sql_type,
+    }
+}
+
+/// `column` changed from `from` to `to`, as `sql_type`, by rewriting its table.
+pub(crate) fn rebuild(
+    column: String,
+    (from, to): (
+        crate::column_types::models::ColumnType,
+        crate::column_types::models::ColumnType,
+    ),
+    sql_type: String,
+) -> crate::schema_plan::models::ColumnChange {
+    crate::schema_plan::models::ColumnChange::Rebuild {
+        column,
+        from,
+        to,
+        sql_type,
+    }
+}
+
+/// `column`, inferred as `column_type`, added as `sql_type`.
+pub(crate) fn added(
+    column: &str,
+    column_type: crate::column_types::models::ColumnType,
+    sql_type: &str,
+) -> crate::schema_plan::models::ColumnChange {
+    crate::schema_plan::models::ColumnChange::Add {
+        column: crate::schema_plan::models::DesiredColumn {
+            name: column.to_owned(),
+            column_type,
+            origin: crate::schema_plan::models::ColumnOrigin::Inferred,
+        },
+        sql_type: sql_type.to_owned(),
+    }
+}

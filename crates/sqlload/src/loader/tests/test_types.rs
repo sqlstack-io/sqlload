@@ -482,3 +482,29 @@ pub(crate) struct ClosedTableInterruptTestCase {
     /// Whether a cancel after the table closed still sends it.
     pub(crate) expected_sent: bool,
 }
+
+/// An existing table on `warehouse` whose `qty` column a load widens, and the statement its plan line names.
+pub(crate) struct ChangeStatementTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    /// The change to the column, from `(column, (from, to), sql_type)`: a widen in place, or a rebuild rewriting the table.
+    pub(crate) change: fn(
+        String,
+        (
+            crate::column_types::models::ColumnType,
+            crate::column_types::models::ColumnType,
+        ),
+        String,
+    ) -> crate::schema_plan::models::ColumnChange,
+    pub(crate) expected_line: &'static str,
+}
+
+/// A table's several column changes, and the change line each prints.
+pub(crate) struct ChangeGroupTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    /// The table's live columns, as `(name, type)`.
+    pub(crate) live: Vec<(&'static str, crate::column_types::models::ColumnType)>,
+    pub(crate) changes: Vec<crate::schema_plan::models::ColumnChange>,
+    pub(crate) expected_lines: Vec<&'static str>,
+}

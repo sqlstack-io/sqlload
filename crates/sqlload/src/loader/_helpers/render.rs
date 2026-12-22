@@ -42,6 +42,7 @@ use crate::loader::models::{
     TableResult, TableSpec, TallyLine, UnreadSource, WarehouseRoute, WarehouseSource, WholeReason,
 };
 use crate::number_text::main::thousands::thousands;
+use crate::plan_text::main::change_statement::change_statement;
 use crate::project::models::BatchStep;
 use crate::project::models::MaskMethod;
 use crate::project::models::{FilesFormat, OutputCompression};
@@ -220,11 +221,13 @@ pub(crate) fn object_item(table: &TablePlan) -> PlanItem {
             details.extend(column_details(table));
         }
         TableAction::Alter(changes) => {
-            details.extend(
-                changes
-                    .iter()
-                    .map(|change| detail("", format!("{change}{}", change_note(table, change)))),
-            );
+            details.extend(changes.iter().map(|change| {
+                let statement = change_statement(table, changes, change);
+                detail(
+                    "",
+                    format!("{change}{}: {statement}", change_note(table, change)),
+                )
+            }));
         }
         _ => {}
     }

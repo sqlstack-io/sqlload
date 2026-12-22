@@ -33,6 +33,8 @@ mod selectors;
 mod source_filter;
 #[path = "tests/test_table_parses.rs"]
 mod table_parses;
+#[path = "tests/test_change_statements.rs"]
+mod test_change_statements;
 #[path = "tests/test_types.rs"]
 mod test_types;
 #[path = "tests/test_transform_reader.rs"]

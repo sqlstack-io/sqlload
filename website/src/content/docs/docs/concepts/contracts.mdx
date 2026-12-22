@@ -42,8 +42,12 @@ Plan ready  1 selected, 1 to alter, 1 to load
 
 Objects (1)                                         sqlload apply
 └── raw.app__orders                                 alter table
-    └── add column  coupon text -> VARCHAR
+    └── add column  coupon text -> VARCHAR: ALTER TABLE "raw"."app__orders" ADD COLUMN IF NOT EXISTS "coupon" VARCHAR
 ```
+
+Each change line ends with the SQL that makes the change. Rebuilt columns that share one rewrite
+of the table each name it. Databricks runs a table's added columns as one statement, and turns
+type widening on once.
 
 SQLLoad never drops columns from a destination table.
 
@@ -74,7 +78,7 @@ A pinned type wider than the live column widens it:
 $ sqlload plan -v app__orders
 …
 └── raw.app__orders                                 alter table
-    └── widen  total decimal(12,2) -> decimal(18,2) (DECIMAL(18,2))  in place
+    └── widen  total decimal(12,2) -> decimal(18,2) (DECIMAL(18,2))  in place: ALTER TABLE "raw"."app__orders" ALTER COLUMN "total" TYPE DECIMAL(18,2)
 ```
 
 The pin must hold every value already in the column, as the column widens to exactly the pin:
