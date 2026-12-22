@@ -1285,6 +1285,29 @@ fn given_64_bit_integers_and_a_narrower_live_column_when_planning_then_the_plan_
             expected_written: &["id"],
         },
         NarrowedTestCase {
+            description: "a files target writes int files, so it neither checks sampled integers over int32 files nor refuses them",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: SchemaRules {
+                warehouse: Warehouse::Parquet,
+                ..snowflake_rules()
+            },
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
+            description: "auto_widen can't alter existing files, so a files target still takes sampled integers over int32 files",
+            desired: inferred("id", ColumnType::Int),
+            live: Some(ColumnType::Int32),
+            rules: SchemaRules {
+                warehouse: Warehouse::Parquet,
+                auto_widen: true,
+                ..snowflake_rules()
+            },
+            expected_narrowed: &[],
+            expected_written: &["id"],
+        },
+        NarrowedTestCase {
             description: "a typed 64-bit source column isn't checked: it widens the column instead",
             desired: source("id", ColumnType::Int),
             live: Some(ColumnType::Int32),

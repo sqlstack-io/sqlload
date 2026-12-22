@@ -1182,7 +1182,7 @@ fn one_file_each(count: usize) -> Vec<FileGroup> {
         .collect()
 }
 
-/// The route a table's data takes into `destination`; `read` is a files table's planned read, and `narrowed` the columns whose values SQLLoad checks against their narrower live columns ([`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed)), which keep the destination from reading the files itself. For files in S3, or an unload to S3, that nothing sends through SQLLoad, it first checks that the destination reaches them (Databricks' external locations, MotherDuck's servers).
+/// The route a table's data takes into `destination`; `read` is a files table's planned read, and `narrowed` the columns whose values SQLLoad checks against their narrower live columns ([`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed)), which SQLLoad must read itself, so the destination neither reads the files nor selects the rows. For files in S3, or an unload to S3, that nothing sends through SQLLoad, it first checks that the destination reaches them (Databricks' external locations, MotherDuck's servers).
 pub(crate) async fn table_route(
     spec: &TableSpec,
     (read, narrowed): (Option<&FilesRead>, &[(String, LiveColumn, bool)]),
@@ -1190,9 +1190,9 @@ pub(crate) async fn table_route(
     destination: &Destination,
 ) -> Result<Route, String> {
     let mut reader = reader_offer(spec, read, stage);
-    let refused = narrowed_route_problem(narrowed)
-        .or_else(|| unload_refused(destination, &reader.unload_to))
-        .or_else(|| in_place_refused(destination));
+    reader.needs_loader = reader.needs_loader.or(narrowed_route_problem(narrowed));
+    let refused =
+        unload_refused(destination, &reader.unload_to).or_else(|| in_place_refused(destination));
     reader.direct_blocked = reader.direct_blocked.or(refused);
     let in_place = reader.needs_loader.is_none() && reader.direct_blocked.is_none();
     let in_place_only = spec.files.as_ref().is_some_and(|files| files.in_place_only);

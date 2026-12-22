@@ -10,9 +10,10 @@ use crate::files_source::main::batch_refusals::batch_refusals;
 use crate::files_source::main::stored_read_of::stored_read_of;
 use crate::files_source::models::{BatchFooters, StoredRead};
 use crate::loader::models::FilesSource;
+use crate::schema_plan::main::narrowed_route_problem::narrowed_route_problem;
 use parquet::arrow::arrow_reader::ArrowReaderMetadata;
 
-/// Why `batch`'s own files cannot be loaded exactly by the destination reading them itself: `planned`, the problem plan's checks give, else a column the batch's files hold in a way only SQLLoad reads (`batch_refusals`), else a read column its footers hold in different ways.
+/// Why `batch`'s own files cannot be loaded exactly by the destination reading them itself: `planned`, the problem plan's checks give, else a column whose values SQLLoad checks (a replan found it after plan chose the route), else a column the batch's files hold in a way only SQLLoad reads (`batch_refusals`), else a read column its footers hold in different ways.
 pub(in crate::adapters) fn batch_direct_problem(
     batch: &DirectBatch<'_>,
     source: &FilesSource,
@@ -21,6 +22,7 @@ pub(in crate::adapters) fn batch_direct_problem(
     let refused = batch_refusals(batch.footers, batch.files, &source.table.columns);
     let read = |name: &str| batch.read.columns.iter().any(|column| column.name == name);
     planned
+        .or_else(|| narrowed_route_problem(batch.narrowed))
         .or_else(|| {
             refused
                 .iter()

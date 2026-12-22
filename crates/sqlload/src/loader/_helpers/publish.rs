@@ -1109,6 +1109,7 @@ impl Publisher {
             footers,
             mode: &mode,
             live: self.table.live.as_deref(),
+            narrowed: &self.table.schema.narrowed,
             source_folder: folder,
         };
         match load_files(&mut self.writer, &batch).await? {

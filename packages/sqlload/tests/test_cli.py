@@ -598,3 +598,26 @@ def test_given_parquet_int64s_pinned_int_when_they_load_into_an_integer_table_th
 	assert done.returncode == expected_code, done.stdout + done.stderr
 	assert " ".join(expected_text.split()) in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr
 	assert rows == expected_rows, done.stdout + done.stderr
+
+
+def test_given_a_duckdb_source_pinned_int_when_it_loads_into_an_integer_column_then_sqlload_checks_each_value(tmp_path: Path) -> None:
+	import duckdb
+
+	database = tmp_path / "wh.duckdb"
+	config = tmp_path / "sqlload.toml"
+	config.write_text(
+		f'[connections.wh]\nkind = "duckdb"\ndatabase = "{database}"\n\n[targets.dev]\nconnection = "wh"\nloader_schema = "RAW"\n\n'
+		'[sources.metrics]\nkind = "duckdb"\nconnection = "wh"\ndescription = "Metrics."\ninclude = ["main.metrics"]\ntable_name = "{table}"\n'
+		'write_strategy = "append"\n\n[sources.metrics.tables."main.metrics"]\ncolumns = { value = "int" }\n'
+	)
+	with duckdb.connect(str(database)) as connection:
+		connection.execute(
+			"CREATE TABLE main.metrics (metric VARCHAR, value BIGINT); INSERT INTO main.metrics VALUES ('revenue', 3000000000);"
+			' CREATE SCHEMA "RAW"; CREATE TABLE "RAW"."metrics" (metric VARCHAR, value INTEGER)'
+		)
+	done = run("load", "-c", str(config))
+	with duckdb.connect(str(database), read_only=True) as connection:
+		rows = connection.execute('SELECT metric, value FROM "RAW"."metrics"').fetchall()
+	expected = "value is int32 in the table, which can't hold 3000000000; alter the column to a 64-bit integer yourself"
+	assert (done.returncode, rows) == (1, []), done.stdout + done.stderr
+	assert expected in " ".join((done.stdout + done.stderr).split()), done.stdout + done.stderr

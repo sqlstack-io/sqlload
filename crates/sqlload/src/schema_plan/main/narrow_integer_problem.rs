@@ -1,6 +1,7 @@
 //! Check a batch's 64-bit integers against the narrower live columns they load into as they are.
 
 use arrow_array::{Array, Int64Array, RecordBatch};
+use arrow_schema::DataType;
 
 use crate::column_types::models::ColumnType;
 use crate::schema_plan::models::LiveColumn;
@@ -11,10 +12,14 @@ pub fn narrow_integer_problem(
     narrowed: &[(String, LiveColumn, bool)],
 ) -> Option<String> {
     for (name, existing, widenable) in narrowed {
-        let Some(values) = batch
-            .column_by_name(name)
-            .and_then(|values| values.as_any().downcast_ref::<Int64Array>())
-        else {
+        let Some(values) = batch.column_by_name(name) else {
+            continue;
+        };
+        let values = match arrow_cast::cast(values, &DataType::Int64) {
+            Ok(values) => values,
+            Err(error) => return Some(format!("{name}: {error}")),
+        };
+        let Some(values) = values.as_any().downcast_ref::<Int64Array>() else {
             continue;
         };
         let range = match existing.column_type {

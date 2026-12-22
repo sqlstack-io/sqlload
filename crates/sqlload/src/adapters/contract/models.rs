@@ -305,6 +305,8 @@ pub struct DirectBatch<'a> {
     pub mode: &'a WriteMode,
     /// The live table's columns as plan read them.
     pub live: Option<&'a [LiveColumn]>,
+    /// The columns whose values SQLLoad checks against their narrower live columns ([`SchemaPlan::narrowed`](crate::schema_plan::models::SchemaPlan::narrowed)), which the destination can't read itself.
+    pub narrowed: &'a [(String, LiveColumn, bool)],
     /// The files' own folder, which `copy_to_internal_stage` uploads them from.
     pub source_folder: Option<&'a OpenFolder>,
 }

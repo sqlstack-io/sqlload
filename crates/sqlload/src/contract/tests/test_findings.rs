@@ -163,12 +163,20 @@ fn given_declared_and_live_columns_when_compared_then_each_difference_is_one_fin
             ],
         },
         FindingsTestCase {
-            description: "an int declaration over a 32-bit INTEGER column agrees, as a load fits it, but an int32 one over smallint doesn't",
-            declared: vec![("a", ColumnType::Int), ("b", ColumnType::Int32)],
+            description: "int over a 32-bit INTEGER column and int32 over a BIGINT one agree, as a load fits both, but int32 over smallint doesn't",
+            declared: vec![
+                ("a", ColumnType::Int),
+                ("b", ColumnType::Int32),
+                ("c", ColumnType::Int32),
+            ],
             contract: Contract::None,
             warehouse: Warehouse::DuckDb,
             compat: Compat::Sqlload,
-            live: Some(vec![("a", ColumnType::Int32), ("b", ColumnType::SmallInt)]),
+            live: Some(vec![
+                ("a", ColumnType::Int32),
+                ("b", ColumnType::SmallInt),
+                ("c", ColumnType::Int),
+            ]),
             expected_messages: &[
                 "type_mismatch: column 'b' is declared int32 but physical type is smallint",
             ],

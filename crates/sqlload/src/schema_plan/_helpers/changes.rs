@@ -101,7 +101,8 @@ pub(crate) fn existing_column(
         (ColumnType::Json, live) if is_variant(live)
     );
     let widenable = column.origin != ColumnOrigin::Pinned;
-    let checked_into_narrower = checked_integer(column, live) && !(widenable && rules.auto_widen);
+    let checked_into_narrower =
+        checked_integer(column, live) && !(widenable && rules.auto_widen && adapter.runs_sql());
     let fit = match adapter.type_fit(&column.column_type, &live.column_type) {
         _ if checked_into_narrower => TypeFit::Fits,
         TypeFit::Incompatible if json_switch => {
@@ -221,7 +222,7 @@ pub(crate) fn existing_column(
         }
     }
     match (fit, adapter.runs_sql()) {
-        (TypeFit::Fits, _) if checked_into_narrower => ColumnDecision {
+        (TypeFit::Fits, true) if checked_into_narrower => ColumnDecision {
             narrowed: Some((live.clone(), widenable)),
             ..written
         },
