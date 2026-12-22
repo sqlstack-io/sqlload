@@ -2,9 +2,8 @@
 
 use tokio_postgres::Client;
 
-use crate::postgres_hosts::_helpers::pick_server::pick_server;
+use crate::postgres_hosts::main::open_listed::open_listed;
 use crate::postgres_source::errors::PostgresError;
-use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::postgres_source::models::PostgresAddress;
 use sqlload_auth::postgres_tls::models::Encryption;
 
@@ -12,20 +11,5 @@ use sqlload_auth::postgres_tls::models::Encryption;
 pub async fn connect_listed(
     address: &PostgresAddress<'_>,
 ) -> Result<(Client, Encryption), PostgresError> {
-    let Some((pins, name)) = address.pins else {
-        return Ok(pick_server(address).await?.1);
-    };
-    let mut opened = None;
-    let index = *pins
-        .cell(name)
-        .get_or_try_init(|| async {
-            let (index, connected) = pick_server(address).await?;
-            opened = Some(connected);
-            Ok::<_, PostgresError>(index)
-        })
-        .await?;
-    match opened {
-        Some(connected) => Ok(connected),
-        None => connect_postgres(address.at(address.servers[index])).await,
-    }
+    Ok(open_listed(address).await?.0)
 }

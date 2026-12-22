@@ -448,3 +448,14 @@ reason = "Its cases are generated from every warehouse and every route variant, 
 rule = "FPRST408"
 path = "crates/sqlload/src/adapters/session/tests/test_session_calls.rs"
 reason = "Its cases are generated from every SESSION_CALLS entry and each of its calls, so a new warehouse or call gets a case without anyone writing one; an inline array would go stale exactly when the guard matters."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSS201"
+path = "crates/sqlload/src/postgres_source/models.rs"
+symbols = ["SessionCancel"]
+reason = "SessionCancel holds tokio-postgres's CancelToken, which implements no Debug; it implements Debug by hand, showing the server it cancels on."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/postgres_hosts/main/connect_listed.rs"
+reason = "Part of sqlload's public interface, a session on the server a listing connection's load reaches; within sqlload, connect_postgres reaches it through open_listed."

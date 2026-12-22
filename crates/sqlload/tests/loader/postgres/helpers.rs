@@ -11,9 +11,14 @@ use sqlload::project::models::ProjectConfig;
 use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 use sqlload_testkit::postgres::main::start_postgres_version::start_postgres_version;
+use sqlload_testkit::postgres::models::Postgres;
+use sqlload_testkit::ssh::main::behind_bastion::behind_bastion;
+use sqlload_testkit::ssh::main::start_bastion::start_bastion;
 use tokio_postgres::Client;
 
-use crate::helpers::{cdc_project, described_project, duckdb_text, run_async, run_sqlload, step};
+use crate::helpers::{
+    cdc_project, described_project, duckdb_text, run_async, run_sqlload, ssh_settings, step,
+};
 use crate::test_types::{CdcScenarioTestCase, CdcStep};
 
 /// A `public.shops` source, and a `mart.shops` target holding one row, owned by the role `Loader Team` the signed-in user is in, whose trigger holds each write asleep for five minutes. `public.await_asleep()` waits up to a minute for another session's statement to sleep, returning whether one did.
@@ -550,37 +555,73 @@ END $$;
 /// A role, `Loader Team`, the signed-in user is in, that may read `public.shops`.
 pub(crate) const LOADER_TEAM: &str = "CREATE ROLE \"Loader Team\"; GRANT \"Loader Team\" TO sqlload; GRANT SELECT ON public.shops TO \"Loader Team\";";
 
+/// The name the server has on the bastion's network, which only the bastion resolves.
+const BASTION_HOST: &str = "db-cancel";
+
 /// What a cancelled load's outcome says.
 const LOAD_CANCELLED: &str = "the load was cancelled";
 
 /// How many statements are asleep in `pg_sleep` or waiting on a lock.
 const WAITING: &str = "SELECT CAST(count(*) AS VARCHAR) FROM pg_stat_activity WHERE wait_event = 'PgSleep' OR wait_event_type = 'Lock'";
 
-/// A load appending the Postgres source table `table` after `setup` (`public.shops` is there), with the connection's `settings`, while another session stays in `lock`, cancelled once a statement of it sleeps or waits on a lock: whether it was cancelled waiting, whether the outcome says the load was cancelled, whether it ended within a minute, and how many statements still sleep or wait; and the load's whole outcome. A load still running after a minute is dropped, so a cancel that misses fails the test rather than hanging it.
+/// A load appending the Postgres source table `table` after `setup` (`public.shops` is there), with the connection's `settings`, while another session stays in `lock`, cancelled once a statement of it sleeps or waits on a lock: as [`cancelled_read_on`] reports it.
 pub(crate) async fn cancelled_slow_read(
     setup: &str,
     settings: &str,
     lock: &str,
     table: &str,
 ) -> Result<(String, String), String> {
-    use sqlload::load_cancel::models::LoadCancel;
-    use std::time::Duration;
     let postgres = start_postgres().await?;
-    let client = connect(&postgres).await?;
-    client
-        .batch_execute(&format!("{AWAIT_WAITING_SETUP}{setup}"))
-        .await
-        .map_err(|error| error.to_string())?;
-    let locker = connect(&postgres).await?;
-    locker
-        .batch_execute(lock)
-        .await
-        .map_err(|error| error.to_string())?;
     let connections = project_text(postgres.port).replacen(
         "dbname = \"app\"\n",
         &format!("dbname = \"app\"\n{settings}"),
         1,
     );
+    cancelled_read_on(&postgres, &connections, (setup, lock, table)).await
+}
+
+/// [`cancelled_slow_read`] of a server the load reaches only through a bastion, with the connection's `settings` (its `ssh`, `SSH_PORT` and `KEYS` standing for the bastion's port and key folder, see [`ssh_settings`]), no other session holding a lock.
+pub(crate) async fn cancelled_read_through_bastion(
+    setup: &str,
+    settings: &str,
+    table: &str,
+) -> Result<(String, String), String> {
+    let bastion = start_bastion().await?;
+    let postgres = start_postgres().await?;
+    behind_bastion(&bastion, postgres.container.id(), BASTION_HOST)?;
+    let connections = project_text(postgres.port)
+        .replacen(
+            "dbname = \"app\"\n",
+            &format!("dbname = \"app\"\n{}", ssh_settings(settings, &bastion, "")),
+            1,
+        )
+        .replacen(
+            "host = \"127.0.0.1\"",
+            &format!("host = \"{BASTION_HOST}\""),
+            1,
+        )
+        .replacen(&format!("port = {}", postgres.port), "port = 5432", 1);
+    cancelled_read_on(&postgres, &connections, (setup, "SELECT 1", table)).await
+}
+
+/// A load appending `postgres`'s source table `table` after `setup`, through `connections` (a project's connections, whose `app_pg` reaches `postgres`), while another session stays in `lock`, cancelled once a statement of it sleeps or waits on a lock: whether it was cancelled waiting, whether the load's outcome is exactly the cancel (a plan it stopped is that error too), whether it ended within a minute, and how many statements still sleep or wait; and the load's whole outcome. A load still running after a minute is dropped, so a cancel that misses fails the test rather than hanging it.
+async fn cancelled_read_on(
+    postgres: &Postgres,
+    connections: &str,
+    (setup, lock, table): (&str, &str, &str),
+) -> Result<(String, String), String> {
+    use sqlload::load_cancel::models::LoadCancel;
+    use std::time::Duration;
+    let client = connect(postgres).await?;
+    client
+        .batch_execute(&format!("{AWAIT_WAITING_SETUP}{setup}"))
+        .await
+        .map_err(|error| error.to_string())?;
+    let locker = connect(postgres).await?;
+    locker
+        .batch_execute(lock)
+        .await
+        .map_err(|error| error.to_string())?;
     let connections = connections
         .split("[sources.app]")
         .next()
@@ -597,7 +638,7 @@ pub(crate) async fn cancelled_slow_read(
         cancel: Some(cancel.clone()),
         ..PlanOptions::default()
     };
-    let watcher = connect(&postgres).await?;
+    let watcher = connect(postgres).await?;
     let canceller = tokio::spawn(async move {
         let waiting = text(&watcher, "SELECT CAST(public.await_waiting() AS VARCHAR)").await;
         cancel.cancel();
@@ -614,7 +655,7 @@ pub(crate) async fn cancelled_slow_read(
     let cancelled_waiting = canceller.await.map_err(|error| error.to_string())??;
     let waiting = text(&client, WAITING).await?;
     drop(locker);
-    let reported = outcome.contains(LOAD_CANCELLED);
+    let reported = outcome == LOAD_CANCELLED;
     let result = format!(
         "cancelled while waiting: {cancelled_waiting}, reported the cancel: {reported}, within a minute: {stopped_soon}, still waiting: {waiting}"
     );

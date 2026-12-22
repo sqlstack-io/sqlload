@@ -9,7 +9,7 @@ use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 
 use crate::helpers::{column_values, run_async};
-use crate::postgres_helpers::{LOADER_TEAM, cancelled_slow_read};
+use crate::postgres_helpers::{LOADER_TEAM, cancelled_read_through_bastion, cancelled_slow_read};
 use crate::test_types::{PostgresColumnTestCase, SplitReadTestCase, TargetRoleTestCase};
 
 const SPLIT_ROWS: i64 = 70_000;
@@ -388,6 +388,32 @@ fn given_a_postgres_source_read_sleeping_when_its_load_is_cancelled_then_the_ser
             assert_eq!(
                 result, test_case.expected_result,
                 "{}: a cancel stops the source's read:\n{outcome}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// A cancel reaches a read behind a bastion: its cancel request goes through a tunnel of its own to the server the read's session reached.
+#[test]
+fn given_a_postgres_source_read_through_a_bastion_when_its_load_is_cancelled_then_the_server_stops_it()
+-> Result<(), String> {
+    let test_cases = [TargetRoleTestCase {
+        description: "reading a view whose rows sleep, through a bastion",
+        settings: "ssh = { host = \"127.0.0.1\", port = SSH_PORT, user = \"loader\", private_key_file = \"KEYS/client.key\", known_hosts = \"KEYS/known_hosts\" }\n",
+        expected_result: "cancelled while waiting: true, reported the cancel: true, within a minute: true, still waiting: 0",
+    }];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let setup = "CREATE VIEW public.slow_shops AS SELECT code, city FROM public.shops CROSS JOIN LATERAL (SELECT pg_sleep(300)) AS s;";
+            let (result, outcome) =
+                cancelled_read_through_bastion(setup, test_case.settings, "public.slow_shops")
+                    .await?;
+            assert_eq!(
+                result, test_case.expected_result,
+                "{}: a cancel stops the source's read through the tunnel:\n{outcome}",
                 test_case.description
             );
             Ok(())

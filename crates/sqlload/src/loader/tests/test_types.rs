@@ -474,3 +474,11 @@ pub(crate) struct ResolvedNameTestCase {
     /// Each query table's `(database, schema, table)` on Postgres connection `pg`.
     pub(crate) expected_places: &'static [(&'static str, &'static str, &'static str)],
 }
+
+pub(crate) struct ClosedTableInterruptTestCase {
+    pub(crate) description: &'static str,
+    /// How the table's connection registers its interrupt: as a source session's read, or a destination's statement.
+    pub(crate) register: fn(Box<dyn FnOnce() + Send>),
+    /// Whether a cancel after the table closed still sends it.
+    pub(crate) expected_sent: bool,
+}

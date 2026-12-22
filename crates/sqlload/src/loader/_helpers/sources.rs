@@ -88,10 +88,10 @@ use crate::loader::models::{
 use crate::odbc_source::main::source_reader::source_reader;
 use crate::postgres_hosts::main::pinned_server::pinned_server;
 use crate::postgres_source::constants::DEFAULT_BATCH_BYTES;
-use crate::postgres_source::main::connect_postgres::connect_postgres;
 use crate::postgres_source::main::copy_table::copy_table;
 use crate::postgres_source::main::cursor_end::cursor_end;
 use crate::postgres_source::main::interrupt_source_on_cancel::interrupt_source_on_cancel;
+use crate::postgres_source::main::open_postgres::open_postgres;
 use crate::postgres_source::main::read_catalog::read_catalog;
 use crate::postgres_source::models::{
     CopyRequest, PgType, PostgresAddress, ReadColumn, SourceColumn, SourceTable,
@@ -153,8 +153,9 @@ pub(crate) async fn connect_source(
     source: &SourceConfig,
 ) -> Result<(Client, Encryption), LoaderError> {
     let address = postgres_address(project, &source.connection).map_err(LoaderError::Invalid)?;
-    let connected = connect_postgres(address).await?;
-    Ok(interrupt_source_on_cancel(project, &source.connection, connected).await)
+    let opened = open_postgres(address).await?;
+    let connected = interrupt_source_on_cancel(project, &source.connection, opened);
+    Ok(connected)
 }
 
 /// The folder a files source reads: its `path` within its connection.
@@ -253,7 +254,7 @@ pub(crate) async fn source_tables(
                 Err(problem) => return Ok(Err(problem.into())),
             };
             step_doing("connecting");
-            let connected = connect_postgres(address.clone()).await;
+            let connected = open_postgres(address.clone()).await;
             let ended = |ok| {
                 end_step(StepEnd::Connected {
                     role: Role::Source,
@@ -262,9 +263,9 @@ pub(crate) async fn source_tables(
                 });
             };
             let (client, encryption) = match connected {
-                Ok(connected) => {
+                Ok(opened) => {
                     ended(true);
-                    interrupt_source_on_cancel(project, &source.connection, connected).await
+                    interrupt_source_on_cancel(project, &source.connection, opened)
                 }
                 Err(error) => {
                     ended(false);
