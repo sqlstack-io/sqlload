@@ -9,7 +9,10 @@ use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 
 use crate::helpers::{column_values, run_async};
-use crate::postgres_helpers::{LOADER_TEAM, cancelled_read_through_bastion, cancelled_slow_read};
+use crate::postgres_helpers::{
+    LOADER_TEAM, cancelled_key_scan, cancelled_read_beside_pooled, cancelled_read_through_bastion,
+    cancelled_slow_read,
+};
 use crate::test_types::{PostgresColumnTestCase, SplitReadTestCase, TargetRoleTestCase};
 
 const SPLIT_ROWS: i64 = 70_000;
@@ -414,6 +417,59 @@ fn given_a_postgres_source_read_through_a_bastion_when_its_load_is_cancelled_the
             assert_eq!(
                 result, test_case.expected_result,
                 "{}: a cancel stops the source's read through the tunnel:\n{outcome}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// Behind a connection pooler, a cancel stops the load's own statement and no other client's, though both sign in as the same user: the cancel request carries the load's session's key, which the pooler sends on to the server connection that session is using.
+#[test]
+fn given_a_postgres_source_read_behind_pgbouncer_when_its_load_is_cancelled_then_only_its_statement_stops()
+-> Result<(), String> {
+    let test_cases = [
+        TargetRoleTestCase {
+            description: "transaction pooling, where a session's statements may run on any server connection",
+            settings: "transaction",
+            expected_result: "both slept: true, reported the cancel: true, within a minute: true, other client still running: true, still sleeping: 1",
+        },
+        TargetRoleTestCase {
+            description: "session pooling",
+            settings: "session",
+            expected_result: "both slept: true, reported the cancel: true, within a minute: true, other client still running: true, still sleeping: 1",
+        },
+    ];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let (result, outcome) = cancelled_read_beside_pooled(test_case.settings).await?;
+            assert_eq!(
+                result, test_case.expected_result,
+                "{}: a cancel stops only the load's statement:\n{outcome}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// `--sync-deletes` reads every key from the source after the merge, through the reader the merge used; a cancel stops that scan too.
+#[test]
+fn given_a_sync_deletes_key_scan_running_when_its_load_is_cancelled_then_the_server_stops_it()
+-> Result<(), String> {
+    let test_cases = [TargetRoleTestCase {
+        description: "a key scan of a view whose rows sleep once the merge has written",
+        settings: "",
+        expected_result: "cancelled while waiting: true, reported the cancel: true, within a minute: true, still waiting: 0",
+    }];
+    for test_case in test_cases {
+        run_async(|| async move {
+            let (result, outcome) = cancelled_key_scan().await?;
+            assert_eq!(
+                result, test_case.expected_result,
+                "{}: a cancel stops the key scan:\n{outcome}",
                 test_case.description
             );
             Ok(())

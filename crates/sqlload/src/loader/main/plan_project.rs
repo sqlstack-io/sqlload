@@ -33,7 +33,7 @@ use crate::project::models::SourceKind;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::row_deletes::main::link_tombstones::link_tombstones;
 
-/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its Postgres sources' own sessions run, and a plan it stopped, whatever it stopped, is the error [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED), never a problem of one source (see [`finished_plan`]); a plan it stopped nothing of is returned, its tables then loading as cancelled.
+/// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its Postgres sources' own sessions run, and once it is cancelled, a step of the plan that failed or a plan with problems is the error [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED), never a problem of one source (see [`cancellable_plan`] and [`finished_plan`]); a plan without problems is returned, its tables then loading as cancelled.
 pub async fn plan_project(
     project: &ProjectConfig,
     destinations: &BTreeMap<String, Destination>,

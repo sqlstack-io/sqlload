@@ -1,4 +1,4 @@
-//! Test doubles for sqlload: a fake Snowflake service, a fake GCS server, Redpanda, Postgres, MySQL and SQL Server containers, configurations and an exporter harness.
+//! Test doubles for sqlload: a fake Snowflake service, a fake GCS server, Redpanda, Postgres (also behind PgBouncer), MySQL and SQL Server containers, configurations and an exporter harness.
 
 #![forbid(unsafe_code)]
 
@@ -13,6 +13,7 @@ pub mod fake_snowflake;
 pub mod harness;
 pub mod odbc_servers;
 pub mod parity;
+pub mod pgbouncer;
 pub mod postgres;
 pub mod records;
 pub mod redpanda;

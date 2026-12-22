@@ -291,6 +291,9 @@ cancel.cancel();
 
 Once cancelled, no table starts, and each table loading stops before its next batch write or
 commit. Each of them fails with `the load was cancelled`, or `not started: the load was cancelled`.
+A cancel during `plan_project` that stops a step of the plan, or leaves it with problems, makes
+`plan_project` fail with `the load was cancelled`; a plan it left whole is returned, and its tables
+then fail as not started.
 
 | Write | What a cancelled table leaves |
 |-------|-------------------------------|
@@ -298,7 +301,10 @@ commit. Each of them fails with `the load was cancelled`, or `not started: the l
 | `append`, `merge`, `delete_insert` | The batches it committed before the cancel. A DuckDB `append` split into pieces to fit a memory budget removes its pieces instead, as on any failure |
 
 A statement already running on a connection SQLLoad opened itself to DuckDB, MotherDuck or
-Postgres is interrupted, and its open transaction rolls back. On your own session, and on other
+Postgres is interrupted, and its open transaction rolls back. Postgres statements, on a source or
+a target, stop through Postgres's own cancel request for that session: it needs no extra
+privilege, goes through the connection's SSH bastion, and behind a pooler such as PgBouncer stops
+only that session's statement. On your own session, and on other
 destinations, a running statement such as one large `COPY` finishes before the table stops; to
 stop it sooner, cancel it on your session as well. The committed-rows callback tells you how many
 rows landed before the cancel.

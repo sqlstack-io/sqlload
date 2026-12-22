@@ -233,7 +233,7 @@ pub(crate) fn as_load_cancel(error: LoaderError) -> LoaderError {
     }
 }
 
-/// `work`, a step of a plan, run as [`cancellable`] runs it; a step that failed once `cancel` is cancelled fails as the load's cancel, whatever stopped it, so a cancel stopping a plan surfaces one way.
+/// `work`, a step of a plan, run as [`cancellable`] runs it; a step that failed once `cancel` is cancelled fails as the load's cancel, whatever failed it, so a cancel stopping a plan surfaces one way.
 pub(crate) async fn cancellable_plan<T>(
     cancel: &Option<LoadCancel>,
     work: impl Future<Output = Result<T, LoaderError>>,
@@ -242,7 +242,7 @@ pub(crate) async fn cancellable_plan<T>(
     planned.map_err(|error| stopped_plan(cancel).unwrap_or(error))
 }
 
-/// `plan` with its files tables that have nothing new to read skipped (see [`skip_up_to_date`]); the load's cancel instead when `cancel` is cancelled and the plan has problems, as a cancel that stopped a source's read leaves, so it is never one source's problem. A plan the cancel stopped nothing of is kept: its tables then load as cancelled.
+/// `plan` with its files tables that have nothing new to read skipped (see [`skip_up_to_date`]); the load's cancel instead when `cancel` is cancelled and the plan has problems, such as a source read the cancel stopped, whatever caused them, so a cancel is never one source's problem. A plan without problems is kept: its tables then load as cancelled.
 pub(crate) fn finished_plan(
     cancel: &Option<LoadCancel>,
     plan: ProjectPlan,
