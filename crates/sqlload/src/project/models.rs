@@ -158,6 +158,18 @@ impl FileStage {
             keep_staged_files: true,
         }
     }
+
+    /// Why this stage's name, under `place`, is not `DATABASE.SCHEMA.STAGE`; `None` when it is.
+    pub fn name_problem(&self, place: &str) -> Option<String> {
+        (self.name.split('.').filter(|part| !part.is_empty()).count()
+            != crate::project::constants::STAGE_NAME_PARTS)
+            .then(|| {
+                format!(
+                    "{place} name {:?} must be DATABASE.SCHEMA.STAGE, an existing external stage",
+                    self.name
+                )
+            })
+    }
 }
 
 /// How a MotherDuck connection's rows get into MotherDuck; a stage it cannot use fails at plan, never falling back.

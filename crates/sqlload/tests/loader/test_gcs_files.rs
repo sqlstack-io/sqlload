@@ -106,6 +106,7 @@ fn given_a_files_target_in_gcs_when_a_files_source_in_gcs_loads_into_it_then_eac
         runs: &[two_days, no_files, third_day],
         expected_held: &["6|1", "6|1", "8|2"],
         expected_reads: "",
+        expected_error: "",
     };
     let test_cases = [
         FilesToFilesTestCase { ..APPEND },

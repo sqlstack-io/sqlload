@@ -1984,3 +1984,13 @@ pub(crate) fn repeated_id(fake: &sqlload_testkit::fake_snowflake::models::FakeSn
         ("COUNT(*) - COUNT(".to_owned(), vec!["4,0".to_owned()]),
     ]);
 }
+
+/// [`checks_pass`], with `ORDERS` already holding 10 rows.
+pub(crate) fn rows_dropped(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    checks_pass(fake);
+    orders_exists(fake);
+    fake.state.lock().answers.push((
+        "FROM \"DB\".\"RAW\".\"ORDERS\"".to_owned(),
+        vec!["10".to_owned()],
+    ));
+}

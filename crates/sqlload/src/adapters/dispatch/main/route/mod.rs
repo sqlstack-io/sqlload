@@ -1,3 +1,4 @@
+pub mod check_file_stage;
 pub mod check_reach;
 pub mod checks_build_table;
 pub mod choose_stage;

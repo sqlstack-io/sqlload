@@ -74,6 +74,19 @@ fn given_a_callers_snowflake_session_with_a_load_method_when_loading_files_under
             expected_loads: true,
         },
         SnowflakeSessionTestCase {
+            description: "a file stage named without its database and schema: the session refuses it with the fix",
+            options: (
+                "",
+                "name = \"LAKE_STAGE\"\nurl = \"s3://fake-bucket/\"\nconnection = \"lake\"",
+            ),
+            stages: &["LAKE_STAGE"],
+            expected_plan: &[],
+            expected_sent: &[],
+            expected_unsent: &[FROM_STAGE],
+            expected_error: "the session's file_stage name \"LAKE_STAGE\" must be DATABASE.SCHEMA.STAGE",
+            expected_loads: false,
+        },
+        SnowflakeSessionTestCase {
             description: "a file stage beside an external_stage load_method: the session refuses it",
             options: (EXISTING, FILE_STAGE),
             stages: &["LAKE_STAGE"],

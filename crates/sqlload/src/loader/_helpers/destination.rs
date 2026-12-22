@@ -9,6 +9,7 @@ use crate::adapters::contract::models::WriteMode;
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::dispatch::main::route::check_file_stage::check_file_stage;
 use crate::adapters::dispatch::main::route::checks_build_table::checks_build_table;
 use crate::adapters::dispatch::main::route::choose_stage::choose_stage;
 use crate::adapters::dispatch::main::route::file_stage_route::file_stage_route;
@@ -1856,17 +1857,21 @@ pub(crate) fn checks_candidate(spec: &TableSpec) -> bool {
         && spec.strategy == WriteStrategy::Replace
 }
 
-/// The stage route `spec` loads through on `destination`: its connection's `file_stage` when that covers the table's files and the destination copies them from it in place, so nothing is ever written under it; otherwise the route `load_method` sets, only then probed (`exists` and `direct_append` as [`choose_stage`] takes them). `None` when the destination loads without a stage; an error says why the table cannot load.
-pub(crate) async fn table_stage(
+/// The stage route `spec` loads through on `destination`: its connection's `file_stage` when that covers the table's files and the destination copies them from it in place, so nothing is ever written under it, only then checked; otherwise the route `load_method` sets, only then probed (`exists` and `direct_append` as [`choose_stage`] takes them). `None` when the destination loads without a stage; an error says why the table cannot load.
+pub(crate) async fn load_stage(
     spec: &TableSpec,
     files: Option<&FilesRead>,
     destination: &Destination,
     (exists, direct_append): (bool, bool),
 ) -> Result<Option<(StageRoute, Option<PlannedStage>)>, String> {
-    if let Some(covering) = file_stage_route(destination, spec).await.transpose()? {
+    if let Some(covering) = file_stage_route(destination, spec).transpose()? {
         match table_route(spec, files, Some(&covering), destination).await {
             Ok(route) if !route.is_direct() => {}
-            _ => return Ok(Some((covering, None))),
+            Ok(_) => {
+                check_file_stage(destination, &covering).await?;
+                return Ok(Some((covering, None)));
+            }
+            Err(_) => return Ok(Some((covering, None))),
         }
     }
     choose_stage(destination, (&spec.destination, exists, direct_append))

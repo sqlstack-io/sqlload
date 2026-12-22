@@ -43,18 +43,7 @@ pub(crate) fn stage_problems(
     {
         let place = format!("[connections.{name}] file_stage");
         problems.extend(s3_url_problem(&place, &stage.url));
-        if stage
-            .name
-            .split('.')
-            .filter(|part| !part.is_empty())
-            .count()
-            != STAGE_NAME_PARTS
-        {
-            problems.push(format!(
-                "{place} name {:?} must be DATABASE.SCHEMA.STAGE, an existing external stage",
-                stage.name
-            ));
-        }
+        problems.extend(stage.name_problem(&place));
         if matches!(
             load_method.as_deref(),
             Some(LoadMethod::ExternalStage { .. })

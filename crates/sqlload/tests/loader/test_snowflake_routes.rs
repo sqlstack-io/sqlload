@@ -3,9 +3,9 @@ use crate::helpers::{
     flaky_probes, found, half_float_later, int96_in_a_later_batch, int96_newest, integration,
     integration_and_orders, json_layouts, lake_stage, long_names, long_names_with_text,
     nanos_in_a_later_batch, nanos_newest, no_stage_or_channel, no_stage_or_host, no_user_stage,
-    not_found, not_owned, nothing, old_leftovers, repeated_id, run_async, run_debug, run_route,
-    similar_integration, stage_exists, stage_on_other_integration, two_batches, two_days,
-    unquoted_csv, with_text, words,
+    not_found, not_owned, nothing, old_leftovers, repeated_id, rows_dropped, run_async, run_debug,
+    run_route, similar_integration, stage_exists, stage_on_other_integration, two_batches,
+    two_days, unquoted_csv, with_text, words,
 };
 use crate::names_helpers::{
     case_twin_names, id_table, mixed_case_names, mixed_id_name, twin_id_table, twin_tables,
@@ -49,6 +49,9 @@ const CHECKED_REPLACE: &str = "write_strategy = \"replace\"\nchecks = { unique =
 const USER: &str = "{ type = \"internal_user_stage\" }";
 const TABLE: &str = "{ type = \"internal_table_stage\" }";
 const STREAMING: &str = "{ type = \"streaming\" }";
+/// The start of the unique-key check on the build table a checked replace copies its files into.
+const BUILD_TABLE_CHECKED: &str =
+    "SELECT 1 AS repeated FROM \"DB\".\"RAW\".\"ORDERS__SQLLOAD_STAGING_";
 const VIA_LOADER: &str = "write_strategy = \"append\"\ntest_loader_route = true";
 const DIRECT: &str = "write_strategy = \"append\"";
 const REPLACING: &str =
@@ -927,7 +930,7 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             prepare: checks_pass,
             expected_plan: &[PULLS],
             expected_unplanned: &[READS, "checks run on rows SQLLoad stages"],
-            expected_sent: &[FROM_FILE_STAGE, "repeated_keys", "SWAP WITH"],
+            expected_sent: &[FROM_FILE_STAGE, BUILD_TABLE_CHECKED, "SWAP WITH"],
             expected_unsent: &["FROM @~/sqlload/"],
             ..base
         },
@@ -947,6 +950,15 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             prepare: repeated_id,
             expected_error: "checks.unique failed",
             expected_sent: &[FROM_FILE_STAGE, "repeated_keys"],
+            expected_unsent: &["SWAP WITH", "FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a checked replace whose build table has 4 rows where the live table has 10: max_row_drop fails in Snowflake, and the live table is kept",
+            settings: CHECKED_REPLACE,
+            prepare: rows_dropped,
+            expected_error: "checks.max_row_drop failed: the table would go from 10 to 4 rows",
+            expected_sent: &[FROM_FILE_STAGE, BUILD_TABLE_CHECKED],
             expected_unsent: &["SWAP WITH", "FROM @~/sqlload/"],
             ..base
         },
@@ -996,6 +1008,25 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             prepare: nothing,
             expected_error: "file_stage @DB.RAW.LAKE_STAGE cannot be used",
             expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "the file stage missing, beside covered files SQLLoad must read: they stage on @~ by load_method, as the stage is never used",
+            settings: VIA_LOADER,
+            prepare: nothing,
+            expected_plan: &["Parquet -> PUT to @~ -> COPY"],
+            expected_sent: &[OWN_STAGE, "FROM @~/sqlload/"],
+            expected_unsent: &[FROM_FILE_STAGE],
+            ..base
+        },
+        RouteTestCase {
+            description: "an old load folder a failed run left under the file stage: left alone, as SQLLoad never removes anything there",
+            prepare: |fake| {
+                lake_stage(fake);
+                old_leftovers(fake);
+            },
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE],
             ..base
         },
         RouteTestCase {

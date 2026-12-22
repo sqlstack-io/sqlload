@@ -15,6 +15,9 @@ pub(in crate::adapters) fn file_stage(
     let Some(stage) = stage else {
         return Ok(None);
     };
+    if let Some(problem) = stage.name_problem(place) {
+        return Err(problem);
+    }
     let method = stage.as_load_method();
     let connected = snowflake_stage_location(project, place, &method)?;
     let ForcedStage::External(mut external) = forced_stage(&method, home, connected)

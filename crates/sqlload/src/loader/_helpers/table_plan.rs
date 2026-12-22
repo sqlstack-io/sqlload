@@ -58,7 +58,7 @@ use crate::load_naming::main::is_load_column::is_load_column;
 use crate::loader::_helpers::destination::checked_encoding;
 use crate::loader::_helpers::destination::truncated_nanoseconds;
 use crate::loader::_helpers::destination::{
-    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, table_stage,
+    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage,
 };
 use crate::loader::_helpers::python::list_choices;
 use crate::loader::_helpers::python::live_child_tables;
@@ -76,6 +76,7 @@ use crate::loader::_helpers::specs::{
     cursorless_rows, files_read_columns, inclusive_append_warning,
 };
 use crate::loader::constants::FILES_MISSING_COLUMN;
+use crate::loader::constants::FILES_TARGET_IN_PLACE;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;
@@ -859,7 +860,7 @@ async fn plan_table_once(
     let chosen = match &schema.blocked {
         None => {
             let direct_append = mode == WriteMode::Append && !spec.logged;
-            match table_stage(spec, files.as_ref(), destination, (exists, direct_append)).await {
+            match load_stage(spec, files.as_ref(), destination, (exists, direct_append)).await {
                 Ok(chosen) => chosen,
                 Err(problem) => {
                     schema = blocked_plan(vec![problem]);
@@ -1784,7 +1785,7 @@ fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// The cursor's type, and why the table's strategy and cursor do not suit its path; a captured table's path is checked by [`captured_problems`] instead.
+/// The cursor's type, and why the table's strategy and cursor do not suit its path; a captured table's path is checked by [`files_target_problems`] instead.
 pub(crate) fn check_output(
     spec: &TableSpec,
     path: &TablePath,
@@ -1807,8 +1808,8 @@ pub(crate) fn check_output(
     (cursor_type, problems)
 }
 
-/// Why a captured table cannot load into its files: its changes are one changelog, which partition folders by a cursor would split, and `--reload` would leave as it is (`--resnapshot` copies it again).
-pub(crate) fn captured_problems(
+/// Why a table cannot load into its files target: a captured table's changes are one changelog, which partition folders by a cursor would split, and `--reload` would leave as it is (`--resnapshot` copies it again); a files source's `in_place_only` cannot hold, as SQLLoad writes every file.
+pub(crate) fn files_target_problems(
     spec: &TableSpec,
     path: &TablePath,
     options: &PlanOptions,
@@ -1817,6 +1818,10 @@ pub(crate) fn captured_problems(
     [
         (captured && path.partition.is_some(), CDC_PARTITION_PROBLEM),
         (captured && options.reload, CDC_RELOAD_PROBLEM),
+        (
+            spec.files.as_ref().is_some_and(|files| files.in_place_only),
+            FILES_TARGET_IN_PLACE,
+        ),
     ]
     .into_iter()
     .filter(|(applies, _)| *applies)
