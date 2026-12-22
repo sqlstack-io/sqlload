@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.121.0](https://github.com/sqlstack-io/sqlload/compare/v0.120.0...v0.121.0) (2026-12-22)
+
+
+### Features
+
+* read 32-bit integer columns as int32 ([#524](https://github.com/sqlstack-io/sqlload/issues/524)) ([3a1b0ca](https://github.com/sqlstack-io/sqlload/commit/3a1b0cac24abc5021131fd2064f0a969edfe8c46))
+
+
+### Bug Fixes
+
+* name the flag that allows a table rebuild in the load's error ([#521](https://github.com/sqlstack-io/sqlload/issues/521)) ([80267db](https://github.com/sqlstack-io/sqlload/commit/80267db322753e23c559d688bd85a74decb26c8e))
+
 ## [0.120.0](https://github.com/sqlstack-io/sqlload/compare/v0.119.0...v0.120.0) (2026-12-22)
 
 
