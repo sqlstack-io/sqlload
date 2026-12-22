@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.116.0](https://github.com/sqlstack-io/sqlload/compare/v0.115.0...v0.116.0) (2026-12-21)
+
+
+### Features
+
+* let a cancel stop statements reading a Postgres source ([#509](https://github.com/sqlstack-io/sqlload/issues/509)) ([e2d0c99](https://github.com/sqlstack-io/sqlload/commit/e2d0c9993cc7069642b034efe11cd4c2d4099698))
+
+
+### Bug Fixes
+
+* let a load cancel stop its wait for shared memory ([#510](https://github.com/sqlstack-io/sqlload/issues/510)) ([1ebd5a4](https://github.com/sqlstack-io/sqlload/commit/1ebd5a4b7b1d4d7adcbd01b62c5b51efea7c1fa4))
+
 ## [0.115.0](https://github.com/sqlstack-io/sqlload/compare/v0.114.0...v0.115.0) (2026-12-21)
 
 
