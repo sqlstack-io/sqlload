@@ -459,6 +459,7 @@ pub(crate) fn build_spec(
         #[cfg(not(feature = "container-tests"))]
         test_loader_route: false,
         source_end: None,
+        source_newest: None,
         pinned: columns
             .pinned
             .iter()

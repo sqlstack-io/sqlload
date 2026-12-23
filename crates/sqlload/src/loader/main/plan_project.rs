@@ -15,13 +15,13 @@ use crate::loader::_helpers::resolve::{
     admit_tables, ambiguous_selectors, block_failing_reads, destination_names, planned_into,
     unmatched_selectors,
 };
+use crate::loader::_helpers::sources::PLANNED_SOURCES;
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::sources::with_fetch_memory;
-use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends};
 use crate::loader::_helpers::specs::found_plan;
 use crate::loader::_helpers::specs::{Landing, landing, listed_tables};
 use crate::loader::_helpers::table_plan::blocked_plan;
-use crate::loader::_helpers::table_queue::{cancellable_plan, finished_plan};
+use crate::loader::_helpers::table_queue::{cancellable_plan, finished_plan, source_bounds};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_mixed_cursors::block_mixed_cursors;
@@ -94,20 +94,28 @@ pub async fn plan_project(
     )
 }
 
-/// One source's `shared` specs, their cursor ends read (see [`source_ends`]): the selected ones (with the tombstone table of each selected `deletes_from`) planned against their destinations (into a table the destination already has under the name the source spells, see [`planned_into`]) and tied to their tombstone tables, with each table blocked whose `where` fails on the source, or whose cursor bounds its ODBC driver refuses, and the others.
+/// One source's `shared` specs, their cursor ends read (see [`source_bounds`]): the selected ones (with the tombstone table of each selected `deletes_from`) planned against their destinations (into a table the destination already has under the name the source spells, see [`planned_into`]) and tied to their tombstone tables, with each table blocked whose `where` fails on the source, or whose cursor bounds its ODBC driver refuses, and the others.
 async fn planned_tables(
     project: &ProjectConfig,
     (source_name, source, files): (&str, &SourceConfig, Option<FilesSource>),
     shared: Vec<TableSpec>,
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<(Vec<TablePlan>, Vec<TableSpec>), LoaderError> {
-    let specs = source_ends(project, (source_name, source), shared, options).await?;
+    let listed = {
+        let landings: Vec<Landing<'_>> = shared.iter().map(landing).collect();
+        listed_tables((source_name, source), &landings, destinations).await?
+    };
+    let specs = source_bounds(
+        project,
+        (source_name, source),
+        (shared, &listed),
+        (destinations, options),
+    )
+    .await?;
     let module = project.python_modules.get(source_name);
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();
     let mut unselected: Vec<TableSpec> = Vec::new();
-    let landings: Vec<Landing<'_>> = specs.iter().map(landing).collect();
-    let listed = listed_tables((source_name, source), &landings, destinations).await?;
     let chosen: Vec<String> = specs
         .iter()
         .filter(|spec| spec_selected(options, (source_name, spec)))

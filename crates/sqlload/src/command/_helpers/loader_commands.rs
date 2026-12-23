@@ -137,6 +137,7 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
         shared_budget: None,
         on_memory_wait: None,
         cancel: None,
+        plan_only: false,
         batch_bytes: args
             .batch_bytes
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX)),
@@ -455,7 +456,10 @@ async fn run_command(
         Progress::Always => streams,
         Progress::Auto => streams && !json && !log_json && std::io::stderr().is_terminal(),
     };
-    let options = options(args)?;
+    let options = PlanOptions {
+        plan_only: !loads,
+        ..options(args)?
+    };
     let project = &with_memory(project, &options);
     let receiver = listen(&uuid::Uuid::new_v4().to_string());
     let (destinations, mut plan) = planning(

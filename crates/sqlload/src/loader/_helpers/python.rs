@@ -1330,6 +1330,7 @@ fn child_plan(parent: &TablePlan, (path, table): (&str, &str)) -> TablePlan {
         constants: Vec::new(),
         shared_destination: false,
         source_end: None,
+        source_newest: None,
         pinned: spec
             .child_pinned
             .iter()

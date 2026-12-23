@@ -153,6 +153,26 @@ fn given_typed_cursor_flags_when_planning_then_each_table_takes_its_cursor_famil
                 expected_outcomes: &["refused => "],
             },
             TypedCursorTestCase {
+                description: "midnight UTC for a date cursor: read as that date, as a caller's typed window gives it",
+                setup: FAMILIES,
+                settings: FAMILY_SETTINGS,
+                runs: &[TypedCursorRun {
+                    typed: [
+                        Some("2026-11-02T00:00:00+00:00"),
+                        Some("2026-11-03T00:00:00+00:00"),
+                        None,
+                        None,
+                    ],
+                    select: &["app__days"],
+                    expected_plan: &[
+                        "day from 2026-11-02 (--start-cursor-ts), below 2026-11-03 (--end-cursor-ts)",
+                    ],
+                    ..PLAN_ONLY
+                }],
+                check_query: "SELECT string_agg(CAST(id AS VARCHAR), ',' ORDER BY id) FROM raw.app__days",
+                expected_outcomes: &["ok => 2"],
+            },
+            TypedCursorTestCase {
                 description: "a text cursor takes only the untyped flags",
                 setup: FAMILIES,
                 settings: "include = [\"public.codes\"]\n[sources.app.tables.\"public.codes\"]\nwrite_strategy = \"delete_insert\"\ncursor_column = \"code\"",

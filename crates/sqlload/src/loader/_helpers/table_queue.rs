@@ -5,13 +5,20 @@ use tokio::runtime::Handle;
 use tokio::task::{Id, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
+use crate::adapters::contract::main::cursor_bound::cursor_bound;
+use crate::adapters::contract::models::CursorValue;
 use crate::adapters::contract::models::WriteMode;
+use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
+use crate::adapters::dispatch::main::session::single_text::single_text;
+use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
 use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
+use crate::adapters::session::models::SessionDestination;
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
+use crate::column_types::models::ColumnType;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
 use crate::load_cancel::constants::LOAD_CANCELLED;
@@ -22,15 +29,20 @@ use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::loader::_helpers::publish::publish_table;
+use crate::loader::_helpers::resolve::spec_selected;
 use crate::loader::_helpers::run_log::reconcile_before_read;
 use crate::loader::_helpers::run_log::record_numbered;
 use crate::loader::_helpers::sources::open_source;
+use crate::loader::_helpers::sources::source_ends;
+use crate::loader::_helpers::specs::{ListedTables, existing_table};
 use crate::loader::_helpers::table_plan::skip_up_to_date;
+use crate::loader::_helpers::table_plan::{read_columns, source_cursor};
 use crate::loader::constants::DEFAULT_THREADS;
 use crate::loader::constants::{FILES_MISSING_COLUMN, NO_PYTHON_HOST};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::PythonFeed;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
+use crate::loader::models::{PlanOptions, SourceNewest, TableSpec};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
 use crate::memory_budget::main::memory_shape::memory_shape;
 use crate::memory_budget::main::opened_duckdb::opened_duckdb;
@@ -41,6 +53,7 @@ use crate::memory_budget::main::watch_table::watch_table;
 use crate::memory_budget::models::MemoryGuard;
 use crate::peak_memory::main::with_table_peak::with_table_peak;
 use crate::project::models::ProjectConfig;
+use crate::project::models::{SourceConfig, SourceKind, WriteStrategy};
 use crate::row_deletes::main::apply_tombstones::apply_tombstones;
 use crate::row_deletes::main::scan_plan::scan_plan;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
@@ -766,4 +779,144 @@ async fn load_python(load: &PythonLoad<'_>) -> Result<TableLoaded, LoaderError> 
         publisher.close().await;
     }
     loaded
+}
+
+/// One source's `shared` specs with their cursor ends read (see [`source_ends`]) and each `session` query's newest cursor value (see [`session_newest`]).
+pub(crate) async fn source_bounds(
+    project: &ProjectConfig,
+    (source_name, source): (&str, &SourceConfig),
+    (shared, listed): (Vec<TableSpec>, &ListedTables),
+    (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
+) -> Result<Vec<TableSpec>, LoaderError> {
+    let specs = source_ends(project, (source_name, source), shared, options).await?;
+    session_newest(
+        project,
+        (source_name, source),
+        (specs, listed),
+        (destinations, options),
+    )
+    .await
+}
+
+/// `specs` with `source_newest` set for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now). A plan that is never loaded (`plan_only`) marks it [`SourceNewest::AtLoad`] and reads nothing; a load reads the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, on the caller's session (opened only when one needs it), and only for a table that already holds rows, as a first load has no tail to trim. A read a cancel interrupted leaves it unread.
+async fn session_newest(
+    project: &ProjectConfig,
+    (source_name, source): (&str, &SourceConfig),
+    (mut specs, listed): (Vec<TableSpec>, &ListedTables),
+    (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
+) -> Result<Vec<TableSpec>, LoaderError> {
+    let started = options.start_cursor.is_some()
+        || options.typed_cursors.start_ts.is_some()
+        || options.typed_cursors.start_int.is_some();
+    if source.kind != SourceKind::Session || options.reload || started {
+        return Ok(specs);
+    }
+    let mut reader: Option<SourceReader> = None;
+    for spec in &mut specs {
+        let ranged = spec.strategy == WriteStrategy::DeleteInsert && spec.replace_key.is_empty();
+        let reads_newest = spec.cursor.as_ref().is_some_and(|cursor| !cursor.from_now);
+        let (Some(sql), true) = (
+            spec.query_sql().map(str::to_owned),
+            ranged && reads_newest && spec_selected(options, (source_name, spec)),
+        ) else {
+            continue;
+        };
+        let Ok(columns) = read_columns(spec) else {
+            continue;
+        };
+        let named = spec.cursor.as_ref().map(|cursor| cursor.column.clone());
+        let Some(column) = columns.iter().find(|column| {
+            named
+                .as_deref()
+                .is_some_and(|name| column.name.eq_ignore_ascii_case(name))
+        }) else {
+            continue;
+        };
+        let Some(expression) = source_cursor(spec, &columns, Some(&column.output)) else {
+            continue;
+        };
+        if options.plan_only {
+            spec.source_newest = Some(SourceNewest::AtLoad);
+            continue;
+        }
+        let (named, _) = existing_table((source_name, source), spec.clone(), listed);
+        match holds_rows(&named, destinations.get(&spec.target)).await {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(problem) => {
+                spec.source_newest = Some(SourceNewest::Failed(problem));
+                continue;
+            }
+        }
+        if reader.is_none() {
+            reader = Some(open_source(project, source, 1).await?);
+        }
+        let Some(SourceReader::Session(session)) = &reader else {
+            continue;
+        };
+        spec.source_newest = Some(
+            match query_newest(
+                session,
+                (&sql, spec.row_filter.as_deref()),
+                (&expression, &column.output),
+            )
+            .await
+            {
+                Ok(Some(value)) => SourceNewest::Value(value),
+                Ok(None) => SourceNewest::Empty,
+                Err(problem) if load_cancelled() && interrupt_error(&problem) => continue,
+                Err(problem) => SourceNewest::Failed(problem),
+            },
+        );
+    }
+    Ok(specs)
+}
+
+/// The newest value of `expression`, a cursor of `cursor_type`, among the rows `sql` returns under `row_filter`, read on `session` in the form the destination's maximum is read in (see [`cursor_bound`]); `None` when it returns none, and why when the query fails.
+async fn query_newest(
+    session: &SessionDestination,
+    (sql, row_filter): (&str, Option<&str>),
+    (expression, cursor_type): (&str, &ColumnType),
+) -> Result<Option<String>, String> {
+    let value = match cursor_type {
+        ColumnType::TimestampTz | ColumnType::TimestampNtz => CursorValue::EpochMicros {
+            zoned: cursor_type == &ColumnType::TimestampTz,
+        },
+        ColumnType::Date => CursorValue::Date,
+        _ => CursorValue::Plain,
+    };
+    let body = sql
+        .trim_start()
+        .trim_end_matches(|character: char| character == ';' || character.is_whitespace());
+    let narrowed = row_filter
+        .map(|condition| format!(" WHERE ({condition}\n)"))
+        .unwrap_or_default();
+    let newest = sql_adapter(session.connection.warehouse).render_cursor_text(expression, value);
+    let query = format!("SELECT {newest} FROM ({body}\n) AS sqlload_source{narrowed}");
+    let answers = source_text_rows(session, vec![query])
+        .await
+        .map_err(|(_, error)| error.to_string())?;
+    let raw = answers
+        .first()
+        .and_then(|rows| rows.first())
+        .and_then(|row| row.first().cloned().flatten());
+    raw.map(|raw| cursor_bound(&raw, value, None)).transpose()
+}
+
+/// Whether `spec`'s destination table holds rows (in its share of a shared table), or why its count failed: a failed count blocks the table only once the plan finds rows in it (see [`source_trim`](crate::cursor_bounds::main::source_trim::source_trim)), so a table that doesn't exist yet still loads as a first load.
+async fn holds_rows(spec: &TableSpec, destination: Option<&Destination>) -> Result<bool, String> {
+    let Some(destination) = destination else {
+        return Ok(false);
+    };
+    let scope = match spec.shared_destination {
+        true => spec.constants.as_slice(),
+        false => &[],
+    };
+    let query =
+        sql_adapter(spec.warehouse).render_table_rows(&spec.destination, (scope, &spec.layout));
+    let rows = single_text(destination, query)
+        .await
+        .map_err(|error| format!("the table's row count could not be read: {error}"))?
+        .unwrap_or_default();
+    Ok(rows.trim().parse::<u64>().is_ok_and(|rows| rows > 0))
 }

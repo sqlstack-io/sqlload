@@ -128,6 +128,21 @@ returns, so a lost file or page fails the table and leaves the destination as it
   just before the delete, so a row another writer adds to it in between is deleted unchecked. Set `allow_empty = true` on the source or the table when
   an empty result is real. An empty `append`, `merge` or `delete_insert` by `replace_key` writes
   nothing and loads as usual, as does the first load into a table that doesn't exist yet.
+- When `load` runs a table with `sql` and a cursor `delete_insert` without `replace_key` into a
+  table that already holds rows, it first asks the query for its newest cursor value, one
+  `SELECT MAX` query. `plan` and `apply` never run it; `plan` notes that the load trims to the
+  source's newest value. When the query ends before the table does, for
+  example its newest row is from 31 January while the table holds rows into February, the load
+  fails before writing and names both values. With `allow_empty = true`, it reads from the query's
+  newest value instead, so the table's rows after it are deleted and that newest stretch is
+  replaced; running it again changes nothing. A query that returns no rows at all never deletes,
+  with or without `allow_empty`: only `replace` or `--reload` with `allow_empty = true` empties
+  the table.
+- `--end-cursor` alone only caps the read: the rules above still apply. With both
+  `--start-cursor` and `--end-cursor`, a cursor `delete_insert` replaces exactly that range
+  with what the query returns for it and leaves rows outside it alone. A range the query returns
+  no rows for fails when the table holds rows in it; with `allow_empty = true`, it empties only
+  that range.
 
 With snowflake-connector-python, `stage_files` runs `GET @~/sqlload_unload/<run>/ file://<folder>/`.
 A Snowflake session that doesn't implement it can still be a target, but a session source on it

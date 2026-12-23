@@ -4,17 +4,36 @@ use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
     load_through, loaded, orders_files, owned, planned_lines, rows_at, run_sql,
     session_source_folder, session_source_problem, session_source_project, session_source_twice,
-    session_source_types, snowflake_source_failure, snowflake_source_loads,
+    session_source_types, sink_plan, sink_runs, snowflake_source_failure, snowflake_source_loads,
     snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
     DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionQueryWidenTestCase,
     SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
-    SessionSourceTypesTestCase, SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
-    SnowflakeSessionFailureTestCase, SnowflakeSessionSourceTestCase,
+    SessionSourceTypesTestCase, SinkPlanTestCase, SinkTrimTestCase, SnowflakeSessionCallsTestCase,
+    SnowflakeSessionDatabaseTestCase, SnowflakeSessionFailureTestCase,
+    SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
 use crate::snowflake_source::tests::helpers::{dropped_session_read, session_reads_in};
+
+/// The source after its February orders are gone and its newest January order changed.
+const ENDS_IN_JANUARY: &str = "DELETE FROM orders WHERE updated_at >= '2026-02-01'; UPDATE orders SET name = 'second changed' WHERE id = 2;";
+
+/// What `plan` says of a sink whose source's newest value a load reads.
+const AT_LOAD: &str =
+    "at load, trimmed to the source's newest updated_at if the source ends earlier";
+
+/// Why a run fails when the source ends before the sink does.
+const ENDS_EARLIER: &str = "the source ends at updated_at 2026-01-31";
+
+/// The rows every case loads first.
+const ALL_ROWS: &[&str] = &[
+    "1:first:2026-01-30",
+    "2:second:2026-01-31",
+    "3:third:2026-02-01",
+    "4:fourth:2026-02-02",
+];
 
 #[test]
 fn given_each_write_strategy_when_a_session_source_loads_twice_into_duckdb_then_the_table_holds_what_the_strategy_writes()
@@ -764,6 +783,160 @@ fn given_a_session_source_replacing_files_in_a_folder_when_it_loads_again_then_i
             (first.values().all(Result::is_ok), found),
             (true, test_case.expected_outcome.map_err(|_| true)),
             "{}: {outcome:?}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_cursor_delete_insert_sink_when_its_source_ends_earlier_empties_or_a_window_resyncs_then_it_mirrors_the_source_only_where_allowed()
+ {
+    let test_cases = [
+        SinkTrimTestCase {
+            description: "a source that ends earlier fails without allow_empty, naming both ends, and the sink keeps its rows",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                (ENDS_IN_JANUARY, "", (None, None)),
+            ],
+            expected_errors: &["", ENDS_EARLIER],
+            expected_reads: &[0, 1],
+            expected_rows: ALL_ROWS,
+        },
+        SinkTrimTestCase {
+            description: "with allow_empty it drops the sink's newer rows and replaces the source's newest day, and a repeat run changes nothing",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                (ENDS_IN_JANUARY, "allow_empty = true", (None, None)),
+                ("SELECT 1", "allow_empty = true", (None, None)),
+            ],
+            expected_errors: &["", "", ""],
+            expected_reads: &[0, 1, 1],
+            expected_rows: &["1:first:2026-01-30", "2:second changed:2026-01-31"],
+        },
+        SinkTrimTestCase {
+            description: "a fully empty source never deletes, with or without allow_empty",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                ("DELETE FROM orders", "", (None, None)),
+                ("SELECT 1", "allow_empty = true", (None, None)),
+            ],
+            expected_errors: &["", "", ""],
+            expected_reads: &[0, 1, 1],
+            expected_rows: ALL_ROWS,
+        },
+        SinkTrimTestCase {
+            description: "a February window mirrors the source inside it and leaves January as it was",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                (
+                    "UPDATE orders SET name = 'third changed' WHERE id = 3; DELETE FROM orders WHERE id = 4; INSERT INTO orders VALUES (5, 'late january', '2026-01-15'); UPDATE orders SET name = 'first changed' WHERE id = 1;",
+                    "",
+                    (Some("2026-02-01"), Some("2026-02-28")),
+                ),
+            ],
+            expected_errors: &["", ""],
+            expected_reads: &[0, 0],
+            expected_rows: &[
+                "1:first:2026-01-30",
+                "2:second:2026-01-31",
+                "3:third changed:2026-02-01",
+            ],
+        },
+        SinkTrimTestCase {
+            description: "an empty February window fails without allow_empty, and with it empties only February",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                (
+                    "DELETE FROM orders WHERE updated_at >= '2026-02-01'",
+                    "",
+                    (Some("2026-02-01"), Some("2026-02-28")),
+                ),
+                (
+                    "SELECT 1",
+                    "allow_empty = true",
+                    (Some("2026-02-01"), Some("2026-02-28")),
+                ),
+            ],
+            expected_errors: &["", "returned no rows", ""],
+            expected_reads: &[0, 0, 0],
+            expected_rows: &["1:first:2026-01-30", "2:second:2026-01-31"],
+        },
+        SinkTrimTestCase {
+            description: "--end-cursor alone stays incremental: a source that ends earlier still fails without allow_empty",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                (ENDS_IN_JANUARY, "", (None, Some("2026-03-01"))),
+            ],
+            expected_errors: &["", ENDS_EARLIER],
+            expected_reads: &[0, 1],
+            expected_rows: ALL_ROWS,
+        },
+        SinkTrimTestCase {
+            description: "--end-cursor alone stays incremental: an empty source never deletes",
+            runs: &[
+                ("SELECT 1", "", (None, None)),
+                ("DELETE FROM orders", "", (None, Some("2026-03-01"))),
+            ],
+            expected_errors: &["", ""],
+            expected_reads: &[0, 1],
+            expected_rows: ALL_ROWS,
+        },
+    ];
+    for test_case in test_cases {
+        let (errors, reads, rows) = sink_runs(test_case.runs)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            errors.len(),
+            test_case.expected_errors.len(),
+            "{}",
+            test_case.description
+        );
+        for (error, expected) in errors.iter().zip(test_case.expected_errors) {
+            assert_eq!(
+                (error.is_empty(), error.contains(expected)),
+                (expected.is_empty(), true),
+                "{}: {error}",
+                test_case.description
+            );
+        }
+        assert_eq!(
+            reads, test_case.expected_reads,
+            "{}: the first load into an empty sink and a window read no source maximum",
+            test_case.description
+        );
+        assert_eq!(
+            rows,
+            owned(test_case.expected_rows),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_cursor_delete_insert_sink_whose_source_ends_earlier_when_planning_then_plan_reads_no_source_maximum_and_says_the_load_trims()
+ {
+    let test_cases = [
+        SinkPlanTestCase {
+            description: "a source that ends earlier is not read at plan, which says the load trims",
+            change: ENDS_IN_JANUARY,
+            expected_reads: 0,
+            expected_note: AT_LOAD,
+        },
+        SinkPlanTestCase {
+            description: "a source that reaches the sink's newest row plans the same way",
+            change: "SELECT 1",
+            expected_reads: 0,
+            expected_note: AT_LOAD,
+        },
+    ];
+    for test_case in test_cases {
+        let (plan, reads) = sink_plan(test_case.change)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert_eq!(
+            (reads, plan.contains(test_case.expected_note)),
+            (test_case.expected_reads, true),
+            "{}: {plan}",
             test_case.description
         );
     }

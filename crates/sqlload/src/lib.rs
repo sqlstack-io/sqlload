@@ -19,6 +19,7 @@ pub mod committed_rows;
 pub mod config;
 pub mod contract;
 pub mod copy;
+pub mod cursor_bounds;
 pub mod databricks_api;
 pub mod databricks_source;
 pub mod delivery;

@@ -5,6 +5,8 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
 use crate::adapters::dispatch::models::Destination;
 use crate::column_types::models::{ColumnType, Warehouse};
+use crate::cursor_bounds::main::date_flag::date_flag;
+use crate::cursor_bounds::main::utc_midnight_date::utc_midnight_date;
 use crate::files_source::models::{AfterLoad, OnEmpty};
 use crate::http_source::main::http_connection_line::http_connection_lines;
 use crate::load_cancel::main::interrupt_error::interrupt_error;
@@ -1528,7 +1530,9 @@ fn table_options(
     }
     if cursor_type == Some(&ColumnType::Date)
         && let Some((flag, value, _)) = given.iter().find(|(_, value, family)| {
-            *family == CursorFamily::Time && value.trim().len() > DATE_TEXT_LENGTH
+            *family == CursorFamily::Time
+                && value.trim().len() > DATE_TEXT_LENGTH
+                && utc_midnight_date(value).is_none()
         })
     {
         return Err(format!(
@@ -1556,8 +1560,8 @@ fn table_options(
         ),
     };
     Ok(PlanOptions {
-        start_cursor: start.clone(),
-        end_cursor: end.clone(),
+        start_cursor: date_flag(cursor_type, start),
+        end_cursor: date_flag(cursor_type, end),
         range_flags,
         ..options.clone()
     })
@@ -1709,6 +1713,7 @@ pub(crate) async fn with_kept_names(
         destination: spec.destination.clone(),
         shared_destination: spec.shared_destination,
         source_end: spec.source_end.clone(),
+        source_newest: spec.source_newest.clone(),
         files: spec.files.clone(),
         python: spec.python.clone(),
         ..kept_spec
