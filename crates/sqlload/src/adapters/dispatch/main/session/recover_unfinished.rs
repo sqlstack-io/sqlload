@@ -43,7 +43,7 @@ async fn recover_duckdb(
     Ok(removed)
 }
 
-/// The recovery in one schema: its marker table if it has one, and the marked loads of `names` in it.
+/// The recovery in one schema: its marker table if it has one, and the marked loads of `names` in it. The names are a semi-join over a list, as DuckDB checks a literal `IN (...)` list against every relation in the file, which a session loading many tables into a file of thousands made take seconds.
 async fn recover_schema(
     destination: &Destination,
     (database, schema): (Option<String>, String),
@@ -60,7 +60,7 @@ async fn recover_schema(
         .map(text)
         .collect();
     let query = format!(
-        "SELECT table_name FROM information_schema.tables WHERE table_catalog = {catalog} AND table_schema = {} AND table_name IN ({})",
+        "SELECT table_name FROM information_schema.tables WHERE table_catalog = {catalog} AND table_schema = {} AND table_name IN (SELECT unnest([{}]))",
         text(&schema),
         listed.join(", ")
     );

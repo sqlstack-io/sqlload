@@ -1,5 +1,7 @@
 use crate::routing::main::plan_route::plan_route;
-use crate::routing::models::{FileFormat, ReadVia, ReaderOffer, RouteOverrides, StagePreference};
+use crate::routing::models::{
+    FileFormat, FileSet, ReadVia, ReaderOffer, RouteOverrides, StagePreference, Store,
+};
 use crate::routing::tests::helpers::{
     LAKE, clickhouse_destination, database_destination, databricks_destination, duckdb_destination,
     files_source, internal_stage, local_destination, object_store, streaming_source, user_stage,
@@ -382,6 +384,19 @@ fn given_an_impossible_combination_when_planning_then_the_error_says_why() {
             writer: warehouse_destination(vec![object_store(LAKE), user_stage()]),
             overrides: RouteOverrides::default(),
             expected_message: "s3://other/events/ cannot be read by Snowflake: no external stage covers it. Fix: add a storage integration that allows this bucket (the fast path), or, if that isn't possible, set copy_to_internal_stage = true",
+        },
+        PlanRouteErrorTestCase {
+            description: "files in a local folder fail with a fix for local files, never naming a bucket or storage integration",
+            reader: ReaderOffer {
+                existing_files: Some(FileSet {
+                    store: Store::Local("/data/events/".to_owned()),
+                    format: FileFormat::Parquet,
+                }),
+                ..ReaderOffer::default()
+            },
+            writer: warehouse_destination(vec![object_store(LAKE), user_stage()]),
+            overrides: RouteOverrides::default(),
+            expected_message: "/data/events/ is a folder on this machine, which Snowflake cannot read itself. Fix: set copy_to_internal_stage = true to upload the files unchanged to its stage",
         },
         PlanRouteErrorTestCase {
             description: "files whose path a stage names but on another S3 endpoint fail as unreadable, never planned as read in place",

@@ -440,8 +440,8 @@ pub(crate) struct BigQueryGlobDatasetTestCase {
 /// One load of a session read check: its table settings, the rows its session serves, and the rows its client says the result holds (the rows it serves when `None`).
 pub(crate) type SessionLoad = (&'static str, &'static [ArrowRow], Option<u64>);
 
-/// What session read checks saw: each load's failure, each load's queries that counted the read again, and the destination's rows after the last.
-pub(crate) type ReadChecks = (Vec<String>, Vec<usize>, Vec<String>);
+/// What session read checks saw: each load's failure, each load's queries that counted the read again, and the destination's rows and its columns (`name type` in order) after the last.
+pub(crate) type ReadChecks = (Vec<String>, Vec<usize>, Vec<String>, Vec<String>);
 
 /// Loads of a `session` source through a fake BigQuery session, one per entry of `loads`, into a DuckDB file of SQLLoad's own.
 pub(crate) struct SessionReadCheckTestCase {
@@ -463,4 +463,18 @@ pub(crate) struct SessionQueryWidenTestCase {
     pub(crate) expected_plan: &'static str,
     /// The table's rows after the second load, as `id:name` by id.
     pub(crate) expected_rows: &'static [&'static str],
+}
+
+pub(crate) struct EmptyReadColumnsTestCase {
+    pub(crate) description: &'static str,
+    /// The load's table settings.
+    pub(crate) settings: &'static str,
+    /// The rows the source serves.
+    pub(crate) served: &'static [ArrowRow],
+    /// Part of why the load fails, or empty when it loads.
+    pub(crate) expected_error: &'static str,
+    /// The table's columns after the load, `name type` in order.
+    pub(crate) expected_columns: &'static [&'static str],
+    /// How many rows the table holds after the load.
+    pub(crate) expected_count: usize,
 }

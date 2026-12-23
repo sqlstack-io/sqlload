@@ -169,7 +169,11 @@ async fn planned_read(
         ..window
     };
     Ok(match planned {
-        Ok(read) => (schema, Some(window), Some(read)),
+        Ok(read) => {
+            let mut schema = schema;
+            schema.warnings.extend(read.late_warning.clone());
+            (schema, Some(window), Some(read))
+        }
         Err(problem) => (blocked_plan(vec![problem]), Some(window), None),
     })
 }

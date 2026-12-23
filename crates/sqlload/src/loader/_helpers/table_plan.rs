@@ -83,18 +83,11 @@ use crate::loader::errors::LoaderError;
 use crate::loader::main::_files_schema::files_schema;
 use crate::loader::main::_logged_plan::with_run_log;
 use crate::loader::main::_plan_files::plan_files_table;
-use crate::loader::models::CommitRule;
-use crate::loader::models::CursorBinding;
-use crate::loader::models::CursorSpec;
-use crate::loader::models::PlanOptions;
-use crate::loader::models::ReadWindow;
-use crate::loader::models::ReplannedColumns;
-use crate::loader::models::SourceEnd;
-use crate::loader::models::TablePlan;
-use crate::loader::models::TableSpec;
-use crate::loader::models::WholeReason;
-use crate::loader::models::{ProjectPlan, SkippedTable, TableLayout};
-use crate::loader::models::{WarehouseRoute, WarehouseSource};
+use crate::loader::models::{
+    CommitRule, CursorBinding, CursorSpec, PlanOptions, ProjectPlan, ReadWindow, ReplannedColumns,
+    SkippedTable, SourceEnd, TableLayout, TablePlan, TableSpec, WarehouseRoute, WarehouseSource,
+    WholeReason,
+};
 use crate::postgres_source::main::plan_read::plan_read;
 use crate::postgres_source::models::SourceTable;
 use crate::postgres_source::models::{PgType, ReadColumn};
@@ -840,7 +833,11 @@ async fn plan_table_once(
         _ => None,
     };
     let source_filter = source_filter.filter(|_| spec.files.is_none());
-    schema.warnings.extend(resnapshot_warning(spec, options));
+    schema.warnings.extend(
+        resnapshot_warning(spec, options)
+            .into_iter()
+            .chain(files.as_ref().and_then(|read| read.late_warning.clone())),
+    );
     let mode = captured_mode(spec, mode);
     let exists = live.is_some();
     let schema = checked_columns(spec, schema);

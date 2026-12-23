@@ -4,7 +4,9 @@ use crate::routing::_helpers::deliver::deliver_arrow;
 use crate::routing::_helpers::stores::destination_pulls;
 use crate::routing::constants::LOADER_READS_BECAUSE;
 use crate::routing::errors::RouteError;
-use crate::routing::models::{FileSet, ReaderOffer, Route, RouteOverrides, Step, WriterAccepts};
+use crate::routing::models::{
+    FileSet, ReaderOffer, Route, RouteOverrides, Step, Store, WriterAccepts,
+};
 
 /// Files a warehouse reads itself: in place under a stage, or uploaded unchanged for `copy_to_internal_stage`; never through SQLLoad's reader.
 pub(crate) fn warehouse_reads(
@@ -42,10 +44,16 @@ pub(crate) fn warehouse_reads(
                 "copy_to_internal_stage: no external stage covers the files, so they are downloaded and uploaded unchanged, and {warehouse} loads them itself (much slower than an external stage)"
             ),
         }),
-        (false, None, _) => Err(RouteError::Unreadable {
-            warehouse,
-            location: files.store.to_string(),
-        }),
+        (false, None, _) => match &files.store {
+            Store::Local(_) => Err(RouteError::LocalUnreadable {
+                warehouse,
+                location: files.store.to_string(),
+            }),
+            _ => Err(RouteError::Unreadable {
+                warehouse,
+                location: files.store.to_string(),
+            }),
+        },
     }
 }
 

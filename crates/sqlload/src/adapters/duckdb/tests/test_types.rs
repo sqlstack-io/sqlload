@@ -188,3 +188,15 @@ pub(crate) struct CancelledStatementTestCase {
     /// The count, or whether its error is the interrupt a cancel sends.
     pub(crate) expected_outcome: Result<i64, bool>,
 }
+
+pub(crate) struct RecoveredAmongTestCase {
+    pub(crate) description: &'static str,
+    /// Tables in the destination's `raw` schema.
+    pub(crate) relations: usize,
+    /// Tables of it the load loads, the marked one among them.
+    pub(crate) loaded: usize,
+    /// The loads recovery removes.
+    pub(crate) expected_removed: usize,
+    /// The rows `raw.t0` keeps: the other load's.
+    pub(crate) expected_kept: i64,
+}

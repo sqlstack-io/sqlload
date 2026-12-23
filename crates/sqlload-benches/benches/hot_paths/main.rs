@@ -275,6 +275,7 @@ fn infer_and_read((runtime, folder, encoding): TextInput) -> u64 {
             },
             columns,
             batch_rows: BATCH_ROWS,
+            late_warning: None,
         };
         read_files(&folder, &request, &BatchFooters::default(), async |batch| {
             black_box(batch);

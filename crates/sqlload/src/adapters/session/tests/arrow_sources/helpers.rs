@@ -266,11 +266,13 @@ pub(crate) fn arrow_source_loads(
     Ok((queries, rows))
 }
 
-/// Each of `loads` (table settings, rows served to its first read, row count its client reports) through a fake BigQuery session in turn, a `batch_size` load's later windows reading no rows: each load's failure (`""` when it loads), each load's queries that counted its read again, and the destination's rows after the last as `id:amount:updated_at` by id.
-pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, String> {
+/// Each of `loads` (table settings, rows served to its first read, row count its client reports) through a fake BigQuery session in turn, into a DuckDB file `setup` prepares, a `batch_size` load's later windows reading no rows: each load's failure (`""` when it loads), each load's queries that counted its read again, and the destination's rows after the last as `id:amount:updated_at` by id and its columns as `name type`.
+pub(crate) fn session_read_checks(
+    (setup, loads): (&str, &[SessionLoad]),
+) -> Result<ReadChecks, String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let target = folder.path().join("warehouse.duckdb");
-    run_sql(&target, "SELECT 1")?;
+    run_sql(&target, setup)?;
     let mut errors: Vec<String> = Vec::new();
     let mut recounts: Vec<usize> = Vec::new();
     for (settings, served, counted) in loads {
@@ -293,7 +295,11 @@ pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, S
         &target,
         "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
     )?;
-    Ok((errors, recounts, rows))
+    let columns = rows_at(
+        &target,
+        "SELECT column_name || ' ' || data_type FROM information_schema.columns WHERE table_name = 'shop__orders' ORDER BY ordinal_position",
+    )?;
+    Ok((errors, recounts, rows, columns))
 }
 
 /// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.

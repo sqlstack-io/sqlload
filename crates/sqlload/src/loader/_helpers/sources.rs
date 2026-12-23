@@ -1,4 +1,4 @@
-use crate::adapters::contract::models::BoundParameter;
+use crate::adapters::contract::models::{BoundParameter, TableName};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio_postgres::Client;
 
-use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::session::open_source_session::open_source_session;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
@@ -47,7 +46,7 @@ use crate::files_source::main::select_files::select_files;
 use crate::files_source::main::shape_rows::shape_rows;
 use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
-    FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
+    FilesTable, LoadedFile, OnEmpty, SourceFormat, StoredRead, TextChecks,
 };
 use crate::kept_tables::main::adopts::adopts;
 use crate::load_events::main::end_step::end_step;
@@ -55,10 +54,8 @@ use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{Compat, Naming};
-use crate::loader::_helpers::destination::files_read_as;
-use crate::loader::_helpers::destination::nanosecond_columns;
-use crate::loader::_helpers::python::read_schema;
-use crate::loader::_helpers::python::{fitting_type, python_tables};
+use crate::loader::_helpers::destination::{files_read_as, nanosecond_columns};
+use crate::loader::_helpers::python::{fitting_type, python_tables, read_schema};
 use crate::loader::_helpers::resolve::{
     display_name, resolve_tables, selected, source_target, spec_selected, target_display_name,
 };
@@ -66,24 +63,21 @@ use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
     file_column_problem, loaded_file, logs_files, merge_ledger, reload_order,
 };
-use crate::loader::_helpers::specs::integer_cursor;
-use crate::loader::_helpers::specs::{flattened_object_problems, referenced_columns, table_name};
-use crate::loader::_helpers::specs::{path_values, pinned_types, pinned_unsampled};
-use crate::loader::_helpers::specs::{returned_columns, runnable_transform, transform_input};
+use crate::loader::_helpers::specs::{
+    flattened_object_problems, integer_cursor, path_values, pinned_types, pinned_unsampled,
+    referenced_columns, returned_columns, runnable_transform, table_name, transform_input,
+};
 use crate::loader::_helpers::table_queue::as_load_cancel;
 #[cfg(not(feature = "duckdb"))]
 use crate::loader::constants::NO_DUCKDB_SOURCE;
-use crate::loader::constants::NO_TRANSFORM_HOST;
 use crate::loader::constants::{
-    ADOPTED_TABLES_COLUMN_FIX, DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, PRIMARY_KEY_PLACEHOLDER,
-    RELOAD_FIX, SOURCE_BATCH_ROWS,
+    ADOPTED_TABLES_COLUMN_FIX, DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, NO_TRANSFORM_HOST,
+    PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX, SOURCE_BATCH_ROWS,
 };
 use crate::loader::errors::LoaderError;
-use crate::loader::models::FilesTransform;
-use crate::loader::models::TransformRun;
 use crate::loader::models::{
-    DrainedFiles, FilesSource, PlanOptions, ResolvedTables, SkippedTable, SourceEnd, SourceProblem,
-    SourceReader, TablePlan, TableSpec,
+    DrainedFiles, FilesSource, FilesTransform, PlanOptions, ResolvedTables, SkippedTable,
+    SourceEnd, SourceProblem, SourceReader, TablePlan, TableSpec, TransformRun,
 };
 #[cfg(feature = "odbc")]
 use crate::odbc_source::main::source_reader::source_reader;
@@ -1050,6 +1044,7 @@ fn input_read(input: &FilesTransform, encoding: &FilesEncoding, data: &DataFile)
         columns: input.input.clone(),
         nanos: input.nanos.clone(),
         batch_rows: SOURCE_BATCH_ROWS,
+        late_warning: None,
     }
 }
 
@@ -1349,6 +1344,10 @@ pub(crate) async fn plan_files(
         paths: &request.files.paths,
         from: request.bounds.0,
         to: request.bounds.1,
+        cursor_start: spec
+            .cursor
+            .as_ref()
+            .and_then(|cursor| cursor.start.as_deref()),
     };
     let (columns, inferred) =
         files_read_as(spec, request.read_columns, &request.files.partition_types);
@@ -1357,23 +1356,29 @@ pub(crate) async fn plan_files(
         ..request.files.checks.clone()
     };
     let nanos = nanosecond_columns(spec, &request.files.table.columns, request.live);
-    let ordered = select_files(&selection).map(|files| match &merged {
-        Some((_, recorded)) if request.options.reload => reload_order(
-            files,
-            &location,
-            recorded,
-            (request.files.archive.as_ref(), spec.files_order),
-        ),
-        Some(_) => merge_order(files, spec.files_order),
-        None => files,
-    });
-    Ok(ordered.map(|files| FilesRead {
-        files,
+    let parquet = request.files.encoding.format == SourceFormat::Parquet;
+    let folder = parquet.then(|| open_folder(&request.files.location));
+    let (files, late_warning) = match select_files(&selection, folder.transpose()?.as_ref()).await {
+        Ok(chosen) => chosen,
+        Err(problem) => return Ok(Err(problem)),
+    };
+    Ok(Ok(FilesRead {
+        files: match &merged {
+            Some((_, recorded)) if request.options.reload => reload_order(
+                files,
+                &location,
+                recorded,
+                (request.files.archive.as_ref(), spec.files_order),
+            ),
+            Some(_) => merge_order(files, spec.files_order),
+            None => files,
+        },
         encoding: request.files.encoding.clone(),
         checks,
         columns,
         nanos,
         batch_rows: SOURCE_BATCH_ROWS,
+        late_warning,
     }))
 }
 

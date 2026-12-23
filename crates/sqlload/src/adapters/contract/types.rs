@@ -126,6 +126,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         false
     }
 
+    /// Whether a `replace` build table starts as a copy of the live table (`LIKE` or `AS`), so it lacks the columns a plan adds until they are added to it, rather than being created from the planned columns.
+    fn builds_from_live(&self) -> bool {
+        false
+    }
+
     /// Whether SQLLoad's reader keeps nanosecond times and timestamps whole for the warehouse, instead of cutting them to microseconds.
     fn keeps_nanoseconds(&self) -> bool {
         true

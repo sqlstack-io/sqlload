@@ -417,7 +417,10 @@ pub(crate) async fn run_merge_case(
         }
         let outcome = run_step(&text, &destinations, (step.loads, step.reload)).await;
         let (plan, error) = (
-            outcome.clone().unwrap_or_default(),
+            outcome
+                .clone()
+                .unwrap_or_default()
+                .replace(&format!("{root}/"), ""),
             outcome.err().unwrap_or_default(),
         );
         assert!(
@@ -439,7 +442,7 @@ pub(crate) async fn run_merge_case(
         .map_err(|error| error.to_string())
 }
 
-/// Plan and apply once (with `--reload` when `reload`), then load only when `loads` (otherwise as `sqlload apply`): the rendered plan and each table's load note, one per line, or the error text.
+/// Plan and apply once (with `--reload` when `reload`), then load only when `loads` (otherwise as `sqlload apply`): the rendered plan, each table's load note and its result's warnings (as `result: ...`), one per line, or the error text.
 async fn run_step(
     project_text: &str,
     destinations: &BTreeMap<String, Destination>,
@@ -467,10 +470,13 @@ async fn run_step(
     };
     let mut said = lines;
     for outcome in load_tables(&run, &plan, None, (None, None)).await {
-        said.push(
-            outcome
-                .loaded
-                .map(|loaded| loaded.note.unwrap_or_default())?,
+        let loaded = outcome.loaded?;
+        said.push(loaded.note.unwrap_or_default());
+        said.extend(
+            loaded
+                .warnings
+                .iter()
+                .map(|warning| format!("result: {warning}")),
         );
     }
     Ok(said.join("\n"))

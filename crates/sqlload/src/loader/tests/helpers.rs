@@ -637,6 +637,7 @@ pub(crate) fn gcs_reader(test_case: &GcsReaderTestCase) -> Result<Option<String>
         columns: Vec::new(),
         nanos: Vec::new(),
         batch_rows: 1000,
+        late_warning: None,
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
@@ -684,6 +685,7 @@ pub(crate) fn bigquery_reader(
             .collect(),
         nanos: Vec::new(),
         batch_rows: 1000,
+        late_warning: None,
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }

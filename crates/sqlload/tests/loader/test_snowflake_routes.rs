@@ -94,10 +94,17 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
             ..BASE
         },
         RouteTestCase {
-            description: "files no external stage covers fail the plan with the fix, never going through SQLLoad",
+            description: "files in a local folder fail the plan with the fix for local files, never naming a bucket, and never go through SQLLoad",
             settings: DIRECT,
-            expected_error: "cannot be read by Snowflake: no external stage covers it\n    └── fix     add a storage integration that allows this bucket (the fast path)",
+            expected_error: "is a folder on this machine, which Snowflake cannot read itself\n    └── fix     set copy_to_internal_stage = true to upload the files unchanged to its stage",
             expected_unsent: &["COPY INTO"],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "in_place_only on files in a local folder: refused as in_place_only, uploading nothing and naming no storage integration",
+            settings: "write_strategy = \"append\"\nin_place_only = true",
+            expected_error: "is a folder on this machine, which Snowflake cannot read in place\n    └── fix     move the files to a bucket an external stage covers, or drop in_place_only and set copy_to_internal_stage = true",
+            expected_unsent: &["COPY INTO", "@~/sqlload/"],
             ..BASE
         },
         RouteTestCase {

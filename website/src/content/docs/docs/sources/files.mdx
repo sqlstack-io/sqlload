@@ -117,6 +117,11 @@ Errors (1)
                 with --reload
 ```
 
+A new file below the range in a partition the table holds nothing of, such as a day that arrived
+late, isn't loaded: `plan`, the load and its result warn of it by name, with the `--start-cursor`
+that loads it. The table can't tell such a file from one whose rows were deleted. Files before the
+table's `cursor_start`, and Parquet files holding no rows, give no warning.
+
 To find them, each `plan` reads the table's file and version columns (billed on BigQuery), unless
 the load has `--start-cursor` or `--reload`.
 

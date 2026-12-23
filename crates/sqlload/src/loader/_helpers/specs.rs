@@ -6,6 +6,8 @@ use crate::loader::_helpers::resolve::found_sources;
 use crate::loader::models::FoundSources;
 use crate::memory_budget::main::memory_problem::memory_problem;
 use crate::project::models::{FilesFormat, OutputEncoding};
+use crate::row_batches::models::Unnest;
+use crate::schema_plan::models::TableAction;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema};
 
@@ -13,6 +15,7 @@ use crate::adapters::contract::models::{TableName, WriteMode, WriteStatementsReq
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_names::table_names;
 use crate::adapters::dispatch::models::Destination;
@@ -36,7 +39,7 @@ use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::source_spelled_table;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
 use crate::loader::_helpers::sources::{column_fix, sheet_rule};
-use crate::loader::_helpers::table_plan::source_cursor;
+use crate::loader::_helpers::table_plan::{change_lines, schema_statements, source_cursor};
 use crate::loader::constants::{EMPTY_SESSION_READ_PROBLEM, EMPTY_SESSION_WINDOW_PROBLEM};
 use crate::loader::constants::{
     ODBC_SOURCE, PRIMARY_KEY, PRIMARY_KEY_PLACEHOLDER, PYTHON_MISSING_COLUMN, SNOWFLAKE_SOURCE,
@@ -1622,6 +1625,64 @@ pub(crate) async fn refuse_if_rows(
         )),
         false => Ok(()),
     }
+}
+
+/// Whether `table` is a table planned from its data (a Python table, or one of its child tables) that its load creates in a SQL destination, and whose rows load through a staging table anyway: a merge, a `delete_insert`, or an append that stages (logged state, checks, child tables, or a merge parent's child table). It is created at its first commit rather than its first batch, so the columns its later batches bring come before the `_sqlload_*` metadata. Other appends (including ones a warehouse writer stages internally) and `replace` (`--reload`) builds keep creating it at the first batch.
+pub(crate) fn created_at_commit(table: &TablePlan) -> bool {
+    let spec = &table.spec;
+    let stages = match table.mode {
+        WriteMode::Merge { .. } | WriteMode::DeleteInsert { .. } => true,
+        WriteMode::Append => {
+            table.logged.is_some()
+                || spec.checks.is_some()
+                || spec.unnest != Unnest::None
+                || spec.root_rows
+        }
+        _ => false,
+    };
+    stages
+        && table.schema.action == TableAction::Create
+        && spec.python.is_some()
+        && table.output.is_none()
+}
+
+/// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
+pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
+    let removes = matches!(
+        table.mode,
+        WriteMode::Replace
+            | WriteMode::Recreate
+            | WriteMode::MarkMissing(_)
+            | WriteMode::DeleteInsert {
+                cursor_column: Some(_),
+                ..
+            }
+    );
+    removes
+        && table.exists
+        && table.spec.session_source()
+        && !table.spec.allow_empty
+        && table.output.is_none()
+        && matches!(table.schema.action, TableAction::Alter(_))
+}
+
+/// Apply `table`'s planned schema changes, [held for its first commit](altered_at_commit), to the `build` table its `replace` fills instead of the live table, which the swap replaces whole, so a refused read leaves the live table as it was: only when the build table started as a copy of the live table (`copied`), as one created from the planned columns has them already; returns its `altered ...` lines either way.
+pub(crate) async fn alter_build(
+    destination: &Destination,
+    (table, copied): (&TablePlan, bool),
+    build: &TableName,
+) -> Result<Vec<String>, LoaderError> {
+    let on_build = TablePlan {
+        spec: TableSpec {
+            destination: build.clone(),
+            ..table.spec.clone()
+        },
+        ..table.clone()
+    };
+    if let Some(statements) = schema_statements(&on_build).filter(|_| copied) {
+        execute_ddl(destination, statements).await?;
+    }
+    Ok(change_lines(table))
 }
 
 /// Fail a `session` table's commit that read no rows (the rows its publisher was given since `before`, 0 for the whole read, whether staged or written to files) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.

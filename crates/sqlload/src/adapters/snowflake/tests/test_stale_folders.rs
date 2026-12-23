@@ -33,6 +33,17 @@ fn given_staged_files_when_cleaning_the_user_stage_then_only_folders_older_than_
             expected_folders: &[],
         },
         StaleFoldersTestCase {
+            description: "an old stage probe file a killed run left goes like a load folder, beside a running load's folder that stays",
+            listed: &[
+                ("sqlload/probe/0a1b.parquet", "Mon, 2 Nov 2026 09:00:00 GMT"),
+                (
+                    "sqlload/busy/00001/part-00001.parquet",
+                    "Thu, 5 Nov 2026 09:00:00 GMT",
+                ),
+            ],
+            expected_folders: &["sqlload/probe/"],
+        },
+        StaleFoldersTestCase {
             description: "a time that cannot be read keeps the folder; other paths are never touched",
             listed: &[
                 ("sqlload/odd/00001/part-00001.parquet", "yesterday"),
