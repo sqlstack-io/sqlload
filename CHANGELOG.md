@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.0](https://github.com/sqlstack-io/sqlload/compare/v0.121.2...v0.122.0) (2026-12-23)
+
+
+### Features
+
+* cursor delete_insert session tables trim to the source's newest value, and date cursors take midnight UTC ([#530](https://github.com/sqlstack-io/sqlload/issues/530)) ([6b9fa19](https://github.com/sqlstack-io/sqlload/commit/6b9fa19d3e5ae788dd843299cd1e3ef91185a312))
+
 ## [0.121.2](https://github.com/sqlstack-io/sqlload/compare/v0.121.1...v0.121.2) (2026-12-23)
 
 
