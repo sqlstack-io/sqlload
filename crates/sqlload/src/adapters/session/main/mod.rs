@@ -11,6 +11,7 @@ pub(in crate::adapters) mod _load_parquet;
 pub(in crate::adapters) mod _query_arrow;
 pub(in crate::adapters) mod _query_named;
 pub(in crate::adapters) mod _query_rows;
+pub(in crate::adapters) mod _remove_volume_directory;
 pub(in crate::adapters) mod _run_statements;
 pub(in crate::adapters) mod _session_volume;
 pub(in crate::adapters) mod _stage_files;

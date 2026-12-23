@@ -45,6 +45,9 @@ pub const SESSION_SOURCE_ROUTE: &str = "sources read through the session";
 /// The route a ClickHouse or DuckDB session takes when its destination reads a files source's files from S3 itself.
 pub const IN_PLACE_ROUTE: &str = "files read in place";
 
+/// What a Databricks session's `remove_volume_directory` enables: the folders each load stages its files in are removed once emptied, rather than left in the volume for every later run's stale-folder cleanup to list again.
+pub const VOLUME_FOLDERS_ROUTE: &str = "emptied staging folders removed";
+
 /// The calls a caller's session on each warehouse needs, by connection kind; the session test fails when a warehouse asks for a call not listed here, or a listed one stops mattering.
 pub const SESSION_CALLS: &[SessionCalls] = &[
     SessionCalls {
@@ -65,7 +68,10 @@ pub const SESSION_CALLS: &[SessionCalls] = &[
     SessionCalls {
         warehouse: "databricks",
         required: &[Primitive::NamedRows, Primitive::VolumeFiles],
-        optional: &[(Primitive::QueryArrow, SESSION_SOURCE_ROUTE)],
+        optional: &[
+            (Primitive::QueryArrow, SESSION_SOURCE_ROUTE),
+            (Primitive::RemoveVolumeDirectory, VOLUME_FOLDERS_ROUTE),
+        ],
     },
     SessionCalls {
         warehouse: "bigquery",

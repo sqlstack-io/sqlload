@@ -60,6 +60,11 @@ Rows reach the warehouse as:
 | Postgres | A binary `COPY ... FROM STDIN`, through `CallerSession::copy_in` |
 | BigQuery, ClickHouse, Databricks | Parquet files your session loads with its own client, through `CallerSession::load_parquet` |
 
+A Databricks session removes the files it stages in the connection's `volume` with `REMOVE`, but
+SQL can't remove a folder. Implement `CallerSession::remove_volume_directory`, for example with
+databricks-sdk's `files.delete_directory`, and declare it with `supports` to have SQLLoad remove
+each emptied staging folder too. Without it, empty folders stay in the volume.
+
 A session reports a failure as a `SessionError`: `transient` when a rerun may pass, `not_found`
 when what a query names doesn't exist, such as a BigQuery dataset before its first load.
 

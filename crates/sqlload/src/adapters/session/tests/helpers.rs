@@ -10,6 +10,7 @@ use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::adapters::clickhouse::models::{ClickHouseDestination, ClickHouseHttp, ClickHouseLink};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
+use crate::adapters::databricks::_helpers::session::link::removes_folders;
 use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink};
 use crate::adapters::dispatch::main::route::check_reach::check_reach;
 use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
@@ -19,8 +20,9 @@ use crate::adapters::dispatch::models::Destination;
 use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
 use crate::adapters::postgres::models::{PostgresDestination, PostgresLink, PostgresOwn};
 use crate::adapters::session::constants::{
-    DATABRICKS_ROUTE, DEFAULT_ROUTE, MOTHERDUCK_ROUTE, SESSION_CALLS, SNOWFLAKE_STAGE_ROUTE,
-    SOURCE_SESSION_KINDS, UNSUPPORTED_ROUTES,
+    DATABRICKS_ROUTE, DEFAULT_ROUTE, IN_PLACE_ROUTE, MOTHERDUCK_ROUTE, SESSION_CALLS,
+    SESSION_SOURCE_ROUTE, SNOWFLAKE_STAGE_ROUTE, SOURCE_SESSION_KINDS, UNSUPPORTED_ROUTES,
+    VOLUME_FOLDERS_ROUTE,
 };
 use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
@@ -199,6 +201,10 @@ impl CallerSession for RecordingSession {
         _parameters: &[(String, String)],
     ) -> Result<u64, SessionError> {
         record(&self.calls, statement.to_owned()).map(|()| 0)
+    }
+
+    fn remove_volume_directory(&self, path: &str) -> Result<(), SessionError> {
+        record(&self.calls, format!("remove_volume_directory {path}"))
     }
 
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
@@ -435,9 +441,16 @@ pub(crate) fn refused_commit(
     Ok((next, rows_at(&target, LOADED_ROWS)?))
 }
 
-/// Write one batch of two rows (`id`, `name`) through a writer on `warehouse`'s session, then load the batch: every call the session got, the writer's folder written `<folder>` (and on Windows the separator after it `/`), as plain or as a SQL literal writes it.
-pub(crate) fn written_batch(warehouse: Warehouse, options: &str) -> Result<Vec<String>, String> {
-    let caller = Arc::new(RecordingCaller::default());
+/// Write one batch of two rows (`id`, `name`) through a writer on `warehouse`'s session, its caller declaring `supports` (`None` for every call), then load the batch: every call the session got, the writer's folder written `<folder>` (and on Windows the separator after it `/`), as plain or as a SQL literal writes it.
+pub(crate) fn written_batch(
+    warehouse: Warehouse,
+    options: &str,
+    supports: Option<&[Primitive]>,
+) -> Result<Vec<String>, String> {
+    let caller = Arc::new(RecordingCaller {
+        supports: supports.map(<[Primitive]>::to_vec),
+        ..RecordingCaller::default()
+    });
     let calls = caller.calls.clone();
     let connection = SessionConnection {
         options: serde_json::from_str(options).map_err(|error| error.to_string())?,
@@ -1161,11 +1174,12 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
     let mut cases: Vec<SessionCallsTestCase> = Vec::new();
     for calls in SESSION_CALLS {
         let required: Vec<Primitive> = calls.required.to_vec();
+        let routes: Vec<&'static str> = calls.optional.iter().map(|(_, route)| *route).collect();
         cases.push(SessionCallsTestCase {
             description: format!("{}: its required calls load", calls.warehouse),
             kind: calls.warehouse,
             supports: required.clone(),
-            expected_session: Ok(calls.optional.is_empty()),
+            expected_session: Ok(routes.clone()),
         });
         for missing in calls.required {
             cases.push(SessionCallsTestCase {
@@ -1184,15 +1198,22 @@ pub(crate) fn session_calls_cases() -> Vec<SessionCallsTestCase> {
                 description: format!("{}: {optional:?} enables {route}", calls.warehouse),
                 kind: calls.warehouse,
                 supports: required.iter().copied().chain([*optional]).collect(),
-                expected_session: Ok(true),
+                expected_session: Ok(routes
+                    .iter()
+                    .copied()
+                    .filter(|other| other != route)
+                    .collect()),
             });
         }
     }
     cases
 }
 
-/// Whether a caller's session of connection kind `kind` implementing only `supports` loads, and whether nothing refuses its destination reading files in place nor, on a kind a `session` source reads, the source reading through it; `Err` with SQLLoad's refusal when it cannot load.
-pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<bool, String> {
+/// The optional routes a caller's session of connection kind `kind` implementing only `supports` is refused once it loads, as `SESSION_CALLS` names them: its destination reading files in place, on a kind a `session` source reads the source reading through it, and on Databricks its emptied staging folders being removed; `Err` with SQLLoad's refusal when it cannot load.
+pub(crate) fn session_with_calls(
+    kind: &str,
+    supports: &[Primitive],
+) -> Result<Vec<&'static str>, String> {
     let (warehouse, motherduck) = every_warehouse()
         .into_iter()
         .flat_map(|warehouse| [(warehouse, false), (warehouse, true)])
@@ -1228,13 +1249,27 @@ pub(crate) fn session_with_calls(kind: &str, supports: &[Primitive]) -> Result<b
                 &connection,
             )
             .is_some();
-        Ok(
+        let in_place_refused =
             crate::adapters::dispatch::main::route::in_place_refused::in_place_refused(
                 &destination,
             )
-            .is_none()
-                && !source_refused,
-        )
+            .is_some();
+        let folders_kept = match &destination {
+            Destination::Databricks(databricks) => !removes_folders(databricks),
+            _ => false,
+        };
+        let refused = [
+            (IN_PLACE_ROUTE, in_place_refused),
+            (SESSION_SOURCE_ROUTE, source_refused),
+            (VOLUME_FOLDERS_ROUTE, folders_kept),
+        ];
+        let optional = SESSION_CALLS
+            .iter()
+            .filter(|calls| calls.warehouse == kind)
+            .flat_map(|calls| calls.optional.iter().map(|(_, route)| *route));
+        Ok(optional
+            .filter(|route| refused.contains(&(*route, true)))
+            .collect())
     })
 }
 

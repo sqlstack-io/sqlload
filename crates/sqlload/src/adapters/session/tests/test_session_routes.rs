@@ -1,5 +1,6 @@
 use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
     autocommit_refusal, caller_parse_problem, caller_stage, database_route_project,
     delete_insert_mode, files_route_project, masked_files_route_project, planned_lines,
@@ -19,6 +20,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
             description: "Snowflake checks autocommit, runs in UTC, puts the file on the user stage, copies it into staging and removes it",
             warehouse: Warehouse::Snowflake,
             options: "{}",
+            supports: None,
             expected_calls: &[
                 "SHOW PARAMETERS LIKE 'AUTOCOMMIT' IN SESSION",
                 "ALTER SESSION SET TIMEZONE = 'UTC'",
@@ -31,6 +33,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
             description: "Postgres copies the rows in as binary COPY data",
             warehouse: Warehouse::Postgres,
             options: "{}",
+            supports: None,
             expected_calls: &[
                 "COPY \"raw\".\"orders__sqlload_staging_1\" (\"id\", \"name\") FROM STDIN (FORMAT binary) <- PGCOPY",
             ],
@@ -39,20 +42,36 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
             description: "BigQuery's session loads the Parquet file itself, cast as the Storage Write API takes rows",
             warehouse: Warehouse::BigQuery,
             options: "{}",
+            supports: None,
             expected_calls: &["load_parquet raw.orders__sqlload_staging_1 exists=true"],
         },
         SessionRouteTestCase {
             description: "ClickHouse's session takes the rows as an Arrow INSERT's input",
             warehouse: Warehouse::ClickHouse,
             options: "{}",
+            supports: None,
             expected_calls: &[
                 "INSERT INTO `raw`.`orders__sqlload_staging_1` (`id`, `name`) FORMAT ArrowStream <- ",
             ],
         },
         SessionRouteTestCase {
-            description: "Databricks' session puts the Parquet file in the volume, copies the batch's folder into staging, then lists the folder to remove what it staged",
+            description: "Databricks' session puts the Parquet file in the volume, copies the batch's folder into staging, then lists the folder to remove what it staged and removes the emptied batch and load folders",
             warehouse: Warehouse::Databricks,
             options: r#"{"volume": "main.raw.stage"}"#,
+            supports: None,
+            expected_calls: &[
+                "PUT '",
+                "COPY INTO `analytics`.`raw`.`orders__sqlload_staging_1` FROM (SELECT CAST(`id` AS BIGINT) AS `id`, CAST(`name` AS STRING) AS `name` FROM '/Volumes/main/raw/stage/sqlload/load1/00001/')",
+                "LIST '/Volumes/main/raw/stage/sqlload/load1/00001'",
+                "remove_volume_directory /Volumes/main/raw/stage/sqlload/load1/00001",
+                "remove_volume_directory /Volumes/main/raw/stage/sqlload/load1",
+            ],
+        },
+        SessionRouteTestCase {
+            description: "a Databricks session without remove_volume_directory leaves the emptied folders, which SQL cannot remove",
+            warehouse: Warehouse::Databricks,
+            options: r#"{"volume": "main.raw.stage"}"#,
+            supports: Some(&[Primitive::NamedRows, Primitive::VolumeFiles]),
             expected_calls: &[
                 "PUT '",
                 "COPY INTO `analytics`.`raw`.`orders__sqlload_staging_1` FROM (SELECT CAST(`id` AS BIGINT) AS `id`, CAST(`name` AS STRING) AS `name` FROM '/Volumes/main/raw/stage/sqlload/load1/00001/')",
@@ -61,7 +80,7 @@ fn given_a_session_on_each_warehouse_when_a_batch_loads_then_its_rows_reach_the_
         },
     ];
     for test_case in test_cases {
-        let calls = written_batch(test_case.warehouse, test_case.options)
+        let calls = written_batch(test_case.warehouse, test_case.options, test_case.supports)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let starts: Vec<bool> = calls
             .iter()
