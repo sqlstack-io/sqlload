@@ -101,7 +101,13 @@ async fn planned_tables(
     shared: Vec<TableSpec>,
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<(Vec<TablePlan>, Vec<TableSpec>), LoaderError> {
-    let specs = source_bounds(project, (source_name, source), shared, options).await?;
+    let specs = source_bounds(
+        project,
+        (source_name, source),
+        shared,
+        (destinations, options),
+    )
+    .await?;
     let module = project.python_modules.get(source_name);
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();

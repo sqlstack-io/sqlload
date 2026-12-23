@@ -10,6 +10,7 @@ use crate::adapters::contract::models::CursorValue;
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
+use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
 use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
@@ -784,18 +785,24 @@ pub(crate) async fn source_bounds(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
     shared: Vec<TableSpec>,
-    options: &PlanOptions,
+    (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<Vec<TableSpec>, LoaderError> {
     let specs = source_ends(project, (source_name, source), shared, options).await?;
-    session_newest(project, (source_name, source), specs, options).await
+    session_newest(
+        project,
+        (source_name, source),
+        specs,
+        (destinations, options),
+    )
+    .await
 }
 
-/// `specs` with `source_newest` read for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now): the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, one query per table on the caller's session, which is opened only when one needs it.
+/// `specs` with `source_newest` set for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now). A plan that doesn't load marks it [`SourceNewest::AtLoad`] and reads nothing; a load reads the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, on the caller's session (opened only when one needs it), and only for a table that already holds rows, as a first load has no tail to trim. A read a cancel interrupted leaves it unread.
 async fn session_newest(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
     mut specs: Vec<TableSpec>,
-    options: &PlanOptions,
+    (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<Vec<TableSpec>, LoaderError> {
     let started = options.start_cursor.is_some()
         || options.typed_cursors.start_ts.is_some()
@@ -827,6 +834,13 @@ async fn session_newest(
         let Some(expression) = source_cursor(spec, &columns, Some(&column.output)) else {
             continue;
         };
+        if !options.loading {
+            spec.source_newest = Some(SourceNewest::AtLoad);
+            continue;
+        }
+        if !holds_rows(spec, destinations.get(&spec.target)).await {
+            continue;
+        }
         if reader.is_none() {
             reader = Some(open_source(project, source, 1).await?);
         }
@@ -843,6 +857,7 @@ async fn session_newest(
             {
                 Ok(Some(value)) => SourceNewest::Value(value),
                 Ok(None) => SourceNewest::Empty,
+                Err(problem) if load_cancelled() && interrupt_error(&problem) => continue,
                 Err(problem) => SourceNewest::Failed(problem),
             },
         );
@@ -879,4 +894,21 @@ async fn query_newest(
         .and_then(|rows| rows.first())
         .and_then(|row| row.first().cloned().flatten());
     raw.map(|raw| cursor_bound(&raw, value, None)).transpose()
+}
+
+/// Whether `spec`'s destination table holds rows (in its share of a shared table); a table that doesn't exist yet, or whose count fails, holds none to trim.
+async fn holds_rows(spec: &TableSpec, destination: Option<&Destination>) -> bool {
+    let Some(destination) = destination else {
+        return false;
+    };
+    let scope = match spec.shared_destination {
+        true => spec.constants.as_slice(),
+        false => &[],
+    };
+    let query =
+        sql_adapter(spec.warehouse).render_table_rows(&spec.destination, (scope, &spec.layout));
+    let Ok(Some(rows)) = single_text(destination, query).await else {
+        return false;
+    };
+    rows.trim().parse::<u64>().is_ok_and(|rows| rows > 0)
 }

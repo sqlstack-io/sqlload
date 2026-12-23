@@ -26,8 +26,8 @@ use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
-    Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession, SinkRun, SnowflakeRow,
-    SnowflakeSourceCaller, SnowflakeSourceSession,
+    Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession, SinkRun, SinkRuns,
+    SnowflakeRow, SnowflakeSourceCaller, SnowflakeSourceSession,
 };
 use crate::adapters::session::tests::test_types::{
     Capability, SessionCallsTestCase, SessionParityTestCase,
@@ -324,6 +324,10 @@ pub(crate) async fn load_with(
     let destinations = connect_targets(project)
         .await
         .map_err(|error| error.to_string())?;
+    let options = PlanOptions {
+        loading: true,
+        ..options
+    };
     let plan = plan_project(project, &destinations, &options)
         .await
         .map_err(|error| error.to_string())?;
@@ -1061,12 +1065,15 @@ pub(crate) fn planned_lines(project: &str, target: &Path) -> Result<Vec<String>,
     })
 }
 
+/// What a load sends a `session` source to read its query's newest cursor value.
+const NEWEST_READ: &str = "AS sqlload_source";
+
 /// The source's orders for sink runs: two in January, two in February.
 const SINK_ORDERS: &str = "CREATE TABLE orders (id INTEGER, name VARCHAR, updated_at TIMESTAMP);
 INSERT INTO orders VALUES (1, 'first', '2026-01-30'), (2, 'second', '2026-01-31'), (3, 'third', '2026-02-01'), (4, 'fourth', '2026-02-02');";
 
-/// Each of `runs` in turn (SQL run on the source, then a load of the query table `sink` as a cursor `delete_insert` with the run's settings and cursor range) through a caller's session on a source of [`SINK_ORDERS`]: each run's failure (`""` when it loads), and the sink's rows after the last as `id:name:day` by id.
-pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<(Vec<String>, Vec<String>), String> {
+/// Each of `runs` in turn (SQL run on the source, then a load of the query table `sink` as a cursor `delete_insert` with the run's settings and cursor range) through a caller's session on a source of [`SINK_ORDERS`]: each run's failure (`""` when it loads), how many times each read the source's newest cursor value, and the sink's rows after the last as `id:name:day` by id.
+pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<SinkRuns, String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let (source, target) = (
         folder.path().join("shop.duckdb"),
@@ -1075,18 +1082,15 @@ pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<(Vec<String>, Vec<String>), 
     run_sql(&source, SINK_ORDERS)?;
     run_sql(&target, "SELECT 1")?;
     let mut errors: Vec<String> = Vec::new();
+    let mut reads: Vec<usize> = Vec::new();
     for (change, settings, (start, end)) in runs {
         run_sql(&source, change)?;
-        let project = session_source_project(
-            &target,
-            &format!(
-                "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name, updated_at FROM orders;\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\n{settings}"
-            ),
-        );
+        let project = sink_project(&target, settings);
         let connection = duckdb::Connection::open(&source).map_err(|error| error.to_string())?;
+        let calls = Calls::default();
         let caller = Arc::new(DuckDbCaller {
             connection: Mutex::new(connection),
-            calls: Calls::default(),
+            calls: calls.clone(),
             fail_on: None,
         });
         let parsed = session_project(&project, (Warehouse::DuckDb, caller))?;
@@ -1097,12 +1101,68 @@ pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<(Vec<String>, Vec<String>), 
         };
         let outcomes = on_load_stack(move || runtime()?.block_on(load_with(&parsed, options)));
         errors.push(outcomes.and_then(loaded).err().unwrap_or_default());
+        let calls = calls.lock().map_err(|_| "poisoned".to_owned())?;
+        reads.push(
+            calls
+                .iter()
+                .filter(|call| call.contains(NEWEST_READ))
+                .count(),
+        );
     }
     let rows = rows_at(
         &target,
         "SELECT id, name, strftime(updated_at, '%Y-%m-%d') FROM raw.shop__sink ORDER BY id",
     )?;
-    Ok((errors, rows))
+    Ok((errors, reads, rows))
+}
+
+/// After a first load of the query table `sink` as a cursor `delete_insert` (see [`sink_runs`]) and `change` to its source: the lines of `plan` for it, and how many times planning read the source's newest cursor value.
+pub(crate) fn sink_plan(change: &'static str) -> Result<(String, usize), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (source, target) = (
+        folder.path().join("shop.duckdb"),
+        folder.path().join("warehouse.duckdb"),
+    );
+    run_sql(&source, SINK_ORDERS)?;
+    run_sql(&target, "SELECT 1")?;
+    let project = sink_project(&target, "");
+    loaded(load_through(&project, &source, None)?.0)?;
+    run_sql(&source, change)?;
+    let connection = duckdb::Connection::open(&source).map_err(|error| error.to_string())?;
+    let calls = Calls::default();
+    let caller = Arc::new(DuckDbCaller {
+        connection: Mutex::new(connection),
+        calls: calls.clone(),
+        fail_on: None,
+    });
+    let parsed = session_project(&project, (Warehouse::DuckDb, caller))?;
+    let lines = on_load_stack(move || {
+        runtime()?.block_on(async {
+            let destinations = connect_targets(&parsed)
+                .await
+                .map_err(|error| error.to_string())?;
+            let plan = plan_project(&parsed, &destinations, &PlanOptions::default())
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(render_plan(&plan, true).0)
+        })
+    })?;
+    let calls = calls.lock().map_err(|_| "poisoned".to_owned())?;
+    let reads = calls
+        .iter()
+        .filter(|call| call.contains(NEWEST_READ))
+        .count();
+    Ok((lines.join("\n"), reads))
+}
+
+/// The project loading the query table `sink` of a `session` source as a cursor `delete_insert` with `settings` into SQLLoad's own DuckDB file at `target`.
+fn sink_project(target: &Path, settings: &str) -> String {
+    session_source_project(
+        target,
+        &format!(
+            "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name, updated_at FROM orders;\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\n{settings}"
+        ),
+    )
 }
 
 /// A project loading `source`'s `main.orders` through the caller's session.

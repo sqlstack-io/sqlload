@@ -1567,6 +1567,13 @@ async fn lower_bound(
             let newest = data_maximum.as_deref().unwrap_or(&maximum);
             match source_trim(request.spec, cursor_type, (&maximum, newest)) {
                 Ok(Some((from, note))) => (Some(from), note, data_maximum),
+                Ok(None) if request.spec.source_newest == Some(SourceNewest::AtLoad) => {
+                    let at_load = format!(
+                        "{note}; at load, trimmed to the source's newest {} if the source ends earlier",
+                        cursor.label()
+                    );
+                    (Some(maximum), at_load, data_maximum)
+                }
                 Ok(None) => (Some(maximum), note, data_maximum),
                 Err(problem) => return Ok(Err(problem)),
             }

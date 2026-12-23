@@ -957,6 +957,8 @@ pub struct PlanOptions {
     pub on_memory_wait: Option<crate::memory_budget::models::MemoryWaitCallback>,
     /// Cancels the load from outside it (see [`LoadCancel`](crate::load_cancel::models::LoadCancel)).
     pub cancel: Option<crate::load_cancel::models::LoadCancel>,
+    /// The plan is for a load, so it may run source queries only a load needs, such as a `session` query's newest cursor value; `plan` and `apply` leave it unset.
+    pub loading: bool,
 }
 
 /// The typed cursor range flags, as given.
@@ -1226,6 +1228,8 @@ pub enum SourceNewest {
     Value(String),
     /// Why its newest cursor value could not be read, which blocks the table once it holds rows.
     Failed(String),
+    /// Not read, as the plan doesn't load: a load reads it, and `plan` says so.
+    AtLoad,
 }
 
 /// How a table's rows are cut into commits.

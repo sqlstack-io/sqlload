@@ -486,12 +486,27 @@ pub(crate) type SinkRun = (
     (Option<&'static str>, Option<&'static str>),
 );
 
+/// What sink runs did: each run's failure, each run's reads of the source's newest cursor value, and the sink's rows after the last.
+pub(crate) type SinkRuns = (Vec<String>, Vec<usize>, Vec<String>);
+
 /// A query table (`sql`) of a caller's session loaded as a cursor `delete_insert` sink, run by run, from a source of January and February orders.
 pub(crate) struct SinkTrimTestCase {
     pub(crate) description: &'static str,
     pub(crate) runs: &'static [SinkRun],
     /// Part of each run's failure, `""` when it loads.
     pub(crate) expected_errors: &'static [&'static str],
+    /// How many times each run read the source's newest cursor value.
+    pub(crate) expected_reads: &'static [usize],
     /// The sink's rows after the last run, as `id:name:day` by id.
     pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// A cursor `delete_insert` sink loaded once, its source changed by `change`, then planned.
+pub(crate) struct SinkPlanTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) change: &'static str,
+    /// How many times planning read the source's newest cursor value.
+    pub(crate) expected_reads: usize,
+    /// Text the plan holds.
+    pub(crate) expected_note: &'static str,
 }
