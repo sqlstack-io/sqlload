@@ -832,6 +832,34 @@ pub(crate) fn int96_in_a_later_batch() -> Result<Vec<(String, bytes::Bytes)>, St
     Ok(files)
 }
 
+/// Two Parquet files whose `amount` columns are different decimals: `decimal(12,2)` in the older `a.parquet` and `decimal(14,4)` in the newer `b.parquet`.
+pub(crate) fn decimals_of_two_scales() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    let file = |id: i64, (value, precision, scale): (i128, u8, i8)| {
+        let amount = arrow_array::Decimal128Array::from(vec![value])
+            .with_precision_and_scale(precision, scale)
+            .map_err(|error| error.to_string())?;
+        let batch = RecordBatch::try_from_iter([
+            (
+                "id",
+                std::sync::Arc::new(arrow_array::Int64Array::from(vec![id]))
+                    as arrow_array::ArrayRef,
+            ),
+            ("amount", std::sync::Arc::new(amount)),
+        ])
+        .map_err(|error| error.to_string())?;
+        let mut buffer: Vec<u8> = Vec::new();
+        let mut writer = parquet::arrow::ArrowWriter::try_new(&mut buffer, batch.schema(), None)
+            .map_err(|error| error.to_string())?;
+        writer.write(&batch).map_err(|error| error.to_string())?;
+        writer.close().map_err(|error| error.to_string())?;
+        Ok::<bytes::Bytes, String>(bytes::Bytes::from(buffer))
+    };
+    Ok(vec![
+        ("a.parquet".to_owned(), file(1, (125, 12, 2))?),
+        ("b.parquet".to_owned(), file(2, (21234, 14, 4))?),
+    ])
+}
+
 /// `debug` on a project whose connection has `stage`, against a fake prepared as the case says: its lines, and the statements sent.
 pub(crate) async fn run_debug(
     stage: &str,
