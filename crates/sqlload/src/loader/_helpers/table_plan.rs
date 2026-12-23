@@ -85,8 +85,8 @@ use crate::loader::main::_logged_plan::with_run_log;
 use crate::loader::main::_plan_files::plan_files_table;
 use crate::loader::models::{
     CommitRule, CursorBinding, CursorSpec, PlanOptions, ProjectPlan, ReadWindow, ReplannedColumns,
-    SkippedTable, SourceEnd, TableLayout, TablePlan, TableSpec, WarehouseRoute, WarehouseSource,
-    WholeReason,
+    SkippedTable, SourceEnd, SourceNewest, TableLayout, TablePlan, TableSpec, WarehouseRoute,
+    WarehouseSource, WholeReason,
 };
 use crate::postgres_source::main::plan_read::plan_read;
 use crate::postgres_source::models::SourceTable;
@@ -117,6 +117,7 @@ use crate::schema_plan::models::LiveColumn;
 use crate::schema_plan::models::SchemaPlan;
 use crate::schema_plan::models::TableAction;
 use crate::snowflake_source::main::read_columns::read_columns as unload_read_columns;
+use crate::source_trim::main::source_trim::source_trim;
 use crate::store_paths::models::StoreKind;
 
 /// The source table without its excluded columns.
@@ -1563,7 +1564,12 @@ async fn lower_bound(
                 "{} {bound} {maximum} (destination maximum{lookback})",
                 cursor.label()
             );
-            (Some(maximum), note, data_maximum)
+            let newest = data_maximum.as_deref().unwrap_or(&maximum);
+            match source_trim(request.spec, cursor_type, (&maximum, newest)) {
+                Ok(Some((from, note))) => (Some(from), note, data_maximum),
+                Ok(None) => (Some(maximum), note, data_maximum),
+                Err(problem) => return Ok(Err(problem)),
+            }
         }
         (None, Some(start)) => (
             Some(start.clone()),
@@ -1643,6 +1649,17 @@ pub(crate) async fn cursor_window(
             ),
         ),
         (None, None) => (None, note),
+    };
+    let quiet = spec.source_newest == Some(SourceNewest::Empty) && start_flag.is_none();
+    let (to, note) = match (&maximum, quiet) {
+        (Some(newest), true) => (
+            from.clone(),
+            format!(
+                "{} after {newest}: the source holds no rows, so nothing changes (an empty source never deletes)",
+                cursor.label()
+            ),
+        ),
+        _ => (to, note),
     };
     let source = request.spec.warehouse_source.as_ref();
     let binding = cursor_binding(spec, None);

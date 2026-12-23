@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
+use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::folder_conflict::folder_conflict;
 use crate::adapters::files::models::FolderClaim;
@@ -17,20 +18,19 @@ use crate::loader::_helpers::resolve::{
 };
 #[cfg(feature = "odbc")]
 use crate::loader::_helpers::sources::with_fetch_memory;
-use crate::loader::_helpers::sources::{PLANNED_SOURCES, source_ends};
+use crate::loader::_helpers::sources::{PLANNED_SOURCES, open_source, source_ends};
 use crate::loader::_helpers::specs::found_plan;
 use crate::loader::_helpers::specs::{Landing, landing, listed_tables};
-use crate::loader::_helpers::table_plan::blocked_plan;
+use crate::loader::_helpers::table_plan::{blocked_plan, read_columns, source_cursor};
 use crate::loader::_helpers::table_queue::{cancellable_plan, finished_plan};
 use crate::loader::constants::NO_DELETES_TABLES;
 use crate::loader::errors::LoaderError;
 use crate::loader::main::_mixed_cursors::block_mixed_cursors;
 use crate::loader::models::{
-    FilesSource, FoundSource, PlanOptions, ProjectPlan, TablePlan, TableSpec,
+    FilesSource, FoundSource, PlanOptions, ProjectPlan, SourceNewest, SourceReader, TablePlan,
+    TableSpec,
 };
-#[cfg(feature = "odbc")]
-use crate::project::models::SourceKind;
-use crate::project::models::{ProjectConfig, SourceConfig};
+use crate::project::models::{ProjectConfig, SourceConfig, SourceKind, WriteStrategy};
 use crate::row_deletes::main::link_tombstones::link_tombstones;
 
 /// The plan: what `apply` would change and what `load` would move, read fresh from every system. Given a shared memory budget its project reserved none from yet, a `memory_limit` set too, or a run whose least plan the budget can never hold, is a problem of the plan; the load reserves its memory from the budget as it starts. Under `options.cancel`, a cancel stops the statements its Postgres sources' own sessions run, and once it is cancelled, a step of the plan that failed or a plan with problems is the error [`LOAD_CANCELLED`](crate::load_cancel::constants::LOAD_CANCELLED), never a problem of one source (see [`cancellable_plan`] and [`finished_plan`]); a plan without problems is returned, its tables then loading as cancelled.
@@ -102,6 +102,7 @@ async fn planned_tables(
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<(Vec<TablePlan>, Vec<TableSpec>), LoaderError> {
     let specs = source_ends(project, (source_name, source), shared, options).await?;
+    let specs = session_newest(project, (source_name, source), specs, options).await?;
     let module = project.python_modules.get(source_name);
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();
@@ -139,6 +140,62 @@ async fn planned_tables(
         planned = with_fetch_memory(project, source, planned).await?;
     }
     Ok((planned, unselected))
+}
+
+/// `specs` with `source_newest` read for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now): the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, one query per table on the caller's session, which is opened only when one needs it.
+async fn session_newest(
+    project: &ProjectConfig,
+    (source_name, source): (&str, &SourceConfig),
+    mut specs: Vec<TableSpec>,
+    options: &PlanOptions,
+) -> Result<Vec<TableSpec>, LoaderError> {
+    let started = options.start_cursor.is_some()
+        || options.typed_cursors.start_ts.is_some()
+        || options.typed_cursors.start_int.is_some();
+    if source.kind != SourceKind::Session || options.reload || started {
+        return Ok(specs);
+    }
+    let mut reader: Option<SourceReader> = None;
+    for spec in &mut specs {
+        let ranged = spec.strategy == WriteStrategy::DeleteInsert && spec.replace_key.is_empty();
+        let reads_newest = spec.cursor.as_ref().is_some_and(|cursor| !cursor.from_now);
+        let (Some(sql), true) = (
+            spec.query_sql().map(str::to_owned),
+            ranged && reads_newest && spec_selected(options, (source_name, spec)),
+        ) else {
+            continue;
+        };
+        let Some(cursor) = read_columns(spec)
+            .ok()
+            .and_then(|columns| source_cursor(spec, &columns, None))
+        else {
+            continue;
+        };
+        if reader.is_none() {
+            reader = Some(open_source(project, source, 1).await?);
+        }
+        let Some(SourceReader::Session(session)) = &reader else {
+            continue;
+        };
+        let narrowed = spec
+            .row_filter
+            .as_deref()
+            .map(|condition| format!(" WHERE ({condition}\n)"))
+            .unwrap_or_default();
+        let query = format!("SELECT MAX({cursor}) FROM ({sql}\n) AS sqlload_source{narrowed}");
+        let answers = source_text_rows(session, vec![query])
+            .await
+            .map_err(|(_, error)| *error)?;
+        let newest = answers
+            .first()
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.first().cloned().flatten());
+        spec.source_newest = Some(match newest {
+            Some(value) => SourceNewest::Value(value),
+            None => SourceNewest::Empty,
+        });
+    }
+    Ok(specs)
 }
 
 /// The plan with a warning for each selector matching none of the `configured` tables, a problem when `--sync-deletes` selects no table with `deletes`, every selected files table blocked whose folder clashes with any other configured table's, every selected table blocked whose destination table it shares with configured tables it could remove or overwrite rows of (see [`block_shared_destinations`]), and every cursor table blocked when a cursor range meets cursors of different kinds.

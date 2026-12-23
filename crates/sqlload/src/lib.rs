@@ -65,6 +65,7 @@ pub mod session_source;
 pub mod sheets_source;
 pub mod similar_names;
 pub mod snowflake_source;
+pub mod source_trim;
 pub mod sql_api;
 pub mod ssh_tunnel;
 pub mod stage_api;

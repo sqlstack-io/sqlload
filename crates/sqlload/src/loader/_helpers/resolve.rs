@@ -1528,7 +1528,9 @@ fn table_options(
     }
     if cursor_type == Some(&ColumnType::Date)
         && let Some((flag, value, _)) = given.iter().find(|(_, value, family)| {
-            *family == CursorFamily::Time && value.trim().len() > DATE_TEXT_LENGTH
+            *family == CursorFamily::Time
+                && value.trim().len() > DATE_TEXT_LENGTH
+                && utc_midnight_date(value).is_none()
         })
     {
         return Err(format!(
@@ -1555,12 +1557,28 @@ fn table_options(
             },
         ),
     };
+    let on_date = |value: &Option<String>| match (
+        cursor_type,
+        value.as_deref().and_then(utc_midnight_date),
+    ) {
+        (Some(ColumnType::Date), Some(date)) => Some(date),
+        _ => value.clone(),
+    };
     Ok(PlanOptions {
-        start_cursor: start.clone(),
-        end_cursor: end.clone(),
+        start_cursor: on_date(start),
+        end_cursor: on_date(end),
         range_flags,
         ..options.clone()
     })
+}
+
+/// The UTC date an RFC 3339 timestamp at midnight UTC falls on, which a date cursor reads as that date; `None` for any other value.
+fn utc_midnight_date(value: &str) -> Option<String> {
+    let instant = chrono::DateTime::parse_from_rfc3339(value.trim())
+        .ok()?
+        .naive_utc();
+    (instant.time() == chrono::NaiveTime::MIN)
+        .then(|| instant.date().format("%Y-%m-%d").to_string())
 }
 
 /// Why `spec`'s `lookback` can't apply to its cursor, `cursor_type` (`None` while a Python table's cursor is unseen), or into a files target (`files_target`): an integer lookback that counts back no units, or on anything but an integer cursor; a duration on anything but a date or timestamp cursor.
@@ -1709,6 +1727,7 @@ pub(crate) async fn with_kept_names(
         destination: spec.destination.clone(),
         shared_destination: spec.shared_destination,
         source_end: spec.source_end.clone(),
+        source_newest: spec.source_newest.clone(),
         files: spec.files.clone(),
         python: spec.python.clone(),
         ..kept_spec

@@ -168,6 +168,8 @@ pub struct TableSpec {
     pub test_loader_route: bool,
     /// Where an integer `batch_size`'s windows end without `--end-cursor`: the Postgres source's cursor maximum, read at plan.
     pub source_end: Option<SourceEnd>,
+    /// A `session` table's cursor `delete_insert`: the newest cursor value its query holds, read at plan, which bounds the read from below so a source ending before the table trims it (see [`SourceNewest`]).
+    pub source_newest: Option<SourceNewest>,
     pub pinned: BTreeMap<String, ColumnType>,
     /// The child tables' declared columns under `unnest`, each by its dotted path (`items.sku`), which an enforced contract loads alone, as it does the table's `pinned`.
     pub child_pinned: BTreeMap<String, ColumnType>,
@@ -1213,6 +1215,15 @@ pub enum SourceEnd {
     Empty,
     /// The largest value: windows end one past it.
     Maximum { maximum: String, end: String },
+}
+
+/// The newest cursor value a `session` table's query holds, read at plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceNewest {
+    /// The query holds no cursor value: an incremental load writes nothing, so an empty source never deletes.
+    Empty,
+    /// Its newest cursor value, as text.
+    Value(String),
 }
 
 /// How a table's rows are cut into commits.
