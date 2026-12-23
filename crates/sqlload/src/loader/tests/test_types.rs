@@ -3,6 +3,7 @@ use arrow_schema::Schema;
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::load_naming::models::Naming;
 use crate::loader::models::CursorBinding;
+use crate::routing::models::Route;
 
 pub(crate) struct FittingTypeTestCase {
     pub(crate) description: &'static str,
@@ -249,6 +250,13 @@ pub(crate) struct PlanLinesTestCase {
     pub(crate) tables: &'static [ModedTable],
     pub(crate) skipped: &'static [(&'static str, &'static str)],
     pub(crate) expected_output: &'static str,
+}
+
+/// A table whose rows are sent at commit, taking `route`, and the `Loads` heading its plan prints.
+pub(crate) struct LoadsHeadingTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) route: fn() -> Route,
+    pub(crate) expected_heading: &'static str,
 }
 
 /// A `snowflake` source whose stage `url` is written as `url`, and the store its unloads go to.
