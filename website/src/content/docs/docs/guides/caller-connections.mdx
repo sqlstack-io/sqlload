@@ -63,7 +63,9 @@ Rows reach the warehouse as:
 A Databricks session removes the files it stages in the connection's `volume` with `REMOVE`, but
 SQL can't remove a folder. Implement `CallerSession::remove_volume_directory`, for example with
 databricks-sdk's `files.delete_directory`, and declare it with `supports` to have SQLLoad remove
-each emptied staging folder too. Without it, empty folders stay in the volume.
+each emptied staging folder too. The call must fail, never delete recursively, when the folder
+still holds anything: another batch of the same load may be staged in it. `files.delete_directory`
+already refuses a folder that isn't empty. Without the call, empty folders stay in the volume.
 
 A session reports a failure as a `SessionError`: `transient` when a rerun may pass, `not_found`
 when what a query names doesn't exist, such as a BigQuery dataset before its first load.

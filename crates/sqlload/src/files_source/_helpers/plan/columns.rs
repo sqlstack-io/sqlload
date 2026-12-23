@@ -375,7 +375,7 @@ pub(crate) fn merge_columns(
     (columns, problems)
 }
 
-/// Whether `pin` holds every value of both files' types of a column; an unsupported type it never holds.
+/// Whether `pin` is, or holds every value of, both files' types of a column; an unsupported type it never holds.
 fn holds_both(
     pin: &ColumnType,
     (seen, found): (&Result<ColumnType, String>, &Result<ColumnType, String>),
@@ -383,7 +383,7 @@ fn holds_both(
     [seen, found].iter().all(|file_type| {
         file_type
             .as_ref()
-            .is_ok_and(|file_type| holds_values(pin, file_type))
+            .is_ok_and(|file_type| file_type == pin || holds_values(pin, file_type))
     })
 }
 

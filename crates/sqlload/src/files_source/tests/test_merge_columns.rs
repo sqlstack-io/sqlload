@@ -76,6 +76,15 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
             expected_type: DECIMAL_14_4,
             expected_problems: "column v is decimal(14,4) in newer files but decimal(12,2) in a, and its pinned type decimal(13,2) does not hold both; pin a type that holds both",
         },
+        MergeColumnsTestCase {
+            description: "Parquet: a pinned int clears a conflict where one file already holds int",
+            widen_numbers: false,
+            pinned: Some(ColumnType::Int),
+            newer: ColumnType::Int,
+            older: ColumnType::SmallInt,
+            expected_type: ColumnType::Int,
+            expected_problems: "",
+        },
     ];
     for test_case in test_cases {
         let column = |column_type: ColumnType| {

@@ -1,5 +1,7 @@
 //! A files batch loaded by BigQuery querying the source's own Parquet files in GCS.
 
+use arrow_schema::DataType;
+
 use crate::adapters::bigquery::_helpers::dialect::pull::{
     PulledFile, PulledGroup, pull_queries, unread_name,
 };
@@ -81,15 +83,15 @@ impl BigQueryWriter {
     }
 }
 
-/// The batch's files in groups whose footers hold the same columns, in the batch's order, each file with the values SQLLoad gives its rows; `Err` names a column name BigQuery would change, or a path value that does not convert to its column's type.
+/// The batch's files in groups whose footers hold the same columns as the same types (a temporary external table takes one file's schema for all of its files), in the batch's order, each file with the values SQLLoad gives its rows; `Err` names a column name BigQuery would change, or a path value that does not convert to its column's type.
 fn pulled_groups(
     source: &FilesSource,
     (batch, columns): (&DirectBatch<'_>, &[DesiredColumn]),
 ) -> Result<Vec<PulledGroup>, String> {
-    let mut groups: Vec<(Vec<String>, PulledGroup)> = Vec::new();
+    let mut groups: Vec<(Vec<(String, DataType)>, PulledGroup)> = Vec::new();
     for data in batch.files {
         let fields = footer_fields(batch.footers, data);
-        if let Some(problem) = unread_name(fields.iter().map(String::as_str)) {
+        if let Some(problem) = unread_name(fields.iter().map(|(name, _)| name.as_str())) {
             return Err(format!("{}: {problem}", data.file.relative_key));
         }
         let file = pulled_file(source, data, (batch, columns))?;
@@ -98,7 +100,7 @@ fn pulled_groups(
             None => {
                 let in_files: Vec<(String, String)> = fields
                     .iter()
-                    .map(|field| {
+                    .map(|(field, _)| {
                         let loaded = batch.spec.source_table.loaded_as(field);
                         (loaded.to_owned(), field.clone())
                     })
@@ -154,8 +156,8 @@ fn pulled_file(
     Ok(PulledFile { url, constants })
 }
 
-/// The column names of `data`'s Parquet footer, in order; none when the batch has no footer of it.
-fn footer_fields(footers: &BatchFooters, data: &DataFile) -> Vec<String> {
+/// The column names and Arrow types of `data`'s Parquet footer, in order; none when the batch has no footer of it.
+fn footer_fields(footers: &BatchFooters, data: &DataFile) -> Vec<(String, DataType)> {
     let Some(footer) = footers.parquet.get(&data.file.store_key()) else {
         return Vec::new();
     };
@@ -163,6 +165,6 @@ fn footer_fields(footers: &BatchFooters, data: &DataFile) -> Vec<String> {
     schema
         .fields()
         .iter()
-        .map(|field| field.name().clone())
+        .map(|field| (field.name().clone(), field.data_type().clone()))
         .collect()
 }
