@@ -566,7 +566,7 @@ fn given_a_clickhouse_column_migrated_to_a_native_date_when_loading_a_postgres_d
 -> Result<(), String> {
     let test_cases = [NativeColumnTestCase {
         description: "a Postgres source can't read a date as native(\"Date\"), so the refusal names Nullable(Date32), which then loads",
-        migrated_to: "Date",
+        migrated_to: "Date DEFAULT toDate('1970-01-01')",
         expected_refusal: "day is native(\"Date\") in the table but date in the source; this source can't read a column as native(\"Date\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day",
         fix: "Nullable(Date32)",
         expected_days: "2026-01-02, 2026-03-04",
