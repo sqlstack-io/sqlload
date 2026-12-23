@@ -516,3 +516,12 @@ pub(crate) struct ChangeGroupTestCase {
     pub(crate) changes: Vec<crate::schema_plan::models::ColumnChange>,
     pub(crate) expected_lines: Vec<&'static str>,
 }
+
+pub(crate) struct SpelledMoveTestCase {
+    pub(crate) description: &'static str,
+    /// The query table's `name`, loading into Postgres schema `raw`.
+    pub(crate) name: &'static str,
+    /// The table another load plans in the same schema.
+    pub(crate) other: &'static str,
+    pub(crate) expected_moves: bool,
+}

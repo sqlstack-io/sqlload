@@ -29,6 +29,7 @@ use crate::load_cancel::constants::LOAD_CANCELLED;
 use crate::loader::_helpers::render::problem_item;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::PLANNED_SOURCES;
+use crate::loader::_helpers::specs::spelled_match;
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::project::models::{
@@ -553,6 +554,21 @@ pub struct ResolvedDestination {
     pub table: String,
     pub target: String,
     pub place: DestinationPlace,
+    /// The table's name under the source's own spelling, when it differs from the warehouse table the load plans: an existing table that spelling matches takes the load instead, as `DailyOrders` takes `daily_orders`'s.
+    pub spelled: Option<String>,
+}
+
+impl ResolvedDestination {
+    /// Whether the table another load plans as `name` in this destination's schema takes this load in place of its planned table once it exists, as the load matches existing tables to its source's spelling: `dailyorders` takes `DailyOrders`'s load, so whichever loads first decides where the other's rows go.
+    pub fn moves_into(&self, name: &str) -> bool {
+        match (&self.place, &self.spelled) {
+            (DestinationPlace::Warehouse { warehouse, .. }, Some(spelled)) => {
+                let adapter = sql_adapter(*warehouse);
+                spelled_match(adapter, spelled, &adapter.stored_table_name(name))
+            }
+            _ => false,
+        }
+    }
 }
 
 /// A table's place in its target: a warehouse table, or a files target's folder.

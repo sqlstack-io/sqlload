@@ -1779,6 +1779,11 @@ pub(crate) fn existing_table(
     }
 }
 
+/// Whether the existing table `name` is the one a load spelled `spelled` takes: the same name ignoring ASCII case, stored as `adapter` stores it unquoted.
+pub(crate) fn spelled_match(adapter: &dyn SqlAdapter, spelled: &str, name: &str) -> bool {
+    name.eq_ignore_ascii_case(spelled) && adapter.stored_table_name(name) == name
+}
+
 /// The table `landing` loads into when its destination schema already has it (`listed`) under another name than `naming` gives, `None` to load under that name: one another tool created, `BATCH2F_TOTALS`, keeps its rows coming rather than a new `batch2_f_totals` taking them, as the source spells it ignoring case. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
 pub(crate) fn existing_name(
     source: (&str, &SourceConfig),
@@ -1800,9 +1805,8 @@ pub(crate) fn existing_name(
     let candidates: Vec<&String> = schema
         .tables
         .iter()
-        .filter(|name| name.eq_ignore_ascii_case(&spelled))
+        .filter(|name| spelled_match(adapter, &spelled, name))
         .filter(|name| !claimed(schema, name))
-        .filter(|name| adapter.stored_table_name(name) == **name)
         .collect();
     let (shared, matched): (Vec<&String>, Vec<&String>) = candidates
         .into_iter()

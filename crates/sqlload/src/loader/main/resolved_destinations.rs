@@ -1,6 +1,6 @@
 //! Where each query table of a project loads, without connecting anywhere.
 
-use crate::loader::_helpers::resolve::source_target;
+use crate::loader::_helpers::resolve::{source_spelled_table, source_target};
 use crate::loader::_helpers::specs::{SourceContext, folder_of, table_destination};
 use crate::loader::models::{DestinationPlace, ResolvedDestination};
 use crate::postgres_source::models::SourceTable;
@@ -28,6 +28,7 @@ pub fn resolved_destinations(project: &ProjectConfig) -> Result<Vec<ResolvedDest
         };
         for (key, overrides) in queries {
             let table = SourceTable::of_columns(key.clone(), Vec::new());
+            let spelled = source_spelled_table((source_name, source), &table);
             let place = match table_destination(&context, &table, overrides) {
                 (_, Some(template)) => {
                     let store = (project.connections.get(&connection))
@@ -49,11 +50,18 @@ pub fn resolved_destinations(project: &ProjectConfig) -> Result<Vec<ResolvedDest
                     table,
                 },
             };
+            let spelled = match &place {
+                DestinationPlace::Warehouse { table, .. } if table.table != spelled => {
+                    Some(spelled)
+                }
+                _ => None,
+            };
             found.push(ResolvedDestination {
                 source: source_name.clone(),
                 table: key.clone(),
                 target: target.name.clone(),
                 place,
+                spelled,
             });
         }
     }
