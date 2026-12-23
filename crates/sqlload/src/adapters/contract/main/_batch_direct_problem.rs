@@ -61,7 +61,8 @@ fn disagreeing(footers: &BatchFooters, (name, output): (&str, &ColumnType)) -> O
         footers.parquet.values().filter_map(typed).collect();
     let first = held.first()?;
     let cast_exactly = |(held, _): &(Result<ColumnType, String>, StoredRead)| {
-        held.as_ref().is_ok_and(|held| held == output || holds_values(output, held))
+        held.as_ref()
+            .is_ok_and(|held| held == output || holds_values(output, held))
     };
     let mixed = |other: &(Result<ColumnType, String>, StoredRead)| {
         other != first && !(cast_exactly(first) && cast_exactly(other))
