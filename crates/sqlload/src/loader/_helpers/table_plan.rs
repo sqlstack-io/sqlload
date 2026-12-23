@@ -46,6 +46,7 @@ use crate::cdc::main::metadata_read_columns::metadata_read_columns;
 use crate::column_types::main::is_variant::is_variant;
 use crate::column_types::models::ColumnType;
 use crate::column_types::models::Warehouse;
+use crate::cursor_bounds::main::source_trim::source_trim;
 use crate::databricks_source::constants::DATABRICKS_SOURCE;
 use crate::files_source::constants::SOURCE_ROW_COLUMN;
 use crate::files_source::models::FilesRead;
@@ -117,7 +118,6 @@ use crate::schema_plan::models::LiveColumn;
 use crate::schema_plan::models::SchemaPlan;
 use crate::schema_plan::models::TableAction;
 use crate::snowflake_source::main::read_columns::read_columns as unload_read_columns;
-use crate::source_trim::main::source_trim::source_trim;
 use crate::store_paths::models::StoreKind;
 
 /// The source table without its excluded columns.

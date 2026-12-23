@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::adapters::contract::models::WriteMode;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
+use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
 use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
 use crate::batch_plan::main::source_readers::source_readers;
@@ -22,15 +23,19 @@ use crate::load_cancel::models::LoadCancel;
 use crate::load_events::main::emit::emit;
 use crate::load_events::models::EventKind;
 use crate::loader::_helpers::publish::publish_table;
+use crate::loader::_helpers::resolve::spec_selected;
 use crate::loader::_helpers::run_log::reconcile_before_read;
 use crate::loader::_helpers::run_log::record_numbered;
 use crate::loader::_helpers::sources::open_source;
+use crate::loader::_helpers::sources::source_ends;
 use crate::loader::_helpers::table_plan::skip_up_to_date;
+use crate::loader::_helpers::table_plan::{read_columns, source_cursor};
 use crate::loader::constants::DEFAULT_THREADS;
 use crate::loader::constants::{FILES_MISSING_COLUMN, NO_PYTHON_HOST};
 use crate::loader::errors::LoaderError;
 use crate::loader::models::PythonFeed;
 use crate::loader::models::{LoadRun, ProjectPlan, SharedRun, TableOutcome, TablePlan};
+use crate::loader::models::{PlanOptions, SourceNewest, TableSpec};
 use crate::loader::models::{PythonLoad, SourceReader, TableLoaded};
 use crate::memory_budget::main::memory_shape::memory_shape;
 use crate::memory_budget::main::opened_duckdb::opened_duckdb;
@@ -41,6 +46,7 @@ use crate::memory_budget::main::watch_table::watch_table;
 use crate::memory_budget::models::MemoryGuard;
 use crate::peak_memory::main::with_table_peak::with_table_peak;
 use crate::project::models::ProjectConfig;
+use crate::project::models::{SourceConfig, SourceKind, WriteStrategy};
 use crate::row_deletes::main::apply_tombstones::apply_tombstones;
 use crate::row_deletes::main::scan_plan::scan_plan;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
@@ -766,4 +772,71 @@ async fn load_python(load: &PythonLoad<'_>) -> Result<TableLoaded, LoaderError> 
         publisher.close().await;
     }
     loaded
+}
+
+/// One source's `shared` specs with their cursor ends read (see [`source_ends`]) and each `session` query's newest cursor value (see [`session_newest`]).
+pub(crate) async fn source_bounds(
+    project: &ProjectConfig,
+    (source_name, source): (&str, &SourceConfig),
+    shared: Vec<TableSpec>,
+    options: &PlanOptions,
+) -> Result<Vec<TableSpec>, LoaderError> {
+    let specs = source_ends(project, (source_name, source), shared, options).await?;
+    session_newest(project, (source_name, source), specs, options).await
+}
+
+/// `specs` with `source_newest` read for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now): the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, one query per table on the caller's session, which is opened only when one needs it.
+async fn session_newest(
+    project: &ProjectConfig,
+    (source_name, source): (&str, &SourceConfig),
+    mut specs: Vec<TableSpec>,
+    options: &PlanOptions,
+) -> Result<Vec<TableSpec>, LoaderError> {
+    let started = options.start_cursor.is_some()
+        || options.typed_cursors.start_ts.is_some()
+        || options.typed_cursors.start_int.is_some();
+    if source.kind != SourceKind::Session || options.reload || started {
+        return Ok(specs);
+    }
+    let mut reader: Option<SourceReader> = None;
+    for spec in &mut specs {
+        let ranged = spec.strategy == WriteStrategy::DeleteInsert && spec.replace_key.is_empty();
+        let reads_newest = spec.cursor.as_ref().is_some_and(|cursor| !cursor.from_now);
+        let (Some(sql), true) = (
+            spec.query_sql().map(str::to_owned),
+            ranged && reads_newest && spec_selected(options, (source_name, spec)),
+        ) else {
+            continue;
+        };
+        let Ok(columns) = read_columns(spec) else {
+            continue;
+        };
+        let Some(cursor) = source_cursor(spec, &columns, None) else {
+            continue;
+        };
+        if reader.is_none() {
+            reader = Some(open_source(project, source, 1).await?);
+        }
+        let Some(SourceReader::Session(session)) = &reader else {
+            continue;
+        };
+        let narrowed = spec
+            .row_filter
+            .as_deref()
+            .map(|condition| format!(" WHERE ({condition}\n)"))
+            .unwrap_or_default();
+        let query = format!("SELECT MAX({cursor}) FROM ({sql}\n) AS sqlload_source{narrowed}");
+        let answers = source_text_rows(session, vec![query])
+            .await
+            .map_err(|(_, error)| *error)?;
+        let newest = answers
+            .first()
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.first().cloned().flatten());
+        spec.source_newest = Some(match newest {
+            Some(value) => SourceNewest::Value(value),
+            None => SourceNewest::Empty,
+        });
+    }
+    Ok(specs)
 }

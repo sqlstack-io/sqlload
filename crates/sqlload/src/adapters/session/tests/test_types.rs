@@ -478,3 +478,20 @@ pub(crate) struct EmptyReadColumnsTestCase {
     /// How many rows the table holds after the load.
     pub(crate) expected_count: usize,
 }
+
+/// One run of a cursor `delete_insert` sink: SQL run on the source first, the sink's added settings, and its `--start-cursor`/`--end-cursor`.
+pub(crate) type SinkRun = (
+    &'static str,
+    &'static str,
+    (Option<&'static str>, Option<&'static str>),
+);
+
+/// A query table (`sql`) of a caller's session loaded as a cursor `delete_insert` sink, run by run, from a source of January and February orders.
+pub(crate) struct SinkTrimTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) runs: &'static [SinkRun],
+    /// Part of each run's failure, `""` when it loads.
+    pub(crate) expected_errors: &'static [&'static str],
+    /// The sink's rows after the last run, as `id:name:day` by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}

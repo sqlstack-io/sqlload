@@ -26,7 +26,7 @@ use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
-    Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession, SnowflakeRow,
+    Calls, DuckDbCaller, DuckDbSession, RecordingCaller, RecordingSession, SinkRun, SnowflakeRow,
     SnowflakeSourceCaller, SnowflakeSourceSession,
 };
 use crate::adapters::session::tests::test_types::{
@@ -311,12 +311,19 @@ pub(crate) fn session_project_with(
     .map_err(|error| error.to_string())
 }
 
-/// Plan, apply and load `project`: each table's outcome, or the plan's problems.
+/// Plan, apply and load `project`: each table's outcome, a blocked table failing with why, or the plan's problems.
 pub(crate) async fn load(project: &ProjectConfig) -> Result<Outcomes, String> {
+    load_with(project, PlanOptions::default()).await
+}
+
+/// [`load`] under `options`.
+pub(crate) async fn load_with(
+    project: &ProjectConfig,
+    options: PlanOptions,
+) -> Result<Outcomes, String> {
     let destinations = connect_targets(project)
         .await
         .map_err(|error| error.to_string())?;
-    let options = PlanOptions::default();
     let plan = plan_project(project, &destinations, &options)
         .await
         .map_err(|error| error.to_string())?;
@@ -331,10 +338,19 @@ pub(crate) async fn load(project: &ProjectConfig) -> Result<Outcomes, String> {
         host: None,
         options: &options,
     };
-    Ok(load_tables(&run, &plan, None, (None, None))
-        .await
+    let blocked = plan.tables.iter().filter_map(|table| {
+        let blocked = table.schema.blocked.as_ref()?;
+        Some((table.outcome_name(), Err(blocked.message())))
+    });
+    let blocked: Outcomes = blocked.collect();
+    let loaded = load_tables(&run, &plan, None, (None, None)).await;
+    Ok(blocked
         .into_iter()
-        .map(|outcome| (outcome.table, outcome.loaded.map(|loaded| loaded.rows)))
+        .chain(
+            loaded
+                .into_iter()
+                .map(|outcome| (outcome.table, outcome.loaded.map(|loaded| loaded.rows))),
+        )
         .collect())
 }
 
@@ -1043,6 +1059,50 @@ pub(crate) fn planned_lines(project: &str, target: &Path) -> Result<Vec<String>,
             Ok(render_plan(&plan, true).0)
         })
     })
+}
+
+/// The source's orders for sink runs: two in January, two in February.
+const SINK_ORDERS: &str = "CREATE TABLE orders (id INTEGER, name VARCHAR, updated_at TIMESTAMP);
+INSERT INTO orders VALUES (1, 'first', '2026-01-30'), (2, 'second', '2026-01-31'), (3, 'third', '2026-02-01'), (4, 'fourth', '2026-02-02');";
+
+/// Each of `runs` in turn (SQL run on the source, then a load of the query table `sink` as a cursor `delete_insert` with the run's settings and cursor range) through a caller's session on a source of [`SINK_ORDERS`]: each run's failure (`""` when it loads), and the sink's rows after the last as `id:name:day` by id.
+pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<(Vec<String>, Vec<String>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (source, target) = (
+        folder.path().join("shop.duckdb"),
+        folder.path().join("warehouse.duckdb"),
+    );
+    run_sql(&source, SINK_ORDERS)?;
+    run_sql(&target, "SELECT 1")?;
+    let mut errors: Vec<String> = Vec::new();
+    for (change, settings, (start, end)) in runs {
+        run_sql(&source, change)?;
+        let project = session_source_project(
+            &target,
+            &format!(
+                "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name, updated_at FROM orders\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\n{settings}"
+            ),
+        );
+        let connection = duckdb::Connection::open(&source).map_err(|error| error.to_string())?;
+        let caller = Arc::new(DuckDbCaller {
+            connection: Mutex::new(connection),
+            calls: Calls::default(),
+            fail_on: None,
+        });
+        let parsed = session_project(&project, (Warehouse::DuckDb, caller))?;
+        let options = PlanOptions {
+            start_cursor: start.map(str::to_owned),
+            end_cursor: end.map(str::to_owned),
+            ..PlanOptions::default()
+        };
+        let outcomes = on_load_stack(move || runtime()?.block_on(load_with(&parsed, options)));
+        errors.push(outcomes.and_then(loaded).err().unwrap_or_default());
+    }
+    let rows = rows_at(
+        &target,
+        "SELECT id, name, strftime(updated_at, '%Y-%m-%d') FROM raw.shop__sink ORDER BY id",
+    )?;
+    Ok((errors, rows))
 }
 
 /// A project loading `source`'s `main.orders` through the caller's session.

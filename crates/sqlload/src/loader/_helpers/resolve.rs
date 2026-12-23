@@ -5,6 +5,8 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
 use crate::adapters::dispatch::models::Destination;
 use crate::column_types::models::{ColumnType, Warehouse};
+use crate::cursor_bounds::main::date_flag::date_flag;
+use crate::cursor_bounds::main::utc_midnight_date::utc_midnight_date;
 use crate::files_source::models::{AfterLoad, OnEmpty};
 use crate::http_source::main::http_connection_line::http_connection_lines;
 use crate::load_cancel::main::interrupt_error::interrupt_error;
@@ -1557,28 +1559,12 @@ fn table_options(
             },
         ),
     };
-    let on_date = |value: &Option<String>| match (
-        cursor_type,
-        value.as_deref().and_then(utc_midnight_date),
-    ) {
-        (Some(ColumnType::Date), Some(date)) => Some(date),
-        _ => value.clone(),
-    };
     Ok(PlanOptions {
-        start_cursor: on_date(start),
-        end_cursor: on_date(end),
+        start_cursor: date_flag(cursor_type, start),
+        end_cursor: date_flag(cursor_type, end),
         range_flags,
         ..options.clone()
     })
-}
-
-/// The UTC date an RFC 3339 timestamp at midnight UTC falls on, which a date cursor reads as that date; `None` for any other value.
-fn utc_midnight_date(value: &str) -> Option<String> {
-    let instant = chrono::DateTime::parse_from_rfc3339(value.trim())
-        .ok()?
-        .naive_utc();
-    (instant.time() == chrono::NaiveTime::MIN)
-        .then(|| instant.date().format("%Y-%m-%d").to_string())
 }
 
 /// Why `spec`'s `lookback` can't apply to its cursor, `cursor_type` (`None` while a Python table's cursor is unseen), or into a files target (`files_target`): an integer lookback that counts back no units, or on anything but an integer cursor; a duration on anything but a date or timestamp cursor.
