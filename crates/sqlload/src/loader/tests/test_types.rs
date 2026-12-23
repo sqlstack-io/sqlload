@@ -519,9 +519,11 @@ pub(crate) struct ChangeGroupTestCase {
 
 pub(crate) struct SpelledMoveTestCase {
     pub(crate) description: &'static str,
-    /// The query table's `name`, loading into Postgres schema `raw`.
+    /// Query table `a`'s `name`, loading into Postgres schema `raw`.
     pub(crate) name: &'static str,
-    /// The table another load plans in the same schema.
+    /// Query table `b`'s `name`.
     pub(crate) other: &'static str,
-    pub(crate) expected_moves: bool,
+    /// The target `b` loads through: `pg` writes schema `raw`, `staging` writes `staging` on the same connection.
+    pub(crate) other_target: &'static str,
+    pub(crate) expected_one_table: bool,
 }

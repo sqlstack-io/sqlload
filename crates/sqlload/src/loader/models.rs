@@ -559,15 +559,42 @@ pub struct ResolvedDestination {
 }
 
 impl ResolvedDestination {
-    /// Whether the table another load plans as `name` in this destination's schema takes this load in place of its planned table once it exists, as the load matches existing tables to its source's spelling: `dailyorders` takes `DailyOrders`'s load, so whichever loads first decides where the other's rows go.
-    pub fn moves_into(&self, name: &str) -> bool {
-        match (&self.place, &self.spelled) {
-            (DestinationPlace::Warehouse { warehouse, .. }, Some(spelled)) => {
-                let adapter = sql_adapter(*warehouse);
-                spelled_match(adapter, spelled, &adapter.stored_table_name(name))
+    /// Whether this load and `other`'s, into one schema of one connection, can end in one table through the source spelling a load matches existing tables by, whichever loads first: one's spelling matches the table the other plans (`DailyOrders` and a `dailyorders` table), or both spellings match one existing table (`DailyOrders` and `DAILYorders`). Loads planning the same table are compared by their places, not here.
+    pub fn spells_into_one_table(&self, other: &ResolvedDestination) -> bool {
+        let (
+            DestinationPlace::Warehouse {
+                connection,
+                warehouse,
+                table,
+            },
+            DestinationPlace::Warehouse {
+                connection: other_connection,
+                warehouse: other_warehouse,
+                table: other_table,
+            },
+        ) = (&self.place, &other.place)
+        else {
+            return false;
+        };
+        let adapter = sql_adapter(*warehouse);
+        let one_database = match (&table.database, &other_table.database) {
+            (Some(database), Some(other_database)) => {
+                adapter.names_one_table(database, other_database)
             }
-            _ => false,
-        }
+            (database, other_database) => database == other_database,
+        };
+        let takes = |spelled: &Option<String>, planned: &str| {
+            spelled.as_deref().is_some_and(|spelled| {
+                spelled_match(adapter, spelled, &adapter.stored_table_name(planned))
+            })
+        };
+        connection == other_connection
+            && warehouse == other_warehouse
+            && one_database
+            && adapter.names_one_table(&table.schema, &other_table.schema)
+            && (takes(&self.spelled, &other_table.table)
+                || takes(&other.spelled, &table.table)
+                || matches!((&self.spelled, &other.spelled), (Some(spelled), Some(other)) if spelled.eq_ignore_ascii_case(other)))
     }
 }
 
