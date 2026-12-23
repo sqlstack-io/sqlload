@@ -15,6 +15,7 @@ use crate::adapters::contract::models::{TableName, WriteMode, WriteStatementsReq
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::dispatch::main::dialect::files_destination::files_destination;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::main::session::single_text::single_text;
 use crate::adapters::dispatch::main::session::table_names::table_names;
 use crate::adapters::dispatch::models::Destination;
@@ -38,7 +39,7 @@ use crate::loader::_helpers::python::field_type;
 use crate::loader::_helpers::resolve::source_spelled_table;
 use crate::loader::_helpers::resolve::{NameRule, ResolvedTarget};
 use crate::loader::_helpers::sources::{column_fix, sheet_rule};
-use crate::loader::_helpers::table_plan::source_cursor;
+use crate::loader::_helpers::table_plan::{change_lines, schema_statements, source_cursor};
 use crate::loader::constants::{EMPTY_SESSION_READ_PROBLEM, EMPTY_SESSION_WINDOW_PROBLEM};
 use crate::loader::constants::{
     ODBC_SOURCE, PRIMARY_KEY, PRIMARY_KEY_PLACEHOLDER, PYTHON_MISSING_COLUMN, SNOWFLAKE_SOURCE,
@@ -1639,6 +1640,25 @@ pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
         && !table.spec.allow_empty
         && table.output.is_none()
         && matches!(table.schema.action, TableAction::Alter(_))
+}
+
+/// Apply `table`'s planned schema changes, [held for its first commit](altered_at_commit), to the `build` table its `replace` fills instead of the live table, which the swap replaces whole, so a refused read leaves the live table as it was; returns its `altered ...` lines.
+pub(crate) async fn alter_build(
+    destination: &Destination,
+    table: &TablePlan,
+    build: &TableName,
+) -> Result<Vec<String>, LoaderError> {
+    let on_build = TablePlan {
+        spec: TableSpec {
+            destination: build.clone(),
+            ..table.spec.clone()
+        },
+        ..table.clone()
+    };
+    if let Some(statements) = schema_statements(&on_build) {
+        execute_ddl(destination, statements).await?;
+    }
+    Ok(change_lines(table))
 }
 
 /// Fail a `session` table's commit that read no rows (the rows its publisher was given since `before`, 0 for the whole read, whether staged or written to files) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.

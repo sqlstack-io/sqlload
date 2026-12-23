@@ -2,6 +2,7 @@ use crate::column_types::models::ColumnType;
 use crate::file_store::models::StoredFile;
 use crate::files_source::main::select_files::select_files;
 use crate::files_source::models::{DataFile, FileSelection, LoadedFile, PathValues};
+use crate::files_source::tests::helpers::block_on;
 use crate::files_source::tests::test_types::SelectFilesTestCase;
 
 const KEYS: [(&str, &str); 3] = [
@@ -22,6 +23,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (None, None),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-04/a.parquet", "day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a file loaded without its version is an error, as a rewrite in place since can't be told",
@@ -34,6 +36,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             expected_keys: Err(
                 "was loaded without its version (_sqlload_source_version is empty, as in rows loaded before SQLLoad recorded it), so whether it was rewritten in place since can't be told; load the table again with --reload",
             ),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a file loaded without its version and again at the version listed is skipped",
@@ -47,6 +50,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (None, None),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-04/a.parquet", "day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a loaded file whose version changed is an error",
@@ -57,6 +61,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (None, None),
             cursor_start: None,
             expected_keys: Err("was rewritten in place"),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a name loaded at several versions is skipped when one is the version listed",
@@ -70,6 +75,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (None, None),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-03/a.parquet", "day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "when loaded files leave the folder, a loaded name at another version is a new file",
@@ -84,6 +90,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
                 "day=2026-11-04/a.parquet",
                 "day=2026-11-05/a.parquet",
             ]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "when loaded files leave the folder, one still at a loaded version is skipped",
@@ -97,6 +104,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (None, None),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-03/a.parquet", "day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a date cursor reads from <= value < to",
@@ -107,6 +115,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("2026-11-04"), Some("2026-11-05")),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-04/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "under delete_insert, a file the table holds at another version below the window fails, naming the file and the fixes, rather than being skipped",
@@ -122,6 +131,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             expected_keys: Err(
                 "/data/day=2026-11-03/a.parquet changed since it was loaded (version 9-9 is now 1-0), but its day 2026-11-03 is below this load's range, which starts at 2026-11-05, so delete_insert would skip it and keep its old rows. Fix: set replace_key to replace rows by a column the files hold (and drop cursor_column), load from it with --start-cursor 2026-11-03, or rebuild the table with --reload",
             ),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "under delete_insert, a file held at its listed version below the window is skipped, one held at an unknown version inside it is read, and a changed one above it is outside the range asked for",
@@ -136,6 +146,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("2026-11-04"), Some("2026-11-05")),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-04/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "under delete_insert, a file held only at an unknown version below the window fails, naming --reload, as whether it changed can't be told",
@@ -148,6 +159,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             expected_keys: Err(
                 "/data/day=2026-11-03/a.parquet was loaded without its version (_sqlload_source_version is empty, as in rows loaded before SQLLoad recorded it), and its day 2026-11-03 is below this load's range, which starts at 2026-11-04, so whether it changed since can't be told and delete_insert would skip it. Fix: rebuild the table with --reload",
             ),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "under delete_insert, a new file below the window fails when the table holds files of its partition, even when all of them have left the folder",
@@ -160,33 +172,32 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             expected_keys: Err(
                 "/data/day=2026-11-03/a.parquet is new, but its day 2026-11-03 is below this load's range, which starts at 2026-11-04, and the table holds other files of day 2026-11-03",
             ),
+            expected_late: &[],
         },
         SelectFilesTestCase {
-            description: "under delete_insert, a new file below the window between partitions the table holds fails, as a day that arrived late would never load",
+            description: "under delete_insert, a new file below the window between partitions the table holds is left out and warned of, as a day that arrived late",
             loaded: &[],
             held: &[("/data/day=2026-11-01/gone.parquet", "1-0")],
             removed: false,
             cursor_type: Some(ColumnType::Date),
             bounds: (Some("2026-11-04"), None),
             cursor_start: None,
-            expected_keys: Err(
-                "/data/day=2026-11-03/a.parquet is new, but its day 2026-11-03 is below this load's range, which starts at 2026-11-04, so delete_insert would skip it and never load its rows",
-            ),
+            expected_keys: Ok(&["day=2026-11-04/a.parquet", "day=2026-11-05/a.parquet"]),
+            expected_late: &["day=2026-11-03/a.parquet"],
         },
         SelectFilesTestCase {
-            description: "under delete_insert, a new file below every partition the table holds fails too",
+            description: "under delete_insert, a new file below every partition the table holds is warned of too",
             loaded: &[],
             held: &[("/data/day=2026-11-04/a.parquet", "1-0")],
             removed: false,
             cursor_type: Some(ColumnType::Date),
             bounds: (Some("2026-11-05"), None),
             cursor_start: None,
-            expected_keys: Err(
-                "/data/day=2026-11-03/a.parquet is new, but its day 2026-11-03 is below this load's range, which starts at 2026-11-05",
-            ),
+            expected_keys: Ok(&["day=2026-11-05/a.parquet"]),
+            expected_late: &["day=2026-11-03/a.parquet"],
         },
         SelectFilesTestCase {
-            description: "under delete_insert, a new file before cursor_start is skipped, as the setting leaves it out",
+            description: "under delete_insert, a new file before cursor_start is left out quietly, as the setting leaves it out",
             loaded: &[],
             held: &[("/data/day=2026-11-04/a.parquet", "1-0")],
             removed: false,
@@ -194,6 +205,18 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("2026-11-05"), None),
             cursor_start: Some("2026-11-04"),
             expected_keys: Ok(&["day=2026-11-05/a.parquet"]),
+            expected_late: &[],
+        },
+        SelectFilesTestCase {
+            description: "a new file below the window while the table holds no files, as on a first run, is left out quietly",
+            loaded: &[],
+            held: &[],
+            removed: false,
+            cursor_type: Some(ColumnType::Date),
+            bounds: (Some("2026-11-05"), None),
+            cursor_start: None,
+            expected_keys: Ok(&["day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a text cursor compares as text",
@@ -204,6 +227,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("2026-11-05"), None),
             cursor_start: None,
             expected_keys: Ok(&["day=2026-11-05/a.parquet"]),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "an int cursor needs integer values",
@@ -214,6 +238,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("3"), None),
             cursor_start: None,
             expected_keys: Err("is not an integer"),
+            expected_late: &[],
         },
         SelectFilesTestCase {
             description: "a timestamp partition cannot be a cursor",
@@ -224,6 +249,7 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             bounds: (Some("2026-11-04 00:00:00+00"), None),
             cursor_start: None,
             expected_keys: Err("must be an int, date or text"),
+            expected_late: &[],
         },
     ];
     let files: Vec<DataFile> = KEYS
@@ -277,7 +303,24 @@ fn given_listed_files_when_selecting_then_loaded_files_and_those_outside_the_win
             to: test_case.bounds.1,
             cursor_start: test_case.cursor_start,
         };
-        let chosen: Result<Vec<String>, String> = select_files(&selection).map(|chosen| {
+        let selected = block_on(async { Ok(select_files(&selection, None).await) })
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let warning = selected.clone().ok().and_then(|(_, warning)| warning);
+        assert_eq!(
+            warning.is_some(),
+            !test_case.expected_late.is_empty(),
+            "{}: {warning:?}",
+            test_case.description
+        );
+        assert!(
+            test_case
+                .expected_late
+                .iter()
+                .all(|key| warning.clone().unwrap_or_default().contains(key)),
+            "{}: {warning:?}",
+            test_case.description
+        );
+        let chosen: Result<Vec<String>, String> = selected.map(|(chosen, _)| {
             chosen
                 .into_iter()
                 .map(|data| data.file.relative_key)

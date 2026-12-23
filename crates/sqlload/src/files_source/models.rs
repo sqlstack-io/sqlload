@@ -165,6 +165,8 @@ pub struct FilesRead {
     /// Time and timestamp columns read at nanoseconds, as the files hold them, where the destination keeps them.
     pub nanos: Vec<String>,
     pub batch_rows: usize,
+    /// The warning for new files below a `delete_insert`'s range that the load leaves out, as a day that arrived late would be; `None` when there are none.
+    pub late_warning: Option<String>,
 }
 
 /// One batch's Parquet footers by store key (`StoredFile::store_key`), read once; a file missing here has its footer read when it is.

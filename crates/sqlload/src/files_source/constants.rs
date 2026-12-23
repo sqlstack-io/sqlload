@@ -185,3 +185,6 @@ pub const UNCARRIED_METADATA_KEY: &str = "sqlload.uncarried";
 
 /// Separates the names under [`UNCARRIED_METADATA_KEY`].
 pub const UNCARRIED_SEPARATOR: &str = "\u{0}";
+
+/// How many late files a load's warning names; the rest are counted.
+pub const LATE_FILES_SHOWN: usize = 5;

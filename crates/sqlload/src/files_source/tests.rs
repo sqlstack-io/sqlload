@@ -12,6 +12,8 @@ mod file_selection;
 mod footer_columns;
 #[path = "tests/helpers.rs"]
 mod helpers;
+#[path = "tests/test_late_warning.rs"]
+mod late_warning;
 #[path = "tests/test_loader_columns.rs"]
 mod loader_columns;
 #[path = "tests/test_merge_columns.rs"]

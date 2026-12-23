@@ -706,6 +706,20 @@ fn given_a_table_another_tool_made_when_an_empty_session_read_is_refused_then_it
             expected_count: 1,
         },
         EmptyReadColumnsTestCase {
+            description: "a replace that reads rows builds its table with the planned changes and swaps it in",
+            settings: "write_strategy = \"replace\"",
+            served: &[FIRST, SECOND],
+            expected_error: "",
+            expected_columns: &[
+                "id BIGINT",
+                "amount DECIMAL(38,9)",
+                "updated_at TIMESTAMP WITH TIME ZONE",
+                "_sqlload_load_id VARCHAR",
+                "_sqlload_loaded_at TIMESTAMP WITH TIME ZONE",
+            ],
+            expected_count: 2,
+        },
+        EmptyReadColumnsTestCase {
             description: "a cursor delete_insert that reads rows changes the table at its first commit, then loads them",
             settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
             served: &[FIRST, SECOND],

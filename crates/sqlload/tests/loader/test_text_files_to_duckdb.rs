@@ -288,6 +288,35 @@ const PARQUET_FAILED: &[TextFilesRun] = &[TextFilesRun {
     expected_plan: MISSING_COUPON_FAILURE,
 }];
 
+/// P01 and P02 load, then a file of P00, below the range, arrives.
+const LATE_PARTITION: &[MergeStep] = &[
+    load_step(
+        &[
+            MergeFile {
+                key: "P01/a.csv",
+                contents: "le_version,line,amount\nP01,A,1\n",
+                modified_secs: 1_000,
+            },
+            MergeFile {
+                key: "P02/a.csv",
+                contents: "le_version,line,amount\nP02,A,10\n",
+                modified_secs: 2_000,
+            },
+        ],
+        "",
+        "",
+    ),
+    load_step(
+        &[MergeFile {
+            key: "P00/a.csv",
+            contents: "le_version,line,amount\nP00,Z,9\n",
+            modified_secs: 3_000,
+        }],
+        "",
+        "result: new files below this load's range, which starts at P02, were not loaded (1): drop/P00/a.csv. The table holds no rows of them, so they arrived late or their rows were deleted; to load them, run with --start-cursor P00",
+    ),
+];
+
 #[test]
 fn given_json_and_csv_files_when_loading_into_duckdb_then_rows_partitions_and_json_load()
 -> Result<(), String> {
@@ -956,6 +985,34 @@ fn given_json_or_xml_files_when_merging_into_duckdb_then_a_field_a_file_has_even
                 expected_result: "x:5",
             },
         ];
+        for test_case in &test_cases {
+            let result = run_merge_case(
+                ("kind = \"duckdb\"\ndatabase = \":memory:\"", "raw"),
+                test_case,
+            )
+            .await?;
+            assert_eq!(
+                result.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_new_partition_below_a_delete_insert_range_when_loading_then_it_loads_nothing_and_the_plan_and_result_warn_of_it()
+-> Result<(), String> {
+    run_async(|| async move {
+        let test_cases = [FilesMergeTestCase {
+            description: "a new partition below the cursor that the table holds nothing of loads nothing, and the plan and the run's result warn of it by name, with how to load it",
+            settings: "write_strategy = \"delete_insert\"\npath_columns = \"{file_version}/*.csv\"\ncursor_column = \"file_version\"\n",
+            steps: LATE_PARTITION,
+            check_query: "SELECT string_agg(le_version || ':' || line, ',' ORDER BY le_version) FROM raw.scores",
+            expected_result: "P01:A,P02:A",
+        }];
         for test_case in &test_cases {
             let result = run_merge_case(
                 ("kind = \"duckdb\"\ndatabase = \":memory:\"", "raw"),

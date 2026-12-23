@@ -26,6 +26,8 @@ pub(crate) struct SelectFilesTestCase {
     pub(crate) cursor_start: Option<&'static str>,
     /// The keys chosen, or the error text.
     pub(crate) expected_keys: Result<&'static [&'static str], &'static str>,
+    /// The keys of the late files the load warns of.
+    pub(crate) expected_late: &'static [&'static str],
 }
 
 pub(crate) struct FileSelectionTestCase {
@@ -280,4 +282,12 @@ pub(crate) struct MoveToTestCase {
     pub(crate) move_to: &'static str,
     /// The store key prefix files move below, or `Err(())` when `move_to` is refused.
     pub(crate) expected_prefix: Result<&'static str, ()>,
+}
+
+pub(crate) struct LateWarningTestCase {
+    pub(crate) description: &'static str,
+    /// Each late file's key below `events/` and the rows its Parquet file holds.
+    pub(crate) late: &'static [(&'static str, i64)],
+    /// Text the warning must contain, or `None` when there is no warning.
+    pub(crate) expected_warning: Option<&'static str>,
 }

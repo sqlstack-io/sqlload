@@ -46,7 +46,7 @@ use crate::files_source::main::select_files::select_files;
 use crate::files_source::main::shape_rows::shape_rows;
 use crate::files_source::models::{
     AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
-    FilesTable, LoadedFile, OnEmpty, StoredRead, TextChecks,
+    FilesTable, LoadedFile, OnEmpty, SourceFormat, StoredRead, TextChecks,
 };
 use crate::kept_tables::main::adopts::adopts;
 use crate::load_events::main::end_step::end_step;
@@ -1037,6 +1037,7 @@ fn input_read(input: &FilesTransform, encoding: &FilesEncoding, data: &DataFile)
         columns: input.input.clone(),
         nanos: input.nanos.clone(),
         batch_rows: SOURCE_BATCH_ROWS,
+        late_warning: None,
     }
 }
 
@@ -1347,7 +1348,15 @@ pub(crate) async fn plan_files(
         ..request.files.checks.clone()
     };
     let nanos = nanosecond_columns(spec, &request.files.table.columns, request.live);
-    let ordered = select_files(&selection).map(|files| match &merged {
+    let parquet = request.files.encoding.format == SourceFormat::Parquet;
+    let folder = parquet
+        .then(|| open_folder(&request.files.location))
+        .transpose()?;
+    let (files, late_warning) = match select_files(&selection, folder.as_ref()).await {
+        Ok(chosen) => chosen,
+        Err(problem) => return Ok(Err(problem)),
+    };
+    let files = match &merged {
         Some((_, recorded)) if request.options.reload => reload_order(
             files,
             &location,
@@ -1356,14 +1365,15 @@ pub(crate) async fn plan_files(
         ),
         Some(_) => merge_order(files, spec.files_order),
         None => files,
-    });
-    Ok(ordered.map(|files| FilesRead {
+    };
+    Ok(Ok(FilesRead {
         files,
         encoding: request.files.encoding.clone(),
         checks,
         columns,
         nanos,
         batch_rows: SOURCE_BATCH_ROWS,
+        late_warning,
     }))
 }
 

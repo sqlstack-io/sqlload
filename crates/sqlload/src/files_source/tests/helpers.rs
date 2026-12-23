@@ -21,6 +21,7 @@ use crate::file_store::main::list_files::list_files;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::write_file::write_file;
 use crate::file_store::models::{OpenFolder, StoredFile};
+use crate::files_source::_helpers::plan::below_range::late_warning;
 use crate::files_source::_helpers::text::csv_records::{CsvQuoting, FirstRecord, QuoteTracker};
 use crate::files_source::_helpers::text::json_records::{JsonSplitter, flattened_record};
 use crate::files_source::constants::RECORD_COLUMN;
@@ -29,8 +30,8 @@ use crate::files_source::main::discover_files::discover_files;
 use crate::files_source::main::move_to_prefix::move_to_prefix;
 use crate::files_source::main::read_files::read_files;
 use crate::files_source::models::{
-    BatchFooters, Compression, CsvOptions, FilesEncoding, FilesRead, FilesTable, PathValues,
-    SourceFormat, TextChecks, XlsxOptions, XmlOptions,
+    BatchFooters, Compression, CsvOptions, DataFile, FilesEncoding, FilesRead, FilesTable,
+    PathValues, SourceFormat, TextChecks, XlsxOptions, XmlOptions,
 };
 use crate::files_source::tests::test_types::{
     AfterLoadTestCase, FlattenJsonTestCase, ReadTextFilesTestCase, SplitJsonTestCase,
@@ -334,6 +335,7 @@ async fn discover_and_read(
         checks,
         columns,
         batch_rows: 2,
+        late_warning: None,
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(
@@ -473,6 +475,7 @@ async fn break_footer_and_read(folder: &OpenFolder, reuse: bool) -> Result<Strin
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
+        late_warning: None,
     };
     Ok(read_files(folder, &request, &kept, async |_| Ok(()))
         .await
@@ -523,6 +526,7 @@ async fn write_and_read_same_key(folder: &OpenFolder) -> Result<String, String> 
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
+        late_warning: None,
     };
     Ok(read_files(folder, &request, &footers, async |_| Ok(()))
         .await
@@ -638,6 +642,7 @@ async fn write_and_read_nested(
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
+        late_warning: None,
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(
@@ -885,4 +890,53 @@ pub(crate) fn local(root: &str) -> StoreKind {
     StoreKind::Filesystem {
         root: root.to_owned(),
     }
+}
+
+/// The warning a load gives for `late` files (each a key below `events/` and how many rows its Parquet file holds), partitioned by date `day`, below a range starting at `from`.
+pub(crate) async fn late_warning_of(
+    late: &[(&str, i64)],
+    from: &str,
+) -> Result<Option<String>, String> {
+    let (folder, root) = folder_with(&[]).await?;
+    let mut files: Vec<DataFile> = Vec::new();
+    for (key, rows) in late {
+        let values: arrow_array::ArrayRef =
+            Arc::new(arrow_array::Int64Array::from_iter_values(0..*rows));
+        let batch =
+            RecordBatch::try_from_iter([("id", values)]).map_err(|error| error.to_string())?;
+        let mut body: Vec<u8> = Vec::new();
+        let mut writer = ArrowWriter::try_new(&mut body, batch.schema(), None)
+            .map_err(|error| error.to_string())?;
+        writer.write(&batch).map_err(|error| error.to_string())?;
+        writer.close().map_err(|error| error.to_string())?;
+        write_file(&folder, key, Bytes::from(body))
+            .await
+            .map_err(|error| error.to_string())?;
+        let day = key
+            .trim_start_matches("day=")
+            .split('/')
+            .next()
+            .unwrap_or_default();
+        let listed = list_files(&folder)
+            .await
+            .map_err(|error| error.to_string())?;
+        files.extend(
+            listed
+                .into_iter()
+                .filter(|file| file.relative_key == *key)
+                .map(|file| DataFile {
+                    file,
+                    partitions: vec![("day".to_owned(), day.to_owned())],
+                    nulls: Vec::new(),
+                }),
+        );
+    }
+    let warning = late_warning(
+        Some(&folder),
+        &files,
+        ("events/", ("day", &ColumnType::Date), from),
+    )
+    .await;
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(warning)
 }

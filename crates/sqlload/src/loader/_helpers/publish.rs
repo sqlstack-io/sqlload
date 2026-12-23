@@ -90,7 +90,7 @@ use crate::loader::_helpers::sources::unarchived;
 use crate::loader::_helpers::sources::{unload_request, unload_source};
 use crate::loader::_helpers::specs::checked_key;
 use crate::loader::_helpers::specs::{
-    altered_at_commit, created_at_commit, refuse_empty_session_read,
+    alter_build, altered_at_commit, created_at_commit, refuse_empty_session_read,
 };
 use crate::loader::_helpers::specs::{null_cursor_problem, null_cursor_rows};
 use crate::loader::_helpers::table_plan::{change_lines, replan_columns, schema_statements};
@@ -494,7 +494,7 @@ fn written_only(batch: RecordBatch, written: &[DesiredColumn]) -> Result<RecordB
 impl Publisher {
     /// A table's load ready for its first batch: its own connection, and (unless the batches go straight into the table) a fresh staging table. A merge `--reload`'s build table is created last, so no failure here leaves it behind; from then on `close` drops it.
     pub(crate) async fn open(
-        table: TablePlan,
+        mut table: TablePlan,
         (destination, options): (&Destination, &PlanOptions),
         run: Option<RunEntry>,
     ) -> Result<Self, LoaderError> {
@@ -567,7 +567,8 @@ impl Publisher {
             }
             _ => None,
         };
-        let new_table = created_at_commit(&table) || altered_at_commit(&table);
+        let mut new_table = created_at_commit(&table) || altered_at_commit(&table);
+        let mut changes: Vec<String> = Vec::new();
         let direct = files.is_none()
             && table.spec.checks.is_none()
             && table.spec.unnest == Unnest::None
@@ -602,6 +603,10 @@ impl Publisher {
                     (&table.schema.write_columns, differing, definition),
                 );
                 execute_ddl(&destination, create).await?;
+                if new_table && matches!(table.schema.action, TableAction::Alter(_)) {
+                    changes = alter_build(&destination, &table, &build).await?;
+                    (new_table, table.schema.action) = (false, TableAction::Unchanged);
+                }
                 Some(build)
             }
             false => {
@@ -646,7 +651,7 @@ impl Publisher {
             builds,
             indexes: shape.map(|shape| shape.indexes).unwrap_or_default(),
             new_table,
-            changes: Vec::new(),
+            changes,
             table,
             destination,
             run,
@@ -1646,7 +1651,11 @@ pub(crate) async fn publish_table(
         replaced_keys: publisher.replaced.clone(),
         transforms,
         names: name_lines(&table.spec.names.columns),
-        warnings: Vec::new(),
+        warnings: table
+            .files
+            .iter()
+            .filter_map(|read| read.late_warning.clone())
+            .collect(),
         missing_columns: Vec::new(),
     })
 }

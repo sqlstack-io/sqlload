@@ -100,9 +100,8 @@ $ sqlload plan -v
 
 With a partition cursor, a file below the range the load reads fails the table if it changed since
 it loaded (a monthly file corrected after the next month loaded), if it's new in a partition the
-table holds (a part file added to a loaded month), if it's a new partition below the range (a day
-that arrived late), or if the table holds it without a version. Skipping it would keep its old rows
-or never load it:
+table holds (a part file added to a loaded month), or if the table holds it without a version.
+Skipping it would keep its old rows or never load it:
 
 ```console
 $ sqlload plan
@@ -118,7 +117,10 @@ Errors (1)
                 with --reload
 ```
 
-A new file before the table's `cursor_start` never fails, as that leaves it out on purpose.
+A new file below the range in a partition the table holds nothing of, such as a day that arrived
+late, isn't loaded: `plan`, the load and its result warn of it by name, with the `--start-cursor`
+that loads it. The table can't tell such a file from one whose rows were deleted. Files before the
+table's `cursor_start`, and Parquet files holding no rows, give no warning.
 
 To find them, each `plan` reads the table's file and version columns (billed on BigQuery), unless
 the load has `--start-cursor` or `--reload`.
