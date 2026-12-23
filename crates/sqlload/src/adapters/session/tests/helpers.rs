@@ -1080,7 +1080,7 @@ pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<(Vec<String>, Vec<String>), 
         let project = session_source_project(
             &target,
             &format!(
-                "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name, updated_at FROM orders\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\n{settings}"
+                "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name, updated_at FROM orders;\"\nwrite_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"\n{settings}"
             ),
         );
         let connection = duckdb::Connection::open(&source).map_err(|error| error.to_string())?;

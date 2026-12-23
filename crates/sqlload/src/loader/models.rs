@@ -1224,6 +1224,8 @@ pub enum SourceNewest {
     Empty,
     /// Its newest cursor value, as text.
     Value(String),
+    /// Why its newest cursor value could not be read, which blocks the table once it holds rows.
+    Failed(String),
 }
 
 /// How a table's rows are cut into commits.

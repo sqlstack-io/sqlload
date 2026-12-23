@@ -5,14 +5,19 @@ use tokio::runtime::Handle;
 use tokio::task::{Id, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
+use crate::adapters::contract::main::cursor_bound::cursor_bound;
+use crate::adapters::contract::models::CursorValue;
 use crate::adapters::contract::models::WriteMode;
+use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::helper_process::helper_process;
 use crate::adapters::dispatch::main::session::source_text_rows::source_text_rows;
 use crate::adapters::dispatch::main::session::with_memory_share::with_memory_share;
 use crate::adapters::dispatch::models::{Destination, MemoryShareHold};
+use crate::adapters::session::models::SessionDestination;
 use crate::batch_plan::main::source_readers::source_readers;
 use crate::cdc::main::follow_cdc::follow_cdc;
 use crate::cdc::main::load_cdc::load_cdc;
+use crate::column_types::models::ColumnType;
 use crate::committed_rows::main::with_committed::with_committed;
 use crate::committed_rows::types::CommittedTotal;
 use crate::load_cancel::constants::LOAD_CANCELLED;
@@ -811,7 +816,15 @@ async fn session_newest(
         let Ok(columns) = read_columns(spec) else {
             continue;
         };
-        let Some(cursor) = source_cursor(spec, &columns, None) else {
+        let named = spec.cursor.as_ref().map(|cursor| cursor.column.clone());
+        let Some(column) = columns.iter().find(|column| {
+            named
+                .as_deref()
+                .is_some_and(|name| column.name.eq_ignore_ascii_case(name))
+        }) else {
+            continue;
+        };
+        let Some(expression) = source_cursor(spec, &columns, Some(&column.output)) else {
             continue;
         };
         if reader.is_none() {
@@ -820,23 +833,50 @@ async fn session_newest(
         let Some(SourceReader::Session(session)) = &reader else {
             continue;
         };
-        let narrowed = spec
-            .row_filter
-            .as_deref()
-            .map(|condition| format!(" WHERE ({condition}\n)"))
-            .unwrap_or_default();
-        let query = format!("SELECT MAX({cursor}) FROM ({sql}\n) AS sqlload_source{narrowed}");
-        let answers = source_text_rows(session, vec![query])
+        spec.source_newest = Some(
+            match query_newest(
+                session,
+                (&sql, spec.row_filter.as_deref()),
+                (&expression, &column.output),
+            )
             .await
-            .map_err(|(_, error)| *error)?;
-        let newest = answers
-            .first()
-            .and_then(|rows| rows.first())
-            .and_then(|row| row.first().cloned().flatten());
-        spec.source_newest = Some(match newest {
-            Some(value) => SourceNewest::Value(value),
-            None => SourceNewest::Empty,
-        });
+            {
+                Ok(Some(value)) => SourceNewest::Value(value),
+                Ok(None) => SourceNewest::Empty,
+                Err(problem) => SourceNewest::Failed(problem),
+            },
+        );
     }
     Ok(specs)
+}
+
+/// The newest value of `expression`, a cursor of `cursor_type`, among the rows `sql` returns under `row_filter`, read on `session` in the form the destination's maximum is read in (see [`cursor_bound`]); `None` when it returns none, and why when the query fails.
+async fn query_newest(
+    session: &SessionDestination,
+    (sql, row_filter): (&str, Option<&str>),
+    (expression, cursor_type): (&str, &ColumnType),
+) -> Result<Option<String>, String> {
+    let value = match cursor_type {
+        ColumnType::TimestampTz | ColumnType::TimestampNtz => CursorValue::EpochMicros {
+            zoned: cursor_type == &ColumnType::TimestampTz,
+        },
+        ColumnType::Date => CursorValue::Date,
+        _ => CursorValue::Plain,
+    };
+    let body = sql
+        .trim_start()
+        .trim_end_matches(|character: char| character == ';' || character.is_whitespace());
+    let narrowed = row_filter
+        .map(|condition| format!(" WHERE ({condition}\n)"))
+        .unwrap_or_default();
+    let newest = sql_adapter(session.connection.warehouse).render_cursor_text(expression, value);
+    let query = format!("SELECT {newest} FROM ({body}\n) AS sqlload_source{narrowed}");
+    let answers = source_text_rows(session, vec![query])
+        .await
+        .map_err(|(_, error)| error.to_string())?;
+    let raw = answers
+        .first()
+        .and_then(|rows| rows.first())
+        .and_then(|row| row.first().cloned().flatten());
+    raw.map(|raw| cursor_bound(&raw, value, None)).transpose()
 }
