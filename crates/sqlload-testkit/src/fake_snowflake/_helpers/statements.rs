@@ -115,6 +115,16 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
     let statement = request["statement"].as_str().unwrap_or_default().to_owned();
     let mut guard = state.lock();
     guard.statements.push(statement.clone());
+    if let Some(text) = guard
+        .failing_statements
+        .iter()
+        .find(|text| statement.contains(text.as_str()))
+    {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": "000603", "message": format!("SQL execution internal error at {text}") }),
+        ));
+    }
     if let Some((table, columns)) = parse_create_table(&statement) {
         guard.tables.entry(table).or_default().columns = columns;
         return Ok(result(&["status"], vec![vec![json!("created")]]));

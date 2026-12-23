@@ -1994,3 +1994,19 @@ pub(crate) fn rows_dropped(fake: &sqlload_testkit::fake_snowflake::models::FakeS
         vec!["10".to_owned()],
     ));
 }
+
+/// Checks that pass on a build table of 10 rows replacing `ORDERS`'s 10, whose swap then fails in Snowflake.
+pub(crate) fn swap_fails(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    lake_stage(fake);
+    orders_exists(fake);
+    let mut state = fake.state.lock();
+    state.answers.extend([
+        ("repeated_keys".to_owned(), vec!["0".to_owned()]),
+        ("COUNT(*) - COUNT(".to_owned(), vec!["10,0".to_owned()]),
+        (
+            "FROM \"DB\".\"RAW\".\"ORDERS\"".to_owned(),
+            vec!["10".to_owned()],
+        ),
+    ]);
+    state.failing_statements.push("SWAP WITH".to_owned());
+}

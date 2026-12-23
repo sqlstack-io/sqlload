@@ -173,6 +173,35 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
+            description: "a rebuild awaiting confirmation beside a column no flag can fix names no flag",
+            desired: vec![
+                pinned("amount", HOLDS_INT),
+                pinned(
+                    "total",
+                    ColumnType::Decimal {
+                        precision: 8,
+                        scale: 2,
+                    },
+                ),
+            ],
+            live: Some(vec![
+                live("AMOUNT", ColumnType::Int),
+                live(
+                    "TOTAL",
+                    ColumnType::Decimal {
+                        precision: 12,
+                        scale: 2,
+                    },
+                ),
+            ]),
+            rules: snowflake_rules(),
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "needs a table rebuild (type_change_rebuild = \"require_confirmation\"); TOTAL is decimal(12,2) in the table but pinned as decimal(8,2)",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
             description: "a pin narrower than the table's decimal is refused, naming both types",
             desired: vec![pinned(
                 "total",

@@ -51,12 +51,14 @@ pub fn plan_schema(
     let mut narrowed: Vec<(String, LiveColumn, bool)> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut fix_flag: Option<&'static str> = None;
+    let mut unflagged: bool = false;
     for column in kept {
         let existing = live_column(live, &column.name, rules.warehouse);
         let column = promoted(column, existing);
         let decision: ColumnDecision = column_decision(&column, (existing, kept_as_is), rules);
         changes.extend(decision.change);
         warnings.extend(decision.warning);
+        unflagged |= decision.problem.is_some() && decision.fix_flag.is_none();
         problems.extend(decision.problem);
         fix_flag = fix_flag.or(decision.fix_flag);
         if decision.write {
@@ -76,7 +78,7 @@ pub fn plan_schema(
         warnings,
         blocked: (!problems.is_empty()).then_some(Blocked {
             reasons: problems,
-            fix_flag,
+            fix_flag: fix_flag.filter(|_| !unflagged),
         }),
     }
 }
