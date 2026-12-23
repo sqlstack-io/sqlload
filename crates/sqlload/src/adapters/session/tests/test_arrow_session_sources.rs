@@ -5,7 +5,7 @@ use crate::adapters::session::tests::helpers::{
 use crate::adapters::session::tests::test_types::{
     ArrowSessionCallsTestCase, ArrowSessionFailureTestCase, ArrowSessionSourceTestCase,
     BigQueryGlobDatasetTestCase, DatabricksIntervalTestCase, DatabricksNestedTestCase,
-    SessionReadCheckTestCase,
+    EmptyReadColumnsTestCase, SessionReadCheckTestCase,
 };
 use crate::bigquery_source::tests::helpers::glob_dataset_load;
 use crate::column_types::models::Warehouse;
@@ -645,9 +645,9 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
     ];
 
     for test_case in test_cases {
-        let result = session_read_checks(test_case.loads);
+        let result = session_read_checks(("SELECT 1", test_case.loads));
 
-        let (errors, recounts, rows) =
+        let (errors, recounts, rows, _) =
             result.unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         assert_eq!(
             recounts,
@@ -677,6 +677,68 @@ fn given_a_session_read_when_it_returns_no_rows_or_not_the_rows_its_client_repor
         assert_eq!(
             rows,
             owned(test_case.expected_rows),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_table_another_tool_made_when_an_empty_session_read_is_refused_then_its_columns_stay_as_they_were()
+ {
+    const EXISTING: &str = "CREATE SCHEMA raw; CREATE TABLE raw.shop__orders (id BIGINT, amount DECIMAL(38,9), updated_at TIMESTAMP); INSERT INTO raw.shop__orders VALUES (1, 1, '2026-01-01')";
+    const AS_MADE: &[&str] = &["id BIGINT", "amount DECIMAL(38,9)", "updated_at TIMESTAMP"];
+    let test_cases = [
+        EmptyReadColumnsTestCase {
+            description: "a refused cursor delete_insert adds no _sqlload_ columns",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+            served: &[],
+            expected_error: EMPTY_READ,
+            expected_columns: AS_MADE,
+            expected_count: 1,
+        },
+        EmptyReadColumnsTestCase {
+            description: "a refused replace adds no _sqlload_ columns",
+            settings: "write_strategy = \"replace\"",
+            served: &[],
+            expected_error: EMPTY_READ,
+            expected_columns: AS_MADE,
+            expected_count: 1,
+        },
+        EmptyReadColumnsTestCase {
+            description: "a cursor delete_insert that reads rows changes the table at its first commit, then loads them",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"updated_at\"",
+            served: &[FIRST, SECOND],
+            expected_error: "",
+            expected_columns: &[
+                "id BIGINT",
+                "amount DECIMAL(38,9)",
+                "updated_at TIMESTAMP WITH TIME ZONE",
+                "_sqlload_load_id VARCHAR",
+                "_sqlload_loaded_at TIMESTAMP WITH TIME ZONE",
+            ],
+            expected_count: 2,
+        },
+    ];
+    for test_case in test_cases {
+        let load = [(test_case.settings, test_case.served, None)];
+        let (errors, _, rows, columns) = session_read_checks((EXISTING, &load))
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let error = errors.concat();
+        assert_eq!(
+            error.is_empty(),
+            test_case.expected_error.is_empty(),
+            "{}: {error}",
+            test_case.description
+        );
+        assert!(
+            error.contains(test_case.expected_error),
+            "{}: {error}",
+            test_case.description
+        );
+        assert_eq!(
+            (columns, rows.len()),
+            (owned(test_case.expected_columns), test_case.expected_count),
             "{}",
             test_case.description
         );

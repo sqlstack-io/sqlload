@@ -1335,6 +1335,10 @@ pub(crate) async fn plan_files(
         paths: &request.files.paths,
         from: request.bounds.0,
         to: request.bounds.1,
+        cursor_start: spec
+            .cursor
+            .as_ref()
+            .and_then(|cursor| cursor.start.as_deref()),
     };
     let (columns, inferred) =
         files_read_as(spec, request.read_columns, &request.files.partition_types);

@@ -198,7 +198,8 @@ SQLLoad's own reader.
   nested type, fails `plan`, or the load for a later batch, naming the column.
 - Files no external stage covers fail `plan`, unless the source sets
   `copy_to_internal_stage = true`: SQLLoad then uploads each file unchanged to `@~`, which is much
-  slower, and `plan` warns.
+  slower, and `plan` warns. Files in a local folder take the same setting; `plan` names it, not a
+  storage integration.
 - A `hash`-masked column reaches Snowflake in plain text, in a temporary table that ends with the
   session, and is hashed there.
   `hmac`-masked files go through SQLLoad, since the key must never appear in SQL; `plan` warns that

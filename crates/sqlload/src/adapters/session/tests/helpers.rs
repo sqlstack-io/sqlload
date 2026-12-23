@@ -26,11 +26,10 @@ use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::main::_connect_session::connect_session;
 use crate::adapters::session::models::{Primitive, SessionConnection};
 use crate::adapters::session::tests::test_types::{
-    ArrowRow, ArrowSourceCaller, ArrowSourceSession, Calls, DuckDbCaller, DuckDbSession,
-    RecordingCaller, RecordingSession, SnowflakeRow, SnowflakeSourceCaller, SnowflakeSourceSession,
-};
-use crate::adapters::session::tests::test_types::{
-    Capability, ReadChecks, SessionCallsTestCase, SessionLoad, SessionParityTestCase,
+    ArrowRow, ArrowSourceCaller, ArrowSourceSession, Calls, Capability, DuckDbCaller,
+    DuckDbSession, ReadChecks, RecordingCaller, RecordingSession, SessionCallsTestCase,
+    SessionLoad, SessionParityTestCase, SnowflakeRow, SnowflakeSourceCaller,
+    SnowflakeSourceSession,
 };
 use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::adapters::snowflake::main::stage::_forced_stage::forced_stage;
@@ -48,8 +47,7 @@ use crate::loader::main::render_plan::render_plan;
 use crate::loader::models::{LoadRun, PlanOptions};
 use crate::project::main::parse_project::parse_project;
 use crate::project::main::parse_python_project::parse_python_project;
-use crate::project::models::ProjectConfig;
-use crate::project::models::{LoadMethod, MotherDuckLoadMethod};
+use crate::project::models::{LoadMethod, MotherDuckLoadMethod, ProjectConfig};
 use crate::routing::models::{Store, WriterAccepts};
 use crate::schema_plan::models::{ColumnOrigin, DesiredColumn};
 use crate::sql_api::models::SqlRows;
@@ -72,6 +70,9 @@ const LOADED_COLUMNS: &str = "SELECT column_name FROM information_schema.columns
 
 /// The table every load test loads.
 const LOADED_TABLE: &str = "raw.shop__orders";
+
+/// An Arrow source test's loaded rows, as `id:amount:updated_at` by id.
+const ARROW_ROWS: &str = "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id";
 
 /// How a query that counts rows starts; a null-cursor check's has `IS NULL` too.
 const COUNT: &str = "SELECT COUNT(*)";
@@ -1884,6 +1885,25 @@ fn no_folder_left(folders: &[PathBuf]) -> Result<(), String> {
         .ok_or_else(|| format!("left {left:?}"))
 }
 
+/// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.
+pub(crate) fn arrow_source_failure(warehouse: Warehouse) -> Result<String, String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let target = folder.path().join("warehouse.duckdb");
+    run_sql(&target, "SELECT 1")?;
+    let caller = ArrowSourceCaller {
+        served: vec![(1, "1.000000000", "2026-01-01 00:00:00")],
+        fail_on: Some("SELECT".to_owned()),
+        ..ArrowSourceCaller::on(warehouse)
+    };
+    let project = arrow_source_project(&target, "write_strategy = \"replace\"");
+    let (outcomes, _, folders) = arrow_source_load(&project, caller)?;
+    folders.first().ok_or("query_arrow was never called")?;
+    no_folder_left(&folders)?;
+    loaded(outcomes)
+        .err()
+        .ok_or_else(|| "the load succeeded".to_owned())
+}
+
 /// Each load's `query_arrow` queries, a load of `settings` per entry of `served` through a fake `warehouse` session reading its rows, and the destination table's rows after the last as `id:amount:updated_at` by id; fails when a load fails or leaves a folder behind.
 pub(crate) fn arrow_source_loads(
     warehouse: Warehouse,
@@ -1905,18 +1925,17 @@ pub(crate) fn arrow_source_loads(
         no_folder_left(&folders).map_err(|error| format!("load {}: {error}", load + 1))?;
         queries.extend(sent);
     }
-    let rows = rows_at(
-        &target,
-        "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
-    )?;
+    let rows = rows_at(&target, ARROW_ROWS)?;
     Ok((queries, rows))
 }
 
 /// Each of `loads` (table settings, rows served to its first read, row count its client reports) through a fake BigQuery session in turn, a `batch_size` load's later windows reading no rows: each load's failure (`""` when it loads), each load's queries that counted its read again, and the destination's rows after the last as `id:amount:updated_at` by id.
-pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, String> {
+pub(crate) fn session_read_checks(
+    (setup, loads): (&str, &[SessionLoad]),
+) -> Result<ReadChecks, String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     let target = folder.path().join("warehouse.duckdb");
-    run_sql(&target, "SELECT 1")?;
+    run_sql(&target, setup)?;
     let mut errors: Vec<String> = Vec::new();
     let mut recounts: Vec<usize> = Vec::new();
     for (settings, served, counted) in loads {
@@ -1935,32 +1954,12 @@ pub(crate) fn session_read_checks(loads: &[SessionLoad]) -> Result<ReadChecks, S
         let counted = |call: &&String| call.starts_with(COUNT) && !call.contains("IS NULL");
         recounts.push(calls.iter().filter(counted).count());
     }
-    let rows = rows_at(
+    let rows = rows_at(&target, ARROW_ROWS)?;
+    let columns = rows_at(
         &target,
-        "SELECT id, amount, strftime(updated_at, '%Y-%m-%d %H:%M:%S') FROM raw.shop__orders ORDER BY id",
+        "SELECT column_name || ' ' || data_type FROM information_schema.columns WHERE table_name = 'shop__orders' ORDER BY ordinal_position",
     )?;
-    Ok((errors, recounts, rows))
-}
-
-/// One replace load through a fake `warehouse` session whose `query_arrow` writes its file, then fails: why the table failed; fails when the load succeeds, `query_arrow` wasn't called, or its folder is left behind.
-pub(crate) fn arrow_source_failure(warehouse: Warehouse) -> Result<String, String> {
-    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let target = folder.path().join("warehouse.duckdb");
-    run_sql(&target, "SELECT 1")?;
-    let caller = ArrowSourceCaller {
-        served: vec![(1, "1.000000000", "2026-01-01 00:00:00")],
-        fail_on: Some("SELECT".to_owned()),
-        ..ArrowSourceCaller::on(warehouse)
-    };
-    let project = arrow_source_project(&target, "write_strategy = \"replace\"");
-    let (outcomes, _, folders) = arrow_source_load(&project, caller)?;
-    (!folders.is_empty())
-        .then_some(())
-        .ok_or("query_arrow was never called")?;
-    no_folder_left(&folders)?;
-    loaded(outcomes)
-        .err()
-        .ok_or_else(|| "the load succeeded".to_owned())
+    Ok((errors, recounts, rows, columns))
 }
 
 /// Why `debug` and the plan refuse a `session` source on a fake `warehouse` session implementing only `supports`: the `debug` line for the source when it fails, and the plan's problems; `None` for each that passes.

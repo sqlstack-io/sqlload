@@ -687,9 +687,14 @@ impl Publisher {
         changes
     }
 
-    /// Create a [new table](Publisher::new_table) before its first commit writes to it (or at the end of a load that wrote none), with the columns planned by then and its `created ...` line kept for the load to report; nothing once it exists.
+    /// Create a [new table](Publisher::new_table), or apply the schema changes [held for the first commit](crate::loader::_helpers::specs::altered_at_commit), before its first commit writes to it (or at the end of a load that wrote none), with the columns planned by then and its `created ...` or `altered ...` lines kept for the load to report; nothing once done.
     pub(in crate::loader) async fn create_table(&mut self) -> Result<(), LoaderError> {
-        if !self.new_table || self.table.schema.action != TableAction::Create {
+        if !self.new_table
+            || !matches!(
+                self.table.schema.action,
+                TableAction::Create | TableAction::Alter(_)
+            )
+        {
             return Ok(());
         }
         if let Some(statements) = schema_statements(&self.table) {
@@ -697,6 +702,7 @@ impl Publisher {
             self.changes.extend(change_lines(&self.table));
         }
         self.table.schema.action = TableAction::Unchanged;
+        self.new_table = false;
         Ok(())
     }
 
@@ -1899,6 +1905,15 @@ pub(crate) fn unroutable(in_place_only: bool, error: RouteError) -> String {
             },
         ) => format!(
             "{IN_PLACE_REFUSAL}: {location} cannot be read by {warehouse}: no external stage covers it. Fix: add a storage integration that allows this bucket (copy_to_internal_stage would download and upload the files, which in_place_only refuses)"
+        ),
+        (
+            true,
+            RouteError::LocalUnreadable {
+                warehouse,
+                location,
+            },
+        ) => format!(
+            "{IN_PLACE_REFUSAL}: {location} is a folder on this machine, which {warehouse} cannot read in place. Fix: move the files to a bucket an external stage covers, or drop in_place_only and set copy_to_internal_stage = true"
         ),
         (_, error) => not_in_place(in_place_only, error.to_string()),
     }

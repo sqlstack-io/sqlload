@@ -22,6 +22,8 @@ pub(crate) struct SelectFilesTestCase {
     pub(crate) removed: bool,
     pub(crate) cursor_type: Option<ColumnType>,
     pub(crate) bounds: (Option<&'static str>, Option<&'static str>),
+    /// The table's `cursor_start`.
+    pub(crate) cursor_start: Option<&'static str>,
     /// The keys chosen, or the error text.
     pub(crate) expected_keys: Result<&'static [&'static str], &'static str>,
 }

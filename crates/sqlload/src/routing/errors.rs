@@ -10,6 +10,13 @@ pub enum RouteError {
         warehouse: &'static str,
         location: String,
     },
+    #[error(
+        "{location} is a folder on this machine, which {warehouse} cannot read itself. Fix: set copy_to_internal_stage = true to upload the files unchanged to its stage"
+    )]
+    LocalUnreadable {
+        warehouse: &'static str,
+        location: String,
+    },
     #[error("{location} {reason}")]
     Uncovered { location: String, reason: String },
     #[error("the destination cannot load these files exactly by reading them itself: {0}")]

@@ -6,6 +6,8 @@ use crate::loader::_helpers::resolve::found_sources;
 use crate::loader::models::FoundSources;
 use crate::memory_budget::main::memory_problem::memory_problem;
 use crate::project::models::{FilesFormat, OutputEncoding};
+use crate::row_batches::models::Unnest;
+use crate::schema_plan::models::TableAction;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema};
 
@@ -1598,6 +1600,45 @@ pub(crate) async fn refuse_if_rows(
         )),
         false => Ok(()),
     }
+}
+
+/// Whether `table` is a table planned from its data (a Python table, or one of its child tables) that its load creates in a SQL destination, and whose rows load through a staging table anyway: a merge, a `delete_insert`, or an append that stages (logged state, checks, child tables, or a merge parent's child table). It is created at its first commit rather than its first batch, so the columns its later batches bring come before the `_sqlload_*` metadata. Other appends (including ones a warehouse writer stages internally) and `replace` (`--reload`) builds keep creating it at the first batch.
+pub(crate) fn created_at_commit(table: &TablePlan) -> bool {
+    let spec = &table.spec;
+    let stages = match table.mode {
+        WriteMode::Merge { .. } | WriteMode::DeleteInsert { .. } => true,
+        WriteMode::Append => {
+            table.logged.is_some()
+                || spec.checks.is_some()
+                || spec.unnest != Unnest::None
+                || spec.root_rows
+        }
+        _ => false,
+    };
+    stages
+        && table.schema.action == TableAction::Create
+        && spec.python.is_some()
+        && table.output.is_none()
+}
+
+/// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
+pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
+    let removes = matches!(
+        table.mode,
+        WriteMode::Replace
+            | WriteMode::Recreate
+            | WriteMode::MarkMissing(_)
+            | WriteMode::DeleteInsert {
+                cursor_column: Some(_),
+                ..
+            }
+    );
+    removes
+        && table.exists
+        && table.spec.session_source()
+        && !table.spec.allow_empty
+        && table.output.is_none()
+        && matches!(table.schema.action, TableAction::Alter(_))
 }
 
 /// Fail a `session` table's commit that read no rows (the rows its publisher was given since `before`, 0 for the whole read, whether staged or written to files) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.

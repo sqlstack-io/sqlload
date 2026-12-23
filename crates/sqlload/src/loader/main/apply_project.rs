@@ -8,23 +8,22 @@ use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::models::Destination;
 use crate::loader::_helpers::publish::records_files;
 use crate::loader::_helpers::run_log::{create_run_logs, reset_merge_log};
+use crate::loader::_helpers::specs::altered_at_commit;
 use crate::loader::_helpers::table_plan::schema_statements;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::ProjectPlan;
 use crate::schema_plan::models::TableAction;
 
-/// Create the stages SQLLoad maintains and the run logs tables with a `transform` record in, then apply every unblocked table's schema changes; one line per stage, run log or table changed (files targets need none: folders appear with their files; Python tables are created and changed by their loads, once their data shows the columns).
+/// Create the stages SQLLoad maintains and the run logs tables with a `transform` record in, then apply every unblocked table's schema changes; one line per stage, run log or table changed (files targets need none: folders appear with their files; Python tables are created and changed by their loads, once their data shows the columns, and a `session` table that an empty read could refuse is changed at its first commit).
 pub async fn apply_project(
     plan: &ProjectPlan,
     destinations: &BTreeMap<String, Destination>,
 ) -> Result<Vec<String>, LoaderError> {
     let mut lines = create_stages(plan, destinations).await?;
     lines.extend(create_run_logs(plan, destinations).await?);
-    for table in plan
-        .tables
-        .iter()
-        .filter(|table| table.schema.blocked.is_none() && table.spec.python.is_none())
-    {
+    for table in plan.tables.iter().filter(|table| {
+        table.schema.blocked.is_none() && table.spec.python.is_none() && !altered_at_commit(table)
+    }) {
         let spec = &table.spec;
         let Some(statements) = schema_statements(table) else {
             continue;

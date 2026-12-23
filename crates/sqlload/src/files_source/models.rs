@@ -214,6 +214,8 @@ pub struct FileSelection<'a> {
     pub paths: &'a PathValues,
     pub from: Option<&'a str>,
     pub to: Option<&'a str>,
+    /// `cursor_start` as cursor text: a new file before it is left out on purpose, never refused.
+    pub cursor_start: Option<&'a str>,
 }
 
 /// One Parquet file's footer: its Arrow schema and its metadata (row groups and statistics).
