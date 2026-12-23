@@ -76,6 +76,14 @@ pub trait CallerSession: Send + Sync + std::fmt::Debug {
         ))
     }
 
+    /// Remove the empty folder `path` (`/Volumes/...`, no trailing `/`) of a Databricks volume (Databricks sessions, for the folders SQLLoad stages each load's files in, which SQL's `REMOVE` leaves behind); a folder already gone is not an error, reported as not found. Fail, never delete recursively, when the folder still holds anything: SQLLoad removes a load's folder after each batch and relies on that failure while another batch is staged in it. With databricks-sdk: `WorkspaceClient().files.delete_directory(path)`, which refuses a folder that isn't empty.
+    fn remove_volume_directory(&self, path: &str) -> Result<(), SessionError> {
+        let _ = path;
+        Err(SessionError::new(
+            "this session cannot remove a volume's folders",
+        ))
+    }
+
     /// Load the zstd Parquet file at `file` into `table`, whose columns it names (BigQuery, ClickHouse and Databricks sessions, which load files through their own client); the table exists, and the load appends.
     fn load_parquet(&self, table: &TableName, file: &Path) -> Result<(), SessionError> {
         let _ = (table, file);

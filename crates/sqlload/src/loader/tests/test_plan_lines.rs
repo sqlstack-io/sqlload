@@ -7,13 +7,14 @@ use crate::loader::_helpers::table_plan::blocked_table;
 use crate::loader::main::render_plan::render_plan;
 use crate::loader::models::{CommitRule, ProjectPlan, PythonTable, SkippedTable};
 use crate::loader::tests::helpers::{
-    merge_failing_repeats, merge_newest, python_spec, replace_mode, streamed_route, unload_spec,
-    unload_store,
+    in_place_files_route, merge_failing_repeats, merge_newest, python_spec, replace_mode,
+    streamed_route, unload_spec, unload_store,
 };
 use crate::loader::tests::test_types::{
-    ModedTable, MostWindowsTestCase, PlanLinesTestCase, UnloadStoreTestCase, WindowLineTestCase,
+    LoadsHeadingTestCase, ModedTable, MostWindowsTestCase, PlanLinesTestCase, UnloadStoreTestCase,
+    WindowLineTestCase,
 };
-use crate::project::models::BatchStep;
+use crate::project::models::{BatchStep, SendMode};
 
 #[test]
 fn given_tables_when_printing_the_plan_without_verbose_then_only_their_own_lines_show_grouped_by_source()
@@ -100,6 +101,44 @@ fn given_tables_when_printing_the_plan_without_verbose_then_only_their_own_lines
         assert_eq!(
             render_plan(&plan, false).0.join("\n"),
             test_case.expected_output,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_tables_sent_at_commit_when_printing_the_plan_then_the_heading_says_so_only_when_their_rows_pass_through_sqlload()
+ {
+    let test_cases = [
+        LoadsHeadingTestCase {
+            description: "rows streamed through SQLLoad are sent at commit",
+            route: streamed_route,
+            expected_heading: "Loads (1)  into DuckDB dev \u{b7} rows sent at commit",
+        },
+        LoadsHeadingTestCase {
+            description: "files the destination reads where they are send no rows, so the heading says nothing of sending",
+            route: in_place_files_route,
+            expected_heading: "Loads (1)  into DuckDB dev",
+        },
+    ];
+    let mut spec = python_spec("{}").expect("spec");
+    spec.send = SendMode::AtCommit;
+    for test_case in test_cases {
+        let mut table = blocked_table(&spec, Vec::new());
+        table.schema.blocked = None;
+        table.route = Some((test_case.route)());
+        let plan = ProjectPlan {
+            tables: vec![table],
+            ..ProjectPlan::default()
+        };
+        let lines = render_plan(&plan, false).0;
+        let heading = lines
+            .first()
+            .map(|line| line.trim_end_matches("sqlload load").trim_end());
+        assert_eq!(
+            heading,
+            Some(test_case.expected_heading),
             "{}",
             test_case.description
         );

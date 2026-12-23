@@ -3,6 +3,7 @@ use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use chrono_tz::Tz;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio_postgres::Client;
 
@@ -67,7 +68,7 @@ use crate::loader::_helpers::run_log::{
 };
 use crate::loader::_helpers::specs::integer_cursor;
 use crate::loader::_helpers::specs::{flattened_object_problems, referenced_columns, table_name};
-use crate::loader::_helpers::specs::{path_values, pinned_unsampled};
+use crate::loader::_helpers::specs::{path_values, pinned_types, pinned_unsampled};
 use crate::loader::_helpers::specs::{returned_columns, runnable_transform, transform_input};
 use crate::loader::_helpers::table_queue::as_load_cancel;
 #[cfg(not(feature = "duckdb"))]
@@ -901,6 +902,17 @@ async fn sheet_rows(
     ])
 }
 
+/// The files source table's pinned column types, under which files that disagree on a column's type load as its pin; a pin that doesn't parse fails, naming the column.
+fn files_pins(
+    (source_name, source): (&str, &SourceConfig),
+    warehouse: Warehouse,
+) -> Result<BTreeMap<String, ColumnType>, LoaderError> {
+    let Some(overrides) = source.tables.get(source_name) else {
+        return Ok(BTreeMap::new());
+    };
+    pinned_types(overrides, warehouse).map_err(|problems| LoaderError::Invalid(problems.join("; ")))
+}
+
 /// A files source as one source table (file columns, partition columns, the source-file column), and its files: under `--reload` with `after_load.move_to`, those it moved there too.
 pub(crate) async fn discover_files_table(
     (project, options): (&ProjectConfig, &PlanOptions),
@@ -912,6 +924,7 @@ pub(crate) async fn discover_files_table(
     let (values, _) = path_values((source_name, source), warehouse)?;
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let archive = match &source.after_load {
@@ -1049,6 +1062,7 @@ pub(crate) fn files_source_parts(
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let (values, partition_types) = path_values((source_name, source), warehouse)?;

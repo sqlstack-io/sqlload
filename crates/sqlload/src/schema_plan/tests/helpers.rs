@@ -72,6 +72,7 @@ pub(crate) fn snowflake_rules() -> SchemaRules {
         infer_types: true,
         cdc: false,
         keep_existing: false,
+        native_pins: true,
     }
 }
 

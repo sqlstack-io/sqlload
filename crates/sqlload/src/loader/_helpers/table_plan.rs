@@ -74,7 +74,7 @@ use crate::loader::_helpers::sources::plan_files;
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, with_live_types};
 use crate::loader::_helpers::sources::{column_fix, cursorless_fix};
 use crate::loader::_helpers::specs::{
-    cursorless_rows, files_read_columns, inclusive_append_warning,
+    cursorless_rows, files_read_columns, inclusive_append_warning, schema_rules,
 };
 use crate::loader::constants::FILES_MISSING_COLUMN;
 use crate::loader::constants::FILES_TARGET_IN_PLACE;
@@ -122,7 +122,6 @@ use crate::schema_plan::models::ColumnOrigin;
 use crate::schema_plan::models::DesiredColumn;
 use crate::schema_plan::models::LiveColumn;
 use crate::schema_plan::models::SchemaPlan;
-use crate::schema_plan::models::SchemaRules;
 use crate::schema_plan::models::TableAction;
 use crate::snowflake_source::main::read_columns::read_columns as unload_read_columns;
 use crate::store_paths::models::StoreKind;
@@ -367,18 +366,7 @@ pub(crate) async fn replan_columns(
     let schema = match files_destination(destination) {
         Some(_) => files_schema(&spec, &desired, live.as_deref(), options),
         None => {
-            let rules = SchemaRules {
-                warehouse: spec.warehouse,
-                contract: spec.contract,
-                on_schema_change: spec.on_schema_change,
-                auto_widen: spec.auto_widen,
-                infer_types: spec.infer_types,
-                type_change_rebuild: spec.type_change_rebuild,
-                rebuild_allowed: options.rebuild_allowed,
-                compat: spec.compat,
-                cdc: spec.cdc.is_some(),
-                keep_existing: spec.keep_existing_tables,
-            };
+            let rules = schema_rules(&spec, options);
             let rebuilds = rebuilds_on_reload(&spec, options);
             let compared = live.as_deref().filter(|_| !rebuilds);
             let mut schema = plan_schema(&desired, compared, rules);
@@ -731,18 +719,7 @@ async fn plan_table_once(
         }
     };
     let desired = desired_columns(spec, &read_columns);
-    let rules = SchemaRules {
-        warehouse: spec.warehouse,
-        contract: spec.contract,
-        on_schema_change: spec.on_schema_change,
-        auto_widen: spec.auto_widen,
-        infer_types: spec.infer_types,
-        type_change_rebuild: spec.type_change_rebuild,
-        rebuild_allowed: options.rebuild_allowed,
-        compat: spec.compat,
-        cdc: spec.cdc.is_some(),
-        keep_existing: spec.keep_existing_tables,
-    };
+    let rules = schema_rules(spec, options);
     let rebuilds = rebuilds_on_reload(spec, options);
     let compared = live.as_deref().filter(|_| !rebuilds);
     let mut schema = plan_schema(&desired, compared, rules);

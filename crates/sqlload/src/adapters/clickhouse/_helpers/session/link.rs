@@ -20,7 +20,7 @@ pub(crate) async fn run_statement(
         ClickHouseLink::Http(http) => send(http, None, statement.as_bytes().to_vec())
             .await
             .map(|_| ()),
-        ClickHouseLink::Caller(session) => execute_statement(session, statement.to_owned())
+        ClickHouseLink::Caller(session) => execute_statement(session, statement.to_owned(), ())
             .await
             .map_err(caller_error),
     }

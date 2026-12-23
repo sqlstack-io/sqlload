@@ -2,7 +2,7 @@ use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{session_calls_cases, session_with_calls};
 use crate::adapters::session::tests::test_types::CallNameTestCase;
 
-/// Every warehouse's session given only its required calls loads, reading files in place (or, on Snowflake, BigQuery and Databricks, a `session` source through it) only when it has no optional calls; without any required call it is refused; with an optional call it takes the route the call enables. So `SESSION_CALLS` fails when a call it lists stops mattering or the adapters check one it doesn't list.
+/// Every warehouse's session given only its required calls loads, refused every optional route `SESSION_CALLS` lists for it (reading files in place; on Snowflake, BigQuery and Databricks, a `session` source through it; on Databricks, removing emptied staging folders); without any required call it is refused; with an optional call it takes the route the call enables, and only that one. So `SESSION_CALLS` fails when a call it lists stops mattering or the adapters check one it doesn't list.
 #[test]
 fn given_a_session_with_some_calls_when_connecting_then_it_loads_and_reads_in_place_as_session_calls_says()
  {
@@ -10,10 +10,11 @@ fn given_a_session_with_some_calls_when_connecting_then_it_loads_and_reads_in_pl
     for test_case in test_cases {
         let found = session_with_calls(test_case.kind, &test_case.supports);
         assert_eq!(
-            found.as_ref().copied().map_err(|reason| test_case
+            found.clone().map_err(|reason| test_case
                 .expected_session
+                .as_ref()
                 .is_err_and(|text| reason.contains(text))),
-            test_case.expected_session.map_err(|_| true),
+            test_case.expected_session.clone().map_err(|_| true),
             "{}: {found:?}",
             test_case.description
         );
@@ -57,6 +58,11 @@ fn given_each_session_call_when_naming_it_then_the_name_is_its_session_methods()
             description: "stage_files",
             call: Primitive::StageFiles,
             expected_name: "stage_files",
+        },
+        CallNameTestCase {
+            description: "remove_volume_directory",
+            call: Primitive::RemoveVolumeDirectory,
+            expected_name: "remove_volume_directory",
         },
         CallNameTestCase {
             description: "query_arrow",

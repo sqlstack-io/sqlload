@@ -5,7 +5,8 @@ use crate::adapters::databricks::models::{DatabricksDestination, DatabricksLink,
 use crate::adapters::session::errors::SessionErrorKind;
 use crate::adapters::session::main::_execute_statement::execute_statement as caller_execute;
 use crate::adapters::session::main::_query_named::query_named;
-use crate::adapters::session::models::SessionDestination;
+use crate::adapters::session::main::_remove_volume_directory::remove_volume_directory;
+use crate::adapters::session::models::{Primitive, SessionDestination};
 use crate::databricks_api::constants::NOT_FOUND;
 use crate::databricks_api::main::delete_path::delete_path;
 use crate::databricks_api::main::execute_statement::execute_statement;
@@ -57,21 +58,37 @@ pub(crate) async fn put_volume_file(
     put
 }
 
-/// Delete the file at `path`, or the directory when `directory` (which must be empty); a path already gone is not an error. A caller's session `REMOVE`s files only, as Databricks removes no folder through SQL, so an emptied folder stays.
+/// Delete the file at `path`, or the directory when `directory` (which must be empty); a path already gone is not an error. A caller's session `REMOVE`s files, and removes a directory only through `remove_volume_directory`, as Databricks removes no folder through SQL; without that call an emptied folder stays.
 pub(crate) async fn delete_volume_path(
     destination: &DatabricksDestination,
     path: &str,
     directory: bool,
 ) -> Result<(), ApiError> {
-    match (&destination.link, directory) {
-        (DatabricksLink::Api(api), _) => delete_path(api, path, directory).await,
-        (DatabricksLink::Caller(_), true) => Ok(()),
-        (DatabricksLink::Caller(session), false) => {
-            match run(session, format!("REMOVE {}", literal(path))).await {
-                Err(error) if error.status() == Some(NOT_FOUND) => Ok(()),
-                removed => removed,
-            }
-        }
+    let session = match &destination.link {
+        DatabricksLink::Api(api) => return delete_path(api, path, directory).await,
+        DatabricksLink::Caller(session) => session,
+    };
+    let deleted = match (directory, removes_folders(destination)) {
+        (true, false) => return Ok(()),
+        (true, true) => remove_volume_directory(session, path.to_owned())
+            .await
+            .map_err(caller_error),
+        (false, _) => run(session, format!("REMOVE {}", literal(path))).await,
+    };
+    match deleted {
+        Err(error) if error.status() == Some(NOT_FOUND) => Ok(()),
+        deleted => deleted,
+    }
+}
+
+/// Whether [`delete_volume_path`] removes an emptied folder: always through SQLLoad's own connection, and through a caller's session only when it implements `remove_volume_directory`.
+pub(crate) fn removes_folders(destination: &DatabricksDestination) -> bool {
+    match &destination.link {
+        DatabricksLink::Api(_) => true,
+        DatabricksLink::Caller(session) => session
+            .connection
+            .caller
+            .supports(Primitive::RemoveVolumeDirectory),
     }
 }
 
@@ -112,7 +129,7 @@ pub(crate) async fn list_volume(
 
 /// Run one statement on the caller's session.
 async fn run(session: &SessionDestination, statement: String) -> Result<(), ApiError> {
-    caller_execute(session, statement)
+    caller_execute(session, statement, ())
         .await
         .map_err(caller_error)
 }

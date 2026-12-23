@@ -45,6 +45,8 @@ mod session_helpers;
 mod sftp_helpers;
 #[path = "loader/sheets/helpers.rs"]
 mod sheets_helpers;
+#[path = "loader/snowflake/helpers.rs"]
+mod snowflake_helpers;
 #[path = "loader/test_after_load.rs"]
 mod test_after_load;
 #[path = "loader/test_batched_loads.rs"]

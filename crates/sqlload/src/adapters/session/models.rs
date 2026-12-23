@@ -95,6 +95,8 @@ pub enum Primitive {
     StageFiles,
     /// [`CallerSession::query_arrow`](crate::adapters::session::types::CallerSession::query_arrow) writes a query's result as Arrow IPC files into a local folder, through the client's bulk read (BigQuery's Storage Read API, Databricks' cloud fetch), so a `session` source reads a BigQuery or Databricks session.
     QueryArrow,
+    /// [`CallerSession::remove_volume_directory`](crate::adapters::session::types::CallerSession::remove_volume_directory) removes an emptied folder of a Databricks volume, which no SQL statement can.
+    RemoveVolumeDirectory,
     /// [`CallerSession::bigquery_job`](crate::adapters::session::types::CallerSession::bigquery_job) and [`CallerSession::bigquery_table`](crate::adapters::session::types::CallerSession::bigquery_table).
     #[serde(rename = "bigquery_api")]
     BigQueryApi,

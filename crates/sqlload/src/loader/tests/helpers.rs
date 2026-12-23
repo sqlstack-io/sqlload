@@ -496,6 +496,18 @@ pub(crate) fn streamed_route() -> Route {
     }
 }
 
+/// The route of a table whose files the destination reads where they are, so no row passes through SQLLoad.
+pub(crate) fn in_place_files_route() -> Route {
+    let files = FileSet {
+        store: Store::Local("drop/".to_owned()),
+        format: FileFormat::Parquet,
+    };
+    Route {
+        steps: vec![Step::UseFiles(files.clone()), Step::DestinationPulls(files)],
+        reason: "the destination reads the files itself".to_owned(),
+    }
+}
+
 /// The route of a table whose files SQLLoad must read itself, as a column is masked.
 pub(crate) fn masked_files_route() -> Route {
     Route {

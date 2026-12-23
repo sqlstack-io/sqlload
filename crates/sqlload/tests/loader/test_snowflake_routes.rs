@@ -1,15 +1,17 @@
 use crate::helpers::{
-    checks_pass, every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type,
-    flaky_probes, found, half_float_later, int96_in_a_later_batch, int96_newest, integration,
-    integration_and_orders, json_layouts, lake_stage, long_names, long_names_with_text,
-    nanos_in_a_later_batch, nanos_newest, no_stage_or_channel, no_stage_or_host, no_user_stage,
-    not_found, not_owned, nothing, old_leftovers, repeated_id, rows_dropped, run_async, run_debug,
-    run_route, similar_integration, stage_exists, stage_on_other_integration, two_batches,
-    two_days, unquoted_csv, with_text, words,
+    every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type, found,
+    half_float_later, int96_in_a_later_batch, int96_newest, integration, json_layouts, long_names,
+    long_names_with_text, nanos_in_a_later_batch, nanos_newest, not_found, nothing, run_async,
+    run_debug, run_route, two_batches, two_days, unquoted_csv, with_text, words,
 };
 use crate::names_helpers::{
     case_twin_names, id_table, mixed_case_names, mixed_id_name, twin_id_table, twin_tables,
     upper_case_table,
+};
+use crate::snowflake_helpers::{
+    checks_pass, flaky_probes, integration_and_orders, lake_stage, no_stage_or_channel,
+    no_stage_or_host, no_user_stage, not_owned, old_leftovers, repeated_id, rows_dropped,
+    similar_integration, stage_exists, stage_on_other_integration, swap_fails,
 };
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,
@@ -960,6 +962,23 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             expected_error: "checks.max_row_drop failed: the table would go from 10 to 4 rows",
             expected_sent: &[FROM_FILE_STAGE, BUILD_TABLE_CHECKED],
             expected_unsent: &["SWAP WITH", "FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a checked replace whose max_row_drop is warn-only: the drop to 4 rows only warns, and the build table still replaces the table",
+            settings: "write_strategy = \"replace\"\nchecks = { unique = [\"id\"], not_null = [\"id\"], min_rows = 1, max_row_drop = \"20%\", warn = [\"max_row_drop\"] }",
+            prepare: rows_dropped,
+            expected_sent: &[FROM_FILE_STAGE, BUILD_TABLE_CHECKED, "SWAP WITH"],
+            expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a checked replace whose checks pass but whose swap fails in Snowflake: the load fails with the warehouse's error, and the build table never replaces the table",
+            settings: CHECKED_REPLACE,
+            prepare: swap_fails,
+            expected_error: "SQL execution internal error at SWAP WITH",
+            expected_sent: &[FROM_FILE_STAGE, BUILD_TABLE_CHECKED, "SWAP WITH"],
+            expected_unsent: &["FROM @~/sqlload/"],
             ..base
         },
         RouteTestCase {

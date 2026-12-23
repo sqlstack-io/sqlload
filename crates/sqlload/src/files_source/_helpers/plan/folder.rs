@@ -76,6 +76,7 @@ pub(crate) async fn listed_table(
             replaced: &replaced,
             widen_numbers: text_format,
             as_text: text_format && encoding.flatten.as_text,
+            pinned: &encoding.pinned,
         };
         let (merged, conflicts) = merge_columns(columns, found, merge);
         columns = merged;

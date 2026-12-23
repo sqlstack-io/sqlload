@@ -29,6 +29,7 @@ use crate::load_cancel::constants::LOAD_CANCELLED;
 use crate::loader::_helpers::render::problem_item;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::PLANNED_SOURCES;
+use crate::loader::_helpers::specs::spelled_match;
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::project::models::{
@@ -553,6 +554,48 @@ pub struct ResolvedDestination {
     pub table: String,
     pub target: String,
     pub place: DestinationPlace,
+    /// The table's name under the source's own spelling, when it differs from the warehouse table the load plans: an existing table that spelling matches takes the load instead, as `DailyOrders` takes `daily_orders`'s.
+    pub spelled: Option<String>,
+}
+
+impl ResolvedDestination {
+    /// Whether this load and `other`'s, into one schema of one connection, can end in one table through the source spelling a load matches existing tables by, whichever loads first: one's spelling matches the table the other plans (`DailyOrders` and a `dailyorders` table), or both spellings match one existing table (`DailyOrders` and `DAILYorders`). Loads planning the same table are compared by their places, not here.
+    pub fn spells_into_one_table(&self, other: &ResolvedDestination) -> bool {
+        let (
+            DestinationPlace::Warehouse {
+                connection,
+                warehouse,
+                table,
+            },
+            DestinationPlace::Warehouse {
+                connection: other_connection,
+                warehouse: other_warehouse,
+                table: other_table,
+            },
+        ) = (&self.place, &other.place)
+        else {
+            return false;
+        };
+        let adapter = sql_adapter(*warehouse);
+        let one_database = match (&table.database, &other_table.database) {
+            (Some(database), Some(other_database)) => {
+                adapter.names_one_table(database, other_database)
+            }
+            (database, other_database) => database == other_database,
+        };
+        let takes = |spelled: &Option<String>, planned: &str| {
+            spelled.as_deref().is_some_and(|spelled| {
+                spelled_match(adapter, spelled, &adapter.stored_table_name(planned))
+            })
+        };
+        connection == other_connection
+            && warehouse == other_warehouse
+            && one_database
+            && adapter.names_one_table(&table.schema, &other_table.schema)
+            && (takes(&self.spelled, &other_table.table)
+                || takes(&other.spelled, &table.table)
+                || matches!((&self.spelled, &other.spelled), (Some(spelled), Some(other)) if spelled.eq_ignore_ascii_case(other)))
+    }
 }
 
 /// A table's place in its target: a warehouse table, or a files target's folder.

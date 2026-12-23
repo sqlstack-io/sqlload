@@ -941,6 +941,7 @@ impl SourceConfig {
                     .unwrap_or_else(|| RECORD_COLUMN.to_owned())
             }),
             flatten: Flatten::default(),
+            pinned: std::collections::BTreeMap::new(),
         }
     }
 

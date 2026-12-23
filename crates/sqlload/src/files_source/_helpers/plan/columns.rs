@@ -5,6 +5,9 @@ use parquet::basic::{
 };
 use parquet::schema::types::Type as ParquetType;
 
+use std::collections::BTreeMap;
+
+use crate::column_types::main::holds_values::holds_values;
 use crate::column_types::main::portable_type::portable_type;
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::{LOADER_COLUMNS, MAX_DIRECT_DECIMAL_PRECISION};
@@ -295,6 +298,8 @@ pub(crate) struct ColumnMerge<'a> {
     pub(crate) widen_numbers: bool,
     /// `infer_types = false`: scalar columns load as text, so files may disagree on their types.
     pub(crate) as_text: bool,
+    /// The table's pinned column types: files whose types differ load as a column's pin when it holds both.
+    pub(crate) pinned: &'a BTreeMap<String, ColumnType>,
 }
 
 /// `columns` plus `found`'s new columns, and a problem for each column whose type differs from an earlier file's.
@@ -346,16 +351,40 @@ pub(crate) fn merge_columns(
             {
                 existing.column_type = Some(Ok(ColumnType::Text));
             }
-            (Some(seen), Some(found_type)) => problems.push(format!(
-                "column {} is {} in newer files but {} in {}; pin a type that holds both",
-                column.name,
-                describe(seen),
-                describe(&found_type),
-                merge.key
-            )),
+            (Some(seen), Some(found_type)) => match merge.pinned.get(&column.name) {
+                Some(pin) if holds_both(pin, (seen, &found_type)) => {
+                    existing.column_type = Some(Ok(pin.clone()));
+                }
+                Some(pin) => problems.push(format!(
+                    "column {} is {} in newer files but {} in {}, and its pinned type {pin} does not hold both; pin a type that holds both",
+                    column.name,
+                    describe(seen),
+                    describe(&found_type),
+                    merge.key
+                )),
+                None => problems.push(format!(
+                    "column {} is {} in newer files but {} in {}; pin a type that holds both",
+                    column.name,
+                    describe(seen),
+                    describe(&found_type),
+                    merge.key
+                )),
+            },
         }
     }
     (columns, problems)
+}
+
+/// Whether `pin` is, or holds every value of, both files' types of a column; an unsupported type it never holds.
+fn holds_both(
+    pin: &ColumnType,
+    (seen, found): (&Result<ColumnType, String>, &Result<ColumnType, String>),
+) -> bool {
+    [seen, found].iter().all(|file_type| {
+        file_type
+            .as_ref()
+            .is_ok_and(|file_type| file_type == pin || holds_values(pin, file_type))
+    })
 }
 
 /// How a column read two ways in different files is read in all of them: nanoseconds where any file has them (a cast keeps shorter values whole), and `None` when only some files hold bare integers, which take their own conversion.
@@ -409,11 +438,13 @@ pub(crate) fn merge_schema(
             repeat_of: column.repeat_of,
         })
         .collect();
+    let pinned: BTreeMap<String, ColumnType> = BTreeMap::new();
     let merge = ColumnMerge {
         key,
         replaced,
         widen_numbers: false,
         as_text: false,
+        pinned: &pinned,
     };
     let (merged, problems) = merge_columns(seen, schema_columns(schema), merge);
     (file_columns(merged), problems)

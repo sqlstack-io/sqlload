@@ -1,5 +1,6 @@
 use crate::files_helpers::{names_case_outcome, text_bytes};
-use crate::test_types::{ColumnNamesTestCase, NamesRun};
+use crate::helpers::{decimals_of_two_scales, run_async, run_file_set};
+use crate::test_types::{ColumnNamesTestCase, FileSetTestCase, NamesRun};
 
 /// Times in Paris around the change to summer time on 29 March 2026 (02:00 CET becomes 03:00 CEST): ISO and three US formats, the last with its own offset; `test_python_sources.py` loads the same values from a dict and expects the same instants.
 const PARIS_TIMES: &str = "id,Updated At\n1,2026-03-29T01:30:00\n2,03/29/2026 03:30:00\n3,03/29/2026 12:00\n4,03/30/2026\n5,2026-03-29T09:00:00Z\n";
@@ -84,4 +85,47 @@ fn given_a_csv_column_of_mixed_formats_in_paris_when_loading_with_parse_then_eac
         );
     }
     Ok(())
+}
+
+#[test]
+fn given_parquet_files_whose_decimal_types_differ_when_a_pin_holds_both_then_they_load_as_it_and_otherwise_plan_names_the_files()
+-> Result<(), String> {
+    let test_cases = [
+        FileSetTestCase {
+            description: "a pinned decimal that holds both files' decimals loads each file converted to it",
+            settings: "write_strategy = \"append\"\n\n[sources.scores.tables.scores]\ncolumns = { amount = \"decimal(14,4)\" }\n",
+            file_set: decimals_of_two_scales,
+            expected_error: "",
+            check_query: "SELECT string_agg(CAST(amount AS VARCHAR), ',' ORDER BY id) || ' ' || any_value(typeof(amount)) FROM raw.scores",
+            expected_result: "1.2500,2.1234 DECIMAL(14,4)",
+        },
+        FileSetTestCase {
+            description: "a pinned decimal that holds only the older file's fails, naming the column, both types, the file and the pin",
+            settings: "write_strategy = \"append\"\n\n[sources.scores.tables.scores]\ncolumns = { amount = \"decimal(13,2)\" }\n",
+            file_set: decimals_of_two_scales,
+            expected_error: "column amount is decimal(14,4) in newer files but decimal(12,2) in a.parquet, and its pinned type decimal(13,2) does not hold both; pin a type that holds both",
+            check_query: "SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name = 'scores'",
+            expected_result: "0",
+        },
+        FileSetTestCase {
+            description: "without a pin the files' decimals still conflict",
+            settings: "write_strategy = \"append\"\n",
+            file_set: decimals_of_two_scales,
+            expected_error: "column amount is decimal(14,4) in newer files but decimal(12,2) in a.parquet; pin a type that holds both",
+            check_query: "SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name = 'scores'",
+            expected_result: "0",
+        },
+    ];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            assert_eq!(
+                run_file_set(directory.path(), test_case).await?.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
 }

@@ -76,6 +76,8 @@ pub(crate) struct SessionRouteTestCase {
     pub(crate) warehouse: Warehouse,
     /// The connection's options, as JSON.
     pub(crate) options: &'static str,
+    /// The calls the caller declares; `None` for every one.
+    pub(crate) supports: Option<&'static [crate::adapters::session::models::Primitive]>,
     /// How each call the session gets starts, in order (the writer's folder written `<folder>`).
     pub(crate) expected_calls: &'static [&'static str],
 }
@@ -184,8 +186,8 @@ pub(crate) struct SessionCallsTestCase {
     pub(crate) description: String,
     pub(crate) kind: &'static str,
     pub(crate) supports: Vec<crate::adapters::session::models::Primitive>,
-    /// Whether its destination reads a files source's files in place when the session loads; otherwise text its refusal contains.
-    pub(crate) expected_session: Result<bool, &'static str>,
+    /// The optional routes, as `SESSION_CALLS` names them, the session is refused when it loads, in that list's order; otherwise text its refusal contains.
+    pub(crate) expected_session: Result<Vec<&'static str>, &'static str>,
 }
 
 /// One call a caller's session may implement, and the name a caller declares it by.

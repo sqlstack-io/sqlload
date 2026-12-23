@@ -3,6 +3,7 @@ use arrow_schema::Schema;
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::load_naming::models::Naming;
 use crate::loader::models::CursorBinding;
+use crate::routing::models::Route;
 
 pub(crate) struct FittingTypeTestCase {
     pub(crate) description: &'static str,
@@ -249,6 +250,13 @@ pub(crate) struct PlanLinesTestCase {
     pub(crate) tables: &'static [ModedTable],
     pub(crate) skipped: &'static [(&'static str, &'static str)],
     pub(crate) expected_output: &'static str,
+}
+
+/// A table whose rows are sent at commit, taking `route`, and the `Loads` heading its plan prints.
+pub(crate) struct LoadsHeadingTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) route: fn() -> Route,
+    pub(crate) expected_heading: &'static str,
 }
 
 /// A `snowflake` source whose stage `url` is written as `url`, and the store its unloads go to.
@@ -507,4 +515,15 @@ pub(crate) struct ChangeGroupTestCase {
     pub(crate) live: Vec<(&'static str, crate::column_types::models::ColumnType)>,
     pub(crate) changes: Vec<crate::schema_plan::models::ColumnChange>,
     pub(crate) expected_lines: Vec<&'static str>,
+}
+
+pub(crate) struct SpelledMoveTestCase {
+    pub(crate) description: &'static str,
+    /// Query table `a`'s `name`, loading into Postgres schema `raw`.
+    pub(crate) name: &'static str,
+    /// Query table `b`'s `name`.
+    pub(crate) other: &'static str,
+    /// The target `b` loads through: `pg` writes schema `raw`, `staging` writes `staging` on the same connection.
+    pub(crate) other_target: &'static str,
+    pub(crate) expected_one_table: bool,
 }

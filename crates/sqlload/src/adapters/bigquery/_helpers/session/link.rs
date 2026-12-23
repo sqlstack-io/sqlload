@@ -24,7 +24,7 @@ pub(crate) async fn run_statement(
 ) -> Result<(), ApiError> {
     match &destination.link {
         BigQueryLink::Api(api) => run_query(api, statement).await.map(|_| ()),
-        BigQueryLink::Caller(session) => execute_statement(session, statement.to_owned())
+        BigQueryLink::Caller(session) => execute_statement(session, statement.to_owned(), ())
             .await
             .map_err(caller_error),
     }
