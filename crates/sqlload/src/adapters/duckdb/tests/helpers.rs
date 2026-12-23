@@ -375,3 +375,63 @@ pub(crate) fn cancelled_statement(
         ))
     }))
 }
+
+/// Recovery before a load of `loaded` tables (`raw.t0` …) in an in-memory DuckDB holding `relations` tables in `raw`, where load `L1` of `raw.t0` stopped between its pieces: the lines recovery returned, the rows `raw.t0` keeps (one of `L0`, one of `L1`, before), and how long recovery took.
+pub(crate) fn recovered_among(
+    relations: usize,
+    loaded: usize,
+) -> Result<(Vec<String>, i64, std::time::Duration), String> {
+    use crate::adapters::contract::models::TableName;
+    use crate::adapters::dispatch::main::session::recover_unfinished::recover_unfinished;
+    use crate::adapters::dispatch::models::Destination;
+    use crate::adapters::duckdb::main::_open_duckdb::open_duckdb;
+    use crate::column_types::models::Warehouse;
+    use crate::run_log::main::unfinished_marker::unfinished_marker;
+
+    let failed = |error: duckdb::Error| error.to_string();
+    let destination = open_duckdb(":memory:", None).map_err(|error| error.to_string())?;
+    let names: Vec<TableName> = (0..relations)
+        .map(|index| TableName {
+            database: None,
+            schema: "raw".to_owned(),
+            table: format!("t{index}"),
+        })
+        .collect();
+    let marker = unfinished_marker(
+        &names[0],
+        ("_sqlload_load_id", "L1", "2026-01-01 00:00:00+00"),
+        Warehouse::DuckDb,
+    );
+    let tables: String = (1..relations)
+        .map(|index| format!("CREATE TABLE raw.t{index} (id INTEGER);"))
+        .collect();
+    let setup = format!(
+        "CREATE SCHEMA raw; CREATE TABLE raw.t0 (id INTEGER, _sqlload_load_id VARCHAR); INSERT INTO raw.t0 VALUES (1, 'L0'), (2, 'L1'); {tables} {}; {};",
+        marker.create, marker.mark
+    );
+    let connection = local(&destination)?;
+    connection
+        .lock()
+        .map_err(|_| "poisoned".to_owned())?
+        .execute_batch(&setup)
+        .map_err(failed)?;
+    let destination = Destination::DuckDb(destination);
+    let loading: Vec<&TableName> = names.iter().take(loaded).collect();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    let started = std::time::Instant::now();
+    let removed = runtime
+        .block_on(recover_unfinished(&destination, &loading))
+        .map_err(|error| error.to_string())?;
+    let took = started.elapsed();
+    let kept = connection
+        .lock()
+        .map_err(|_| "poisoned".to_owned())?
+        .query_row("SELECT count(*) FROM raw.t0", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(failed)?;
+    Ok((removed, kept, took))
+}

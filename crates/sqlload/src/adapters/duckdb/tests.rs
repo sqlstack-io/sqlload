@@ -10,6 +10,8 @@ mod motherduck;
 mod pull_insert;
 #[path = "tests/test_pulled_unloaded.rs"]
 mod pulled_unloaded;
+#[path = "tests/test_recover_unfinished.rs"]
+mod recover_unfinished;
 #[path = "tests/test_reserved_names.rs"]
 mod reserved_names;
 #[path = "tests/test_s3_secret.rs"]
