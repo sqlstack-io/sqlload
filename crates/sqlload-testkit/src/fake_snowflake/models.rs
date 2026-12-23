@@ -90,6 +90,8 @@ pub struct FakeState {
     pub script_results: BTreeMap<String, Value>,
     /// Single-column answers to `SELECT`s holding a text, first match first; any other `SELECT` returns no rows.
     pub answers: Vec<(String, Vec<String>)>,
+    /// SQL API statements holding one of these texts fail, as a warehouse error would.
+    pub failing_statements: Vec<String>,
 }
 
 impl FakeState {

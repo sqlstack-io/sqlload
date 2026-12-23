@@ -10,7 +10,9 @@ use crate::clickhouse_helpers::{
     clickhouse_project, plan_apply_load_with, run_clickhouse_stops, select_only,
 };
 use crate::helpers::{described_project, run_async};
-use crate::test_types::{LoadRunTestCase, RefusedRunTestCase, StoppedLoadTestCase};
+use crate::test_types::{
+    LoadRunTestCase, NativeColumnTestCase, RefusedRunTestCase, StoppedLoadTestCase,
+};
 
 const SETUP: &str = "
 CREATE TABLE public.accounts (id int8 PRIMARY KEY, name text, balance numeric(12,2), updated_at timestamptz NOT NULL);
@@ -551,6 +553,82 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_columns_a_key_
             assert_eq!(
                 result.as_deref(),
                 Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_clickhouse_column_migrated_to_a_native_date_when_loading_a_postgres_date_then_the_refusal_names_a_type_to_migrate_to_that_then_loads()
+-> Result<(), String> {
+    let test_cases = [NativeColumnTestCase {
+        description: "a Postgres source can't read a date as native(\"Date\"), so the refusal names Nullable(Date32), which then loads",
+        migrated_to: "Date DEFAULT toDate('1970-01-01')",
+        expected_refusal: "day is native(\"Date\") in the table but date in the source; this source can't read a column as native(\"Date\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day",
+        fix: "Nullable(Date32)",
+        expected_days: "2026-01-02, 2026-03-04",
+    }];
+    run_async(|| async move {
+        let postgres = start_postgres().await?;
+        let clickhouse = start_clickhouse().await?;
+        let client = connect(&postgres).await?;
+        for test_case in &test_cases {
+            client
+                .batch_execute(
+                    "DROP TABLE IF EXISTS public.days; CREATE TABLE public.days (id numeric(10,0), day date); INSERT INTO public.days VALUES (1, '2026-01-02');",
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            run_client(&clickhouse, "DROP DATABASE IF EXISTS native_days", &[]).await?;
+            run_client(&clickhouse, "CREATE DATABASE native_days", &[]).await?;
+            let project = described_project(&clickhouse_project(
+                postgres.port,
+                clickhouse.port,
+                "native_days",
+                "[sources.app.tables.\"public.days\"]\nwrite_strategy = \"append\"\norder_by = \"id\"\n",
+            ))
+            .await?;
+            let destinations = connect_targets(&project)
+                .await
+                .map_err(|error| error.to_string())?;
+            let serving = destinations
+                .get("dev")
+                .ok_or_else(|| "no ClickHouse destination".to_owned())?;
+            plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await?;
+            let migrate =
+                |to: &str| format!("ALTER TABLE native_days.app__days MODIFY COLUMN day {to}");
+            run_client(&clickhouse, &migrate(test_case.migrated_to), &[]).await?;
+            client
+                .batch_execute("INSERT INTO public.days VALUES (2, '2026-03-04');")
+                .await
+                .map_err(|error| error.to_string())?;
+
+            let refusal = plan_apply_load_with(&project, &destinations, &PlanOptions::default())
+                .await
+                .err()
+                .unwrap_or_default();
+            run_client(&clickhouse, &migrate(test_case.fix), &[]).await?;
+            plan_apply_load_with(&project, &destinations, &PlanOptions::default())
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            let days = single_text(
+                serving,
+                "SELECT arrayStringConcat(arraySort(groupUniqArray(toString(day))), ', ') FROM native_days.app__days".to_owned(),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+
+            assert!(
+                refusal.contains(test_case.expected_refusal),
+                "{}: {refusal}",
+                test_case.description
+            );
+            assert_eq!(
+                days.as_deref(),
+                Some(test_case.expected_days),
                 "{}",
                 test_case.description
             );

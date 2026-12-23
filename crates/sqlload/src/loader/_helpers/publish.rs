@@ -604,7 +604,8 @@ impl Publisher {
                 );
                 execute_ddl(&destination, create).await?;
                 if new_table && matches!(table.schema.action, TableAction::Alter(_)) {
-                    changes = alter_build(&destination, &table, &build).await?;
+                    let copied = definition.is_some() || adapter.builds_from_live();
+                    changes = alter_build(&destination, (&table, copied), &build).await?;
                     (new_table, table.schema.action) = (false, TableAction::Unchanged);
                 }
                 Some(build)
@@ -1431,8 +1432,8 @@ impl Publisher {
         let (columns, footers) = match source_files.encoding.format {
             SourceFormat::Parquet => {
                 let footers = batch_footers(folder, files).await?;
-                let (columns, problems) =
-                    batch_columns(&footers, files, &source_files.table.columns, &replaced);
+                let known = (&source_files.table, &source_files.encoding);
+                let (columns, problems) = batch_columns(&footers, files, known, &replaced);
                 if !problems.is_empty() {
                     return Err(LoaderError::Invalid(problems.join("; ")));
                 }

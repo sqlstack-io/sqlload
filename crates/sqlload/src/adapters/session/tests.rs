@@ -1,3 +1,5 @@
+#[path = "tests/arrow_sources/helpers.rs"]
+pub(crate) mod arrow_helpers;
 #[path = "tests/test_arrow_session_sources.rs"]
 mod arrow_session_sources;
 #[path = "tests/helpers.rs"]

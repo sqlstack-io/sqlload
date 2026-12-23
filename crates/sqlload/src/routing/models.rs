@@ -220,6 +220,11 @@ impl Route {
         )
     }
 
+    /// Whether rows pass through SQLLoad on the way: not when the destination loads a files source's own files, or a warehouse source's unloaded files or selected rows, itself.
+    pub fn passes_rows(&self) -> bool {
+        !(self.is_direct() || self.pulls_unloaded())
+    }
+
     /// Whether the route has the destination load a files source's own files.
     pub fn is_direct(&self) -> bool {
         matches!(

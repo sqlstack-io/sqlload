@@ -66,7 +66,7 @@ use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::main::merge_schema::merge_schema;
 use crate::row_deletes::main::deletes_spec::deletes_spec;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
-use crate::schema_plan::models::{ColumnOrigin, DesiredColumn, LiveColumn};
+use crate::schema_plan::models::{ColumnOrigin, DesiredColumn, LiveColumn, SchemaRules};
 use crate::sheets_source::models::SheetRead;
 use crate::similar_names::main::close_name::close_name;
 use crate::similar_names::main::nearest_name::nearest_name;
@@ -1382,6 +1382,30 @@ fn missing_declared(spec: &TableSpec, merged: &Schema) -> Vec<String> {
     missing
 }
 
+/// The schema rules `spec`'s table plans under, with `options`' `--allow-type-change-rebuild`.
+pub(crate) fn schema_rules(spec: &TableSpec, options: &PlanOptions) -> SchemaRules {
+    SchemaRules {
+        warehouse: spec.warehouse,
+        contract: spec.contract,
+        on_schema_change: spec.on_schema_change,
+        auto_widen: spec.auto_widen,
+        infer_types: spec.infer_types,
+        type_change_rebuild: spec.type_change_rebuild,
+        rebuild_allowed: options.rebuild_allowed,
+        compat: spec.compat,
+        cdc: spec.cdc.is_some(),
+        keep_existing: spec.keep_existing_tables,
+        native_pins: reads_native_pins(spec),
+    }
+}
+
+/// Whether [`read_columns`](crate::loader::_helpers::table_plan::read_columns) reads a column as a `native("...")` pin: tables read by name (files, Python and sheets) take any pin, while a warehouse or Postgres source reads only portable types.
+fn reads_native_pins(spec: &TableSpec) -> bool {
+    spec.files.is_some()
+        || spec.python.is_some()
+        || (spec.warehouse_source.is_none() && spec.sheet.is_some())
+}
+
 /// The read columns of a files source: the file's types, or the pinned ones (converted while reading); a parsed column reads as text, for `parse` to convert.
 pub(crate) fn files_read_columns(spec: &TableSpec) -> Result<Vec<ReadColumn>, Vec<String>> {
     let mut problems: Vec<String> = Vec::new();
@@ -1642,10 +1666,10 @@ pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
         && matches!(table.schema.action, TableAction::Alter(_))
 }
 
-/// Apply `table`'s planned schema changes, [held for its first commit](altered_at_commit), to the `build` table its `replace` fills instead of the live table, which the swap replaces whole, so a refused read leaves the live table as it was; returns its `altered ...` lines.
+/// Apply `table`'s planned schema changes, [held for its first commit](altered_at_commit), to the `build` table its `replace` fills instead of the live table, which the swap replaces whole, so a refused read leaves the live table as it was: only when the build table started as a copy of the live table (`copied`), as one created from the planned columns has them already; returns its `altered ...` lines either way.
 pub(crate) async fn alter_build(
     destination: &Destination,
-    table: &TablePlan,
+    (table, copied): (&TablePlan, bool),
     build: &TableName,
 ) -> Result<Vec<String>, LoaderError> {
     let on_build = TablePlan {
@@ -1655,7 +1679,7 @@ pub(crate) async fn alter_build(
         },
         ..table.clone()
     };
-    if let Some(statements) = schema_statements(&on_build) {
+    if let Some(statements) = schema_statements(&on_build).filter(|_| copied) {
         execute_ddl(destination, statements).await?;
     }
     Ok(change_lines(table))
@@ -1816,6 +1840,11 @@ pub(crate) fn existing_table(
     }
 }
 
+/// Whether the existing table `name` is the one a load spelled `spelled` takes: the same name ignoring ASCII case, stored as `adapter` stores it unquoted.
+pub(crate) fn spelled_match(adapter: &dyn SqlAdapter, spelled: &str, name: &str) -> bool {
+    name.eq_ignore_ascii_case(spelled) && adapter.stored_table_name(name) == name
+}
+
 /// The table `landing` loads into when its destination schema already has it (`listed`) under another name than `naming` gives, `None` to load under that name: one another tool created, `BATCH2F_TOTALS`, keeps its rows coming rather than a new `batch2_f_totals` taking them, as the source spells it ignoring case. The exact name wins over others matching only ignoring case; with several of those and no exact one, the problem naming them. A table another of the source's tables loads into is that one's own, and a table two of them spell alike is neither's: the problem saying so. A name the warehouse would store otherwise when written is never a candidate.
 pub(crate) fn existing_name(
     source: (&str, &SourceConfig),
@@ -1837,9 +1866,8 @@ pub(crate) fn existing_name(
     let candidates: Vec<&String> = schema
         .tables
         .iter()
-        .filter(|name| name.eq_ignore_ascii_case(&spelled))
+        .filter(|name| spelled_match(adapter, &spelled, name))
         .filter(|name| !claimed(schema, name))
-        .filter(|name| adapter.stored_table_name(name) == **name)
         .collect();
     let (shared, matched): (Vec<&String>, Vec<&String>) = candidates
         .into_iter()

@@ -4,7 +4,7 @@ use crate::column_types::models::ColumnType;
 use crate::file_store::models::OpenFolder;
 use crate::files_source::_helpers::parquet::footers::parquet_footer;
 use crate::files_source::_helpers::plan::window::in_window;
-use crate::files_source::constants::{LATE_FILES_SHOWN, SOURCE_VERSION_COLUMN};
+use crate::files_source::constants::{LATE_FILES_SHOWN, LATE_FOOTERS_READ, SOURCE_VERSION_COLUMN};
 use crate::files_source::models::{DataFile, FileSelection};
 
 /// A listed file outside the load's range: its name, version and partition cursor value.
@@ -67,15 +67,15 @@ fn before_cursor_start(
     }
 }
 
-/// The warning for `late` files (see [`below_range`]), which this load leaves out: their names, and how to load them; `None` when there are none, or every one is a Parquet file whose footer, read from `folder`, says it holds no rows (an empty day, which the table can't hold a row of). A footer that can't be read counts as rows.
+/// The warning for `late` files (see [`below_range`]), which this load leaves out: their names, and how to load them; `None` when there are none, or every one is a Parquet file whose footer, read from `folder`, says it holds no rows (an empty day, which the table can't hold a row of). Only the first [`LATE_FOOTERS_READ`] footers are read, so a folder of many old files costs a bounded number of reads each run; the rest, and a footer that can't be read, count as rows.
 pub(crate) async fn late_warning(
     folder: Option<&OpenFolder>,
     late: &[DataFile],
     (location, (column, column_type), from): (&str, (&str, &ColumnType), &str),
 ) -> Option<String> {
     let mut named: Vec<(String, &str)> = Vec::new();
-    for data in late {
-        let empty = match folder {
+    for (index, data) in late.iter().enumerate() {
+        let empty = match folder.filter(|_| index < LATE_FOOTERS_READ) {
             Some(folder) => parquet_footer(folder, &data.file)
                 .await
                 .is_ok_and(|footer| footer.metadata().file_metadata().num_rows() == 0),
@@ -110,7 +110,7 @@ pub(crate) async fn late_warning(
         more => format!(" and {more} more"),
     };
     Some(format!(
-        "new files below this load's range, which starts at {from}, were not loaded ({}): {}{more}. The table holds no rows of them, so they arrived late or their rows were deleted; to load them, run with --start-cursor {earliest} (delete_insert then replaces every {column} from it on), or rebuild the table with --reload",
+        "new files below this load's range, which starts at {from}, were not loaded ({}): {}{more}. The table holds no rows of them, so they arrived late or their rows were deleted; to load them, run with --start-cursor {earliest} (delete_insert then replaces every {column} from it on), or rebuild the table with --reload; to leave them out, set cursor_start after them",
         named.len(),
         shown.join(", ")
     ))

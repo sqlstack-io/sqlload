@@ -1,6 +1,7 @@
 //! Whether one batch's own files load exactly when the destination reads them itself.
 
 use crate::adapters::contract::models::DirectBatch;
+use crate::column_types::main::holds_values::holds_values;
 use crate::column_types::main::portable_type::portable_type;
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::{
@@ -35,12 +36,12 @@ pub(in crate::adapters) fn batch_direct_problem(
                 .columns
                 .iter()
                 .filter(|column| !constant(source, &column.name))
-                .find_map(|column| disagreeing(batch.footers, &column.name))
+                .find_map(|column| disagreeing(batch.footers, (&column.name, &column.column_type)))
         })
 }
 
-/// Why the batch's footers disagree on `name`, or hold it in a way only SQLLoad reads exactly: a different portable type, or any file storing it as nanoseconds (whatever Arrow type it names), which plan's sample may not have seen and the destination would cast differently. Epoch integers fail earlier, in `batch_refusals`. Arrow-only differences (Int32 and Int64, Utf8 and LargeUtf8, dictionary strings) a destination's reader promotes exactly, so an `int32` counts as an `int` here.
-fn disagreeing(footers: &BatchFooters, name: &str) -> Option<String> {
+/// Why the batch's footers disagree on `name`, read as `output`, or hold it in a way only SQLLoad reads exactly: a different portable type that `output` (a pin holding both, say) does not hold, or any file storing it as nanoseconds (whatever Arrow type it names), which plan's sample may not have seen and the destination would cast differently. Epoch integers fail earlier, in `batch_refusals`. Arrow-only differences (Int32 and Int64, Utf8 and LargeUtf8, dictionary strings) a destination's reader promotes exactly, so an `int32` counts as an `int` here.
+fn disagreeing(footers: &BatchFooters, (name, output): (&str, &ColumnType)) -> Option<String> {
     let typed = |footer: &ArrowReaderMetadata| {
         let schema = footer.schema().clone();
         schema
@@ -59,8 +60,15 @@ fn disagreeing(footers: &BatchFooters, name: &str) -> Option<String> {
     let held: Vec<(Result<ColumnType, String>, StoredRead)> =
         footers.parquet.values().filter_map(typed).collect();
     let first = held.first()?;
+    let cast_exactly = |(held, _): &(Result<ColumnType, String>, StoredRead)| {
+        held.as_ref()
+            .is_ok_and(|held| held == output || holds_values(output, held))
+    };
+    let mixed = |other: &(Result<ColumnType, String>, StoredRead)| {
+        other != first && !(cast_exactly(first) && cast_exactly(other))
+    };
     held.iter()
-        .find(|other| *other != first || other.1 != StoredRead::Plain)
+        .find(|other| mixed(other) || other.1 != StoredRead::Plain)
         .map(|_| format!("column {name} is held in different ways by this batch's files, or in a way a cast would not keep exactly"))
 }
 

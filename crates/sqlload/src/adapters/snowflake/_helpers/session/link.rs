@@ -174,7 +174,7 @@ fn api(destination: &SnowflakeDestination) -> Result<&SnowflakeApi, ApiError> {
 
 /// Run one statement on the caller's session.
 async fn run(session: &SessionDestination, statement: String) -> Result<(), ApiError> {
-    execute_statement(session, statement)
+    execute_statement(session, statement, ())
         .await
         .map_err(caller_error)
 }

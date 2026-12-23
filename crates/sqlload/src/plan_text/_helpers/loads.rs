@@ -10,6 +10,7 @@ use crate::plan_text::_helpers::tree::{branch, hinted, marks};
 use crate::plan_text::models::LoadedTable;
 use crate::plan_text::models::{SourceGroup, TableRow};
 use crate::project::models::SendMode;
+use crate::routing::models::Route;
 
 /// The `Loads` section for the tables `ready` to load: its heading, then each source with its tables, then a blank line; nothing without tables.
 pub(crate) fn loads_section(ready: &[LoadedTable<'_>]) -> Vec<String> {
@@ -22,7 +23,7 @@ pub(crate) fn loads_section(ready: &[LoadedTable<'_>]) -> Vec<String> {
     lines
 }
 
-/// `Loads (15)  into DuckDB warehouse`, every target the tables load into, with ` \u{b7} rows sent at commit` when every table's rows are.
+/// `Loads (15)  into DuckDB warehouse`, every target the tables load into, with ` \u{b7} rows sent at commit` when every table's rows pass through SQLLoad and are sent at commit.
 fn heading(ready: &[LoadedTable<'_>]) -> String {
     let mut targets: Vec<String> = Vec::new();
     for loaded in ready {
@@ -34,7 +35,8 @@ fn heading(ready: &[LoadedTable<'_>]) -> String {
     }
     let at_commit = ready.iter().all(|loaded| {
         let spec = &loaded.table.spec;
-        spec.send == SendMode::AtCommit && sql_adapter(spec.warehouse).runs_sql()
+        let passes_rows = loaded.table.route.as_ref().is_none_or(Route::passes_rows);
+        spec.send == SendMode::AtCommit && sql_adapter(spec.warehouse).runs_sql() && passes_rows
     });
     let sent = match at_commit {
         true => " \u{b7} rows sent at commit",

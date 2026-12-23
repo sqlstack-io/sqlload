@@ -94,6 +94,10 @@ impl SqlAdapter for ClickHouseSql {
         true
     }
 
+    fn builds_from_live(&self) -> bool {
+        true
+    }
+
     fn render_loader_logical_type(&self, column_type: &ColumnType) -> WarehouseType {
         logical_type(column_type)
     }

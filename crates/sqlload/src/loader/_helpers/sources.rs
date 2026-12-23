@@ -1,12 +1,12 @@
-use crate::adapters::contract::models::BoundParameter;
+use crate::adapters::contract::models::{BoundParameter, TableName};
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use chrono_tz::Tz;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tokio_postgres::Client;
 
-use crate::adapters::contract::models::TableName;
 use crate::adapters::dispatch::main::session::open_source_session::open_source_session;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
@@ -54,10 +54,8 @@ use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{Compat, Naming};
-use crate::loader::_helpers::destination::files_read_as;
-use crate::loader::_helpers::destination::nanosecond_columns;
-use crate::loader::_helpers::python::read_schema;
-use crate::loader::_helpers::python::{fitting_type, python_tables};
+use crate::loader::_helpers::destination::{files_read_as, nanosecond_columns};
+use crate::loader::_helpers::python::{fitting_type, python_tables, read_schema};
 use crate::loader::_helpers::resolve::{
     display_name, resolve_tables, selected, source_target, spec_selected, target_display_name,
 };
@@ -65,24 +63,21 @@ use crate::loader::_helpers::run_log::unmarked;
 use crate::loader::_helpers::run_log::{
     file_column_problem, loaded_file, logs_files, merge_ledger, reload_order,
 };
-use crate::loader::_helpers::specs::integer_cursor;
-use crate::loader::_helpers::specs::{flattened_object_problems, referenced_columns, table_name};
-use crate::loader::_helpers::specs::{path_values, pinned_unsampled};
-use crate::loader::_helpers::specs::{returned_columns, runnable_transform, transform_input};
+use crate::loader::_helpers::specs::{
+    flattened_object_problems, integer_cursor, path_values, pinned_types, pinned_unsampled,
+    referenced_columns, returned_columns, runnable_transform, table_name, transform_input,
+};
 use crate::loader::_helpers::table_queue::as_load_cancel;
 #[cfg(not(feature = "duckdb"))]
 use crate::loader::constants::NO_DUCKDB_SOURCE;
-use crate::loader::constants::NO_TRANSFORM_HOST;
 use crate::loader::constants::{
-    ADOPTED_TABLES_COLUMN_FIX, DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, PRIMARY_KEY_PLACEHOLDER,
-    RELOAD_FIX, SOURCE_BATCH_ROWS,
+    ADOPTED_TABLES_COLUMN_FIX, DRAINED_REASON, KEPT_TABLES_COLUMN_FIX, NO_TRANSFORM_HOST,
+    PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX, SOURCE_BATCH_ROWS,
 };
 use crate::loader::errors::LoaderError;
-use crate::loader::models::FilesTransform;
-use crate::loader::models::TransformRun;
 use crate::loader::models::{
-    DrainedFiles, FilesSource, PlanOptions, ResolvedTables, SkippedTable, SourceEnd, SourceProblem,
-    SourceReader, TablePlan, TableSpec,
+    DrainedFiles, FilesSource, FilesTransform, PlanOptions, ResolvedTables, SkippedTable,
+    SourceEnd, SourceProblem, SourceReader, TablePlan, TableSpec, TransformRun,
 };
 #[cfg(feature = "odbc")]
 use crate::odbc_source::main::source_reader::source_reader;
@@ -901,6 +896,17 @@ async fn sheet_rows(
     ])
 }
 
+/// The files source table's pinned column types, under which files that disagree on a column's type load as its pin; a pin that doesn't parse fails, naming the column.
+fn files_pins(
+    (source_name, source): (&str, &SourceConfig),
+    warehouse: Warehouse,
+) -> Result<BTreeMap<String, ColumnType>, LoaderError> {
+    let Some(overrides) = source.tables.get(source_name) else {
+        return Ok(BTreeMap::new());
+    };
+    pinned_types(overrides, warehouse).map_err(|problems| LoaderError::Invalid(problems.join("; ")))
+}
+
 /// A files source as one source table (file columns, partition columns, the source-file column), and its files: under `--reload` with `after_load.move_to`, those it moved there too.
 pub(crate) async fn discover_files_table(
     (project, options): (&ProjectConfig, &PlanOptions),
@@ -912,6 +918,7 @@ pub(crate) async fn discover_files_table(
     let (values, _) = path_values((source_name, source), warehouse)?;
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let archive = match &source.after_load {
@@ -1050,6 +1057,7 @@ pub(crate) fn files_source_parts(
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let (values, partition_types) = path_values((source_name, source), warehouse)?;
@@ -1349,25 +1357,22 @@ pub(crate) async fn plan_files(
     };
     let nanos = nanosecond_columns(spec, &request.files.table.columns, request.live);
     let parquet = request.files.encoding.format == SourceFormat::Parquet;
-    let folder = parquet
-        .then(|| open_folder(&request.files.location))
-        .transpose()?;
-    let (files, late_warning) = match select_files(&selection, folder.as_ref()).await {
+    let folder = parquet.then(|| open_folder(&request.files.location));
+    let (files, late_warning) = match select_files(&selection, folder.transpose()?.as_ref()).await {
         Ok(chosen) => chosen,
         Err(problem) => return Ok(Err(problem)),
     };
-    let files = match &merged {
-        Some((_, recorded)) if request.options.reload => reload_order(
-            files,
-            &location,
-            recorded,
-            (request.files.archive.as_ref(), spec.files_order),
-        ),
-        Some(_) => merge_order(files, spec.files_order),
-        None => files,
-    };
     Ok(Ok(FilesRead {
-        files,
+        files: match &merged {
+            Some((_, recorded)) if request.options.reload => reload_order(
+                files,
+                &location,
+                recorded,
+                (request.files.archive.as_ref(), spec.files_order),
+            ),
+            Some(_) => merge_order(files, spec.files_order),
+            None => files,
+        },
         encoding: request.files.encoding.clone(),
         checks,
         columns,

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.121.1](https://github.com/sqlstack-io/sqlload/compare/v0.121.0...v0.121.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* clearer plan fixes, pins that resolve file type conflicts, Databricks folder removal, and spelling collisions ([#525](https://github.com/sqlstack-io/sqlload/issues/525)) ([e339d8c](https://github.com/sqlstack-io/sqlload/commit/e339d8cfe2d120668e9af1b06fbe3bf1e50b8f18))
+
 ## [0.121.0](https://github.com/sqlstack-io/sqlload/compare/v0.120.0...v0.121.0) (2026-12-22)
 
 

@@ -65,7 +65,10 @@ pub(in crate::loader) fn block_mixed_cursors(
         .filter(|table| table.spec.cursor.is_some())
     {
         match &mut table.schema.blocked {
-            Some(blocked) => blocked.reasons.push(reason.clone()),
+            Some(blocked) => {
+                blocked.reasons.push(reason.clone());
+                blocked.fix_flag = None;
+            }
             None => table.schema = blocked_plan(vec![reason.clone()]),
         }
     }

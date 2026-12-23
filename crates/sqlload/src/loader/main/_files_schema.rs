@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 
 use crate::adapters::files::main::fit_live_types::fit_live_types;
 use crate::loader::_helpers::specs::inclusive_append_warning;
+use crate::loader::_helpers::specs::schema_rules;
 use crate::loader::_helpers::table_plan::{append_problem, blocked_plan};
 use crate::loader::models::{PlanOptions, TableSpec};
 use crate::schema_plan::main::plan_schema::plan_schema;
-use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaPlan, SchemaRules, TableAction};
+use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaPlan, TableAction};
 
 /// The schema plan against the newest files: new columns follow `on_schema_change`, removed ones warn, type changes block.
 pub(in crate::loader) fn files_schema(
@@ -16,18 +17,7 @@ pub(in crate::loader) fn files_schema(
     live: Option<&[LiveColumn]>,
     options: &PlanOptions,
 ) -> SchemaPlan {
-    let rules = SchemaRules {
-        warehouse: spec.warehouse,
-        contract: spec.contract,
-        on_schema_change: spec.on_schema_change,
-        auto_widen: spec.auto_widen,
-        infer_types: spec.infer_types,
-        type_change_rebuild: spec.type_change_rebuild,
-        rebuild_allowed: options.rebuild_allowed,
-        compat: spec.compat,
-        cdc: spec.cdc.is_some(),
-        keep_existing: spec.keep_existing_tables,
-    };
+    let rules = schema_rules(spec, options);
     let recopied = spec.cdc.is_some() && options.resnapshot;
     let compared = live.filter(|_| !options.reload && !recopied);
     let mut schema = plan_schema(desired, compared, rules);

@@ -1987,3 +1987,13 @@ pub(crate) struct HostsPinTestCase {
     /// Servers the loads read from together.
     pub(crate) expected_servers_used: usize,
 }
+
+/// A Postgres `date` column loaded into ClickHouse, the table's column then migrated by hand to `migrated_to`: the next load's refusal, then the days once the column is migrated to `fix`, the type the refusal names.
+pub(crate) struct NativeColumnTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) migrated_to: &'static str,
+    pub(crate) expected_refusal: &'static str,
+    pub(crate) fix: &'static str,
+    /// Every day loaded, sorted and joined by `, `.
+    pub(crate) expected_days: &'static str,
+}

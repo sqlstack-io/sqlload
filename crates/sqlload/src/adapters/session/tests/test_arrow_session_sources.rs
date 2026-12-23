@@ -1,7 +1,8 @@
 use crate::adapters::session::models::Primitive;
-use crate::adapters::session::tests::helpers::{
-    arrow_source_failure, arrow_source_loads, arrow_source_refusal, owned, session_read_checks,
+use crate::adapters::session::tests::arrow_helpers::{
+    arrow_source_failure, arrow_source_loads, arrow_source_refusal, session_read_checks,
 };
+use crate::adapters::session::tests::helpers::owned;
 use crate::adapters::session::tests::test_types::{
     ArrowSessionCallsTestCase, ArrowSessionFailureTestCase, ArrowSessionSourceTestCase,
     BigQueryGlobDatasetTestCase, DatabricksIntervalTestCase, DatabricksNestedTestCase,

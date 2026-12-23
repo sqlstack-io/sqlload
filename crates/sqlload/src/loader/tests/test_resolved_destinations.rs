@@ -1,9 +1,9 @@
 #[cfg(feature = "duckdb")]
 use crate::loader::tests::helpers::{connected_and_loaded, resolved_and_loaded};
 use crate::loader::tests::helpers::{postgres_places, resolved_places};
-use crate::loader::tests::test_types::ResolvedNameTestCase;
 #[cfg(feature = "duckdb")]
 use crate::loader::tests::test_types::{ConnectedDestinationTestCase, ResolvedDestinationTestCase};
+use crate::loader::tests::test_types::{ResolvedNameTestCase, SpelledMoveTestCase};
 
 /// A DuckDB target writing schema `raw`.
 #[cfg(feature = "duckdb")]
@@ -159,6 +159,72 @@ fn given_query_tables_on_warehouse_targets_when_resolving_destinations_then_nami
         assert_eq!(
             resolved_places(&test_case),
             Ok(postgres_places(test_case.expected_places)),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_two_loads_into_one_schema_when_comparing_their_source_spellings_then_either_order_ending_in_one_table_counts()
+ {
+    let test_cases = [
+        SpelledMoveTestCase {
+            description: "DailyOrders plans daily_orders, but loads into the dailyorders table the other creates first",
+            name: "DailyOrders",
+            other: "dailyorders",
+            other_target: "pg",
+            expected_one_table: true,
+        },
+        SpelledMoveTestCase {
+            description: "the other's table is compared as Postgres stores it, so DAILYORDERS is dailyorders",
+            name: "DailyOrders",
+            other: "DAILYORDERS",
+            other_target: "pg",
+            expected_one_table: true,
+        },
+        SpelledMoveTestCase {
+            description: "two spellings alike ignoring case both load into an existing table they match",
+            name: "DailyOrders",
+            other: "DAilyOrders",
+            other_target: "pg",
+            expected_one_table: true,
+        },
+        SpelledMoveTestCase {
+            description: "a different name ignoring case shares nothing",
+            name: "DailyOrders",
+            other: "daily_order",
+            other_target: "pg",
+            expected_one_table: false,
+        },
+        SpelledMoveTestCase {
+            description: "the same spellings in another schema share nothing",
+            name: "DailyOrders",
+            other: "dailyorders",
+            other_target: "staging",
+            expected_one_table: false,
+        },
+    ];
+    for test_case in test_cases {
+        let project = format!(
+            "default_target = \"pg\"\n[connections.pg]\nkind = \"postgres\"\nhost = \"db\"\ndbname = \"shop\"\nuser = \"loader\"\n[connections.src]\nkind = \"duckdb\"\ndatabase = \"src.duckdb\"\n[targets.pg]\nconnection = \"pg\"\nloader_schema = \"raw\"\n[targets.staging]\nconnection = \"pg\"\nloader_schema = \"staging\"\n[sources.a]\nkind = \"duckdb\"\nconnection = \"src\"\n[sources.a.tables.a]\nsql = \"SELECT 1\"\nname = \"{}\"\n[sources.b]\nkind = \"duckdb\"\nconnection = \"src\"\ndestination = \"{}\"\n[sources.b.tables.b]\nsql = \"SELECT 1\"\nname = \"{}\"\n",
+            test_case.name, test_case.other_target, test_case.other
+        );
+        let parsed = crate::project::main::parse_project::parse_project(&project, &|_| None);
+        let found = parsed
+            .map_err(|error| error.to_string())
+            .and_then(|parsed| {
+                crate::loader::main::resolved_destinations::resolved_destinations(&parsed)
+            });
+        let shared = found.map(|found| {
+            [(0, 1), (1, 0)].map(|(left, right)| {
+                (found.get(left).zip(found.get(right)))
+                    .map(|(left, right)| left.spells_into_one_table(right))
+            })
+        });
+        assert_eq!(
+            shared,
+            Ok([Some(test_case.expected_one_table); 2]),
             "{}",
             test_case.description
         );

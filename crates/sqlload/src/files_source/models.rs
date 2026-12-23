@@ -455,6 +455,8 @@ pub struct FilesEncoding {
     pub record: Option<String>,
     /// Which of a JSON record's fields holding objects load as one column per key, `<field>__<key>` (none when a `transform` runs, whose output flattens instead).
     pub flatten: Flatten,
+    /// The table's pinned column types, under which files whose types differ load as the pin when it holds both.
+    pub pinned: BTreeMap<String, ColumnType>,
 }
 
 /// A files source's `pattern`: a glob over each file's path below `path`, `*` within one name and `**` across folders.

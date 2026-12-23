@@ -79,8 +79,11 @@ pub(crate) struct MergeColumnsTestCase {
     pub(crate) widen_numbers: bool,
     pub(crate) newer: ColumnType,
     pub(crate) older: ColumnType,
+    /// The column's pinned type, if any.
+    pub(crate) pinned: Option<ColumnType>,
     pub(crate) expected_type: ColumnType,
-    pub(crate) expected_problems: usize,
+    /// The problems joined by `; `, or empty for none.
+    pub(crate) expected_problems: &'static str,
 }
 
 pub(crate) struct FlattenJsonTestCase {
