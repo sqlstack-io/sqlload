@@ -611,6 +611,31 @@ fn given_desired_and_live_columns_when_planning_then_changes_follow_the_policies
             expected_warnings: 0,
         },
         PlanSchemaTestCase {
+            description: "a native ClickHouse column a source can't read its type as is refused with the type to migrate it to, never a native pin that source would refuse",
+            desired: vec![source("day", ColumnType::Date)],
+            live: Some(vec![live("day", ColumnType::Native("Date".to_owned()))]),
+            rules: SchemaRules {
+                native_pins: false,
+                ..clickhouse_rules()
+            },
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "day is native(\"Date\") in the table but date in the source; this source can't read a column as native(\"Date\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
+            description: "a native ClickHouse column a files source can read its type as is refused with that native pin",
+            desired: vec![source("day", ColumnType::Date)],
+            live: Some(vec![live("day", ColumnType::Native("Date".to_owned()))]),
+            rules: clickhouse_rules(),
+            expected_action: &["unchanged"],
+            expected_written: &[],
+            expected_blocked: "day is native(\"Date\") in the table but date in the source; pin a type the table can hold, for example columns = { day = \"native(\"Date\")\" }",
+            expected_fix_flag: None,
+            expected_warnings: 0,
+        },
+        PlanSchemaTestCase {
             description: "a Postgres table SQLLoad did not create gets the source column it lacks, and loads narrower integers, shorter varchars and plain numeric (which refuse a value that does not fit)",
             desired: vec![
                 source("id", ColumnType::Int),

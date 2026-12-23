@@ -57,6 +57,8 @@ pub struct SchemaRules {
     pub cdc: bool,
     /// The target's `keep_existing_tables = true`: a table SQLLoad didn't create is kept as it is, as on a warehouse that keeps tables.
     pub keep_existing: bool,
+    /// The source can read a column as a `native("...")` pin: a files, Python or sheet source, read by name; a warehouse or Postgres source reads only portable types.
+    pub native_pins: bool,
 }
 
 /// One change to an existing table.

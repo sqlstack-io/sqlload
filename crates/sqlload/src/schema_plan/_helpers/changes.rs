@@ -245,7 +245,7 @@ pub(crate) fn existing_column(
         },
         (TypeFit::NeedsRebuild(sql_type), _) => rebuild(column, live, rules, sql_type),
         (TypeFit::Incompatible, _) => ColumnDecision {
-            problem: Some(mismatch(column, live)),
+            problem: Some(mismatch(column, live, rules)),
             ..ColumnDecision::default()
         },
     }
@@ -299,12 +299,22 @@ fn rebuild(
     }
 }
 
-fn mismatch(column: &DesiredColumn, live: &LiveColumn) -> String {
+fn mismatch(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules) -> String {
+    let unreadable_pin = matches!(live.column_type, ColumnType::Native(_)) && !rules.native_pins;
     let fix = match column.origin {
         ColumnOrigin::Pinned => "change the pinned type, or migrate the column by hand".to_owned(),
         ColumnOrigin::Constant => format!(
             "give the constant the table's type, for example {} = {{ value = \"...\", type = \"{}\" }}",
             column.name, live.column_type
+        ),
+        _ if unreadable_pin => format!(
+            "this source can't read a column as {}, so migrate the column to a type that holds {}, for example {}, or exclude {}",
+            live.column_type,
+            column.column_type,
+            sql_adapter(rules.warehouse)
+                .render_loader_logical_type(&column.column_type)
+                .sql,
+            column.name
         ),
         _ => format!(
             "pin a type the table can hold, for example columns = {{ {} = \"{}\" }}",

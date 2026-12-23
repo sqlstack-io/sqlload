@@ -378,6 +378,7 @@ pub(crate) async fn replan_columns(
                 compat: spec.compat,
                 cdc: spec.cdc.is_some(),
                 keep_existing: spec.keep_existing_tables,
+                native_pins: reads_native_pins(&spec),
             };
             let rebuilds = rebuilds_on_reload(&spec, options);
             let compared = live.as_deref().filter(|_| !rebuilds);
@@ -405,6 +406,13 @@ pub(crate) async fn replan_columns(
         live,
         schema,
     })
+}
+
+/// Whether [`read_columns`] reads a column as a `native("...")` pin: tables read by name (files, Python and sheets) take any pin, while a warehouse or Postgres source reads only portable types.
+pub(crate) fn reads_native_pins(spec: &TableSpec) -> bool {
+    spec.files.is_some()
+        || spec.python.is_some()
+        || (spec.warehouse_source.is_none() && spec.sheet.is_some())
 }
 
 /// How a table's columns are read: by name (files and Python tables, whose batches carry the names) or by Postgres expression.
@@ -742,6 +750,7 @@ async fn plan_table_once(
         compat: spec.compat,
         cdc: spec.cdc.is_some(),
         keep_existing: spec.keep_existing_tables,
+        native_pins: reads_native_pins(spec),
     };
     let rebuilds = rebuilds_on_reload(spec, options);
     let compared = live.as_deref().filter(|_| !rebuilds);

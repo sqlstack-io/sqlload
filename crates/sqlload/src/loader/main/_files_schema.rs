@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::adapters::files::main::fit_live_types::fit_live_types;
 use crate::loader::_helpers::specs::inclusive_append_warning;
-use crate::loader::_helpers::table_plan::{append_problem, blocked_plan};
+use crate::loader::_helpers::table_plan::{append_problem, blocked_plan, reads_native_pins};
 use crate::loader::models::{PlanOptions, TableSpec};
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaPlan, SchemaRules, TableAction};
@@ -27,6 +27,7 @@ pub(in crate::loader) fn files_schema(
         compat: spec.compat,
         cdc: spec.cdc.is_some(),
         keep_existing: spec.keep_existing_tables,
+        native_pins: reads_native_pins(spec),
     };
     let recopied = spec.cdc.is_some() && options.resnapshot;
     let compared = live.filter(|_| !options.reload && !recopied);

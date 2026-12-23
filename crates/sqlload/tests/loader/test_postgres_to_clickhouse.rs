@@ -558,3 +558,69 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_columns_a_key_
         Ok(())
     })
 }
+
+#[test]
+fn given_a_clickhouse_column_migrated_to_a_native_date_when_loading_a_postgres_date_then_the_refusal_names_a_type_to_migrate_to_that_then_loads()
+-> Result<(), String> {
+    run_async(|| async move {
+        let postgres = start_postgres().await?;
+        let clickhouse = start_clickhouse().await?;
+        let client = connect(&postgres).await?;
+        client
+            .batch_execute(
+                "CREATE TABLE public.days (id numeric(10,0), day date); INSERT INTO public.days VALUES (1, '2026-01-02');",
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        run_client(&clickhouse, "CREATE DATABASE native_days", &[]).await?;
+        let project = described_project(&clickhouse_project(
+            postgres.port,
+            clickhouse.port,
+            "native_days",
+            "[sources.app.tables.\"public.days\"]\nwrite_strategy = \"append\"\norder_by = \"id\"\n",
+        ))
+        .await?;
+        let destinations = connect_targets(&project)
+            .await
+            .map_err(|error| error.to_string())?;
+        let serving = destinations
+            .get("dev")
+            .ok_or_else(|| "no ClickHouse destination".to_owned())?;
+        plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await?;
+        run_client(
+            &clickhouse,
+            "ALTER TABLE native_days.app__days MODIFY COLUMN day Date",
+            &[],
+        )
+        .await?;
+        client
+            .batch_execute("INSERT INTO public.days VALUES (2, '2026-03-04');")
+            .await
+            .map_err(|error| error.to_string())?;
+
+        let refusal = plan_apply_load_with(&project, &destinations, &PlanOptions::default())
+            .await
+            .err()
+            .unwrap_or_default();
+        run_client(
+            &clickhouse,
+            "ALTER TABLE native_days.app__days MODIFY COLUMN day Nullable(Date32)",
+            &[],
+        )
+        .await?;
+        plan_apply_load_with(&project, &destinations, &PlanOptions::default()).await?;
+        let days = single_text(
+            serving,
+            "SELECT arrayStringConcat(arraySort(groupUniqArray(toString(day))), ', ') FROM native_days.app__days".to_owned(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+
+        assert!(
+            refusal.contains("day is native(\"Date\") in the table but date in the source; this source can't read a column as native(\"Date\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day"),
+            "{refusal}"
+        );
+        assert_eq!(days.as_deref(), Some("2026-01-02, 2026-03-04"));
+        Ok(())
+    })
+}
