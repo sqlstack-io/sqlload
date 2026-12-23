@@ -101,10 +101,14 @@ async fn planned_tables(
     shared: Vec<TableSpec>,
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<(Vec<TablePlan>, Vec<TableSpec>), LoaderError> {
+    let listed = {
+        let landings: Vec<Landing<'_>> = shared.iter().map(landing).collect();
+        listed_tables((source_name, source), &landings, destinations).await?
+    };
     let specs = source_bounds(
         project,
         (source_name, source),
-        shared,
+        (shared, &listed),
         (destinations, options),
     )
     .await?;
@@ -112,8 +116,6 @@ async fn planned_tables(
     let paths = project.python_http_paths.get(source_name);
     let mut planned: Vec<TablePlan> = Vec::new();
     let mut unselected: Vec<TableSpec> = Vec::new();
-    let landings: Vec<Landing<'_>> = specs.iter().map(landing).collect();
-    let listed = listed_tables((source_name, source), &landings, destinations).await?;
     let chosen: Vec<String> = specs
         .iter()
         .filter(|spec| spec_selected(options, (source_name, spec)))

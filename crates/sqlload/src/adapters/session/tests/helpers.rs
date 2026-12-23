@@ -324,10 +324,6 @@ pub(crate) async fn load_with(
     let destinations = connect_targets(project)
         .await
         .map_err(|error| error.to_string())?;
-    let options = PlanOptions {
-        loading: true,
-        ..options
-    };
     let plan = plan_project(project, &destinations, &options)
         .await
         .map_err(|error| error.to_string())?;
@@ -1136,12 +1132,16 @@ pub(crate) fn sink_plan(change: &'static str) -> Result<(String, usize), String>
         fail_on: None,
     });
     let parsed = session_project(&project, (Warehouse::DuckDb, caller))?;
+    let plan_only = PlanOptions {
+        plan_only: true,
+        ..PlanOptions::default()
+    };
     let lines = on_load_stack(move || {
         runtime()?.block_on(async {
             let destinations = connect_targets(&parsed)
                 .await
                 .map_err(|error| error.to_string())?;
-            let plan = plan_project(&parsed, &destinations, &PlanOptions::default())
+            let plan = plan_project(&parsed, &destinations, &plan_only)
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(render_plan(&plan, true).0)

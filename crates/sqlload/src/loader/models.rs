@@ -957,8 +957,8 @@ pub struct PlanOptions {
     pub on_memory_wait: Option<crate::memory_budget::models::MemoryWaitCallback>,
     /// Cancels the load from outside it (see [`LoadCancel`](crate::load_cancel::models::LoadCancel)).
     pub cancel: Option<crate::load_cancel::models::LoadCancel>,
-    /// The plan is for a load, so it may run source queries only a load needs, such as a `session` query's newest cursor value; `plan` and `apply` leave it unset.
-    pub loading: bool,
+    /// The plan is only shown or applied, never loaded (`plan`, `apply`), so it skips source queries only a load needs, such as a `session` query's newest cursor value; every caller that loads leaves it unset.
+    pub plan_only: bool,
 }
 
 /// The typed cursor range flags, as given.

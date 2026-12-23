@@ -34,6 +34,7 @@ use crate::loader::_helpers::run_log::reconcile_before_read;
 use crate::loader::_helpers::run_log::record_numbered;
 use crate::loader::_helpers::sources::open_source;
 use crate::loader::_helpers::sources::source_ends;
+use crate::loader::_helpers::specs::{ListedTables, existing_table};
 use crate::loader::_helpers::table_plan::skip_up_to_date;
 use crate::loader::_helpers::table_plan::{read_columns, source_cursor};
 use crate::loader::constants::DEFAULT_THREADS;
@@ -784,24 +785,24 @@ async fn load_python(load: &PythonLoad<'_>) -> Result<TableLoaded, LoaderError> 
 pub(crate) async fn source_bounds(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
-    shared: Vec<TableSpec>,
+    (shared, listed): (Vec<TableSpec>, &ListedTables),
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<Vec<TableSpec>, LoaderError> {
     let specs = source_ends(project, (source_name, source), shared, options).await?;
     session_newest(
         project,
         (source_name, source),
-        specs,
+        (specs, listed),
         (destinations, options),
     )
     .await
 }
 
-/// `specs` with `source_newest` set for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now). A plan that doesn't load marks it [`SourceNewest::AtLoad`] and reads nothing; a load reads the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, on the caller's session (opened only when one needs it), and only for a table that already holds rows, as a first load has no tail to trim. A read a cancel interrupted leaves it unread.
+/// `specs` with `source_newest` set for each selected table of a `session` source whose query a cursor `delete_insert` without `replace_key` reads from its table's newest value (no `--start-cursor`, no `--reload`, no lookback from now). A plan that is never loaded (`plan_only`) marks it [`SourceNewest::AtLoad`] and reads nothing; a load reads the query's newest cursor value, `SELECT MAX(<cursor>) FROM (<sql>)` narrowed by its `where`, on the caller's session (opened only when one needs it), and only for a table that already holds rows, as a first load has no tail to trim. A read a cancel interrupted leaves it unread.
 async fn session_newest(
     project: &ProjectConfig,
     (source_name, source): (&str, &SourceConfig),
-    mut specs: Vec<TableSpec>,
+    (mut specs, listed): (Vec<TableSpec>, &ListedTables),
     (destinations, options): (&BTreeMap<String, Destination>, &PlanOptions),
 ) -> Result<Vec<TableSpec>, LoaderError> {
     let started = options.start_cursor.is_some()
@@ -834,12 +835,18 @@ async fn session_newest(
         let Some(expression) = source_cursor(spec, &columns, Some(&column.output)) else {
             continue;
         };
-        if !options.loading {
+        if options.plan_only {
             spec.source_newest = Some(SourceNewest::AtLoad);
             continue;
         }
-        if !holds_rows(spec, destinations.get(&spec.target)).await {
-            continue;
+        let (named, _) = existing_table((source_name, source), spec.clone(), listed);
+        match holds_rows(&named, destinations.get(&spec.target)).await {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(problem) => {
+                spec.source_newest = Some(SourceNewest::Failed(problem));
+                continue;
+            }
         }
         if reader.is_none() {
             reader = Some(open_source(project, source, 1).await?);
@@ -896,10 +903,10 @@ async fn query_newest(
     raw.map(|raw| cursor_bound(&raw, value, None)).transpose()
 }
 
-/// Whether `spec`'s destination table holds rows (in its share of a shared table); a table that doesn't exist yet, or whose count fails, holds none to trim.
-async fn holds_rows(spec: &TableSpec, destination: Option<&Destination>) -> bool {
+/// Whether `spec`'s destination table holds rows (in its share of a shared table), or why its count failed: a failed count blocks the table only once the plan finds rows in it (see [`source_trim`](crate::cursor_bounds::main::source_trim::source_trim)), so a table that doesn't exist yet still loads as a first load.
+async fn holds_rows(spec: &TableSpec, destination: Option<&Destination>) -> Result<bool, String> {
     let Some(destination) = destination else {
-        return false;
+        return Ok(false);
     };
     let scope = match spec.shared_destination {
         true => spec.constants.as_slice(),
@@ -907,8 +914,9 @@ async fn holds_rows(spec: &TableSpec, destination: Option<&Destination>) -> bool
     };
     let query =
         sql_adapter(spec.warehouse).render_table_rows(&spec.destination, (scope, &spec.layout));
-    let Ok(Some(rows)) = single_text(destination, query).await else {
-        return false;
-    };
-    rows.trim().parse::<u64>().is_ok_and(|rows| rows > 0)
+    let rows = single_text(destination, query)
+        .await
+        .map_err(|error| format!("the table's row count could not be read: {error}"))?
+        .unwrap_or_default();
+    Ok(rows.trim().parse::<u64>().is_ok_and(|rows| rows > 0))
 }

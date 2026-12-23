@@ -137,7 +137,7 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
         shared_budget: None,
         on_memory_wait: None,
         cancel: None,
-        loading: false,
+        plan_only: false,
         batch_bytes: args
             .batch_bytes
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX)),
@@ -457,7 +457,7 @@ async fn run_command(
         Progress::Auto => streams && !json && !log_json && std::io::stderr().is_terminal(),
     };
     let options = PlanOptions {
-        loading: loads,
+        plan_only: !loads,
         ..options(args)?
     };
     let project = &with_memory(project, &options);
