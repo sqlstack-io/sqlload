@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.121.2](https://github.com/sqlstack-io/sqlload/compare/v0.121.1...v0.121.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* refused empty session reads change nothing, late partitions are warned of, and local folders name the right fix ([#528](https://github.com/sqlstack-io/sqlload/issues/528)) ([9436bc3](https://github.com/sqlstack-io/sqlload/commit/9436bc37b0d0771e1abd374b0c80e5d2bc6143b1))
+
 ## [0.121.1](https://github.com/sqlstack-io/sqlload/compare/v0.121.0...v0.121.1) (2026-12-23)
 
 
