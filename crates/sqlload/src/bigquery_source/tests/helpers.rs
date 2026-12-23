@@ -5,9 +5,8 @@ use arrow_array::{ArrayRef, Decimal128Array, Int64Array, StringArray, StructArra
 use arrow_schema::{DataType, Field};
 use serde_json::json;
 
-use crate::adapters::session::tests::helpers::{
-    arrow_source_load, loaded, run_sql, session_source_project,
-};
+use crate::adapters::session::tests::arrow_helpers::arrow_source_load;
+use crate::adapters::session::tests::helpers::{loaded, run_sql, session_source_project};
 use crate::adapters::session::tests::test_types::ArrowSourceCaller;
 use crate::bigquery_source::_helpers::type_map::source_column;
 use crate::column_types::models::Warehouse;

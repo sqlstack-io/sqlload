@@ -63,7 +63,7 @@ use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::main::merge_schema::merge_schema;
 use crate::row_deletes::main::deletes_spec::deletes_spec;
 use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings;
-use crate::schema_plan::models::{ColumnOrigin, DesiredColumn, LiveColumn};
+use crate::schema_plan::models::{ColumnOrigin, DesiredColumn, LiveColumn, SchemaRules};
 use crate::sheets_source::models::SheetRead;
 use crate::similar_names::main::close_name::close_name;
 use crate::similar_names::main::nearest_name::nearest_name;
@@ -1377,6 +1377,30 @@ fn missing_declared(spec: &TableSpec, merged: &Schema) -> Vec<String> {
         }
     }
     missing
+}
+
+/// The schema rules `spec`'s table plans under, with `options`' `--allow-type-change-rebuild`.
+pub(crate) fn schema_rules(spec: &TableSpec, options: &PlanOptions) -> SchemaRules {
+    SchemaRules {
+        warehouse: spec.warehouse,
+        contract: spec.contract,
+        on_schema_change: spec.on_schema_change,
+        auto_widen: spec.auto_widen,
+        infer_types: spec.infer_types,
+        type_change_rebuild: spec.type_change_rebuild,
+        rebuild_allowed: options.rebuild_allowed,
+        compat: spec.compat,
+        cdc: spec.cdc.is_some(),
+        keep_existing: spec.keep_existing_tables,
+        native_pins: reads_native_pins(spec),
+    }
+}
+
+/// Whether [`read_columns`](crate::loader::_helpers::table_plan::read_columns) reads a column as a `native("...")` pin: tables read by name (files, Python and sheets) take any pin, while a warehouse or Postgres source reads only portable types.
+fn reads_native_pins(spec: &TableSpec) -> bool {
+    spec.files.is_some()
+        || spec.python.is_some()
+        || (spec.warehouse_source.is_none() && spec.sheet.is_some())
 }
 
 /// The read columns of a files source: the file's types, or the pinned ones (converted while reading); a parsed column reads as text, for `parse` to convert.

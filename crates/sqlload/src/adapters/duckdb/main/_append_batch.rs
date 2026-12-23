@@ -72,7 +72,7 @@ pub(in crate::adapters) async fn append_batch(
             let path = DuckDbSql.render_loader_value_literal(&file.path().display().to_string());
             let insert =
                 format!("INSERT INTO {target} ({list}) SELECT {values} FROM read_parquet({path})");
-            let inserted = execute_statement(session, insert)
+            let inserted = execute_statement(session, insert, ())
                 .await
                 .map_err(caller_error);
             drop(file);

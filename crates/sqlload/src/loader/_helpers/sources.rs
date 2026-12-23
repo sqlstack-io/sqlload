@@ -902,16 +902,15 @@ async fn sheet_rows(
     ])
 }
 
-/// The files source table's pinned column types, under which files that disagree on a column's type load as its pin; a pin that doesn't parse is left out here and refused when the table resolves.
+/// The files source table's pinned column types, under which files that disagree on a column's type load as its pin; a pin that doesn't parse fails, naming the column.
 fn files_pins(
     (source_name, source): (&str, &SourceConfig),
     warehouse: Warehouse,
-) -> BTreeMap<String, ColumnType> {
-    source
-        .tables
-        .get(source_name)
-        .and_then(|overrides| pinned_types(overrides, warehouse).ok())
-        .unwrap_or_default()
+) -> Result<BTreeMap<String, ColumnType>, LoaderError> {
+    let Some(overrides) = source.tables.get(source_name) else {
+        return Ok(BTreeMap::new());
+    };
+    pinned_types(overrides, warehouse).map_err(|problems| LoaderError::Invalid(problems.join("; ")))
 }
 
 /// A files source as one source table (file columns, partition columns, the source-file column), and its files: under `--reload` with `after_load.move_to`, those it moved there too.
@@ -925,7 +924,7 @@ pub(crate) async fn discover_files_table(
     let (values, _) = path_values((source_name, source), warehouse)?;
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
-        pinned: files_pins((source_name, source), warehouse),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let archive = match &source.after_load {
@@ -1063,7 +1062,7 @@ pub(crate) fn files_source_parts(
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
-        pinned: files_pins((source_name, source), warehouse),
+        pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
     let (values, partition_types) = path_values((source_name, source), warehouse)?;

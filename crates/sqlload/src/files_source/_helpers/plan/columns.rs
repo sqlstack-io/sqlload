@@ -438,7 +438,7 @@ pub(crate) fn merge_schema(
             repeat_of: column.repeat_of,
         })
         .collect();
-    let pinned = BTreeMap::new();
+    let pinned: BTreeMap<String, ColumnType> = BTreeMap::new();
     let merge = ColumnMerge {
         key,
         replaced,

@@ -9,5 +9,5 @@ pub async fn source_statement(
     session: &SessionDestination,
     statement: String,
 ) -> Result<(), LoaderError> {
-    execute_statement(session, statement).await
+    execute_statement(session, statement, ()).await
 }

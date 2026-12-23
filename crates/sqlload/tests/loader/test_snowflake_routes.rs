@@ -1,15 +1,17 @@
 use crate::helpers::{
-    checks_pass, every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type,
-    flaky_probes, found, half_float_later, int96_in_a_later_batch, int96_newest, integration,
-    integration_and_orders, json_layouts, lake_stage, long_names, long_names_with_text,
-    nanos_in_a_later_batch, nanos_newest, no_stage_or_channel, no_stage_or_host, no_user_stage,
-    not_found, not_owned, nothing, old_leftovers, repeated_id, rows_dropped, run_async, run_debug,
-    run_route, similar_integration, stage_exists, stage_on_other_integration, swap_fails,
-    two_batches, two_days, unquoted_csv, with_text, words,
+    every_csv_type, every_ndjson_type, every_parquet_storage, every_parquet_type, found,
+    half_float_later, int96_in_a_later_batch, int96_newest, integration, json_layouts, long_names,
+    long_names_with_text, nanos_in_a_later_batch, nanos_newest, not_found, nothing, run_async,
+    run_debug, run_route, two_batches, two_days, unquoted_csv, with_text, words,
 };
 use crate::names_helpers::{
     case_twin_names, id_table, mixed_case_names, mixed_id_name, twin_id_table, twin_tables,
     upper_case_table,
+};
+use crate::snowflake_helpers::{
+    checks_pass, flaky_probes, integration_and_orders, lake_stage, no_stage_or_channel,
+    no_stage_or_host, no_user_stage, not_owned, old_leftovers, repeated_id, rows_dropped,
+    similar_integration, stage_exists, stage_on_other_integration, swap_fails,
 };
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,

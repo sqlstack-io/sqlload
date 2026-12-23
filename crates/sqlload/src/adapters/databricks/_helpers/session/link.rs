@@ -129,7 +129,7 @@ pub(crate) async fn list_volume(
 
 /// Run one statement on the caller's session.
 async fn run(session: &SessionDestination, statement: String) -> Result<(), ApiError> {
-    caller_execute(session, statement)
+    caller_execute(session, statement, ())
         .await
         .map_err(caller_error)
 }

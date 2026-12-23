@@ -56,11 +56,10 @@ pub fn plan_schema(
         let existing = live_column(live, &column.name, rules.warehouse);
         let column = promoted(column, existing);
         let decision: ColumnDecision = column_decision(&column, (existing, kept_as_is), rules);
+        (fix_flag, unflagged) = joined_flag((fix_flag, unflagged), &decision);
         changes.extend(decision.change);
         warnings.extend(decision.warning);
-        unflagged |= decision.problem.is_some() && decision.fix_flag.is_none();
         problems.extend(decision.problem);
-        fix_flag = fix_flag.or(decision.fix_flag);
         if decision.write {
             narrowed.extend(
                 (decision.narrowed).map(|(live, widenable)| (column.name.clone(), live, widenable)),
@@ -78,7 +77,7 @@ pub fn plan_schema(
         warnings,
         blocked: (!problems.is_empty()).then_some(Blocked {
             reasons: problems,
-            fix_flag: fix_flag.filter(|_| !unflagged),
+            fix_flag,
         }),
     }
 }
@@ -94,4 +93,13 @@ fn promoted(column: &DesiredColumn, live: Option<&LiveColumn>) -> DesiredColumn 
         },
         _ => column.clone(),
     }
+}
+
+/// The flag naming the fix for every problem so far, after `decision`, and whether any problem has none, which clears the flag for good: a flag that fixes only some columns would leave the rest blocked.
+fn joined_flag(
+    (flag, unflagged): (Option<&'static str>, bool),
+    decision: &ColumnDecision,
+) -> (Option<&'static str>, bool) {
+    let unflagged = unflagged || (decision.problem.is_some() && decision.fix_flag.is_none());
+    (flag.or(decision.fix_flag).filter(|_| !unflagged), unflagged)
 }
