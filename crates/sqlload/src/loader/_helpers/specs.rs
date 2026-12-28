@@ -1647,6 +1647,18 @@ pub(crate) fn created_at_commit(table: &TablePlan) -> bool {
         && table.output.is_none()
 }
 
+/// Whether `table` is a `session` table, such as a model's sink, that doesn't exist yet: it is created at its first commit (rows written straight into it, at its first batch), so a read that fails first, or a load refused before, leaves no table behind, as a model whose build fails leaves none.
+pub(crate) fn session_created_at_commit(table: &TablePlan) -> bool {
+    table.spec.session_source()
+        && table.output.is_none()
+        && table.schema.action == TableAction::Create
+}
+
+/// Whether `table` is created, or has its schema changed, at its first commit rather than before the load ([`created_at_commit`], [`altered_at_commit`], [`session_created_at_commit`]).
+pub(crate) fn changed_at_commit(table: &TablePlan) -> bool {
+    created_at_commit(table) || altered_at_commit(table) || session_created_at_commit(table)
+}
+
 /// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
 pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
     let removes = matches!(

@@ -4,18 +4,21 @@ use crate::adapters::session::models::Primitive;
 use crate::adapters::session::tests::helpers::{
     load_through, loaded, orders_files, owned, planned_lines, rows_at, run_sql,
     session_source_folder, session_source_problem, session_source_project, session_source_twice,
-    session_source_types, sink_plan, sink_runs, snowflake_source_failure, snowflake_source_loads,
-    snowflake_source_refusal,
+    session_source_types, sink_deliveries, sink_plan, sink_runs, snowflake_source_failure,
+    snowflake_source_loads, snowflake_source_refusal,
 };
 use crate::adapters::session::tests::test_types::{
     DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionQueryWidenTestCase,
     SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
-    SessionSourceTypesTestCase, SinkPlanTestCase, SinkTrimTestCase, SnowflakeSessionCallsTestCase,
-    SnowflakeSessionDatabaseTestCase, SnowflakeSessionFailureTestCase,
-    SnowflakeSessionSourceTestCase,
+    SessionSourceTypesTestCase, SinkDeliveryTestCase, SinkPlanTestCase, SinkTrimTestCase,
+    SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
+    SnowflakeSessionFailureTestCase, SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
 use crate::snowflake_source::tests::helpers::{dropped_session_read, session_reads_in};
+
+/// The rows a sink of the January and February orders loads (see [`sink_deliveries`]), as `id:name`.
+const ROWS: &[&str] = &["1:first", "2:second", "3:third", "4:fourth"];
 
 /// The source after its February orders are gone and its newest January order changed.
 const ENDS_IN_JANUARY: &str = "DELETE FROM orders WHERE updated_at >= '2026-02-01'; UPDATE orders SET name = 'second changed' WHERE id = 2;";
@@ -937,6 +940,60 @@ fn given_a_cursor_delete_insert_sink_whose_source_ends_earlier_when_planning_the
             (reads, plan.contains(test_case.expected_note)),
             (test_case.expected_reads, true),
             "{}: {plan}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_sink_whose_first_delivery_fails_when_loading_then_no_sink_table_is_left_and_later_deliveries_behave_as_before()
+ {
+    let test_cases = [
+        SinkDeliveryTestCase {
+            description: "a replace whose first read fails leaves no table",
+            settings: "write_strategy = \"replace\"",
+            fails: &[true],
+            expected_rows: None,
+        },
+        SinkDeliveryTestCase {
+            description: "an append, which writes rows straight into the table, leaves no table when its first read fails",
+            settings: "write_strategy = \"append\"",
+            fails: &[true],
+            expected_rows: None,
+        },
+        SinkDeliveryTestCase {
+            description: "a merge whose first read fails leaves no table",
+            settings: "write_strategy = \"merge\"\nunique_key = \"id\"",
+            fails: &[true],
+            expected_rows: None,
+        },
+        SinkDeliveryTestCase {
+            description: "a first delivery that fails, then one that loads, creates the table then",
+            settings: "write_strategy = \"replace\"",
+            fails: &[true, false],
+            expected_rows: Some(ROWS),
+        },
+        SinkDeliveryTestCase {
+            description: "a second delivery that fails keeps the first one's rows, as before",
+            settings: "write_strategy = \"replace\"",
+            fails: &[false, true],
+            expected_rows: Some(ROWS),
+        },
+        SinkDeliveryTestCase {
+            description: "an append's second delivery that fails keeps the first one's rows",
+            settings: "write_strategy = \"append\"",
+            fails: &[false, true],
+            expected_rows: Some(ROWS),
+        },
+    ];
+    for test_case in test_cases {
+        let (errors, rows) = sink_deliveries(test_case.settings, test_case.fails)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let failed: Vec<bool> = errors.iter().map(|error| !error.is_empty()).collect();
+        assert_eq!(
+            (failed, rows),
+            (test_case.fails.to_vec(), test_case.expected_rows.map(owned)),
+            "{}",
             test_case.description
         );
     }

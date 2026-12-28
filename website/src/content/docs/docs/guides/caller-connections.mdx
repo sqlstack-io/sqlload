@@ -116,6 +116,10 @@ returns, so a lost file or page fails the table and leaves the destination as it
   count gets no check beyond the files it wrote. Databricks' Python connector reports no count for
   a query. A DuckDB or MotherDuck read is unloaded to Parquet files on this machine, and SQLLoad
   reads them whole.
+- A session table that doesn't exist yet is created at its first commit, or just before its first
+  rows when they go straight into it, so a first load whose read fails leaves no table behind, as
+  a model whose build fails leaves none; `apply` creates only its schema. A load that reads no rows
+  still creates the table.
 - A session table commits its whole read at once, or each `batch_size` window at once, so the
   check covers every row a commit publishes. Under a DuckDB `memory_limit`, a read whose values of
   about 85 KiB and more outgrow the table's share of it stops, as it can't be cut into smaller commits.

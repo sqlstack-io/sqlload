@@ -1112,6 +1112,41 @@ pub(crate) fn sink_runs(runs: &[SinkRun]) -> Result<SinkRuns, String> {
     Ok((errors, reads, rows))
 }
 
+/// A query table `sink` of a caller's session on a source of [`SINK_ORDERS`], loaded with `settings` once for each of `fails`, its read failing where that is `true`: each load's failure (`""` when it loads), and the sink's rows after the last as `id:name` by id, or `None` when they can't be read, as when no sink table exists.
+pub(crate) fn sink_deliveries(
+    settings: &str,
+    fails: &[bool],
+) -> Result<(Vec<String>, Option<Vec<String>>), String> {
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let (source, target) = (
+        folder.path().join("shop.duckdb"),
+        folder.path().join("warehouse.duckdb"),
+    );
+    run_sql(&source, SINK_ORDERS)?;
+    run_sql(&target, "SELECT 1")?;
+    let project = session_source_project(
+        &target,
+        &format!(
+            "connection = \"caller\"\n\n[sources.shop.tables.sink]\nsql = \"SELECT id, name FROM orders;\"\n{settings}"
+        ),
+    );
+    let mut errors: Vec<String> = Vec::new();
+    for fails in fails {
+        let connection = duckdb::Connection::open(&source).map_err(|error| error.to_string())?;
+        let caller = Arc::new(DuckDbCaller {
+            connection: Mutex::new(connection),
+            calls: Calls::default(),
+            fail_on: fails.then(|| "(FORMAT parquet)".to_owned()),
+        });
+        let parsed = session_project(&project, (Warehouse::DuckDb, caller))?;
+        let outcomes =
+            on_load_stack(move || runtime()?.block_on(load_with(&parsed, PlanOptions::default())));
+        errors.push(outcomes.and_then(loaded).err().unwrap_or_default());
+    }
+    let rows = rows_at(&target, "SELECT id, name FROM raw.shop__sink ORDER BY id").ok();
+    Ok((errors, rows))
+}
+
 /// After a first load of the query table `sink` as a cursor `delete_insert` (see [`sink_runs`]) and `change` to its source: the lines of `plan` for it, and how many times planning read the source's newest cursor value.
 pub(crate) fn sink_plan(change: &'static str) -> Result<(String, usize), String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
