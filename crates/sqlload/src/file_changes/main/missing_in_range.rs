@@ -1,3 +1,4 @@
+use crate::adapters::contract::models::CursorRange;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::adapters::dispatch::main::session::text_values::text_values;
 use crate::adapters::dispatch::models::Destination;
@@ -7,15 +8,26 @@ use crate::loader::errors::LoaderError;
 use crate::loader::models::TableSpec;
 use crate::project::models::OnMissingPartitions;
 
-/// The partitions of a `delete_insert`'s range (on a partition cursor) that `spec`'s table in `destination` holds rows of and the folder holds no files of, with the warning `on_missing_partitions = "warn"` gives (which says the rows go when the range is a `--start-cursor` one with no files, as such a load clears its range); or why `"delete"` refuses: the range holds no file (`chosen`) at all, more likely a wrong `path` or a failed export than partitions emptied on purpose.
+/// The partitions of a `delete_insert`'s range (on a partition cursor) that `spec`'s table in `destination` holds rows of and the folder holds no files of, with the warning `on_missing_partitions = "warn"` gives (which says the rows go when a range given by `--start-cursor` or `--end-cursor` holds no files, as such a load clears its range); or why `"delete"` refuses: the range holds no file (`chosen`) at all, more likely a wrong `path` or a failed export than partitions emptied on purpose.
 pub async fn missing_in_range(
     (spec, destination): (&TableSpec, &Destination),
-    (selection, start_cursor): (&FileSelection<'_>, bool),
+    (selection, ranged): (&FileSelection<'_>, bool),
     chosen: &[DataFile],
 ) -> Result<Result<(Vec<MissingPartition>, Option<String>), String>, LoaderError> {
     let setting = spec.file_changes.missing;
-    let query = sql_adapter(spec.warehouse)
-        .render_file_rows_query((&spec.destination, &spec.layout), SOURCE_FILE_COLUMN);
+    let range = (spec.cursor.as_ref().zip(selection.cursor)).map(|(cursor, (_, column_type))| {
+        CursorRange {
+            column: cursor.column.as_str(),
+            column_type,
+            from: selection.from,
+            to: selection.to,
+        }
+    });
+    let query = sql_adapter(spec.warehouse).render_file_rows_query(
+        (&spec.destination, &spec.layout),
+        SOURCE_FILE_COLUMN,
+        range,
+    );
     let held: Result<Vec<(String, u64)>, String> = (text_values(destination, query).await?)
         .into_iter()
         .map(|text| {
@@ -58,16 +70,14 @@ pub async fn missing_in_range(
             )
         }
     };
-    let stays = match chosen.is_empty() && start_cursor {
+    let outcome = match chosen.is_empty() && ranged {
         true => {
-            "and the --start-cursor range holds no files, so the load clears it, deleting their rows"
+            "and the range given by --start-cursor or --end-cursor holds no files, so the load clears it, deleting their rows; check the folder and the range if those rows should stay"
         }
-        false => "so the rows stay",
+        false => {
+            "so the rows stay; set on_missing_partitions = \"delete\" to delete those rows, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
+        }
     };
-    let warning = (setting == OnMissingPartitions::Warn).then(|| {
-        format!(
-            "{counted}, {stays}; set on_missing_partitions = \"delete\" to delete those rows, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
-        )
-    });
+    let warning = (setting == OnMissingPartitions::Warn).then(|| format!("{counted}, {outcome}"));
     Ok(Ok((missing, warning)))
 }

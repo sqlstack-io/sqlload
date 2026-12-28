@@ -435,3 +435,45 @@ pub(crate) fn recovered_among(
         .map_err(failed)?;
     Ok((removed, kept, took))
 }
+
+/// The `name|rows` lines DuckDB's file-rows query returns over a table holding one file of each of four days (as a date, an int and a text cursor: `2026-11-01`/`1`/`a` to `2026-11-04`/`4`/`d`, the 3rd's file with two rows), within `range` (the cursor column, its type and bounds) when given.
+pub(crate) fn file_rows_in_range(
+    range: Option<crate::adapters::contract::models::CursorRange<'_>>,
+) -> Result<Vec<String>, String> {
+    use crate::adapters::contract::models::TableName;
+    use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+    use crate::column_types::models::Warehouse;
+
+    let failed = |error: duckdb::Error| error.to_string();
+    let table = TableName {
+        database: None,
+        schema: "raw".to_owned(),
+        table: "events".to_owned(),
+    };
+    let sql = sql_adapter(Warehouse::DuckDb).render_file_rows_query(
+        (&table, &TableLayout::default()),
+        "_sqlload_source_file",
+        range,
+    );
+    let connection = duckdb::Connection::open_in_memory().map_err(failed)?;
+    connection
+        .execute_batch(
+            "CREATE SCHEMA raw;
+             CREATE TABLE raw.events (_sqlload_source_file VARCHAR, day DATE, seq BIGINT, code VARCHAR);
+             INSERT INTO raw.events VALUES
+               ('d1.csv', DATE '2026-11-01', 1, 'a'),
+               ('d2.csv', DATE '2026-11-02', 2, 'b'),
+               ('d3.csv', DATE '2026-11-03', 3, 'c'),
+               ('d3.csv', DATE '2026-11-03', 3, 'c'),
+               ('d4.csv', DATE '2026-11-04', 4, 'd');",
+        )
+        .map_err(failed)?;
+    let mut query = connection.prepare(&sql).map_err(failed)?;
+    let mut lines = query
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(failed)?
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(failed)?;
+    lines.sort();
+    Ok(lines)
+}

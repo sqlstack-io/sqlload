@@ -32,8 +32,8 @@ use crate::adapters::contract::main::_kept_row_ids::kept_row_ids;
 use crate::adapters::contract::main::_older_rows::older_rows;
 use crate::adapters::contract::main::_rekeyed_row_ids::rekeyed_row_ids;
 use crate::adapters::contract::models::{
-    ChangeApply, ChangeWrite, CheckQuery, CursorQuery, CursorRead, CursorValue, MarkWrite,
-    TableName, TombstoneWrite, WriteMode, WriteStatementsRequest, WriteTarget,
+    ChangeApply, ChangeWrite, CheckQuery, CursorQuery, CursorRange, CursorRead, CursorValue,
+    MarkWrite, TableName, TombstoneWrite, WriteMode, WriteStatementsRequest, WriteTarget,
 };
 use crate::column_types::models::{ColumnType, LiveColumnType, TypeFit, Warehouse, WarehouseType};
 use crate::loader::errors::LoaderError;
@@ -749,13 +749,14 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         staged_minimum_query(self, staging, column)
     }
 
-    /// The query of each source file `table` holds rows of with their count, as `name|rows` (see [`file_rows_query`]).
+    /// The query of each source file `table` holds rows of with their count, as `name|rows`, within a cursor `range` when given (see [`file_rows_query`]).
     fn render_file_rows_query(
         &self,
         table: (&TableName, &TableLayout),
         file_column: &str,
+        range: Option<CursorRange<'_>>,
     ) -> String {
-        file_rows_query(self, table, file_column)
+        file_rows_query(self, table, file_column, range)
     }
 
     /// `SELECT DISTINCT file || '|' || version`; without a version column, just the file names.
