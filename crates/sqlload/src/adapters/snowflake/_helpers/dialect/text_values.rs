@@ -14,7 +14,7 @@ use crate::files_source::models::{Charset, Compression, CsvOptions};
 /// The characters SQLLoad's reader trims from a pinned CSV value before converting it, as a Snowflake string.
 const READER_SPACE: &str = r"' \t\r\n\f'";
 
-/// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as regular expression alternatives: a `COPY` matches them with `REGEXP_SUBSTR`, as it can call neither `LOWER` nor `IN`.
+/// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as regular expression alternatives: a `COPY` matches them with `REGEXP_SUBSTR`, as it can't call `LOWER`.
 const TRUE_TEXTS: &str = "t|tr|tru|true|y|ye|yes|on|1";
 const FALSE_TEXTS: &str = "f|fa|fal|fals|false|n|no|of|off|0";
 
