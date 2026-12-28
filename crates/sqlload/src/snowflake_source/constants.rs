@@ -57,3 +57,7 @@ pub const INTERNAL_STAGE: &str = "INTERNAL";
 
 /// The S3 statuses for temporary credentials that have expired.
 pub const EXPIRED_CREDENTIALS: [u16; 2] = [400, 403];
+
+/// Whether the session folds quoted identifiers to upper case, which makes a column whose name isn't upper case unreadable by its quoted name.
+pub const FOLDS_QUOTED_STATEMENT: &str =
+    "SHOW PARAMETERS LIKE 'QUOTED_IDENTIFIERS_IGNORE_CASE' IN SESSION";

@@ -68,6 +68,11 @@ regard to case; views match too. Write a table entry's key as Snowflake stores t
 in upper case, such as `[sources.shop.tables."SHOP.ORDERS"]`. Unquoted names load in lower case
 (`ORDER_ID` as `order_id`); a quoted name such as `"OrderId"` loads as written.
 
+A caller's session that sets `QUOTED_IDENTIFIERS_IGNORE_CASE` matches quoted names without regard
+to case, so where two columns differ only in case, such as `"id"` and `"ID"`, `"id"` reads `ID`'s
+values. In such a session that column fails the plan, naming it; exclude it with
+`excluded_columns` or rename it. Every other column loads as in any other session.
+
 Query tables, `where` (in Snowflake SQL) and column settings work as for every database source; see
 [Sources](/docs/sources/#choosing-tables).
 

@@ -2,6 +2,7 @@
 
 use crate::postgres_source::models::SourceTable;
 use crate::snowflake_source::_helpers::type_map::{quote_identifier, unload_expression};
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 use crate::snowflake_source::models::UnloadRequest;
 
 /// The quoted identifier `database` and a dot (`"DB".`), to qualify a name with; empty for `None`, which leaves it in the session's current database.
@@ -21,10 +22,10 @@ pub(crate) fn table_name(database: Option<&str>, table: &SourceTable) -> String 
     )
 }
 
-/// `SELECT <expression> AS "<name>", ... FROM <table or (query)> [WHERE <filter>]`: each read column under the name it loads as, times and timestamps as whole microseconds; or why a column cannot be read.
+/// `SELECT <expression> AS "SQLLOAD_COLUMN_<n>", ... FROM <table or (query)> [WHERE <filter>]`: each read column under its [place's name](unloaded_column), times and timestamps as whole microseconds; or why a column cannot be read.
 pub(crate) fn unload_query(request: &UnloadRequest<'_>) -> Result<String, String> {
     let mut items: Vec<String> = Vec::with_capacity(request.columns.len());
-    for column in request.columns {
+    for (index, column) in request.columns.iter().enumerate() {
         let type_text = request
             .table
             .columns
@@ -41,7 +42,7 @@ pub(crate) fn unload_query(request: &UnloadRequest<'_>) -> Result<String, String
             })?;
         items.push(format!(
             "{expression} AS {}",
-            quote_identifier(&column.name)
+            quote_identifier(&unloaded_column(index))
         ));
     }
     let from = match request.sql {

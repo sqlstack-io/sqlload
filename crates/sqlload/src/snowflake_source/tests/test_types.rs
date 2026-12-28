@@ -32,6 +32,21 @@ pub(crate) struct UnloadQueryTestCase {
     pub(crate) expected_query: Result<&'static str, Vec<&'static str>>,
 }
 
+pub(crate) struct ConvertHeaderTestCase {
+    pub(crate) description: &'static str,
+    /// The unloaded file's column names, in order, for an unload of two columns.
+    pub(crate) header: &'static [&'static str],
+    pub(crate) expected_outcome: Result<(), &'static str>,
+}
+
+pub(crate) struct FoldedColumnsTestCase {
+    pub(crate) description: &'static str,
+    /// Whether the session reading `MARTS.EVENTS` sets `QUOTED_IDENTIFIERS_IGNORE_CASE`.
+    pub(crate) folds: bool,
+    /// How many columns the table reads, or the problems with them.
+    pub(crate) expected_columns: Result<usize, Vec<&'static str>>,
+}
+
 pub(crate) struct ConvertBatchTestCase {
     pub(crate) description: &'static str,
     /// The unloaded Parquet decimal's precision and scale.

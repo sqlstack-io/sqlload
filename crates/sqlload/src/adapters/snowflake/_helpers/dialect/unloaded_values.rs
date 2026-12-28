@@ -8,6 +8,7 @@ use crate::load_naming::main::metadata_role::metadata_role;
 use crate::load_naming::models::MetadataRole;
 use crate::schema_plan::constants::MERGE_ROW_COLUMN;
 use crate::schema_plan::models::DesiredColumn;
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 
 /// Where `column` comes from in a statement reading `rows`: the batch's load id or load time, a merge's row number (the batch, then the file, then the row in it; a query's rows in the order it gives them), the value of the constant it is, or the source's column it is read as; NULL when the source lacks it.
 pub(crate) fn column_value(
@@ -57,13 +58,15 @@ pub(crate) fn column_value(
         _ => request
             .read
             .iter()
-            .find(|read| read.name == column.name)
+            .enumerate()
+            .find(|(_, read)| read.name == column.name)
             .map_or_else(
                 || "NULL".to_owned(),
-                |read| {
+                |(index, read)| {
+                    let name = unloaded_column(index);
                     let field = match rows {
-                        UnloadedRows::Files(..) => format!("GET($1, {})", literal(&read.name)),
-                        UnloadedRows::Query => format!("u.{}", quoted(&read.name)),
+                        UnloadedRows::Files(..) => format!("GET($1, {})", literal(&name)),
+                        UnloadedRows::Query => format!("u.{}", quoted(&name)),
                     };
                     unloaded_value(column, &read.output, &field)
                 },

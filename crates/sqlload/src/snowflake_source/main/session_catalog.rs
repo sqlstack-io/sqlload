@@ -8,13 +8,16 @@ use crate::loader::errors::LoaderError;
 use crate::postgres_source::models::SourceTable;
 use crate::project::models::{ProjectConfig, SourceConfig};
 use crate::snowflake_source::_helpers::catalog::{
-    catalog_statement, catalog_tables, describe_statement, described_table, listed_tables,
-    query_source_table, query_table_statements, show_statement, table_matcher,
+    catalog_statement, catalog_tables, describe_statement, described_table, folded_table,
+    folds_quoted, listed_tables, query_source_table, query_table_statements, show_statement,
+    table_matcher,
 };
-use crate::snowflake_source::constants::{DESCRIBED_TABLES_MAX, SHOWN_OBJECTS};
+use crate::snowflake_source::constants::{
+    DESCRIBED_TABLES_MAX, FOLDS_QUOTED_STATEMENT, SHOWN_OBJECTS,
+};
 use crate::sql_api::models::SqlRows;
 
-/// Every table and view of the connection's `database` (else the session's current database), each named in it, whose `SCHEMA.TABLE` matches `source`'s `include` and not its `exclude` (ignoring case), then one table per query table, its columns as Snowflake describes the query's result without reading rows, as a `snowflake` source finds them; the queries run one after another on a session of its own on `source`'s connection, which the caller attaches. A failure the session reports keeps its kind, so a transient one stays retryable.
+/// Every table and view of the connection's `database` (else the session's current database), each named in it, whose `SCHEMA.TABLE` matches `source`'s `include` and not its `exclude` (ignoring case), then one table per query table, its columns as Snowflake describes the query's result without reading rows, as a `snowflake` source finds them, each column a session that folds quoted identifiers can't read failing to (see [`folded_table`]); the queries run one after another on a session of its own on `source`'s connection, which the caller attaches. A failure the session reports keeps its kind, so a transient one stays retryable.
 pub async fn session_catalog(
     project: &ProjectConfig,
     source: &SourceConfig,
@@ -39,7 +42,11 @@ pub async fn session_catalog(
         }
         tables.push(query_source_table(name, &described));
     }
-    Ok(tables)
+    let shown = source_named_rows(&session, FOLDS_QUOTED_STATEMENT.to_owned(), ()).await?;
+    match folds_quoted(&shown) {
+        true => Ok(tables.into_iter().map(folded_table).collect()),
+        false => Ok(tables),
+    }
 }
 
 /// The tables matching `source`'s patterns, listed with `SHOW` and described one by one; many matching tables read the catalog views once instead.

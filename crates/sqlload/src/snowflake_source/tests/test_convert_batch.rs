@@ -1,6 +1,6 @@
 use crate::column_types::models::ColumnType;
-use crate::snowflake_source::tests::helpers::convert_values;
-use crate::snowflake_source::tests::test_types::ConvertBatchTestCase;
+use crate::snowflake_source::tests::helpers::{convert_header, convert_values};
+use crate::snowflake_source::tests::test_types::{ConvertBatchTestCase, ConvertHeaderTestCase};
 
 #[test]
 fn given_unloaded_values_when_converting_then_they_are_exact_and_a_value_that_does_not_fit_fails() {
@@ -57,6 +57,40 @@ fn given_unloaded_values_when_converting_then_they_are_exact_and_a_value_that_do
                 .expected_values
                 .map(|values| values.into_iter().map(str::to_owned).collect())
                 .map_err(str::to_owned),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_unloaded_files_when_their_header_is_not_the_unloads_then_converting_fails_naming_both() {
+    let test_cases = [
+        ConvertHeaderTestCase {
+            description: "the unload's names in order convert",
+            header: &["SQLLOAD_COLUMN_1", "SQLLOAD_COLUMN_2"],
+            expected_outcome: Ok(()),
+        },
+        ConvertHeaderTestCase {
+            description: "the names in another case still convert",
+            header: &["sqlload_column_1", "SqlLoad_Column_2"],
+            expected_outcome: Ok(()),
+        },
+        ConvertHeaderTestCase {
+            description: "a header under the loaded names fails",
+            header: &["order_id", "quantity"],
+            expected_outcome: Err("the unloaded files' column 1 is order_id, not SQLLOAD_COLUMN_1"),
+        },
+        ConvertHeaderTestCase {
+            description: "a file with a column fewer fails",
+            header: &["SQLLOAD_COLUMN_1"],
+            expected_outcome: Err("the unloaded files have 1 columns, not the unload's 2"),
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            convert_header(test_case.header),
+            test_case.expected_outcome.map_err(str::to_owned),
             "{}",
             test_case.description
         );

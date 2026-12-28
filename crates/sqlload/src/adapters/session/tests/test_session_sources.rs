@@ -10,9 +10,9 @@ use crate::adapters::session::tests::helpers::{
 use crate::adapters::session::tests::test_types::{
     DroppedSessionReadTestCase, SessionFolderReplaceTestCase, SessionQueryWidenTestCase,
     SessionSourceFolderTestCase, SessionSourceRefusalTestCase, SessionSourceTestCase,
-    SessionSourceTypesTestCase, SinkPlanTestCase, SinkTrimTestCase, SnowflakeSessionCallsTestCase,
-    SnowflakeSessionDatabaseTestCase, SnowflakeSessionFailureTestCase,
-    SnowflakeSessionSourceTestCase,
+    SessionSourceTypesTestCase, SinkPlanTestCase, SinkTrimTestCase, SnowflakeFoldedSessionTestCase,
+    SnowflakeSessionCallsTestCase, SnowflakeSessionDatabaseTestCase,
+    SnowflakeSessionFailureTestCase, SnowflakeSessionSourceTestCase,
 };
 use crate::column_types::models::Warehouse;
 use crate::snowflake_source::tests::helpers::{dropped_session_read, session_reads_in};
@@ -338,7 +338,7 @@ fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_sta
                 (2, "second", "2026-01-02 00:00:00"),
             ]],
             expected_statements: &[&[
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                 "GET @~/sqlload_unload/<run>/ file://<folder>/",
                 "REMOVE @~/sqlload_unload/<run>/",
             ]],
@@ -359,12 +359,12 @@ fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_sta
             ],
             expected_statements: &[
                 &[
-                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                     "GET @~/sqlload_unload/<run>/ file://<folder>/",
                     "REMOVE @~/sqlload_unload/<run>/",
                 ],
                 &[
-                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" > '2026-01-02 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" > '2026-01-02 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                     "GET @~/sqlload_unload/<run>/ file://<folder>/",
                     "REMOVE @~/sqlload_unload/<run>/",
                 ],
@@ -390,12 +390,12 @@ fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_sta
             ],
             expected_statements: &[
                 &[
-                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                     "GET @~/sqlload_unload/<run>/ file://<folder>/",
                     "REMOVE @~/sqlload_unload/<run>/",
                 ],
                 &[
-                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" >= '2026-01-01 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                    "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\" WHERE \"UPDATED_AT\" >= '2026-01-01 00:00:00.000000') FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                     "GET @~/sqlload_unload/<run>/ file://<folder>/",
                     "REMOVE @~/sqlload_unload/<run>/",
                 ],
@@ -408,8 +408,9 @@ fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_sta
         },
     ];
     for test_case in test_cases {
-        let (statements, rows) = snowflake_source_loads(test_case.settings, test_case.served)
-            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        let (statements, rows) =
+            snowflake_source_loads((test_case.settings, false), test_case.served)
+                .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
         let expected: Vec<Vec<String>> = test_case
             .expected_statements
             .iter()
@@ -425,6 +426,42 @@ fn given_a_snowflake_session_source_when_loading_then_it_unloads_to_the_user_sta
 }
 
 #[test]
+fn given_a_snowflake_session_that_folds_quoted_names_to_upper_case_when_loading_then_every_column_still_loads()
+ {
+    let test_cases = [
+        SnowflakeFoldedSessionTestCase {
+            description: "a replace keeps the last load's rows",
+            settings: "write_strategy = \"replace\"",
+            expected_rows: &["2:second:2026-01-02 00:00:00"],
+        },
+        SnowflakeFoldedSessionTestCase {
+            description: "a merge on a cursor adds the second load's rows",
+            settings: "write_strategy = \"merge\"\nunique_key = \"id\"\ncursor_column = \"updated_at\"",
+            expected_rows: &[
+                "1:first:2026-01-01 00:00:00",
+                "2:second:2026-01-02 00:00:00",
+            ],
+        },
+    ];
+    for test_case in test_cases {
+        let loaded = snowflake_source_loads(
+            (test_case.settings, true),
+            &[
+                &[(1, "first", "2026-01-01 00:00:00")],
+                &[(2, "second", "2026-01-02 00:00:00")],
+            ],
+        )
+        .map(|(_, rows)| rows);
+        assert_eq!(
+            loaded,
+            Ok(owned(test_case.expected_rows)),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
 fn given_a_snowflake_session_source_read_that_fails_when_loading_then_the_stage_folder_and_the_local_folder_are_removed()
  {
     let test_cases = [
@@ -432,7 +469,7 @@ fn given_a_snowflake_session_source_read_that_fails_when_loading_then_the_stage_
             description: "a COPY INTO the session refuses still removes the stage folder",
             fail_on: "COPY INTO",
             expected_statements: &[
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                 "REMOVE @~/sqlload_unload/<run>/",
             ],
         },
@@ -440,7 +477,7 @@ fn given_a_snowflake_session_source_read_that_fails_when_loading_then_the_stage_
             description: "a GET that fails after the rows are unloaded removes the stage folder and the local folder",
             fail_on: "GET ",
             expected_statements: &[
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
                 "GET @~/sqlload_unload/<run>/ file://<folder>/",
                 "REMOVE @~/sqlload_unload/<run>/",
             ],
@@ -637,7 +674,7 @@ fn given_a_snowflake_session_source_whose_connection_names_a_database_when_loadi
                 "SHOW TABLES IN DATABASE LIMIT 10000",
                 "SHOW VIEWS IN DATABASE LIMIT 10000",
                 "DESCRIBE TABLE \"SHOP\".\"ORDERS\"",
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
             ],
         },
         SnowflakeSessionDatabaseTestCase {
@@ -647,7 +684,7 @@ fn given_a_snowflake_session_source_whose_connection_names_a_database_when_loadi
                 "SHOW TABLES IN DATABASE \"ANALYTICS\" LIMIT 10000",
                 "SHOW VIEWS IN DATABASE \"ANALYTICS\" LIMIT 10000",
                 "DESCRIBE TABLE \"ANALYTICS\".\"SHOP\".\"ORDERS\"",
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"ANALYTICS\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"ANALYTICS\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
             ],
         },
         SnowflakeSessionDatabaseTestCase {
@@ -657,7 +694,7 @@ fn given_a_snowflake_session_source_whose_connection_names_a_database_when_loadi
                 "SHOW TABLES IN DATABASE \"Sales Db\" LIMIT 10000",
                 "SHOW VIEWS IN DATABASE \"Sales Db\" LIMIT 10000",
                 "DESCRIBE TABLE \"Sales Db\".\"SHOP\".\"ORDERS\"",
-                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"id\", \"NAME\" AS \"name\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"updated_at\" FROM \"Sales Db\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
+                "COPY INTO @~/sqlload_unload/<run>/ FROM (SELECT \"ID\"::NUMBER(19,0) AS \"SQLLOAD_COLUMN_1\", \"NAME\" AS \"SQLLOAD_COLUMN_2\", DATE_PART(EPOCH_MICROSECOND, \"UPDATED_AT\")::NUMBER(18,0) AS \"SQLLOAD_COLUMN_3\" FROM \"Sales Db\".\"SHOP\".\"ORDERS\") FILE_FORMAT = (TYPE = PARQUET) HEADER = TRUE",
             ],
         },
     ];
