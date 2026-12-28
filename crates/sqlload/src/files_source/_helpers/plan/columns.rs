@@ -319,7 +319,11 @@ pub(crate) fn merge_columns(
 ) -> (Vec<SampledColumn>, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     for column in found {
-        if merge.replaced.contains(&column.name.as_str()) {
+        if merge
+            .replaced
+            .iter()
+            .any(|replaced| replaced.eq_ignore_ascii_case(&column.name))
+        {
             continue;
         }
         let Some(existing) = columns.iter_mut().find(|seen| seen.name == column.name) else {

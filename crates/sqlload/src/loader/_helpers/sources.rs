@@ -1125,6 +1125,7 @@ pub(crate) fn files_source_parts(
         .collect();
     let checks = TextChecks {
         known: columns.iter().map(|column| column.name.clone()).collect(),
+        replaced: added.iter().map(|name| (*name).to_owned()).collect(),
         exclude: [
             source.exclude_columns.as_slice(),
             overrides.map_or(&[], |table| table.exclude_columns.as_slice()),

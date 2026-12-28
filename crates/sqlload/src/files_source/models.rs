@@ -190,6 +190,8 @@ pub struct TextChecks {
     pub allow: Vec<String>,
     /// Columns whose types were inferred from sampled values: every value must follow the same rules (pinned columns convert leniently instead).
     pub inferred: Vec<String>,
+    /// Columns whose values come from the path or the load: a key or header of the same name, ignoring case, is the files' own column they replace, dropped.
+    pub replaced: Vec<String>,
 }
 
 /// A source file already in the destination.
