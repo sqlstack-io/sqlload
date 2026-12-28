@@ -36,6 +36,7 @@ use crate::loader::constants::{
     CONSTANT_NOTE, DRAINED_REASON, LABEL_WIDTH, NULL_KEYS_NOTE, PLAN_DETAIL_COLUMN,
     PRIMARY_KEY_PLACEHOLDER, RESULT_SCHEMA_VERSION, SELECTED_ROUTE,
 };
+use crate::loader::main::_file_changes::change_details;
 use crate::loader::models::{
     CommitRule, FilesOutput, FilesSource, ObjectChange, PlanDetail, PlanItem, PlanView,
     ProjectPlan, PythonTable, RunReport, RunResult, RunSummary, SourceEnd, TableOutcome, TablePlan,
@@ -638,15 +639,12 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
                 )
             }),
     );
-    let changed = spec
-        .file_changes
-        .notes(table.files.as_ref(), spec.cursor.as_ref());
     details.extend(
         spec.files
             .iter()
-            .flat_map(|source| source.notes.iter().cloned())
-            .chain(changed)
-            .map(|note| detail("note", note)),
+            .flat_map(|source| source.notes.iter())
+            .map(|note| detail("note", note.as_str()))
+            .chain(change_details(table)),
     );
     details.extend(table.output.as_ref().map(files_line));
     details.extend(
@@ -1364,6 +1362,7 @@ fn sections(plan: &ProjectPlan, text: bool) -> PlanView {
             .chain(ready.iter().filter_map(|table| warning_item(table)))
             .collect(),
         missing_columns: plan.missing_columns(),
+        missing_partitions: plan.missing_partitions(),
     }
 }
 
@@ -1520,10 +1519,7 @@ fn table_result(outcome: &TableOutcome) -> TableResult {
         note,
         error,
         retryable: outcome.retryable,
-        after_load: match &outcome.loaded {
-            Ok(loaded) => loaded.after_load.clone(),
-            Err(_) => None,
-        },
+        after_load: (outcome.loaded.as_ref().ok()).and_then(|loaded| loaded.after_load.clone()),
         replaced_keys: match &outcome.loaded {
             Ok(loaded) => loaded.replaced_keys.clone(),
             Err(_) => None,

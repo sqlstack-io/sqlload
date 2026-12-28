@@ -932,6 +932,23 @@ impl ProjectPlan {
             .collect()
     }
 
+    /// Each table that can load whose `delete_insert` range holds partitions it has rows of and its folder no files of, with every such partition.
+    pub fn missing_partitions(&self) -> Vec<MissingPartitions> {
+        (self.tables.iter())
+            .filter(|table| table.schema.blocked.is_none())
+            .filter_map(|table| {
+                let partitions = table.files.as_ref()?.missing.clone();
+                let column = table.spec.cursor.as_ref()?.column.clone();
+                (!partitions.is_empty()).then(|| MissingPartitions {
+                    table: table.outcome_name(),
+                    column,
+                    deleted: table.spec.file_changes.missing == OnMissingPartitions::Delete,
+                    partitions,
+                })
+            })
+            .collect()
+    }
+
     /// Whether everything that stops the plan is something a rerun may get past: no table is blocked, and every problem is a source that could not be reached.
     pub fn only_retryable_problems(&self) -> bool {
         self.tables
@@ -1765,6 +1782,9 @@ pub struct PlanView {
     /// Each table to load whose declared columns the data lacks, which load as NULL; left out when there is none. A Python table's are known only once it loads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing_columns: Vec<MissingColumns>,
+    /// Each table to load whose `delete_insert` range holds partitions the table has rows of and the folder no files of, with every such partition; left out when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missing_partitions: Vec<MissingPartitions>,
     /// How long each connection and discovery took before the plan.
     pub phases: Vec<PhaseTiming>,
     /// The run's memory budget and how it is shared.
@@ -1772,6 +1792,18 @@ pub struct PlanView {
     /// Whether `plan` shows `memory` without `-v`: it asks for something.
     #[serde(skip)]
     pub memory_asks: bool,
+}
+
+/// A table's partitions in its `delete_insert` range that it holds rows of and its folder holds no files of, as `plan --json` lists them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MissingPartitions {
+    /// The table, named as a load's result names it.
+    pub table: String,
+    /// The partition cursor.
+    pub column: String,
+    /// Whether the load deletes their rows (`on_missing_partitions = "delete"`) or keeps them.
+    pub deleted: bool,
+    pub partitions: Vec<MissingPartition>,
 }
 
 /// A table's declared columns that the data lacks, as `plan --json` lists them.
@@ -1938,39 +1970,4 @@ impl From<crate::loader::errors::LoaderError> for SourceProblem {
 pub struct FileChanges {
     pub changed: OnChangedFiles,
     pub missing: OnMissingPartitions,
-}
-
-impl FileChanges {
-    /// The plan's notes on a files table's `read`: each loaded file it reads again at another version, and what `on_changed_files` does with the rows loaded from it before; and the partitions of the range on `cursor` that `on_missing_partitions = "delete"` deletes.
-    pub(crate) fn notes(
-        &self,
-        read: Option<&FilesRead>,
-        cursor: Option<&CursorSpec>,
-    ) -> Vec<String> {
-        let Some(read) = read else {
-            return Vec::new();
-        };
-        let deletes = (self.missing == OnMissingPartitions::Delete && !read.missing.is_empty())
-            .then(|| cursor.map(|cursor| MissingPartition::shown(&cursor.column, &read.missing)))
-            .flatten()
-            .map(|shown| format!("deletes the rows of {shown}, which the folder holds no files of (on_missing_partitions = \"delete\")"));
-        let does = match self.changed {
-            OnChangedFiles::Replace => {
-                "replace the ones loaded from it before (on_changed_files = \"replace\")"
-            }
-            _ => "load beside the ones loaded from it before (on_changed_files = \"append\")",
-        };
-        read.changed
-            .iter()
-            .map(|file| {
-                format!(
-                    "{} changed since it loaded (version {} is now {}); its rows {does}",
-                    file.key,
-                    file.was.join(", "),
-                    file.version
-                )
-            })
-            .chain(deletes)
-            .collect()
-    }
 }

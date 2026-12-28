@@ -7,8 +7,9 @@ use crate::files_source::_helpers::plan::missing::missing_partitions;
 use crate::files_source::constants::{SOURCE_FILE_COLUMN, VERSION_SEPARATOR};
 use crate::files_source::models::{DataFile, FileSelection, FilesRead, MissingPartition};
 use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, live_has};
+use crate::loader::constants::MISSING_LABEL;
 use crate::loader::errors::LoaderError;
-use crate::loader::models::{CommitRange, TablePlan, TableSpec};
+use crate::loader::models::{CommitRange, PlanDetail, TablePlan, TableSpec};
 use crate::project::models::{OnChangedFiles, OnMissingPartitions, WriteStrategy};
 
 /// Whether the table's load replaces the rows of files it loaded before that changed since (`on_changed_files = "replace"`, with such files planned).
@@ -92,11 +93,17 @@ pub(crate) async fn missing_in_range(
             first.value,
             last.value
         ),
-        _ => format!("1 partition has rows in the table but no files ({listed})"),
+        _ => {
+            let value = missing.first().map(|partition| partition.value.as_str());
+            format!(
+                "1 partition has rows in the table but no files ({column}={})",
+                value.unwrap_or_default()
+            )
+        }
     };
     let warning = (setting == OnMissingPartitions::Warn).then(|| {
         format!(
-            "{counted}, so their rows stay; set on_missing_partitions = \"delete\" to delete them, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
+            "{counted}, so the rows stay; set on_missing_partitions = \"delete\" to delete those rows, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
         )
     });
     Ok(Ok((missing, warning)))
@@ -115,4 +122,58 @@ pub(crate) fn with_missing(
             .extend(read.missing.iter().map(|missing| missing.value.clone()));
     }
     groups
+}
+
+/// The plan's details on a files table's changed files and missing partitions: a note on each loaded file it reads again at another version and what `on_changed_files` does with the rows loaded from it before, a note on the partitions of its range that `on_missing_partitions = "delete"` deletes, and the `missing` detail listing every missing partition, which only `plan -v` and `--json` show.
+pub(crate) fn change_details(table: &TablePlan) -> Vec<PlanDetail> {
+    let (Some(read), changes) = (table.files.as_ref(), table.spec.file_changes) else {
+        return Vec::new();
+    };
+    let does = match changes.changed {
+        OnChangedFiles::Replace => {
+            "replace the ones loaded from it before (on_changed_files = \"replace\")"
+        }
+        _ => "load beside the ones loaded from it before (on_changed_files = \"append\")",
+    };
+    let mut details: Vec<PlanDetail> = (read.changed.iter())
+        .map(|file| PlanDetail {
+            label: "note".to_owned(),
+            text: format!(
+                "{} changed since it loaded (version {} is now {}); its rows {does}",
+                file.key,
+                file.was.join(", "),
+                file.version
+            ),
+        })
+        .collect();
+    let Some(cursor) = table
+        .spec
+        .cursor
+        .as_ref()
+        .filter(|_| !read.missing.is_empty())
+    else {
+        return details;
+    };
+    if changes.missing == OnMissingPartitions::Delete {
+        details.push(PlanDetail {
+            label: "note".to_owned(),
+            text: format!(
+                "deletes the rows of {}, which the folder holds no files of (on_missing_partitions = \"delete\")",
+                MissingPartition::shown(&cursor.column, &read.missing)
+            ),
+        });
+    }
+    details.push(PlanDetail {
+        label: MISSING_LABEL.to_owned(),
+        text: (read.missing.iter())
+            .map(|partition| {
+                format!(
+                    "{}={} ({} rows)",
+                    cursor.column, partition.value, partition.rows
+                )
+            })
+            .collect::<Vec<String>>()
+            .join(", "),
+    });
+    details
 }
