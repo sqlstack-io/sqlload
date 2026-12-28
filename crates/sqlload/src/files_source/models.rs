@@ -9,6 +9,9 @@ use serde::Deserialize;
 
 use crate::column_types::models::ColumnType;
 use crate::file_store::models::{OpenFolder, StoredFile};
+use crate::files_source::_helpers::plan::folder::{
+    differs_in_case, kept_note, numbered_source, replaced_note,
+};
 use crate::files_source::constants::DEFAULT_CSV_ENCODING;
 use crate::row_batches::models::Flatten;
 use crate::schema_plan::models::DesiredColumn;
@@ -157,6 +160,63 @@ pub struct FilesTable {
     pub replaced: Vec<FileColumn>,
     /// The objects `flatten` flattened into `<object>__<key>` columns in the sampled JSON records, by those names, sorted (a key holding `__` inside an object is not one).
     pub objects: Vec<String>,
+}
+
+impl FilesTable {
+    /// The table with each of its `replaced` columns that `numbered`, the names earlier loads' numbering gave, holds as a source column back among its columns, to load beside the one of `added` (the columns the path or load fills) it differs from only in case; and the columns so kept, with a note for each such column, replaced or kept.
+    pub fn case_columns(
+        mut self,
+        (added, numbered): (&[&str], &[crate::load_naming::models::NumberedName]),
+    ) -> (Self, CaseColumns) {
+        let (kept, replaced): (Vec<FileColumn>, Vec<FileColumn>) =
+            std::mem::take(&mut self.replaced)
+                .into_iter()
+                .partition(|column| numbered_source(numbered, &column.name));
+        self.columns.extend(kept);
+        self.replaced = replaced;
+        let kept: Vec<String> = self
+            .columns
+            .iter()
+            .filter(|column| differs_in_case(added, &column.name))
+            .map(|column| column.name.clone())
+            .collect();
+        let notes: Vec<String> = self
+            .replaced
+            .iter()
+            .map(|column| replaced_note(added, &column.name))
+            .chain(kept.iter().map(|name| kept_note(added, name)))
+            .collect();
+        (self, CaseColumns { kept, notes })
+    }
+
+    /// The warning for the table's columns that load as `text` only because every sampled value was NULL and no `pinned` type gives them one: one line naming them all; `None` when there is none.
+    pub fn null_warning(&self, pinned: &BTreeMap<String, ColumnType>) -> Option<String> {
+        let names: Vec<&str> = self
+            .columns
+            .iter()
+            .filter(|column| column.only_nulls && !pinned.contains_key(&column.name))
+            .map(|column| column.name.as_str())
+            .collect();
+        let verb = match names.len() {
+            1 => "it loads",
+            _ => "they load",
+        };
+        (!names.is_empty()).then(|| {
+            format!(
+                "{} held only NULLs in the sampled files, so {verb} as text; pin a type in columns to load another",
+                names.join(", ")
+            )
+        })
+    }
+}
+
+/// How a files table's own columns that differ only in case from one the path or load fills load.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaseColumns {
+    /// Those kept beside it, as earlier loads named both.
+    pub kept: Vec<String>,
+    /// What `plan` notes of each: replaced, or kept and why.
+    pub notes: Vec<String>,
 }
 
 /// Which files to read and the columns to produce, in table order.

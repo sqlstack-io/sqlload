@@ -23,7 +23,7 @@ use crate::adapters::snowflake::models::{
 };
 use crate::column_types::models::ColumnType;
 use crate::file_store::main::read_file::read_file;
-use crate::files_source::main::batch_refusals::{batch_refusals, record_refusals};
+use crate::files_source::main::batch_refusals::batch_refusals;
 use crate::files_source::models::FilesRead;
 use crate::load_naming::main::metadata_role::metadata_role;
 use crate::load_naming::models::MetadataRole;
@@ -53,10 +53,9 @@ impl SnowflakeWriter {
         if covering.is_none() && !spec_files.copy_to_internal_stage {
             return Ok(None);
         }
-        let refused = match &spec_files.encoding.record {
-            Some(record) => record_refusals(batch.footers, batch.files, record),
-            None => batch_refusals(batch.footers, batch.files, &spec_files.table.columns, true),
-        };
+        let record = spec_files.encoding.record.as_deref();
+        let known = &spec_files.table.columns;
+        let refused = batch_refusals(batch.footers, batch.files, known, (true, record));
         if let Some(reason) = direct_check(
             spec,
             (batch.read, batch.files, &refused),

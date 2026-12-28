@@ -6,7 +6,7 @@ use crate::adapters::snowflake::models::{CopyValue, DirectCheck};
 use crate::files_source::models::SourceFormat;
 use crate::project::models::MaskMethod;
 
-/// Why Snowflake cannot load the files exactly as SQLLoad would with a direct `COPY` from the stage (`stage_url`, or files copied to an internal stage when `None`), or `None` when it can.
+/// Why Snowflake cannot load the files exactly as SQLLoad would with a direct `COPY` from the stage (`stage_url`, or files copied to an internal stage when `None`), or `None` when it can. A CSV file holds only text, so its sampled types are guesses: a pinned type decides, and the `COPY` converts the text as SQLLoad's reader does.
 pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<String> {
     if let Some(stage_url) = check.stage_url
         && !stage_covers(stage_url, check.source)
@@ -31,13 +31,12 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
                 .iter()
                 .map(|data| data.file.relative_key.as_str()),
         )
-        .find_map(|key| unnamed_character(key).map(|character| (key, character)));
+        .find_map(odd_character);
     if let Some((key, character)) = odd_key {
         return Some(format!(
             "{key} has the character {character:?}, which a stage path cannot name exactly"
         ));
     }
-    // A CSV file holds only text: its sampled types are guesses, so a pinned type decides, and the COPY converts the text as SQLLoad's reader does.
     let csv = check.format == SourceFormat::Csv;
     for (name, method) in check.masks {
         let column = check.columns.iter().find(|column| column.name == *name);
@@ -110,4 +109,9 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
         }
     }
     None
+}
+
+/// `key` with the first character in it a stage path cannot name exactly, if any.
+fn odd_character(key: &str) -> Option<(&str, char)> {
+    unnamed_character(key).map(|character| (key, character))
 }

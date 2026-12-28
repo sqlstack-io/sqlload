@@ -314,8 +314,13 @@ pinned in `columns`, or loaded as `text` with
 the [`_sqlload_source_*` columns](/docs/concepts/projects/#columns-sqlload-adds).
 
 - Parquet lists, structs and maps load as `json`, with decimals and times inside as strings such as
-  `"1.50"`, and their files go through SQLLoad. Snowflake loading from a stage fails `plan` on such
-  a column: leave it out with `exclude_columns`.
+  `"1.50"`. Snowflake reads lists of text, integers, booleans and dates itself; it fails `plan` on
+  a struct, a map, or a list holding other values, naming the column: leave it out with
+  `exclude_columns`. Other destinations' files go through SQLLoad.
+- A Parquet column holding only NULLs in every sampled file loads as `text`, and `plan` says so;
+  pin a type in `columns` to load another.
+- A CSV column's pinned type decides, whatever the sample suggests. A value that doesn't convert to
+  it fails the load, naming the column and value.
 - Pin a list column, or a JSON array, as [`array(T)`](/docs/concepts/types/#arrays) to load an
   array.
 - [`flatten`](/docs/concepts/nested-data/#flattening-objects) loads a JSON object's keys as columns,
@@ -361,7 +366,9 @@ A file at `orders/eu/web/2026-11-08/part-0.parquet` loads with `region = 'eu'`, 
   boolean `bool`, a date `date`, and a date-time `timestamp_tz` with an offset or `timestamp_ntz`
   without. Otherwise write `{ value = "12.50", type = "decimal(10,2)" }`.
 - Both work like Hive partition columns. A captured date can be the `cursor_column` of
-  `delete_insert`; a constant can't. A same-named column in the files is replaced. Each column comes
+  `delete_insert`; a constant can't. A column in the files of the same name, ignoring case, is
+  replaced, and `plan` notes it. A table earlier loads gave both, as `order_date` and
+  `order_date_1`, keeps both, with a note; `--reload` rebuilds it with only the path's. Each column comes
   from only one of `partition_columns`, `path_columns`, `relative_path_column` and
   `constant_columns`, ignoring case.
 - `relative_path_column = "file_path"` adds a text column holding each file's path below `path`
@@ -388,9 +395,14 @@ write_strategy = "append"
 - **JSON and NDJSON**: each object. A record that isn't an object fails, naming its file and line.
 - **CSV**: each line as a JSON array of strings, such as `["1", "a,b", null]`. With `header = true`,
   each file's first line is skipped unchecked. Every line needs as many fields as the file's first.
+- **Parquet**: each row as an object of its file's columns, in the file's order, a NULL as `null`,
+  such as `{"id": 1, "price": "1.50", "tags": ["a"], "note": null}`. Values look as in nested
+  Parquet columns: decimals, times and timestamps as strings, binary as lower-case hex. Files with
+  different columns load as they are. Snowflake builds each row itself, and fails `plan` on a file
+  with a float, decimal, time, binary, struct or map column, naming it.
 - Nothing is sampled, so tables pin no other `columns`; partition, path, constant and
   `_sqlload_source_*` columns load beside it. The column is `json` (`VARIANT` in Snowflake).
-  Parquet, Excel and XML can't use it.
+  Excel and XML can't use it.
 
 ## Formats and transforms
 

@@ -129,6 +129,38 @@ pub(crate) fn differs_in_case(replaced: &[&str], name: &str) -> bool {
         .any(|replaced| *replaced != name && replaced.eq_ignore_ascii_case(name))
 }
 
+/// Whether `numbered` gives a name to source column `name`.
+pub(crate) fn numbered_source(
+    numbered: &[crate::load_naming::models::NumberedName],
+    name: &str,
+) -> bool {
+    numbered.iter().any(|numbered| numbered.source == name)
+}
+
+/// The note for file column `name`, replaced by the one of `added` it differs from only in case.
+pub(crate) fn replaced_note(added: &[&str], name: &str) -> String {
+    format!(
+        "{name} in the files is replaced by this load's {}",
+        replacing(added, name)
+    )
+}
+
+/// The note for file column `name`, kept beside the one of `added` it differs from only in case.
+pub(crate) fn kept_note(added: &[&str], name: &str) -> String {
+    format!(
+        "keeps {name} from the files beside this load's {}, as earlier loads named both; --reload loads only this load's",
+        replacing(added, name)
+    )
+}
+
+/// The one of `added` that `name` matches ignoring case.
+fn replacing(added: &[&str], name: &str) -> String {
+    added
+        .iter()
+        .find(|added| added.eq_ignore_ascii_case(name))
+        .map_or_else(String::new, |added| (*added).to_owned())
+}
+
 /// The one `json` column a `shape = "record"` source loads each record into.
 fn record_column(name: &str) -> SampledColumn {
     SampledColumn {

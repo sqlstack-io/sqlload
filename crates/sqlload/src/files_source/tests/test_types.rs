@@ -306,3 +306,14 @@ pub(crate) struct NullParquetColumnTestCase {
     /// The problems joined by `; `, or empty for none.
     pub(crate) expected_problems: &'static str,
 }
+
+pub(crate) struct ParquetRecordsTestCase {
+    /// What the case checks.
+    pub(crate) description: &'static str,
+    /// Each row's JSON as SQLLoad's reader writes it, `|`-separated.
+    pub(crate) expected_rows: &'static str,
+    /// How Snowflake's refusal of reading the rows itself begins and ends.
+    pub(crate) expected_snowflake_refusal: (&'static str, &'static str),
+    /// Whether other warehouses leave the rows to SQLLoad's reader.
+    pub(crate) expected_others_refused: bool,
+}

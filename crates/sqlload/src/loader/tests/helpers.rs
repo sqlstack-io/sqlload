@@ -692,40 +692,42 @@ pub(crate) fn bigquery_reader(
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
 
-/// The type Snowflake's direct `COPY` takes each named column of a files table's files as, given whether the files hold only NULLs in it; every column is text.
-pub(crate) fn snowflake_file_types(
-    held: &[(&str, bool)],
-) -> Result<Vec<Option<crate::column_types::models::ColumnType>>, String> {
+/// The type Snowflake's direct `COPY` takes a files table's text column as, the files holding only NULLs in it or not.
+pub(crate) fn snowflake_file_type(
+    test_case: &crate::loader::tests::test_types::SnowflakeFileTypeTestCase,
+) -> Result<Option<crate::column_types::models::ColumnType>, String> {
     let mut spec = files_spec(StoreKind::Filesystem {
         root: "/data".to_owned(),
     })?;
-    spec.files.as_mut().ok_or("no files source")?.table.columns = held
+    spec.files.as_mut().ok_or("no files source")?.table.columns =
+        vec![crate::files_source::models::FileColumn {
+            name: "note".to_owned(),
+            column_type: Ok(crate::column_types::models::ColumnType::Text),
+            direct_refusal: None,
+            snowflake_refusal: None,
+            stored_read: crate::files_source::models::StoredRead::Plain,
+            lists: None,
+            repeat_of: None,
+            only_nulls: test_case.only_nulls,
+        }];
+    Ok(crate::adapters::snowflake::_helpers::write::copy_columns::file_type(&spec, "note"))
+}
+
+/// A Parquet files source with partition column `order_date`, whose files hold `ORDER_ID` and `ORDER_DATE`, made into its table with the case's `numbered` as the names earlier loads gave: the table's column names, and the columns its reads keep with its notes.
+pub(crate) fn case_replaced_parts(
+    test_case: &crate::loader::tests::test_types::CaseReplacedTestCase,
+) -> Result<(Vec<String>, crate::files_source::models::CaseColumns), String> {
+    let numbered: Vec<crate::load_naming::models::NumberedName> = test_case
+        .numbered
         .iter()
         .map(
-            |(name, only_nulls)| crate::files_source::models::FileColumn {
-                name: (*name).to_owned(),
-                column_type: Ok(crate::column_types::models::ColumnType::Text),
-                direct_refusal: None,
-                snowflake_refusal: None,
-                stored_read: crate::files_source::models::StoredRead::Plain,
-                lists: None,
-                repeat_of: None,
-                only_nulls: *only_nulls,
+            |(column, source)| crate::load_naming::models::NumberedName {
+                column: (*column).to_owned(),
+                source: (*source).to_owned(),
+                repeat: 0,
             },
         )
         .collect();
-    Ok(held
-        .iter()
-        .map(|(name, _)| {
-            crate::adapters::snowflake::_helpers::write::copy_columns::file_type(&spec, name)
-        })
-        .collect())
-}
-
-/// A Parquet files source with partition column `order_date`, whose files hold `ORDER_ID` and `ORDER_DATE`, made into its table with `numbered` as the names earlier loads gave: the table's column names, the reads' kept names, and the notes.
-pub(crate) fn case_replaced_parts(
-    numbered: &[crate::load_naming::models::NumberedName],
-) -> Result<(Vec<String>, Vec<String>, Vec<String>), String> {
     use crate::column_types::models::ColumnType;
     use crate::files_source::models::{FileColumn, StoredRead};
     use crate::loader::_helpers::sources::files_source_parts;
@@ -770,8 +772,7 @@ pub(crate) fn case_replaced_parts(
                 crate::load_naming::models::Compat::default(),
             ),
         ),
-        (location, table),
-        numbered,
+        (location, table, &numbered),
     )
     .map_err(|error| error.to_string())?;
     Ok((
@@ -781,8 +782,10 @@ pub(crate) fn case_replaced_parts(
             .map(|column| column.name)
             .filter(|name| !name.starts_with("_sqlload_"))
             .collect(),
-        files.checks.kept,
-        files.notes,
+        crate::files_source::models::CaseColumns {
+            kept: files.checks.kept,
+            notes: files.notes,
+        },
     ))
 }
 

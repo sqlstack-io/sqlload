@@ -4,10 +4,12 @@ use crate::adapters::contract::models::ChangeApply;
 use crate::batch_plan::constants::MAX_WINDOWS;
 use crate::column_parse::models::ColumnParse;
 use crate::load_events::models::PhaseTiming;
-use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming};
+use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming, NumberedName};
 use crate::row_batches::models::{Flatten, Unnest};
 use crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem;
+use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::adapters::contract::models::{TableName, WriteMode};
@@ -22,14 +24,15 @@ use crate::batch_plan::models::{FileGroup, WindowPlan};
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::models::{
-    AfterLoad, AfterLoadReport, FilesEncoding, FilesOrder, FilesRead, FilesTable, Footer,
-    LoadedFile, PathValues, TextChecks,
+    AfterLoad, AfterLoadReport, FileColumn, FilesEncoding, FilesOrder, FilesRead, FilesTable,
+    Footer, LoadedFile, PathValues, StoredRead, TextChecks,
 };
 use crate::load_cancel::constants::LOAD_CANCELLED;
 use crate::loader::_helpers::render::problem_item;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::sources::PLANNED_SOURCES;
 use crate::loader::_helpers::specs::spelled_match;
+use crate::loader::errors::LoaderError;
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::project::models::{
@@ -37,6 +40,7 @@ use crate::project::models::{
     OnDuplicateKeys, OnOverlappingFiles, OnSchemaChange, OutputEncoding, Policy, ProjectConfig,
     SendMode, TableChecks, WriteStrategy,
 };
+use crate::python_sources::models::TransformCall;
 use crate::python_sources::types::PythonHost;
 use crate::routing::models::{Route, Store};
 use crate::run_log::main::finished_record::finished_record;
@@ -262,6 +266,39 @@ pub struct TableSpec {
 }
 
 impl TableSpec {
+    /// The table's source table and files again with the files' own columns that `kept`, the names earlier loads' numbering gave, holds beside the one the path or load fills that they differ from only in case, as those loads loaded them; `None` when it holds none.
+    pub(crate) fn case_kept_parts(
+        &self,
+        project: &ProjectConfig,
+        kept: &[NumberedName],
+    ) -> Result<Option<(SourceTable, FilesSource)>, LoaderError> {
+        let Some(files) = self.files.as_ref() else {
+            return Ok(None);
+        };
+        let held = |column: &FileColumn| kept.iter().any(|name| name.source == column.name);
+        let Some(source) = project
+            .sources
+            .get(&self.source_name)
+            .filter(|_| files.table.replaced.iter().any(held))
+        else {
+            return Ok(None);
+        };
+        let (table, parts) = crate::loader::_helpers::sources::files_source_parts(
+            &self.source_name,
+            source,
+            (self.warehouse, (self.naming, self.compat)),
+            (files.location.clone(), files.table.clone(), kept),
+        )?;
+        let transform = files.transform.clone();
+        let archive = files.archive.clone();
+        let files = FilesSource {
+            transform,
+            archive,
+            ..parts
+        };
+        Ok(Some((table, files)))
+    }
+
     /// Whether the table keeps the rows it marks deleted, with `_sqlload_deleted_at` set (`deletes = "soft"` on a merge).
     pub fn soft_deletes(&self) -> bool {
         self.deletes
@@ -476,6 +513,68 @@ pub struct FilesTransform {
     pub checks: TextChecks,
     /// The file the function ran on at plan, as `_sqlload_source_file` names it.
     pub sample: String,
+}
+
+impl FilesTransform {
+    /// `table` with the columns `call`'s function returned for its newest file (the first sampling reads), typed as a Python table's yields are (a column only ever NULL as text), and this read with that file as its sample.
+    pub(crate) async fn sampled(
+        self,
+        (folder, host, call): (&OpenFolder, Arc<dyn PythonHost>, TransformCall),
+        encoding: &FilesEncoding,
+        table: FilesTable,
+    ) -> Result<(FilesTable, FilesTransform), LoaderError> {
+        let input = self;
+        let Some(newest) = table.files.last() else {
+            return Ok((table, input));
+        };
+        let request = crate::python_sources::models::TransformFiles {
+            host,
+            call,
+            files: std::slice::from_ref(newest),
+            location: folder.location.to_string(),
+            encoding,
+        };
+        let mut returned: Vec<RecordBatch> = Vec::new();
+        crate::python_sources::main::transform_files::transform_files(
+            &request,
+            async |data| {
+                Ok::<_, LoaderError>(
+                    crate::loader::_helpers::sources::file_rows(
+                        folder,
+                        &crate::loader::_helpers::sources::input_read(&input, encoding, data),
+                    )
+                    .await?,
+                )
+            },
+            async |_, batch| {
+                returned.push(batch);
+                Ok(())
+            },
+        )
+        .await?;
+        let columns: Vec<FileColumn> = crate::loader::_helpers::specs::returned_columns(&returned)
+            .into_iter()
+            .map(|(name, column_type)| FileColumn {
+                name,
+                column_type: Ok(column_type),
+                direct_refusal: None,
+                snowflake_refusal: None,
+                stored_read: StoredRead::Plain,
+                lists: None,
+                repeat_of: None,
+                only_nulls: false,
+            })
+            .collect();
+        let sample = format!("{}{}", folder.location, newest.file.relative_key);
+        Ok((
+            FilesTable {
+                columns,
+                objects: Vec::new(),
+                ..table
+            },
+            FilesTransform { sample, ..input },
+        ))
+    }
 }
 
 /// A table that matched a source's selection but is not loaded.

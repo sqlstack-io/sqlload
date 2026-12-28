@@ -11,20 +11,34 @@ use crate::files_source::constants::CONCURRENT_FOOTER_READS;
 use crate::files_source::errors::FilesError;
 use crate::files_source::models::{BatchFooters, DataFile};
 
-/// Each of `files`' footers, by store key (two files can share a relative key, as under `--reload` with `move_to`), read once and a few at a time; reading the files reuses them, so nothing reads a footer twice.
+/// Each of `files`' footers, by store key (two files can share a relative key, as under `--reload` with `move_to`), read once and a few at a time; reading the files reuses them, so nothing reads a footer twice. With `record` (each row loading whole), each file's column names too, which the destination builds the rows from.
 pub async fn batch_footers(
     folder: &OpenFolder,
     files: &[DataFile],
+    record: bool,
 ) -> Result<BatchFooters, FilesError> {
     let read: Vec<(String, ArrowReaderMetadata)> = futures_util::stream::iter(files)
         .map(|data| read_footer(folder, data))
         .buffered(CONCURRENT_FOOTER_READS)
         .try_collect()
         .await?;
+    let headers: BTreeMap<String, Vec<String>> = match record {
+        true => read.iter().map(column_names).collect(),
+        false => BTreeMap::new(),
+    };
     Ok(BatchFooters {
         parquet: read.into_iter().collect::<BTreeMap<_, _>>(),
-        headers: BTreeMap::new(),
+        headers,
     })
+}
+
+/// A file's store key and the names of its columns, in the file's order.
+fn column_names((key, footer): &(String, ArrowReaderMetadata)) -> (String, Vec<String>) {
+    let fields = footer.schema().fields();
+    (
+        key.clone(),
+        fields.iter().map(|field| field.name().clone()).collect(),
+    )
 }
 
 async fn read_footer(

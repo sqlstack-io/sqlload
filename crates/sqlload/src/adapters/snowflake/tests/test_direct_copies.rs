@@ -164,6 +164,22 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             )),
         },
         DirectCopiesTestCase {
+            description: "record shape, parquet: each row an object of its file's columns, a NULL kept as null where Snowflake's own row leaves it out",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(RECORD_COLUMN, ColumnType::Json, WHOLE_FILE)],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Parquet,
+                record: Some(RECORD_COLUMN.to_owned()),
+                ..FilesEncoding::default()
+            },
+            header: &["id", "it's"],
+            expected_copies: Ok((
+                1,
+                "(\"RECORD\") FROM (SELECT OBJECT_CONSTRUCT_KEEP_NULL('id', GET($1, 'id'), 'it''s', GET($1, 'it''s')) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
             description: "csv in cp1252 with two lines before the header: Snowflake decodes WINDOWS1252 and skips the two lines and the header",
             files: vec![("part-0.csv".to_owned(), "2026-11-04")],
             columns: vec![column(RECORD_COLUMN, ColumnType::Json, WHOLE_FILE)],

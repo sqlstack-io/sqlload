@@ -7,7 +7,6 @@ use crate::adapters::dispatch::models::Destination;
 use crate::column_types::models::{ColumnType, Warehouse};
 use crate::cursor_bounds::main::date_flag::date_flag;
 use crate::cursor_bounds::main::utc_midnight_date::utc_midnight_date;
-use crate::files_source::models::FileColumn;
 use crate::files_source::models::{AfterLoad, OnEmpty};
 use crate::http_source::main::http_connection_line::http_connection_lines;
 use crate::load_cancel::main::interrupt_error::interrupt_error;
@@ -28,7 +27,6 @@ use crate::load_naming::models::{
 use crate::load_naming::types::RenameFunction;
 use crate::loader::_helpers::destination::folder_claims;
 use crate::loader::_helpers::run_log::kept_numbered;
-use crate::loader::_helpers::sources::files_source_parts;
 use crate::loader::_helpers::sources::scoped_tables;
 use crate::loader::_helpers::specs::ColumnSelection;
 use crate::loader::_helpers::specs::table_name;
@@ -44,7 +42,6 @@ use crate::loader::constants::{
     RANGE_NEEDS_CURSOR, TOMBSTONE_SUFFIX,
 };
 use crate::loader::errors::LoaderError;
-use crate::loader::models::FilesSource;
 use crate::loader::models::{DrainedFiles, FoundSource, FoundSources, SourceReader};
 use crate::loader::models::{
     PlanOptions, ProjectPlan, RangeFlags, ResolvedTables, SkippedTable, TablePlan, TableSpec,
@@ -1690,7 +1687,7 @@ pub(crate) async fn with_kept_names(
     let Some(listed) = spec.listed.as_deref() else {
         return Ok(plan);
     };
-    let case_kept = case_kept_parts(project, &spec, &kept)?;
+    let case_kept = spec.case_kept_parts(project, &kept)?;
     let listed = case_kept.as_ref().map_or(listed, |(table, _)| table);
     let known = KnownNames {
         numbered: kept,
@@ -1729,40 +1726,6 @@ pub(crate) async fn with_kept_names(
     let mut replanned = Box::pin(plan_table(&kept_spec, destination, options)).await?;
     replanned.spec.names.replaces_record = plan.spec.names.replaces_record;
     Ok(replanned)
-}
-
-/// A files table's source table and files again with the files' own columns that `kept`, the names earlier loads' numbering gave, holds beside the one the path or load fills that they differ from only in case, as those loads loaded them; `None` when it holds none.
-fn case_kept_parts(
-    project: &ProjectConfig,
-    spec: &TableSpec,
-    kept: &[NumberedName],
-) -> Result<Option<(SourceTable, FilesSource)>, LoaderError> {
-    let Some(files) = spec.files.as_ref() else {
-        return Ok(None);
-    };
-    let held = |column: &FileColumn| kept.iter().any(|name| name.source == column.name);
-    let Some(source) = project
-        .sources
-        .get(&spec.source_name)
-        .filter(|_| files.table.replaced.iter().any(held))
-    else {
-        return Ok(None);
-    };
-    let (table, parts) = files_source_parts(
-        &spec.source_name,
-        source,
-        (spec.warehouse, (spec.naming, spec.compat)),
-        (files.location.clone(), files.table.clone()),
-        kept,
-    )?;
-    Ok(Some((
-        table,
-        FilesSource {
-            transform: files.transform.clone(),
-            archive: files.archive.clone(),
-            ..parts
-        },
-    )))
 }
 
 /// Whether a column of `spec` that neither a rename nor numbering names would load beside a column of the table (`existing`) that its source name matches ignoring case, under a name the warehouse stores apart from it, rather than into it (see [`existing_spelling`]), or matches several that differ only in case (see [`ambiguous_spellings`]): naming it again with the table's columns known loads it there, or names the problem.

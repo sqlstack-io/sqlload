@@ -33,7 +33,6 @@ use crate::duckdb_source::main::{
 use crate::duckdb_source::models::DuckDbReadRequest;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::models::{OpenFolder, StoredFile};
-use crate::files_source::_helpers::plan::folder::differs_in_case;
 use crate::files_source::constants::{
     SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
 };
@@ -46,8 +45,8 @@ use crate::files_source::main::read_files::read_files;
 use crate::files_source::main::select_files::select_files;
 use crate::files_source::main::shape_rows::shape_rows;
 use crate::files_source::models::{
-    AfterLoad, BatchFooters, DataFile, FileColumn, FileSelection, FilesEncoding, FilesRead,
-    FilesTable, LoadedFile, OnEmpty, SourceFormat, StoredRead, TextChecks,
+    AfterLoad, BatchFooters, DataFile, FileSelection, FilesEncoding, FilesRead, FilesTable,
+    LoadedFile, OnEmpty, SourceFormat, TextChecks,
 };
 use crate::kept_tables::main::adopts::adopts;
 use crate::load_events::main::end_step::end_step;
@@ -964,8 +963,9 @@ pub(crate) async fn discover_files_table(
                 naming: (naming, sql_adapter(warehouse).max_identifier_length()),
                 flatten: table_flatten((source, overrides), (compat, naming, true)).0,
             };
-            let (table, input) =
-                transform_sample((&folder, host, call), (input, &encoding), table).await?;
+            let (table, input) = input
+                .sampled((&folder, host, call), &encoding, table)
+                .await?;
             (table, Some(input))
         }
         None => (table, None),
@@ -974,8 +974,7 @@ pub(crate) async fn discover_files_table(
         source_name,
         source,
         (warehouse, (naming, compat)),
-        (location, table),
-        &[],
+        (location, table, &[]),
     )?;
     Ok((
         table,
@@ -987,60 +986,12 @@ pub(crate) async fn discover_files_table(
     ))
 }
 
-/// `table` with the columns `call`'s function returned for its newest file (the first sampling reads), typed as a Python table's yields are (a column only ever NULL as text), and `input` with that file as its sample.
-async fn transform_sample(
-    (folder, host, call): (&OpenFolder, Arc<dyn PythonHost>, TransformCall),
-    (input, encoding): (FilesTransform, &FilesEncoding),
-    table: FilesTable,
-) -> Result<(FilesTable, FilesTransform), LoaderError> {
-    let Some(newest) = table.files.last() else {
-        return Ok((table, input));
-    };
-    let request = TransformFiles {
-        host,
-        call,
-        files: std::slice::from_ref(newest),
-        location: folder.location.to_string(),
-        encoding,
-    };
-    let mut returned: Vec<RecordBatch> = Vec::new();
-    transform_files(
-        &request,
-        async |data| {
-            Ok::<_, LoaderError>(file_rows(folder, &input_read(&input, encoding, data)).await?)
-        },
-        async |_, batch| {
-            returned.push(batch);
-            Ok(())
-        },
-    )
-    .await?;
-    let columns: Vec<FileColumn> = returned_columns(&returned)
-        .into_iter()
-        .map(|(name, column_type)| FileColumn {
-            name,
-            column_type: Ok(column_type),
-            direct_refusal: None,
-            snowflake_refusal: None,
-            stored_read: StoredRead::Plain,
-            lists: None,
-            repeat_of: None,
-            only_nulls: false,
-        })
-        .collect();
-    let sample = format!("{}{}", folder.location, newest.file.relative_key);
-    Ok((
-        FilesTable {
-            columns,
-            objects: Vec::new(),
-            ..table
-        },
-        FilesTransform { sample, ..input },
-    ))
-}
-
 /// The read of one file `data` for a `transform`: the file alone, in `input`'s columns.
-fn input_read(input: &FilesTransform, encoding: &FilesEncoding, data: &DataFile) -> FilesRead {
+pub(crate) fn input_read(
+    input: &FilesTransform,
+    encoding: &FilesEncoding,
+    data: &DataFile,
+) -> FilesRead {
     FilesRead {
         files: vec![data.clone()],
         encoding: encoding.clone(),
@@ -1057,8 +1008,7 @@ pub(crate) fn files_source_parts(
     source_name: &str,
     source: &SourceConfig,
     (warehouse, (naming, compat)): (Warehouse, (Naming, Compat)),
-    (location, table): (Location, FilesTable),
-    numbered: &[NumberedName],
+    (location, table, numbered): (Location, FilesTable, &[NumberedName]),
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
@@ -1071,7 +1021,7 @@ pub(crate) fn files_source_parts(
         .map(|(name, _)| name.as_str())
         .chain([SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN, SOURCE_ROW_COLUMN])
         .collect();
-    let table = with_kept_case(table, numbered);
+    let (table, case) = table.case_columns((&added, numbered));
     let overrides = source.tables.get(source_name);
     let rule = (naming, sql_adapter(warehouse).max_identifier_length());
     let pinned_only = pinned_unsampled(overrides, (&table, &added, rule))?;
@@ -1089,34 +1039,7 @@ pub(crate) fn files_source_parts(
             table.dropped.join(", ")
         )
     });
-    let kept_case: Vec<String> = table
-        .columns
-        .iter()
-        .filter(|column| differs_in_case(&added, &column.name))
-        .map(|column| column.name.clone())
-        .collect();
-    let replacing = |name: &str| {
-        added
-            .iter()
-            .find(|added| added.eq_ignore_ascii_case(name))
-            .map_or_else(String::new, |added| (*added).to_owned())
-    };
-    let notes: Vec<String> = dropped
-        .into_iter()
-        .chain(table.replaced.iter().map(|column| {
-            format!(
-                "{} in the files is replaced by this load's {}",
-                column.name,
-                replacing(&column.name)
-            )
-        }))
-        .chain(kept_case.iter().map(|name| {
-            format!(
-                "keeps {name} from the files beside this load's {}, as earlier loads named both; --reload loads only this load's",
-                replacing(name)
-            )
-        }))
-        .collect();
+    let notes: Vec<String> = dropped.into_iter().chain(case.notes).collect();
     let unsampled = pinned_only.clone();
     let typed = table
         .columns
@@ -1158,7 +1081,7 @@ pub(crate) fn files_source_parts(
     let checks = TextChecks {
         known: columns.iter().map(|column| column.name.clone()).collect(),
         replaced: added.iter().map(|name| (*name).to_owned()).collect(),
-        kept: kept_case,
+        kept: case.kept,
         exclude: [
             source.exclude_columns.as_slice(),
             overrides.map_or(&[], |table| table.exclude_columns.as_slice()),
@@ -1201,16 +1124,6 @@ pub(crate) fn files_source_parts(
             archive: None,
         },
     ))
-}
-
-/// `table` with each of its `replaced` columns that `numbered` holds as a source column back among its columns.
-fn with_kept_case(mut table: FilesTable, numbered: &[NumberedName]) -> FilesTable {
-    let (kept, replaced): (Vec<FileColumn>, Vec<FileColumn>) = std::mem::take(&mut table.replaced)
-        .into_iter()
-        .partition(|column| numbered.iter().any(|name| name.source == column.name));
-    table.columns.extend(kept);
-    table.replaced = replaced;
-    table
 }
 
 /// What a files source's load reads: the files in the cursor window that are not loaded yet.
@@ -1425,34 +1338,14 @@ pub(crate) async fn plan_files(
         batch_rows: SOURCE_BATCH_ROWS,
         warnings: late_warning
             .into_iter()
-            .chain(null_warning(
-                &request.files.table.columns,
-                &request.files.encoding.pinned,
-            ))
+            .chain(
+                request
+                    .files
+                    .table
+                    .null_warning(&request.files.encoding.pinned),
+            )
             .collect(),
     }))
-}
-
-/// The warning for the files' columns that load as `text` only because every sampled value was NULL and no pin gives them a type: one line naming them all.
-fn null_warning(
-    columns: &[FileColumn],
-    pinned: &std::collections::BTreeMap<String, ColumnType>,
-) -> Option<String> {
-    let names: Vec<&str> = columns
-        .iter()
-        .filter(|column| column.only_nulls && !pinned.contains_key(&column.name))
-        .map(|column| column.name.as_str())
-        .collect();
-    (!names.is_empty()).then(|| {
-        format!(
-            "{} held only NULLs in the sampled files, so {} as text; pin a type in columns to load another",
-            names.join(", "),
-            match names.len() {
-                1 => "it loads",
-                _ => "they load",
-            }
-        )
-    })
 }
 
 /// The stored `files` that `after_load` settles once their rows commit: under a `--reload` that lists the `move_to` folder too, those read from it stay where they are.

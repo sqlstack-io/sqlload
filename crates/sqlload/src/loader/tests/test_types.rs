@@ -527,3 +527,22 @@ pub(crate) struct SpelledMoveTestCase {
     pub(crate) other_target: &'static str,
     pub(crate) expected_one_table: bool,
 }
+
+pub(crate) struct SnowflakeFileTypeTestCase {
+    pub(crate) description: &'static str,
+    /// Whether the files hold only NULLs in the text column.
+    pub(crate) only_nulls: bool,
+    /// The type Snowflake's direct `COPY` takes the column as from the files.
+    pub(crate) expected_file_type: Option<crate::column_types::models::ColumnType>,
+}
+
+pub(crate) struct CaseReplacedTestCase {
+    pub(crate) description: &'static str,
+    /// The names earlier loads' numbering gave, as `(column, source)`.
+    pub(crate) numbered: &'static [(&'static str, &'static str)],
+    /// The table's columns, without SQLLoad's own.
+    pub(crate) expected_columns: &'static [&'static str],
+    /// The file columns the reads keep beside a path column.
+    pub(crate) expected_kept: &'static [&'static str],
+    pub(crate) expected_notes: &'static [&'static str],
+}
