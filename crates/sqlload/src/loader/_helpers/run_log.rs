@@ -26,6 +26,7 @@ use crate::adapters::files::models::PendingPhase;
 use crate::batch_plan::constants::MAX_BATCH_FILES;
 use crate::batch_plan::models::FileGroup;
 use crate::column_types::models::ColumnType;
+use crate::file_changes::main::replaced_files::replaced_files;
 use crate::file_store::main::list_files::list_files;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::read_file::read_file;
@@ -48,7 +49,6 @@ use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, column_fi
 use crate::loader::_helpers::sources::{ReadPart, read_source, unarchived};
 use crate::loader::constants::{COPIED_VECTORS, REBUILD_FIX, TRANSFORM_REWROTE_NOTE};
 use crate::loader::errors::LoaderError;
-use crate::loader::main::_file_changes::replaced_files;
 use crate::loader::models::{
     CommitRange, LoadRun, MergeRebuild, ProjectPlan, Publisher, PythonLoad, RunEntry, SourceReader,
     TablePlan, TableSpec, TransformRun,

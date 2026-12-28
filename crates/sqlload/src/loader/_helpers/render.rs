@@ -23,6 +23,7 @@ use crate::batch_plan::main::cursor_rules::cursor_rules;
 use crate::batch_plan::main::read_at_once::read_at_once;
 use crate::column_parse::main::parse_lines::parse_lines;
 use crate::column_types::models::ColumnType;
+use crate::file_changes::main::change_details::change_details;
 use crate::files_source::models::SourceFormat;
 use crate::kept_tables::main::adopting_line::adopting_line;
 use crate::load_naming::main::is_load_column::is_load_column;
@@ -36,7 +37,6 @@ use crate::loader::constants::{
     CONSTANT_NOTE, DRAINED_REASON, LABEL_WIDTH, NULL_KEYS_NOTE, PLAN_DETAIL_COLUMN,
     PRIMARY_KEY_PLACEHOLDER, RESULT_SCHEMA_VERSION, SELECTED_ROUTE,
 };
-use crate::loader::main::_file_changes::change_details;
 use crate::loader::models::{
     CommitRule, FilesOutput, FilesSource, ObjectChange, PlanDetail, PlanItem, PlanView,
     ProjectPlan, PythonTable, RunReport, RunResult, RunSummary, SourceEnd, TableOutcome, TablePlan,
@@ -1519,7 +1519,7 @@ fn table_result(outcome: &TableOutcome) -> TableResult {
         note,
         error,
         retryable: outcome.retryable,
-        after_load: (outcome.loaded.as_ref().ok()).and_then(|loaded| loaded.after_load.clone()),
+        after_load: (outcome.loaded.iter()).find_map(|loaded| loaded.after_load.clone()),
         replaced_keys: match &outcome.loaded {
             Ok(loaded) => loaded.replaced_keys.clone(),
             Err(_) => None,

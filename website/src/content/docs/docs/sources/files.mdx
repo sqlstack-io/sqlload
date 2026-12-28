@@ -78,7 +78,7 @@ moved or deleted, and a folder holding only those counts as empty.
 
 | Strategy | Reads |
 |----------|-------|
-| `append` | Files not loaded yet, by `_sqlload_source_file`. A file rewritten in place since, or loaded without a version (an empty `_sqlload_source_version`), fails the table; `--reload` fixes it. |
+| `append` | Files not loaded yet, by `_sqlload_source_file`. A file rewritten in place since fails the table unless [`on_changed_files`](#files-rewritten-in-place) says otherwise; one loaded without a version (an empty `_sqlload_source_version`) fails it too, and `--reload` fixes it. |
 | `delete_insert` with a partition `cursor_column` (from `partition_columns` or `path_columns`) | The newest loaded partition and everything after it, each replaced whole. |
 | `delete_insert` with a `replace_key` | New or changed files. See [Replacing rows by a key](#replacing-rows-by-a-key). |
 | `replace` | Every file, swapped in as a new table. |
@@ -124,6 +124,34 @@ table's `cursor_start`, and Parquet files holding no rows, give no warning.
 
 To find them, each `plan` reads the table's file and version columns (billed on BigQuery), unless
 the load has `--start-cursor` or `--reload`.
+
+### Files rewritten in place
+
+An `append` table fails when a file it loaded is listed again under the same name at another
+version. `on_changed_files` (default `"fail"`) says what to do instead:
+
+- `"append"` loads the new version's rows beside the old ones, for an export that reuses one name.
+- `"replace"` deletes every row loaded from that file, whatever its version, and loads the new
+  ones in the same commit, for a corrected file. If the load fails, the old rows stay.
+
+`plan` names each changed file with its old and new version. When loaded files leave the folder
+(`after_load`), a reused name is a new file, so `"append"` needs no setting and `"replace"` still
+deletes the old rows.
+
+### Partitions with no files left
+
+A `delete_insert` on a partition cursor replaces only the partitions it finds files for. When the
+range it reads holds a partition the table has rows of and the folder has no files of, such as a
+day whose export was withdrawn, `on_missing_partitions` decides:
+
+| Value | Effect |
+|-------|--------|
+| `warn` (default) | The rows stay; `plan`, the load and its result warn once per table. `plan --json` lists every partition under `missing_partitions`. |
+| `ignore` | The rows stay, with no warning, for folders that drop old files on purpose. |
+| `delete` | The load deletes those partitions' rows in the commit that loads the range. It refuses, deleting nothing, when no file of the range is left, as that more likely means a wrong `path` or a failed export. |
+
+The range is the one the load reads: from `--start-cursor`, or `lookback` before the table's newest
+partition. To clear one partition alone, leave a Parquet file with no rows in its folder.
 
 ### Replacing rows by a key
 

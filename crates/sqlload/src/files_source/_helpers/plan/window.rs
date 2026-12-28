@@ -35,6 +35,14 @@ fn compare(value: &str, bound: &str, column_type: &ColumnType) -> Result<Orderin
     }
 }
 
+/// The number partition `value` of an integer `column_type` sorts by (0 for other types, whose values sort as text, as `YYYY-MM-DD` dates do).
+pub(crate) fn integer_order(value: &str, column_type: &ColumnType) -> Result<i64, String> {
+    match column_type {
+        ColumnType::SmallInt | ColumnType::Int32 | ColumnType::Int => integer(value),
+        _ => Ok(0),
+    }
+}
+
 fn integer(text: &str) -> Result<i64, String> {
     text.parse::<i64>()
         .map_err(|_| format!("partition value {text:?} is not an integer"))

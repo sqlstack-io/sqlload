@@ -31,6 +31,7 @@ use crate::duckdb_source::main::{
 };
 #[cfg(feature = "duckdb")]
 use crate::duckdb_source::models::DuckDbReadRequest;
+use crate::file_changes::main::missing_in_range::missing_in_range;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::constants::{
@@ -75,7 +76,6 @@ use crate::loader::constants::{
     PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX, SOURCE_BATCH_ROWS,
 };
 use crate::loader::errors::LoaderError;
-use crate::loader::main::_file_changes::missing_in_range;
 use crate::loader::models::{
     DrainedFiles, FilesSource, FilesTransform, PlanOptions, ResolvedTables, SkippedTable,
     SourceEnd, SourceProblem, SourceReader, TablePlan, TableSpec, TransformRun,
@@ -96,8 +96,8 @@ use crate::project::main::reader_flatten::reader_flatten;
 use crate::project::main::snowflake_session::snowflake_session;
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::{
-    BatchStep, ConnectionConfig, OnDuplicateKeys, OnSchemaChange, ProjectConfig, SourceConfig,
-    SourceKind, TableOverride, TableSettings, WriteStrategy,
+    BatchStep, ConnectionConfig, OnDuplicateKeys, OnMissingPartitions, OnSchemaChange,
+    ProjectConfig, SourceConfig, SourceKind, TableOverride, TableSettings, WriteStrategy,
 };
 use crate::python_sources::main::transform_files::transform_files;
 use crate::python_sources::main::transform_range::transform_range;
@@ -1325,7 +1325,19 @@ pub(crate) async fn plan_files(
         Ok(chosen) => chosen,
         Err(problem) => return Ok(Err(problem)),
     };
-    let (missing, missing_warning) = match missing_in_range(request, &selection, &files).await? {
+    let checks_missing = spec.strategy == WriteStrategy::DeleteInsert
+        && cursor.is_some()
+        && spec.replace_key.is_empty()
+        && spec.file_changes.missing != OnMissingPartitions::Ignore
+        && !request.options.reload
+        && live_has(SOURCE_FILE_COLUMN);
+    let missing = match request.loaded {
+        LoadedSource::Query(destination) if checks_missing => {
+            missing_in_range((spec, destination), &selection, &files).await?
+        }
+        _ => Ok((Vec::new(), None)),
+    };
+    let (missing, missing_warning) = match missing {
         Ok(found) => found,
         Err(problem) => return Ok(Err(problem)),
     };

@@ -12,6 +12,7 @@ use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::_helpers::plan::folder::{
     differs_in_case, kept_note, numbered_source, replaced_note,
 };
+use crate::files_source::_helpers::plan::missing::missing_partitions;
 use crate::files_source::constants::{DEFAULT_CSV_ENCODING, MISSING_SHOWN};
 use crate::project::models::OnChangedFiles;
 use crate::row_batches::models::Flatten;
@@ -343,6 +344,16 @@ pub struct FileSelection<'a> {
     pub to: Option<&'a str>,
     /// `cursor_start` as cursor text: a new file before it is left out on purpose, never refused.
     pub cursor_start: Option<&'a str>,
+}
+
+impl FileSelection<'_> {
+    /// The partitions of the range that the table holds rows of, by the names of the files it loaded them from and their row counts (`held`), and that no listed file holds, in value order; none without a partition cursor.
+    pub fn missing_partitions(
+        &self,
+        held: &[(String, u64)],
+    ) -> Result<Vec<MissingPartition>, String> {
+        missing_partitions(self, held)
+    }
 }
 
 /// One Parquet file's footer: its Arrow schema and its metadata (row groups and statistics).

@@ -1,11 +1,11 @@
 //! Choose which files a load reads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::file_store::models::OpenFolder;
-use crate::file_store::models::StoredFile;
-use crate::files_source::_helpers::plan::below_range::{OutsideFile, below_range, late_warning};
-use crate::files_source::_helpers::plan::partitions::data_file;
+use crate::files_source::_helpers::plan::below_range::{
+    OutsideFile, below_range, held_values, late_warning,
+};
 use crate::files_source::_helpers::plan::window::in_window;
 use crate::files_source::constants::SOURCE_VERSION_COLUMN;
 use crate::files_source::models::{ChangedFile, DataFile, FileSelection, LoadedFile};
@@ -23,32 +23,14 @@ pub async fn select_files(
     for data in request.files {
         let name = format!("{}{}", request.location, data.file.relative_key);
         let version = data.file.version();
-        match loaded.get(name.as_str()).map(Vec::as_slice) {
-            Some(versions) if versions.contains(&version.as_str()) => continue,
-            Some(versions) if request.removed && versions.contains(&"") => continue,
-            Some(versions) if versions.contains(&"") => {
-                return Err(format!(
-                    "{name} was loaded without its version ({SOURCE_VERSION_COLUMN} is empty, as in rows loaded before SQLLoad recorded it), so whether it was rewritten in place since can't be told; load the table again with --reload, which records each file's version"
-                ));
-            }
-            Some(versions) if !request.removed || request.on_changed == OnChangedFiles::Replace => {
-                if request.on_changed == OnChangedFiles::Fail {
-                    let was = versions.last().copied().unwrap_or_default();
-                    return Err(format!(
-                        "{name} was rewritten in place since it was loaded (version {was} is now {version}); set on_changed_files = \"append\" to load its rows beside the old ones or \"replace\" to replace them, set after_load so each file leaves the folder once it loads, or load it again with --reload"
-                    ));
-                }
-                changed.push(ChangedFile {
-                    name: name.clone(),
-                    key: data.file.relative_key.clone(),
-                    was: versions.iter().map(|was| (*was).to_owned()).collect(),
-                    version: version.clone(),
-                });
-            }
-            _ => {}
+        let versions = loaded.get(name.as_str()).map(Vec::as_slice);
+        let (skipped, changed_file) = skips_loaded(request, (&name, data), versions)?;
+        if skipped {
+            continue;
         }
         let Some((column, column_type)) = request.cursor else {
             chosen.push(data.clone());
+            changed.extend(changed_file);
             continue;
         };
         let value = data
@@ -59,6 +41,7 @@ pub async fn select_files(
             .ok_or_else(|| format!("{name} has no {column}=... folder"))?;
         if in_window(value, column_type, request.from, request.to)? {
             chosen.push(data.clone());
+            changed.extend(changed_file);
             continue;
         }
         let file = OutsideFile {
@@ -76,43 +59,44 @@ pub async fn select_files(
         }
         _ => None,
     };
-    let chosen_names: Vec<String> = chosen
-        .iter()
-        .map(|data| format!("{}{}", request.location, data.file.relative_key))
-        .collect();
-    changed.retain(|file| chosen_names.contains(&file.name));
     Ok((chosen, changed, warning))
 }
 
-/// The partition cursor values of the files the table holds (`held`, by name), read from their names below `request.location` as a listed file's are from its key, whether or not they are still listed.
-fn held_values(request: &FileSelection<'_>, held: &HashMap<&str, Vec<&str>>) -> HashSet<String> {
-    let mut values: HashSet<String> = HashSet::new();
-    let Some((column, _)) = request.cursor else {
-        return values;
-    };
-    for name in held.keys() {
-        let Some(relative_key) = name.strip_prefix(request.location) else {
-            continue;
-        };
-        let file = StoredFile {
-            path: object_store::path::Path::from(relative_key),
-            relative_key: relative_key.to_owned(),
-            size: 0,
-            etag: None,
-            modified_ms: 0,
-            member: None,
-        };
-        let (Some(data), _) = data_file(file, request.paths) else {
-            continue;
-        };
-        values.extend(
-            data.partitions
-                .into_iter()
-                .find(|(key, _)| key == column)
-                .map(|(_, value)| value),
-        );
+/// Whether listed file `data`, named `name`, is skipped as loaded already: its name was loaded at `versions` (none when new), one of them its version now, or, when loaded files leave the folder, at an unknown one. A name loaded without a version is an error otherwise, as is one at another version under `on_changed_files = "fail"`; under `"append"` or `"replace"` it loads again, returned as changed, as a reused name is under `"replace"` when loaded files leave the folder.
+fn skips_loaded(
+    request: &FileSelection<'_>,
+    (name, data): (&str, &DataFile),
+    versions: Option<&[&str]>,
+) -> Result<(bool, Option<ChangedFile>), String> {
+    let version = data.file.version();
+    match versions {
+        Some(versions) if versions.contains(&version.as_str()) => return Ok((true, None)),
+        Some(versions) if request.removed && versions.contains(&"") => return Ok((true, None)),
+        Some(versions) if versions.contains(&"") => {
+            return Err(format!(
+                "{name} was loaded without its version ({SOURCE_VERSION_COLUMN} is empty, as in rows loaded before SQLLoad recorded it), so whether it was rewritten in place since can't be told; load the table again with --reload, which records each file's version"
+            ));
+        }
+        Some(versions) if !request.removed || request.on_changed == OnChangedFiles::Replace => {
+            if request.on_changed == OnChangedFiles::Fail {
+                let was = versions.last().copied().unwrap_or_default();
+                return Err(format!(
+                    "{name} was rewritten in place since it was loaded (version {was} is now {version}); set on_changed_files = \"append\" to load its rows beside the old ones or \"replace\" to replace them, set after_load so each file leaves the folder once it loads, or load it again with --reload"
+                ));
+            }
+            return Ok((
+                false,
+                Some(ChangedFile {
+                    name: name.to_owned(),
+                    key: data.file.relative_key.clone(),
+                    was: versions.iter().map(|was| (*was).to_owned()).collect(),
+                    version,
+                }),
+            ));
+        }
+        _ => {}
     }
-    values
+    Ok((false, None))
 }
 
 /// The versions of each file of `files`, by name.
