@@ -97,15 +97,7 @@ pub(crate) async fn listed_table(
         let (merged, conflicts) = merge_columns(columns, found, merge);
         columns = merged;
         problems.extend(conflicts);
-        let (merged, _) = merge_columns(
-            case_replaced,
-            case_only,
-            ColumnMerge {
-                replaced: &[],
-                ..merge
-            },
-        );
-        case_replaced = merged;
+        case_replaced = merge_case_only(case_replaced, case_only, merge);
     }
     if text_format {
         problems.extend(case_problems(&columns));
@@ -120,6 +112,29 @@ pub(crate) async fn listed_table(
         replaced: file_columns(case_replaced),
         objects,
     })
+}
+
+/// `columns`, the files' columns differing only in case from one the path or load fills, joined with `found`'s; one whose type differs from an earlier file's takes the problem as its type, so the table fails if it is kept beside the path's column, as any such column fails.
+fn merge_case_only(
+    mut columns: Vec<SampledColumn>,
+    found: Vec<SampledColumn>,
+    merge: ColumnMerge<'_>,
+) -> Vec<SampledColumn> {
+    let merge = ColumnMerge {
+        replaced: &[],
+        ..merge
+    };
+    for column in found {
+        let name = column.name.clone();
+        let (merged, conflicts) = merge_columns(columns, vec![column], merge);
+        columns = merged;
+        if let Some(conflict) = conflicts.into_iter().next()
+            && let Some(seen) = columns.iter_mut().find(|seen| seen.name == name)
+        {
+            seen.column_type = Some(Err(conflict));
+        }
+    }
+    columns
 }
 
 /// Whether `name` differs only in case from one of `replaced`, the columns the path or load fills.

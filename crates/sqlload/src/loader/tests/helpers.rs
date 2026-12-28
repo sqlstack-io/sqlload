@@ -692,7 +692,7 @@ pub(crate) fn bigquery_reader(
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
 
-/// The type Snowflake's direct `COPY` takes a files table's text column as, the files holding only NULLs in it or not.
+/// The type Snowflake's direct `COPY` takes a files table's text column as, in files of the case's format holding only NULLs in it or not.
 pub(crate) fn snowflake_file_type(
     test_case: &crate::loader::tests::test_types::SnowflakeFileTypeTestCase,
 ) -> Result<Option<crate::column_types::models::ColumnType>, String> {
@@ -710,6 +710,11 @@ pub(crate) fn snowflake_file_type(
             repeat_of: None,
             only_nulls: test_case.only_nulls,
         }];
+    spec.files
+        .as_mut()
+        .ok_or("no files source")?
+        .encoding
+        .format = test_case.format;
     Ok(crate::adapters::snowflake::_helpers::write::copy_columns::file_type(&spec, "note"))
 }
 

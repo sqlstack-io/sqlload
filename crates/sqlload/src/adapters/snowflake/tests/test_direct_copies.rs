@@ -204,7 +204,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             )),
         },
         DirectCopiesTestCase {
-            description: "a CSV column pinned as int converts as the reader's integer parse does (a sign, leading zeros), and fails naming the column on text it would refuse, such as 1.5, which a cast would round",
+            description: "a CSV column pinned as int converts as the reader's integer parse does (surrounding spaces, a sign, leading zeros), and fails naming the column on text it would refuse, such as 1.5, which a cast would round",
             files: vec![("orders.csv".to_owned(), "2026-11-04")],
             columns: vec![column(
                 "code",
@@ -223,7 +223,30 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             header: &["code"],
             expected_copies: Ok((
                 1,
-                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(NULLIF($1, ''), '^[+-]?[0-9]+$') IS NOT NULL AND TRY_TO_NUMBER(NULLIF($1, '')) BETWEEN -9223372036854775808 AND 9223372036854775807), CAST(NULLIF($1, '') AS NUMBER(38,0)), CAST(TO_VARCHAR(TO_NUMBER('sqlload: ' || 'code: ' || LEFT(TO_VARCHAR(NULLIF($1, '')), 80) || ' does not convert to int, the type pinned for code in columns')) AS NUMBER(38,0))) FROM"#,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, '')), '^[+-]?[0-9]+$') IS NOT NULL AND TRY_TO_NUMBER(TRIM(NULLIF($1, ''))) BETWEEN -9223372036854775808 AND 9223372036854775807), CAST(TRIM(NULLIF($1, '')) AS NUMBER(38,0)), CAST(TO_VARCHAR(TO_NUMBER('sqlload: ' || 'code: ' || LEFT(TO_VARCHAR(NULLIF($1, '')), 80) || ' does not convert to int, the type pinned for code in columns')) AS NUMBER(38,0))) FROM"#,
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a CSV column pinned as bool takes the reader's texts, a prefix of true, false, yes or no among them, ignoring case and spaces",
+            files: vec![("orders.csv".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "paid",
+                ColumnType::Bool,
+                CopyValue::File {
+                    file_type: Some(ColumnType::Text),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Csv,
+                ..FilesEncoding::default()
+            },
+            header: &["paid"],
+            expected_copies: Ok((
+                1,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''))) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''))) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
             )),
         },
         DirectCopiesTestCase {

@@ -570,6 +570,7 @@ impl FilesTransform {
             FilesTable {
                 columns,
                 objects: Vec::new(),
+                replaced: Vec::new(),
                 ..table
             },
             FilesTransform { sample, ..input },

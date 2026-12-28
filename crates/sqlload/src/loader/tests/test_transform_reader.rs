@@ -1,5 +1,5 @@
 use crate::column_types::models::ColumnType;
-use crate::files_source::models::CaseColumns;
+use crate::files_source::models::{CaseColumns, SourceFormat};
 use crate::loader::tests::helpers::{
     bigquery_reader, case_replaced_parts, gcs_reader, selected_reader, snowflake_file_type,
     transform_reader,
@@ -229,13 +229,27 @@ fn given_a_files_column_of_only_nulls_when_snowflake_copies_the_files_then_its_p
 -> Result<(), String> {
     let test_cases = [
         SnowflakeFileTypeTestCase {
-            description: "a column of only NULLs gives no file type, so a pin loads it in place",
+            description: "a Parquet column of only NULLs gives no file type, so a pin loads it in place",
             only_nulls: true,
+            format: SourceFormat::Parquet,
             expected_file_type: None,
         },
         SnowflakeFileTypeTestCase {
             description: "a column with values keeps the type the files hold",
             only_nulls: false,
+            format: SourceFormat::Parquet,
+            expected_file_type: Some(ColumnType::Text),
+        },
+        SnowflakeFileTypeTestCase {
+            description: "a JSON key NULL in every sampled value keeps its text, so a pin still converts later values as the reader does",
+            only_nulls: true,
+            format: SourceFormat::Ndjson,
+            expected_file_type: Some(ColumnType::Text),
+        },
+        SnowflakeFileTypeTestCase {
+            description: "a CSV column empty in every sampled line keeps its text, so a pin still converts later values",
+            only_nulls: true,
+            format: SourceFormat::Csv,
             expected_file_type: Some(ColumnType::Text),
         },
     ];

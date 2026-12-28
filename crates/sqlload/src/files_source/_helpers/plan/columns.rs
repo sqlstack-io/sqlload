@@ -399,7 +399,14 @@ pub(crate) struct ColumnMerge<'a> {
     pub(crate) pinned: &'a BTreeMap<String, ColumnType>,
 }
 
-/// `columns` plus `found`'s new columns, and a problem for each column whose type differs from an earlier file's.
+/// Whether `name` is a column the path or load fills (`replaced`), ignoring case.
+fn replaced_by(replaced: &[&str], name: &str) -> bool {
+    replaced
+        .iter()
+        .any(|replaced| replaced.eq_ignore_ascii_case(name))
+}
+
+/// `columns` plus `found`'s new columns, and a problem for each column whose type differs from an earlier file's; a column of `found` the path or load fills (`merge.replaced`, ignoring case) is left out unless `columns` holds it under its own name, kept beside the path's.
 pub(crate) fn merge_columns(
     mut columns: Vec<SampledColumn>,
     found: Vec<SampledColumn>,
@@ -407,11 +414,8 @@ pub(crate) fn merge_columns(
 ) -> (Vec<SampledColumn>, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     for column in found {
-        if merge
-            .replaced
-            .iter()
-            .any(|replaced| replaced.eq_ignore_ascii_case(&column.name))
-        {
+        let kept = columns.iter().any(|seen| seen.name == column.name);
+        if !kept && replaced_by(merge.replaced, &column.name) {
             continue;
         }
         let Some(existing) = columns.iter_mut().find(|seen| seen.name == column.name) else {

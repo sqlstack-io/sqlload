@@ -11,6 +11,10 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{Charset, Compression, CsvOptions};
 
+/// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as SQL lists.
+const TRUE_TEXTS: &str = "'t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1'";
+const FALSE_TEXTS: &str = "'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0'";
+
 /// The `FILE_FORMAT` a direct `COPY` reads JSON and NDJSON with: one record per object, whether the file holds objects one after another or one top-level array of them; a key given twice keeps its last value, as SQLLoad's reader does.
 pub(crate) fn json_file_format(compression: Compression) -> String {
     format!(
@@ -165,54 +169,64 @@ pub(crate) fn pinned_csv_value(
     (name, field): (&str, &str),
     (column_type, sql_type): (&ColumnType, &str),
 ) -> String {
+    let Some(fits) = pinned_fits(&format!("TRIM({field})"), column_type) else {
+        return csv_value((name, field), (column_type, sql_type), false);
+    };
+    let trimmed = format!("TRIM({field})");
     let value = match column_type {
+        ColumnType::Bool => format!(
+            "CASE WHEN LOWER({trimmed}) IN ({TRUE_TEXTS}) THEN TRUE WHEN LOWER({trimmed}) IN ({FALSE_TEXTS}) THEN FALSE END"
+        ),
         ColumnType::TimestampTz => {
             let offset = "([Zz]|[+-][0-9]{2}:[0-9]{2})$";
-            let in_utc =
-                format!("IFF(REGEXP_SUBSTR({field}, '{offset}') IS NULL, {field} || 'Z', {field})");
+            let in_utc = format!(
+                "IFF(REGEXP_SUBSTR({trimmed}, '{offset}') IS NULL, {trimmed} || 'Z', {trimmed})"
+            );
             csv_value((name, &in_utc), (column_type, sql_type), false)
         }
-        _ => csv_value((name, field), (column_type, sql_type), false),
+        _ => csv_value((name, &trimmed), (column_type, sql_type), false),
     };
-    let matches = |pattern: &str| format!("REGEXP_SUBSTR({field}, '^{pattern}$') IS NOT NULL");
+    format!(
+        "IFF({field} IS NULL OR ({fits}), {value}, {})",
+        pinned_misfit((name, field), (column_type, sql_type))
+    )
+}
+
+/// The condition under which `trimmed`, a CSV field's text without surrounding spaces, converts to pinned `column_type` as SQLLoad's reader converts it; `None` for a type whose text loads as written.
+fn pinned_fits(trimmed: &str, column_type: &ColumnType) -> Option<String> {
+    let matches = |pattern: &str| format!("REGEXP_SUBSTR({trimmed}, '^{pattern}$') IS NOT NULL");
     let integer = |(min, max): (i64, i64)| {
         format!(
-            "{} AND TRY_TO_NUMBER({field}) BETWEEN {min} AND {max}",
+            "{} AND TRY_TO_NUMBER({trimmed}) BETWEEN {min} AND {max}",
             matches("[+-]?[0-9]+")
         )
     };
-    let fits = match column_type {
+    Some(match column_type {
         ColumnType::SmallInt => integer((i16::MIN.into(), i16::MAX.into())),
         ColumnType::Int32 => integer((i32::MIN.into(), i32::MAX.into())),
         ColumnType::Int => integer((i64::MIN, i64::MAX)),
         ColumnType::Float => format!(
-            "{} AND TRY_TO_DOUBLE({field}) BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308",
-            matches("[+-]?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?")
+            "{} AND TRY_TO_DOUBLE({trimmed}) BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308",
+            matches("[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?")
         ),
         ColumnType::Decimal { precision, scale } => format!(
-            "{} AND REGEXP_SUBSTR({field}, '[0-9]') IS NOT NULL",
+            "{} AND REGEXP_SUBSTR({trimmed}, '[0-9]') IS NOT NULL",
             matches(&format!(
                 "[+-]?[0-9]{{0,{}}}([.][0-9]{{0,{scale}}})?",
                 precision.saturating_sub(*scale)
             ))
         ),
-        ColumnType::Bool => format!(
-            "REGEXP_SUBSTR({field}, '^(true|false|t|f|yes|no|y|n|on|off|1|0)$', 1, 1, 'i') IS NOT NULL"
-        ),
+        ColumnType::Bool => format!("LOWER({trimmed}) IN ({TRUE_TEXTS}, {FALSE_TEXTS})"),
         ColumnType::Date => matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),
-        ColumnType::Time => matches("[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?"),
+        ColumnType::Time => matches("[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?"),
         ColumnType::TimestampNtz => {
             matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?")
         }
         ColumnType::TimestampTz => matches(
             "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})?",
         ),
-        _ => return value,
-    };
-    format!(
-        "IFF({field} IS NULL OR ({fits}), {value}, {})",
-        pinned_misfit((name, field), (column_type, sql_type))
-    )
+        _ => return None,
+    })
 }
 
 /// An expression failing the load for a value of `name` (`get`) that does not convert to its pinned `column_type`, naming the column and value, typed as `sql_type`; the CSV error names its file and line itself.

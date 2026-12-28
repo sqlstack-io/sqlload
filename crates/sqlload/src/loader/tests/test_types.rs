@@ -532,6 +532,8 @@ pub(crate) struct SnowflakeFileTypeTestCase {
     pub(crate) description: &'static str,
     /// Whether the files hold only NULLs in the text column.
     pub(crate) only_nulls: bool,
+    /// The files' format.
+    pub(crate) format: crate::files_source::models::SourceFormat,
     /// The type Snowflake's direct `COPY` takes the column as from the files.
     pub(crate) expected_file_type: Option<crate::column_types::models::ColumnType>,
 }
