@@ -554,3 +554,20 @@ pub(crate) fn lake_store(
         }),
     }
 }
+
+/// The functions `sql` calls, by name in capitals: each word outside a string literal directly before `(` that follows no `AS` (which names a type, as `AS NUMBER(38,0)`).
+pub(crate) fn called_functions(sql: &str) -> Result<Vec<String>, String> {
+    let literal = regex::Regex::new("'[^']*'").map_err(|error| error.to_string())?;
+    let call = regex::Regex::new(r"(\bAS\s+)?\b([A-Za-z_$][A-Za-z0-9_$]*)\(")
+        .map_err(|error| error.to_string())?;
+    let unquoted = literal.replace_all(sql, "''");
+    let mut called: Vec<String> = call
+        .captures_iter(&unquoted)
+        .filter(|captures| captures.get(1).is_none())
+        .filter_map(|captures| captures.get(2))
+        .map(|name| name.as_str().to_ascii_uppercase())
+        .collect();
+    called.sort();
+    called.dedup();
+    Ok(called)
+}
