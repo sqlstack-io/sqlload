@@ -692,6 +692,36 @@ pub(crate) fn bigquery_reader(
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
 
+/// The type Snowflake's direct `COPY` takes each named column of a files table's files as, given whether the files hold only NULLs in it; every column is text.
+pub(crate) fn snowflake_file_types(
+    held: &[(&str, bool)],
+) -> Result<Vec<Option<crate::column_types::models::ColumnType>>, String> {
+    let mut spec = files_spec(StoreKind::Filesystem {
+        root: "/data".to_owned(),
+    })?;
+    spec.files.as_mut().ok_or("no files source")?.table.columns = held
+        .iter()
+        .map(
+            |(name, only_nulls)| crate::files_source::models::FileColumn {
+                name: (*name).to_owned(),
+                column_type: Ok(crate::column_types::models::ColumnType::Text),
+                direct_refusal: None,
+                snowflake_refusal: None,
+                stored_read: crate::files_source::models::StoredRead::Plain,
+                lists: None,
+                repeat_of: None,
+                only_nulls: *only_nulls,
+            },
+        )
+        .collect();
+    Ok(held
+        .iter()
+        .map(|(name, _)| {
+            crate::adapters::snowflake::_helpers::write::copy_columns::file_type(&spec, name)
+        })
+        .collect())
+}
+
 /// A Parquet files table in `drop/` of `store`, loading into DuckDB.
 fn files_spec(store: StoreKind) -> Result<TableSpec, String> {
     let mut spec = python_spec("{}")?;

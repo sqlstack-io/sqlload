@@ -49,14 +49,14 @@ fn stored_read(spec: &TableSpec, name: &str) -> StoredRead {
         .unwrap_or_default()
 }
 
-/// The type the known files hold column `name` as; a type with no portable equivalent is named as one the direct `COPY` never loads.
+/// The type the known files hold column `name` as, `None` when they hold only NULLs in it; a type with no portable equivalent is named as one the direct `COPY` never loads.
 pub(crate) fn file_type(spec: &TableSpec, name: &str) -> Option<ColumnType> {
     let files = spec.files.as_ref()?;
     let found = files
         .table
         .columns
         .iter()
-        .find(|found| found.name == name)?;
+        .find(|found| found.name == name && !found.only_nulls)?;
     Some(match &found.column_type {
         Ok(column_type) => column_type.clone(),
         Err(reason) => ColumnType::Native(format!("unsupported ({reason})")),

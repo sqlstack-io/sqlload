@@ -160,12 +160,20 @@ pub(crate) fn csv_value(
     }
 }
 
-/// The value of CSV field `field`, named `name`, in a column pinned as `column_type` (`sql_type`) in `columns`, which decides its type whatever sampling guessed. The value converts as SQLLoad's reader converts the field's text, and the load fails on text that would convert differently, or not at all, naming the column and value: Snowflake's own casts would round `1.5` into an integer, read a timestamp without an offset in the session's time zone, and accept dates in other forms.
+/// The value of CSV field `field`, named `name`, in a column pinned as `column_type` (`sql_type`) in `columns`, which decides its type whatever sampling guessed. The value converts as SQLLoad's reader converts the field's text, and the load fails on text that would convert differently, or not at all, naming the column and value: Snowflake's own casts would round `1.5` into an integer and accept dates in other forms; a timestamp without an offset is in UTC, as the reader reads it, never in the session's time zone.
 pub(crate) fn pinned_csv_value(
     (name, field): (&str, &str),
     (column_type, sql_type): (&ColumnType, &str),
 ) -> String {
-    let value = csv_value((name, field), (column_type, sql_type), false);
+    let value = match column_type {
+        ColumnType::TimestampTz => {
+            let offset = "([Zz]|[+-][0-9]{2}:[0-9]{2})$";
+            let in_utc =
+                format!("IFF(REGEXP_SUBSTR({field}, '{offset}') IS NULL, {field} || 'Z', {field})");
+            csv_value((name, &in_utc), (column_type, sql_type), false)
+        }
+        _ => csv_value((name, field), (column_type, sql_type), false),
+    };
     let matches = |pattern: &str| format!("REGEXP_SUBSTR({field}, '^{pattern}$') IS NOT NULL");
     let integer = |(min, max): (i64, i64)| {
         format!(
@@ -196,7 +204,9 @@ pub(crate) fn pinned_csv_value(
         ColumnType::TimestampNtz => {
             matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?")
         }
-        ColumnType::TimestampTz => matches(RFC3339_PATTERN),
+        ColumnType::TimestampTz => matches(
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})?",
+        ),
         _ => return value,
     };
     format!(

@@ -1,6 +1,6 @@
 use crate::column_types::models::ColumnType;
 use crate::loader::tests::helpers::{
-    bigquery_reader, gcs_reader, selected_reader, transform_reader,
+    bigquery_reader, gcs_reader, selected_reader, snowflake_file_types, transform_reader,
 };
 use crate::loader::tests::test_types::{
     BigQueryReaderTestCase, GcsReaderTestCase, SelectedReaderTestCase, TransformReaderTestCase,
@@ -218,5 +218,16 @@ fn given_a_bigquery_source_on_the_targets_connection_when_routing_then_bigquery_
             test_case.description
         );
     }
+    Ok(())
+}
+
+#[test]
+fn given_a_files_column_of_only_nulls_when_snowflake_copies_the_files_then_its_pin_needs_no_conversion()
+-> Result<(), String> {
+    assert_eq!(
+        snowflake_file_types(&[("empty", true), ("note", false)])?,
+        vec![None, Some(ColumnType::Text)],
+        "a column of only NULLs gives no file type, so a pin loads it in place; a column with values keeps the files' type"
+    );
     Ok(())
 }
