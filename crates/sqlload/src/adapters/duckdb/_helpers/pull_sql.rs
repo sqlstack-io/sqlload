@@ -18,6 +18,7 @@ use crate::load_naming::models::{Compat, MetadataRole};
 use crate::postgres_source::models::ReadColumn;
 use crate::schema_plan::constants::MERGE_ROW_COLUMN;
 use crate::schema_plan::models::DesiredColumn;
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 use crate::stage_api::models::AwsCredentials;
 use crate::store_paths::models::{HmacKey, StoreKind};
 
@@ -209,10 +210,12 @@ fn column_value(
             "{batch} * {UNLOADED_BATCH_ROWS} + CAST(f.file_index AS BIGINT) * {UNLOADED_FILE_ROWS} + f.file_row_number"
         )),
         _ if constant.is_some() => constant,
-        (_, name) => read
-            .iter()
-            .find(|read| read.name == name)
-            .map(|read| unloaded_value(&read.output, &DuckDbSql.render_identifier(name))),
+        (_, name) => read.iter().position(|read| read.name == name).map(|index| {
+            unloaded_value(
+                &read[index].output,
+                &DuckDbSql.render_identifier(&unloaded_column(index)),
+            )
+        }),
     }
 }
 

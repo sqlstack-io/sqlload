@@ -15,6 +15,7 @@ use crate::load_naming::models::MetadataRole;
 use crate::postgres_source::models::ReadColumn;
 use crate::schema_plan::constants::MERGE_ROW_COLUMN;
 use crate::schema_plan::models::DesiredColumn;
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 
 /// One file of an unload that ClickHouse reads: its URL, and its place among the unload's files, from 0, which a merge's row number counts by.
 pub(crate) struct UnloadedFile<'a> {
@@ -66,7 +67,10 @@ fn column_value(
         .constants
         .iter()
         .find(|(name, _, _)| *name == column.name);
-    let held = read.iter().find(|read| read.name == column.name);
+    let held = read
+        .iter()
+        .enumerate()
+        .find(|(_, read)| read.name == column.name);
     match (metadata_role(target.compat, &column.name), constant, held) {
         (Some(MetadataRole::LoadId), _, _) => typed_literal(target.load_id, &column.column_type),
         (Some(MetadataRole::LoadedAt), _, _) => typed_literal(loaded_at, &column.column_type),
@@ -75,9 +79,10 @@ fn column_value(
             target.batch, file.index
         ),
         (_, Some((_, column_type, value)), _) => typed_literal(value, column_type),
-        (_, None, Some(read)) => {
-            unloaded_value(&read.output, &ClickHouseSql.render_identifier(&read.name))
-        }
+        (_, None, Some((index, read))) => unloaded_value(
+            &read.output,
+            &ClickHouseSql.render_identifier(&unloaded_column(index)),
+        ),
         (_, None, None) => "NULL".to_owned(),
     }
 }

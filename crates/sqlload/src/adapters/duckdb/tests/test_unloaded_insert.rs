@@ -83,7 +83,7 @@ fn given_an_unload_when_rendering_its_insert_then_only_constant_columns_change_i
         UnloadedSqlTestCase {
             description: "without constant columns the statement is as before, a column the files lack being NULL",
             constants: &[],
-            expected_sql: "INSERT INTO \"main\".\"loaded\" (\"ID\", \"tenant_id\", \"n\", \"_sqlload_load_id\") SELECT CAST(f.\"ID\" AS BIGINT), NULL, NULL, CAST('L1' AS VARCHAR) FROM read_parquet(['/unloaded/data_0.parquet'], hive_partitioning = false) AS f",
+            expected_sql: "INSERT INTO \"main\".\"loaded\" (\"ID\", \"tenant_id\", \"n\", \"_sqlload_load_id\") SELECT CAST(f.\"SQLLOAD_COLUMN_1\" AS BIGINT), NULL, NULL, CAST('L1' AS VARCHAR) FROM read_parquet(['/unloaded/data_0.parquet'], hive_partitioning = false) AS f",
         },
         UnloadedSqlTestCase {
             description: "constant columns are their literals cast to their types, every other column as before",
@@ -91,7 +91,7 @@ fn given_an_unload_when_rendering_its_insert_then_only_constant_columns_change_i
                 ("tenant_id", ColumnType::Text, "it's"),
                 ("n", ColumnType::Int, "7"),
             ],
-            expected_sql: "INSERT INTO \"main\".\"loaded\" (\"ID\", \"tenant_id\", \"n\", \"_sqlload_load_id\") SELECT CAST(f.\"ID\" AS BIGINT), CAST('it''s' AS VARCHAR), CAST('7' AS BIGINT), CAST('L1' AS VARCHAR) FROM read_parquet(['/unloaded/data_0.parquet'], hive_partitioning = false) AS f",
+            expected_sql: "INSERT INTO \"main\".\"loaded\" (\"ID\", \"tenant_id\", \"n\", \"_sqlload_load_id\") SELECT CAST(f.\"SQLLOAD_COLUMN_1\" AS BIGINT), CAST('it''s' AS VARCHAR), CAST('7' AS BIGINT), CAST('L1' AS VARCHAR) FROM read_parquet(['/unloaded/data_0.parquet'], hive_partitioning = false) AS f",
         },
     ];
     for test_case in test_cases {

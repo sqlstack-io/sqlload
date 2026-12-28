@@ -32,6 +32,23 @@ pub(crate) struct UnloadQueryTestCase {
     pub(crate) expected_query: Result<&'static str, Vec<&'static str>>,
 }
 
+pub(crate) struct ConvertHeaderTestCase {
+    pub(crate) description: &'static str,
+    /// The unloaded file's column names, in order, for an unload of two columns.
+    pub(crate) header: &'static [&'static str],
+    pub(crate) expected_outcome: Result<(), &'static str>,
+}
+
+pub(crate) struct FoldedColumnsTestCase {
+    pub(crate) description: &'static str,
+    /// Whether the session reading `MARTS.EVENTS` sets `QUOTED_IDENTIFIERS_IGNORE_CASE`.
+    pub(crate) folds: bool,
+    /// Pinned types, by column name.
+    pub(crate) pinned: &'static [(&'static str, ColumnType)],
+    /// How many columns the table reads, or the problems with them.
+    pub(crate) expected_columns: Result<usize, Vec<&'static str>>,
+}
+
 pub(crate) struct ConvertBatchTestCase {
     pub(crate) description: &'static str,
     /// The unloaded Parquet decimal's precision and scale.
@@ -65,6 +82,13 @@ pub(crate) struct ListedTablesTestCase {
     pub(crate) exclude: &'static [&'static str],
     /// The kept tables in order; `None` when the listing is not trusted.
     pub(crate) expected_tables: Option<Vec<ListedTable>>,
+}
+
+pub(crate) struct FoldsQuotedTestCase {
+    pub(crate) description: &'static str,
+    /// `SHOW PARAMETERS LIKE 'QUOTED_IDENTIFIERS_IGNORE_CASE'`'s value; `None` for no row.
+    pub(crate) value: Option<&'static str>,
+    pub(crate) expected_folds: bool,
 }
 
 pub(crate) struct DescribedColumnsTestCase {

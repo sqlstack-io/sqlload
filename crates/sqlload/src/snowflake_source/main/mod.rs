@@ -10,3 +10,4 @@ pub mod session_catalog;
 pub mod session_unload_rows;
 pub mod unload_files;
 pub mod unload_rows;
+pub mod unloaded_column;

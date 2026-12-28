@@ -42,7 +42,7 @@ pub(crate) fn unloaded_row_loaded(
     connection
         .execute_batch(&format!(
             "{}
-             COPY (SELECT CAST({ntz} AS DECIMAL(18,0)) AS \"NTZ\", CAST({tz} AS DECIMAL(18,0)) AS \"TZ\", CAST({time} AS DECIMAL(18,0)) AS \"T\", CAST(12.50 AS DECIMAL(10,2)) AS \"AMOUNT\") TO '{file}' (FORMAT parquet);
+             COPY (SELECT CAST({ntz} AS DECIMAL(18,0)) AS \"SQLLOAD_COLUMN_1\", CAST({tz} AS DECIMAL(18,0)) AS \"SQLLOAD_COLUMN_2\", CAST({time} AS DECIMAL(18,0)) AS \"SQLLOAD_COLUMN_3\", CAST(12.50 AS DECIMAL(10,2)) AS \"SQLLOAD_COLUMN_4\") TO '{file}' (FORMAT parquet);
              CREATE TABLE loaded (\"NTZ\" TIMESTAMP, \"TZ\" TIMESTAMPTZ, \"T\" TIME, \"AMOUNT\" DECIMAL(10,2), \"_sqlload_load_id\" VARCHAR, \"missing\" VARCHAR);",
             time_zone.map_or_else(String::new, |zone| format!("SET TimeZone = '{zone}';"))
         ))
@@ -116,7 +116,7 @@ pub(crate) fn pulled_unloaded(reported: u64, with_files: bool) -> Result<(String
     let connection = duckdb::Connection::open_in_memory().map_err(failed)?;
     connection
         .execute_batch(&format!(
-            "COPY (SELECT * FROM (VALUES (1), (2)) AS v(\"ID\")) TO '{root}/data_0.parquet' (FORMAT parquet);
+            "COPY (SELECT * FROM (VALUES (1), (2)) AS v(\"SQLLOAD_COLUMN_1\")) TO '{root}/data_0.parquet' (FORMAT parquet);
              CREATE TABLE loaded (\"ID\" BIGINT, \"_sqlload_load_id\" VARCHAR);"
         ))
         .map_err(failed)?;

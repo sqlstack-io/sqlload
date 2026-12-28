@@ -13,6 +13,7 @@ use crate::load_naming::models::MetadataRole;
 use crate::postgres_source::models::ReadColumn;
 use crate::schema_plan::constants::MERGE_ROW_COLUMN;
 use crate::schema_plan::models::DesiredColumn;
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 
 /// Some of one unload's files: the folder `COPY INTO` reads (`s3://bucket/prefix/`), their keys below it, and the place of the first among the unload's files, from 0, which a merge's row number counts by.
 pub(crate) struct UnloadedGroup<'a> {
@@ -86,13 +87,14 @@ fn column_value(
         (_, Some((_, _, value))) => literal(value),
         _ => read
             .iter()
-            .find(|read| read.name == column.name)
+            .enumerate()
+            .find(|(_, read)| read.name == column.name)
             .map_or_else(
                 || "NULL".to_owned(),
-                |read| {
+                |(index, read)| {
                     unloaded_value(
                         &read.output,
-                        &DatabricksSql.render_exact_identifier(&read.name),
+                        &DatabricksSql.render_exact_identifier(&unloaded_column(index)),
                     )
                 },
             ),

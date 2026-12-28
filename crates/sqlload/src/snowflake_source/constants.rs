@@ -57,3 +57,10 @@ pub const INTERNAL_STAGE: &str = "INTERNAL";
 
 /// The S3 statuses for temporary credentials that have expired.
 pub const EXPIRED_CREDENTIALS: [u16; 2] = [400, 403];
+
+/// Whether the session folds quoted identifiers to upper case, which makes a column whose name isn't upper case unreadable by its quoted name.
+pub const FOLDS_QUOTED_STATEMENT: &str =
+    "SHOW PARAMETERS LIKE 'QUOTED_IDENTIFIERS_IGNORE_CASE' IN SESSION";
+
+/// How the reason [`folded_table`](crate::snowflake_source::_helpers::catalog::folded_table) gives a column a folding session can't read starts, so a pin can't hide it.
+pub const FOLDED_COLUMN_REASON: &str = "the session sets QUOTED_IDENTIFIERS_IGNORE_CASE";

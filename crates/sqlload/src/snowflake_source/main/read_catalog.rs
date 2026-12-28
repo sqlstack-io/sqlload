@@ -5,16 +5,19 @@ use globset::GlobSet;
 
 use crate::postgres_source::models::SourceTable;
 use crate::snowflake_source::_helpers::catalog::{
-    catalog_statement, catalog_tables, describe_statement, described_table, listed_tables,
-    query_source_table, query_table_statements, show_statement, table_matcher,
+    catalog_statement, catalog_tables, describe_statement, described_table, folded_table,
+    folds_quoted, listed_tables, query_source_table, query_table_statements, show_statement,
+    table_matcher,
 };
-use crate::snowflake_source::constants::{DESCRIBED_TABLES_MAX, PARALLEL_DESCRIBES, SHOWN_OBJECTS};
+use crate::snowflake_source::constants::{
+    DESCRIBED_TABLES_MAX, FOLDS_QUOTED_STATEMENT, PARALLEL_DESCRIBES, SHOWN_OBJECTS,
+};
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::snowflake_source::models::SnowflakeReader;
 use crate::sql_api::main::execute_script_rows::execute_script_rows;
 use crate::sql_api::main::execute_sql::execute_sql;
 
-/// Every table and view of the connection's database whose `SCHEMA.TABLE` matches `include` and not `exclude` (ignoring case), then one table per query in `queries` (name and SQL), its columns as Snowflake describes the query's result.
+/// Every table and view of the connection's database whose `SCHEMA.TABLE` matches `include` and not `exclude` (ignoring case), then one table per query in `queries` (name and SQL), its columns as Snowflake describes the query's result; each column a session that folds quoted identifiers (however the parameter was set) can't read fails to (see [`folded_table`]).
 pub async fn read_catalog(
     reader: &SnowflakeReader,
     (include, exclude): (&[String], &[String]),
@@ -32,9 +35,18 @@ pub async fn read_catalog(
         .map(|(name, sql)| query_table(reader, name, sql))
         .buffered(PARALLEL_DESCRIBES)
         .try_collect::<Vec<SourceTable>>();
-    let (mut tables, described) = tokio::try_join!(catalog, described)?;
+    let folds = async {
+        execute_sql(&reader.sql, FOLDS_QUOTED_STATEMENT)
+            .await
+            .map(|shown| folds_quoted(&shown))
+            .map_err(SnowflakeSourceError::from)
+    };
+    let (mut tables, described, folds) = tokio::try_join!(catalog, described, folds)?;
     tables.extend(described);
-    Ok(tables)
+    match folds {
+        true => Ok(tables.into_iter().map(folded_table).collect()),
+        false => Ok(tables),
+    }
 }
 
 /// The matching tables, listed with `SHOW` and described a few at a time, which takes no warehouse and is quicker than the catalog views; many matching tables read the catalog views once instead.

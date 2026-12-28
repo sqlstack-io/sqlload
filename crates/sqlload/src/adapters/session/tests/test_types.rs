@@ -275,6 +275,8 @@ pub(crate) struct SnowflakeSourceCaller {
     pub(crate) copy_stall: std::time::Duration,
     /// How long `stage_files` takes before it writes its file.
     pub(crate) get_stall: std::time::Duration,
+    /// Whether the session sets `QUOTED_IDENTIFIERS_IGNORE_CASE`, so the unloaded files' header holds each quoted alias in upper case.
+    pub(crate) folds_quoted: bool,
 }
 
 /// One session of a [`SnowflakeSourceCaller`].
@@ -285,6 +287,9 @@ pub(crate) struct SnowflakeSourceSession {
     pub(crate) fail_on: Option<String>,
     pub(crate) copy_stall: std::time::Duration,
     pub(crate) get_stall: std::time::Duration,
+    pub(crate) folds_quoted: bool,
+    /// The header the last `COPY INTO` gave its files: the query's quoted aliases, folded when `folds_quoted`.
+    pub(crate) header: Arc<Mutex<Vec<String>>>,
 }
 
 /// A `session` source on a caller's Snowflake session, loaded once per entry of `served` into a DuckDB file of SQLLoad's own.
@@ -297,6 +302,15 @@ pub(crate) struct SnowflakeSessionSourceTestCase {
     /// The `COPY INTO`, `GET` and `REMOVE` statements of each load, the run's folder written `<run>` and the local folder `<folder>`.
     pub(crate) expected_statements: &'static [&'static [&'static str]],
     /// The destination table's rows after the last load, as `id:name:updated_at`, by id.
+    pub(crate) expected_rows: &'static [&'static str],
+}
+
+/// Two loads of a `session` source on a caller's Snowflake session that sets `QUOTED_IDENTIFIERS_IGNORE_CASE`, so its unloaded files' header holds each alias in upper case.
+pub(crate) struct SnowflakeFoldedSessionTestCase {
+    pub(crate) description: &'static str,
+    /// The settings of `[sources.shop.tables."SHOP.ORDERS"]`.
+    pub(crate) settings: &'static str,
+    /// The destination table's rows after the second load, as `id:name:updated_at`, by id.
     pub(crate) expected_rows: &'static [&'static str],
 }
 

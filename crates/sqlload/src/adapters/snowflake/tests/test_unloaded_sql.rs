@@ -38,11 +38,11 @@ fn given_a_snowflake_sources_rows_when_loading_them_inside_snowflake_then_their_
             expected_statements: 1,
             expected_first: &[
                 "COPY INTO \"RAW\".\"ORDERS\" (\"ID\", \"SEEN_AT\", \"PLACED_AT\", \"OPENS\", \"META\", \"REGION\", \"_SQLLOAD_LOAD_ID\", \"_SQLLOAD_LOADED_AT\", \"GONE\") FROM (SELECT ",
-                "CAST(GET($1, 'id') AS NUMBER(38,0)), ",
-                "CAST(TO_TIMESTAMP_NTZ(CAST(GET($1, 'seen_at') AS NUMBER(38,0)), 6) AS TIMESTAMP_NTZ(9)), ",
-                "CAST(CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(CAST(GET($1, 'placed_at') AS NUMBER(38,0)), 6)) AS TIMESTAMP_TZ(9)), ",
-                "CAST(TIMEADD(MICROSECOND, CAST(GET($1, 'opens') AS NUMBER(38,0)), '00:00:00'::TIME) AS TIME(9)), ",
-                "PARSE_JSON(CAST(GET($1, 'meta') AS VARCHAR)), ",
+                "CAST(GET($1, 'SQLLOAD_COLUMN_1') AS NUMBER(38,0)), ",
+                "CAST(TO_TIMESTAMP_NTZ(CAST(GET($1, 'SQLLOAD_COLUMN_2') AS NUMBER(38,0)), 6) AS TIMESTAMP_NTZ(9)), ",
+                "CAST(CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(CAST(GET($1, 'SQLLOAD_COLUMN_3') AS NUMBER(38,0)), 6)) AS TIMESTAMP_TZ(9)), ",
+                "CAST(TIMEADD(MICROSECOND, CAST(GET($1, 'SQLLOAD_COLUMN_4') AS NUMBER(38,0)), '00:00:00'::TIME) AS TIME(9)), ",
+                "PARSE_JSON(CAST(GET($1, 'SQLLOAD_COLUMN_5') AS VARCHAR)), ",
                 "CAST('EU' AS VARCHAR), ",
                 "'L1', ",
                 "CAST('2026-11-18T00:00:00Z' AS TIMESTAMP_TZ(6)), ",
@@ -63,7 +63,7 @@ fn given_a_snowflake_sources_rows_when_loading_them_inside_snowflake_then_their_
             expected_last: "(CASE METADATA$FILENAME WHEN 'lake/unload/run-1/data_1000.parquet' THEN 1000 ELSE TO_NUMBER('sqlload: unexpected unloaded file ' || METADATA$FILENAME) END) * 4294967296 + METADATA$FILE_ROW_NUMBER FROM @\"DB\".\"RAW\".\"LAKE\"/unload/run-1/) FILES = ('data_1000.parquet')",
         },
         UnloadedSqlTestCase {
-            description: "selected in the source's session: one INSERT reading the query's columns by name, turned back the same way; a merge numbers rows in the order the query gives them",
+            description: "selected in the source's session: one INSERT reading the query's columns by their place, turned back the same way; a merge numbers rows in the order the query gives them",
             columns: &[
                 ("id", ColumnType::Int, Some(ColumnType::Int)),
                 (
@@ -77,8 +77,8 @@ fn given_a_snowflake_sources_rows_when_loading_them_inside_snowflake_then_their_
             expected_statements: 1,
             expected_first: &[
                 "INSERT INTO \"RAW\".\"ORDERS\" (\"ID\", \"PLACED_AT\", \"_SQLLOAD_ROW\") SELECT ",
-                "CAST(u.\"id\" AS NUMBER(38,0)), ",
-                "CAST(CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(CAST(u.\"placed_at\" AS NUMBER(38,0)), 6)) AS TIMESTAMP_TZ(9)), ",
+                "CAST(u.\"SQLLOAD_COLUMN_1\" AS NUMBER(38,0)), ",
+                "CAST(CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(CAST(u.\"SQLLOAD_COLUMN_2\" AS NUMBER(38,0)), 6)) AS TIMESTAMP_TZ(9)), ",
                 "3 * 281474976710656 + SEQ8() FROM (SELECT ...) AS u",
             ],
             expected_last: "FROM (SELECT ...) AS u",

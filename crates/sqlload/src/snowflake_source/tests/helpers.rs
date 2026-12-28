@@ -22,7 +22,7 @@ use crate::snowflake_source::tests::test_types::SharedSessionTestCase;
 use crate::sql_api::models::SqlRows;
 use sqlload_auth::auth::models::{AuthConfig, Secret, SnowflakeConfig};
 
-fn column(
+pub(crate) fn column(
     name: &str,
     spelling: Option<&str>,
     type_text: &str,
@@ -77,7 +77,7 @@ pub(crate) fn convert_values(
     output: &ColumnType,
 ) -> Result<Vec<String>, String> {
     let unloaded = Schema::new(vec![Field::new(
-        "value",
+        "SQLLOAD_COLUMN_1",
         DataType::Decimal128(precision, scale),
         true,
     )]);
@@ -98,6 +98,26 @@ pub(crate) fn convert_values(
             array_value_to_string(converted.column(0), row).map_err(|error| error.to_string())
         })
         .collect()
+}
+
+/// Whether an unloaded file whose header is `header`, each column an integer, converts as the unload of two integer columns; the error when it does not.
+pub(crate) fn convert_header(header: &[&str]) -> Result<(), String> {
+    let fields: Vec<(String, ArrayRef)> = header
+        .iter()
+        .map(|name| {
+            let values: ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![1_i64]));
+            ((*name).to_owned(), values)
+        })
+        .collect();
+    let batch = RecordBatch::try_from_iter(fields).map_err(|error| error.to_string())?;
+    let read = |name: &str| ReadColumn {
+        name: name.to_owned(),
+        expression: format!("\"{}\"", name.to_uppercase()),
+        wire: WireType::Text,
+        output: ColumnType::Int,
+    };
+    let schema = output_schema(&[read("order_id"), read("quantity")])?;
+    convert_batch(&batch, &schema).map(|_| ())
 }
 
 /// A SQL API result with `columns` and `rows`.
