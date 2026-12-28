@@ -1647,6 +1647,18 @@ pub(crate) fn created_at_commit(table: &TablePlan) -> bool {
         && table.output.is_none()
 }
 
+/// Whether `table` is a `session` table, such as a model's sink, that doesn't exist yet: it is created at its first commit (rows written straight into it, at its first batch), so a read that fails first, or a load refused before, leaves no table behind, as a model whose build fails leaves none.
+pub(crate) fn session_created_at_commit(table: &TablePlan) -> bool {
+    table.spec.session_source()
+        && table.output.is_none()
+        && table.schema.action == TableAction::Create
+}
+
+/// Whether `table` is created, or has its schema changed, at its first commit rather than before the load ([`created_at_commit`], [`altered_at_commit`], [`session_created_at_commit`]).
+pub(crate) fn changed_at_commit(table: &TablePlan) -> bool {
+    created_at_commit(table) || altered_at_commit(table) || session_created_at_commit(table)
+}
+
 /// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
 pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
     let removes = matches!(
@@ -1673,17 +1685,37 @@ pub(crate) async fn alter_build(
     (table, copied): (&TablePlan, bool),
     build: &TableName,
 ) -> Result<Vec<String>, LoaderError> {
-    let on_build = TablePlan {
+    if let Some(statements) = schema_statements(&on_build(table, build)).filter(|_| copied) {
+        execute_ddl(destination, statements).await?;
+    }
+    Ok(change_lines(table))
+}
+
+/// The statements that create `table`'s `replace` build table `build`. A table that doesn't exist yet ([`session_created_at_commit`], `new_table`) gets its own create statements pointed at `build`, its layout and engine too, since there is no live table to copy until its commit creates one; otherwise the warehouse builds it from the live table or the planned columns, with the live columns that differ (`differing`) and the live definition (`definition`).
+pub(crate) fn create_build(
+    (table, new_table): (&TablePlan, bool),
+    build: &TableName,
+    (differing, definition): (Option<&[LiveColumn]>, Option<&str>),
+) -> Vec<String> {
+    match new_table && table.schema.action == TableAction::Create {
+        true => schema_statements(&on_build(table, build)).unwrap_or_default(),
+        false => sql_adapter(table.spec.warehouse).render_create_build_table(
+            build,
+            &table.spec.destination,
+            (&table.schema.write_columns, differing, definition),
+        ),
+    }
+}
+
+/// `table` written to `build` instead of its destination.
+fn on_build(table: &TablePlan, build: &TableName) -> TablePlan {
+    TablePlan {
         spec: TableSpec {
             destination: build.clone(),
             ..table.spec.clone()
         },
         ..table.clone()
-    };
-    if let Some(statements) = schema_statements(&on_build).filter(|_| copied) {
-        execute_ddl(destination, statements).await?;
     }
-    Ok(change_lines(table))
 }
 
 /// Fail a `session` table's commit that read no rows (the rows its publisher was given since `before`, 0 for the whole read, whether staged or written to files) when its write removes rows the read doesn't drive (`replace`, `--reload`, a cursor `delete_insert`'s range, or `range`, one of its `batch_size` windows, `--sync-deletes`) and the destination holds rows it would remove, unless it sets `allow_empty`: an empty result must not wipe a table by accident, while an empty window over a quiet stretch deletes nothing and loads. The read's own rows decide, so its query never runs again to count them; the destination is probed with the condition the commit deletes by (`render_replaced_rows`) just before the commit, so a row another writer adds to the range in between is deleted unchecked. An empty incremental read, or a keyed one, writes nothing and loads as usual.

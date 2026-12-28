@@ -8,13 +8,13 @@ use crate::adapters::dispatch::main::session::execute_ddl::execute_ddl;
 use crate::adapters::dispatch::models::Destination;
 use crate::loader::_helpers::publish::records_files;
 use crate::loader::_helpers::run_log::{create_run_logs, reset_merge_log};
-use crate::loader::_helpers::specs::altered_at_commit;
+use crate::loader::_helpers::specs::{altered_at_commit, session_created_at_commit};
 use crate::loader::_helpers::table_plan::schema_statements;
 use crate::loader::errors::LoaderError;
 use crate::loader::models::ProjectPlan;
 use crate::schema_plan::models::TableAction;
 
-/// Create the stages SQLLoad maintains and the run logs tables with a `transform` record in, then apply every unblocked table's schema changes; one line per stage, run log or table changed (files targets need none: folders appear with their files; Python tables are created and changed by their loads, once their data shows the columns, and a `session` table that an empty read could refuse is changed at its first commit).
+/// Create the stages SQLLoad maintains and the run logs tables with a `transform` record in, then apply every unblocked table's schema changes; one line per stage, run log or table changed (files targets need none: folders appear with their files; Python tables are created and changed by their loads, once their data shows the columns, a `session` table that an empty read could refuse is changed at its first commit, and a new `session` table is created at it, after its schema here).
 pub async fn apply_project(
     plan: &ProjectPlan,
     destinations: &BTreeMap<String, Destination>,
@@ -31,6 +31,11 @@ pub async fn apply_project(
         let destination = destinations.get(&spec.target).ok_or_else(|| {
             LoaderError::Invalid(format!("target {:?} is not connected", spec.target))
         })?;
+        if session_created_at_commit(table) {
+            let schema = sql_adapter(spec.warehouse).render_create_schema(&spec.destination);
+            execute(destination, vec![schema]).await?;
+            continue;
+        }
         if !table.exists && records_files(table) {
             reset_merge_log(table, destination).await?;
         }

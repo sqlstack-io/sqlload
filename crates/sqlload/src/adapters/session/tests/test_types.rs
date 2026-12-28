@@ -493,6 +493,17 @@ pub(crate) struct EmptyReadColumnsTestCase {
     pub(crate) expected_count: usize,
 }
 
+/// Loads of a query table sink of a caller's session, any of whose reads may fail.
+pub(crate) struct SinkDeliveryTestCase {
+    pub(crate) description: &'static str,
+    /// The sink's settings.
+    pub(crate) settings: &'static str,
+    /// Whether each load's read fails, in order.
+    pub(crate) fails: &'static [bool],
+    /// The sink's rows after the last load, as `id:name` by id; `None` when no sink table exists.
+    pub(crate) expected_rows: Option<&'static [&'static str]>,
+}
+
 /// One run of a cursor `delete_insert` sink: SQL run on the source first, the sink's added settings, and its `--start-cursor`/`--end-cursor`.
 pub(crate) type SinkRun = (
     &'static str,

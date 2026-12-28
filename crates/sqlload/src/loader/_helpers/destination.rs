@@ -706,6 +706,14 @@ impl Publisher {
         Ok(())
     }
 
+    /// [Create the table](Self::create_table) when the batches go straight into it, just before the first does, so a new `session` table a read fails first never exists (see [`session_created_at_commit`](crate::loader::_helpers::specs::session_created_at_commit)).
+    pub(in crate::loader) async fn create_direct_table(&mut self) -> Result<(), LoaderError> {
+        match self.direct {
+            true => self.create_table().await,
+            false => Ok(()),
+        }
+    }
+
     /// Add a batch to the commit's files, starting them (and marking the commit as writing) on its first batch.
     pub(crate) async fn stage_files(&mut self, batch: RecordBatch) -> Result<(), LoaderError> {
         let writer = match self.files.as_mut().and_then(|sink| sink.writer.take()) {
@@ -1200,6 +1208,7 @@ impl Publisher {
         &mut self,
         batch: RecordBatch,
     ) -> Result<(), LoaderError> {
+        self.create_direct_table().await?;
         let share = self.writer.memory_share();
         if self.pieces.overflow {
             return self.count_overflow(&batch);

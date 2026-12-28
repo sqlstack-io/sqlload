@@ -90,7 +90,8 @@ use crate::loader::_helpers::sources::unarchived;
 use crate::loader::_helpers::sources::{unload_request, unload_source};
 use crate::loader::_helpers::specs::checked_key;
 use crate::loader::_helpers::specs::{
-    alter_build, altered_at_commit, created_at_commit, refuse_empty_session_read,
+    alter_build, changed_at_commit, create_build, refuse_empty_session_read,
+    session_created_at_commit,
 };
 use crate::loader::_helpers::specs::{null_cursor_problem, null_cursor_rows};
 use crate::loader::_helpers::table_plan::{change_lines, replan_columns, schema_statements};
@@ -567,7 +568,7 @@ impl Publisher {
             }
             _ => None,
         };
-        let mut new_table = created_at_commit(&table) || altered_at_commit(&table);
+        let mut new_table = changed_at_commit(&table);
         let mut changes: Vec<String> = Vec::new();
         let direct = files.is_none()
             && table.spec.checks.is_none()
@@ -597,11 +598,7 @@ impl Publisher {
                     .as_ref()
                     .map(|shape| shape.definition.as_str())
                     .or(rebuilt.as_deref());
-                let create = adapter.render_create_build_table(
-                    &build,
-                    &table.spec.destination,
-                    (&table.schema.write_columns, differing, definition),
-                );
+                let create = create_build((&table, new_table), &build, (differing, definition));
                 execute_ddl(&destination, create).await?;
                 if new_table && matches!(table.schema.action, TableAction::Alter(_)) {
                     let copied = definition.is_some() || adapter.builds_from_live();
@@ -692,7 +689,7 @@ impl Publisher {
             carried: Carried::default(),
         };
         publisher.create_marker_table().await?;
-        if publisher.direct {
+        if publisher.direct && !session_created_at_commit(&publisher.table) {
             publisher.create_table().await?;
         }
         Ok(publisher)
@@ -1118,6 +1115,7 @@ impl Publisher {
         &mut self,
         source: UnloadedSource<'_>,
     ) -> Result<DirectLoaded, LoaderError> {
+        self.create_direct_table().await?;
         let columns = staged_columns(&self.table);
         let merge_key = match &self.table.mode {
             WriteMode::Merge { unique_key, .. } => unique_key.as_slice(),
