@@ -199,7 +199,8 @@ SQLLoad's own reader.
 - A CSV column loads as its pinned type, converted as SQLLoad's reader converts it; a value that
   doesn't convert fails the load, naming the column. A `timestamp_tz` without an offset is UTC.
   Some forms the reader also accepts fail here: `NaN` and `inf` floats, a decimal written with an
-  exponent, a date with a time part, and offsets such as `+0530` or `+05`.
+  exponent, a date with a time part, a time such as `9:30` or `9:30 PM`, and offsets such as
+  `+0530` or `+05`.
 - Paths may hold spaces. A path holding a character a stage path can't name exactly fails `plan`,
   showing the character.
 - Files no external stage covers fail `plan`, unless the source sets

@@ -223,7 +223,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             header: &["code"],
             expected_copies: Ok((
                 1,
-                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, '')), '^[+-]?[0-9]+$') IS NOT NULL AND TRY_TO_NUMBER(TRIM(NULLIF($1, ''))) BETWEEN -9223372036854775808 AND 9223372036854775807), CAST(TRIM(NULLIF($1, '')) AS NUMBER(38,0)), CAST(TO_VARCHAR(TO_NUMBER('sqlload: ' || 'code: ' || LEFT(TO_VARCHAR(NULLIF($1, '')), 80) || ' does not convert to int, the type pinned for code in columns')) AS NUMBER(38,0))) FROM"#,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^[+-]?[0-9]+$') IS NOT NULL AND TRY_TO_NUMBER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) BETWEEN -9223372036854775808 AND 9223372036854775807), CAST(TRIM(NULLIF($1, ''), ' \t\r\n\f') AS NUMBER(38,0)), CAST(TO_VARCHAR(TO_NUMBER('sqlload: ' || 'code: ' || LEFT(TO_VARCHAR(NULLIF($1, '')), 80) || ' does not convert to int, the type pinned for code in columns')) AS NUMBER(38,0))) FROM"#,
             )),
         },
         DirectCopiesTestCase {
@@ -246,7 +246,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             header: &["paid"],
             expected_copies: Ok((
                 1,
-                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''))) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''))) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
             )),
         },
         DirectCopiesTestCase {

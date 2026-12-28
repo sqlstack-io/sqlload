@@ -11,6 +11,9 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{Charset, Compression, CsvOptions};
 
+/// The characters SQLLoad's reader trims from a pinned CSV value before converting it, as a Snowflake string.
+const READER_SPACE: &str = r"' \t\r\n\f'";
+
 /// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as SQL lists.
 const TRUE_TEXTS: &str = "'t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1'";
 const FALSE_TEXTS: &str = "'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0'";
@@ -169,10 +172,10 @@ pub(crate) fn pinned_csv_value(
     (name, field): (&str, &str),
     (column_type, sql_type): (&ColumnType, &str),
 ) -> String {
-    let Some(fits) = pinned_fits(&format!("TRIM({field})"), column_type) else {
+    let trimmed = format!("TRIM({field}, {READER_SPACE})");
+    let Some(fits) = pinned_fits(&trimmed, column_type) else {
         return csv_value((name, field), (column_type, sql_type), false);
     };
-    let trimmed = format!("TRIM({field})");
     let value = match column_type {
         ColumnType::Bool => format!(
             "CASE WHEN LOWER({trimmed}) IN ({TRUE_TEXTS}) THEN TRUE WHEN LOWER({trimmed}) IN ({FALSE_TEXTS}) THEN FALSE END"
