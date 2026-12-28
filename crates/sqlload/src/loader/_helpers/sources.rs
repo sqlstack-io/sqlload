@@ -1333,7 +1333,8 @@ pub(crate) async fn plan_files(
         && live_has(SOURCE_FILE_COLUMN);
     let missing = match request.loaded {
         LoadedSource::Query(destination) if checks_missing => {
-            missing_in_range((spec, destination), &selection, &files).await?
+            let start_cursor = request.options.start_cursor.is_some();
+            missing_in_range((spec, destination), (&selection, start_cursor), &files).await?
         }
         _ => Ok((Vec::new(), None)),
     };

@@ -7,10 +7,10 @@ use crate::loader::errors::LoaderError;
 use crate::loader::models::TableSpec;
 use crate::project::models::OnMissingPartitions;
 
-/// The partitions of a `delete_insert`'s range (on a partition cursor) that `spec`'s table in `destination` holds rows of and the folder holds no files of, with the warning `on_missing_partitions = "warn"` gives; or why `"delete"` refuses: the range holds no file (`chosen`) at all, more likely a wrong `path` or a failed export than partitions emptied on purpose.
+/// The partitions of a `delete_insert`'s range (on a partition cursor) that `spec`'s table in `destination` holds rows of and the folder holds no files of, with the warning `on_missing_partitions = "warn"` gives (which says the rows go when the range is a `--start-cursor` one with no files, as such a load clears its range); or why `"delete"` refuses: the range holds no file (`chosen`) at all, more likely a wrong `path` or a failed export than partitions emptied on purpose.
 pub async fn missing_in_range(
     (spec, destination): (&TableSpec, &Destination),
-    selection: &FileSelection<'_>,
+    (selection, start_cursor): (&FileSelection<'_>, bool),
     chosen: &[DataFile],
 ) -> Result<Result<(Vec<MissingPartition>, Option<String>), String>, LoaderError> {
     let setting = spec.file_changes.missing;
@@ -58,9 +58,15 @@ pub async fn missing_in_range(
             )
         }
     };
+    let stays = match chosen.is_empty() && start_cursor {
+        true => {
+            "and the --start-cursor range holds no files, so the load clears it, deleting their rows"
+        }
+        false => "so the rows stay",
+    };
     let warning = (setting == OnMissingPartitions::Warn).then(|| {
         format!(
-            "{counted}, so the rows stay; set on_missing_partitions = \"delete\" to delete those rows, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
+            "{counted}, {stays}; set on_missing_partitions = \"delete\" to delete those rows, or \"ignore\" if old files leave the folder on purpose; a Parquet file with no rows in a partition's folder clears that partition alone"
         )
     });
     Ok(Ok((missing, warning)))

@@ -151,7 +151,8 @@ day whose export was withdrawn, `on_missing_partitions` decides:
 | `delete` | The load deletes those partitions' rows in the commit that loads the range. It refuses, deleting nothing, when no file of the range is left, as that more likely means a wrong `path` or a failed export. |
 
 The range is the one the load reads: from `--start-cursor`, or `lookback` before the table's newest
-partition. To clear one partition alone, leave a Parquet file with no rows in its folder.
+partition. A `--start-cursor` range with no files left at all is cleared whole, as before, under
+`warn` (which says so) and `ignore`; `delete` refuses it. To clear one partition alone, leave a Parquet file with no rows in its folder.
 
 ### Replacing rows by a key
 

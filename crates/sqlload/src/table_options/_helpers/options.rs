@@ -111,6 +111,13 @@ pub(crate) fn files_options(
     problems.extend(changed.and_then(|_| changed_files_problem(files, strategy)));
     let partitioned = !keyed && chosen.cursor.is_some();
     problems.extend(missing.and_then(|_| missing_partitions_problem(files, strategy, partitioned)));
+    let files_target = context.target.path.is_some();
+    if files_target && changed.is_some() {
+        problems.push("on_changed_files is for database targets so far, not a files target, which keeps every file's rows".to_owned());
+    }
+    if files_target && missing.is_some() {
+        problems.push("on_missing_partitions is for database targets so far, not a files target, which can't tell which partitions it holds".to_owned());
+    }
     problems.extend(after_load_problems(context, (strategy, keyed)));
     let file_changes = FileChanges {
         changed: changed.unwrap_or_default(),
