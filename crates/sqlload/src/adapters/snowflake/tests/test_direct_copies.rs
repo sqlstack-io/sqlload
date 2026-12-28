@@ -4,7 +4,7 @@ use crate::adapters::snowflake::tests::helpers::{
     EXTERNAL, INTERNAL, column, csv_in, direct_sql, many_files, order_columns,
 };
 use crate::adapters::snowflake::tests::test_types::{
-    DirectCopiesTestCase, SnowflakeEncodingTestCase,
+    CopyFrom, DirectCopiesTestCase, SnowflakeEncodingTestCase,
 };
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::RECORD_COLUMN;
@@ -164,6 +164,22 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             )),
         },
         DirectCopiesTestCase {
+            description: "record shape, parquet: each row an object of its file's columns, a NULL kept as null where Snowflake's own row leaves it out",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(RECORD_COLUMN, ColumnType::Json, WHOLE_FILE)],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Parquet,
+                record: Some(RECORD_COLUMN.to_owned()),
+                ..FilesEncoding::default()
+            },
+            header: &["id", "it's"],
+            expected_copies: Ok((
+                1,
+                "(\"RECORD\") FROM (SELECT OBJECT_CONSTRUCT_KEEP_NULL('id', GET($1, 'id'), 'it''s', GET($1, 'it''s')) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
             description: "csv in cp1252 with two lines before the header: Snowflake decodes WINDOWS1252 and skips the two lines and the header",
             files: vec![("part-0.csv".to_owned(), "2026-11-04")],
             columns: vec![column(RECORD_COLUMN, ColumnType::Json, WHOLE_FILE)],
@@ -185,6 +201,105 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             expected_copies: Ok((
                 1,
                 "SKIP_HEADER = 1 NULL_IF = () EMPTY_FIELD_AS_NULL = FALSE COMPRESSION = AUTO ENCODING = 'ISO88591')",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a CSV column pinned as int converts as the reader's integer parse does (surrounding spaces, a sign, leading zeros), and fails naming the column on text it would refuse, such as 1.5, which a cast would round",
+            files: vec![("orders.csv".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "code",
+                ColumnType::Int,
+                CopyValue::File {
+                    file_type: Some(ColumnType::Text),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Csv,
+                ..FilesEncoding::default()
+            },
+            header: &["code"],
+            expected_copies: Ok((
+                1,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^[+-]?[0-9]+$') IS NOT NULL AND TRY_TO_NUMBER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) BETWEEN -9223372036854775808 AND 9223372036854775807), CAST(TRIM(NULLIF($1, ''), ' \t\r\n\f') AS NUMBER(38,0)), CAST(TO_VARCHAR(TO_NUMBER('sqlload: ' || 'code: ' || LEFT(TO_VARCHAR(NULLIF($1, '')), 80) || ' does not convert to int, the type pinned for code in columns')) AS NUMBER(38,0))) FROM"#,
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a CSV column pinned as bool takes the reader's texts, a prefix of true, false, yes or no among them, ignoring case and spaces",
+            files: vec![("orders.csv".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "paid",
+                ColumnType::Bool,
+                CopyValue::File {
+                    file_type: Some(ColumnType::Text),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Csv,
+                ..FilesEncoding::default()
+            },
+            header: &["paid"],
+            expected_copies: Ok((
+                1,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a CSV column pinned as text loads the field exactly as written, leading zeros kept, whatever sampling guessed",
+            files: vec![("orders.csv".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "code",
+                ColumnType::Text,
+                CopyValue::File {
+                    file_type: Some(ColumnType::Int),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding {
+                format: SourceFormat::Csv,
+                ..FilesEncoding::default()
+            },
+            header: &["code"],
+            expected_copies: Ok((1, r#"FROM (SELECT NULLIF($1, '') FROM"#)),
+        },
+        DirectCopiesTestCase {
+            description: "a folder holding a space is read from a quoted stage path, and its files named as they are",
+            files: vec![("New York/a.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "_sqlload_source_file",
+                ColumnType::Text,
+                CopyValue::SourceFile,
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "WHEN METADATA$FILENAME = 'raw/shop/orders/New York/a.parquet' THEN 's3://lake/raw/shop/orders/New York/a.parquet'",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a source folder holding a space is read from a quoted stage path",
+            files: vec![("a.parquet".to_owned(), "2026-11-04")],
+            columns: order_columns(),
+            from: CopyFrom {
+                source: "raw/New York/",
+                stage: "@\"ANALYTICS\".\"RAW\".\"_SQLLOAD_STAGE\"",
+                folder: "New York/",
+                filename_prefix: "raw/New York/",
+            },
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                r#"FROM '@"ANALYTICS"."RAW"."_SQLLOAD_STAGE"/New York/') FILES = ('a.parquet')"#,
             )),
         },
         DirectCopiesTestCase {

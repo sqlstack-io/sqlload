@@ -574,6 +574,22 @@ fn given_json_and_csv_files_when_loading_into_duckdb_then_rows_partitions_and_js
             expected_result: "0",
         },
         TextFilesScenarioTestCase {
+            description: "a file column differing only in case from a partition column is the one the path replaces: one day column, from the path",
+            store: local_store,
+            settings: "format = \"csv\"\nwrite_strategy = \"append\"\npartition_columns = { day = \"date\" }\n",
+            runs: &[TextFilesRun {
+                files: &[TextFile {
+                    key: "day=2026-11-03/a.csv",
+                    contents: "ID,DAY\n1,not a date\n",
+                    encode: plain,
+                }],
+                expected_error: "",
+                expected_plan: "",
+            }],
+            check_query: "SELECT (SELECT string_agg(column_name, '|' ORDER BY column_name) FROM information_schema.columns WHERE table_name = 'scores' AND column_name ILIKE 'day%') || ',' || string_agg(id || ':' || day, ',' ORDER BY id) FROM raw.scores",
+            expected_result: "day,1:2026-11-03",
+        },
+        TextFilesScenarioTestCase {
             description: "append on a partition cursor reads from the newest partition, so a new file in it loads, and plan says from",
             store: local_store,
             settings: "format = \"csv\"\nwrite_strategy = \"append\"\ncursor_column = \"day\"\npartition_columns = { day = \"date\" }\n",

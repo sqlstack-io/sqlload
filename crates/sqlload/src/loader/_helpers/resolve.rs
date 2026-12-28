@@ -1687,6 +1687,8 @@ pub(crate) async fn with_kept_names(
     let Some(listed) = spec.listed.as_deref() else {
         return Ok(plan);
     };
+    let case_kept = spec.case_kept_parts(project, &kept)?;
+    let listed = case_kept.as_ref().map_or(listed, |(table, _)| table);
     let known = KnownNames {
         numbered: kept,
         named: None,
@@ -1714,7 +1716,7 @@ pub(crate) async fn with_kept_names(
         shared_destination: spec.shared_destination,
         source_end: spec.source_end.clone(),
         source_newest: spec.source_newest.clone(),
-        files: spec.files.clone(),
+        files: case_kept.map_or_else(|| spec.files.clone(), |(_, files)| Some(files)),
         python: spec.python.clone(),
         ..kept_spec
     };

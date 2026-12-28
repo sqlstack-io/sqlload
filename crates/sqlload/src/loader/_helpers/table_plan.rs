@@ -837,7 +837,7 @@ async fn plan_table_once(
     schema.warnings.extend(
         resnapshot_warning(spec, options)
             .into_iter()
-            .chain(files.as_ref().and_then(|read| read.late_warning.clone())),
+            .chain(files.iter().flat_map(|read| read.warnings.clone())),
     );
     let mode = captured_mode(spec, mode);
     let exists = live.is_some();

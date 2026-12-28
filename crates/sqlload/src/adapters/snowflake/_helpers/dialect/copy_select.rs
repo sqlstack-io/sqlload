@@ -3,8 +3,9 @@
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::_helpers::dialect::text_values::{
     csv_field, csv_file_format, csv_value, json_file_format, json_record_guard, json_value,
+    pinned_csv_value,
 };
-use crate::adapters::snowflake::_helpers::dialect::values::partition_text;
+use crate::adapters::snowflake::_helpers::dialect::values::{partition_text, stage_location};
 use crate::adapters::snowflake::constants::{
     COPY_OPTIONS, MISFIT_MARKER, PARQUET_COPY_FORMAT, UNEXPECTED_FILE_MARKER,
 };
@@ -64,12 +65,11 @@ pub(crate) fn copy_sql(
         ),
     };
     Ok(format!(
-        "COPY INTO {} ({}) FROM (SELECT {} FROM {}/{}) FILES = ({}) {file_format} {COPY_OPTIONS}",
+        "COPY INTO {} ({}) FROM (SELECT {} FROM {}) FILES = ({}) {file_format} {COPY_OPTIONS}",
         SnowflakeSql.render_qualified_name(request.target),
         names.join(", "),
         values.join(", "),
-        request.stage,
-        request.folder,
+        stage_location(request.stage, request.folder),
         keys.join(", ")
     ))
 }
@@ -101,18 +101,18 @@ fn column_value(
     let inferred = request.inferred.contains(&column.source);
     Ok(match &column.value {
         CopyValue::File { .. } if request.encoding.record.is_some() => {
-            record_value(request, header)
+            record_value(request, header)?
         }
         CopyValue::File { .. } if request.encoding.format == SourceFormat::Csv => {
             match header_position(header.unwrap_or_default(), &column.source) {
-                Some(position) => csv_value(
-                    (
-                        &column.name,
-                        &csv_field(position + 1, &request.encoding.csv.null_values),
-                    ),
-                    (&column.column_type, &sql_type),
-                    inferred,
-                ),
+                Some(position) => {
+                    let field = csv_field(position + 1, &request.encoding.csv.null_values);
+                    let typed = (&column.column_type, sql_type.as_str());
+                    match inferred {
+                        true => csv_value((&column.name, &field), typed, true),
+                        false => pinned_csv_value((&column.name, &field), typed),
+                    }
+                }
                 None => "NULL".to_owned(),
             }
         }
@@ -164,9 +164,9 @@ fn header_position(header: &[String], read_as: &str) -> Option<usize> {
         .position(|(name, _)| name == read_as)
 }
 
-/// The whole record of a `shape = "record"` read: a JSON record itself, or a CSV line as an array of its `header`'s fields as strings, a NULL field (see `csv_field`) as JSON `null`. A line with another number of fields than the header fails the load, as SQLLoad's reader does (Snowflake's CSV error names the file and line, and shows a metadata column's placeholder in place of a message reading one, so the message reads none): a present field is never NULL in the `COPY` (no `NULL_IF`, empty fields kept), and one past the line's end is.
-fn record_value(request: &DirectCopy<'_>, header: Option<&[String]>) -> String {
-    match request.encoding.format {
+/// The whole record of a `shape = "record"` read: a JSON record itself, a Parquet row as an object of its `header`'s columns, a NULL kept as `null` (Snowflake's own row object leaves NULLs out), or a CSV line as an array of its `header`'s fields as strings, a NULL field (see `csv_field`) as JSON `null`. A line with another number of fields than the header fails the load, as SQLLoad's reader does (Snowflake's CSV error names the file and line, and shows a metadata column's placeholder in place of a message reading one, so the message reads none): a present field is never NULL in the `COPY` (no `NULL_IF`, empty fields kept), and one past the line's end is.
+fn record_value(request: &DirectCopy<'_>, header: Option<&[String]>) -> Result<String, String> {
+    Ok(match request.encoding.format {
         SourceFormat::Csv => {
             let count = header.unwrap_or_default().len();
             let fields: Vec<String> = (1..=count)
@@ -189,8 +189,17 @@ fn record_value(request: &DirectCopy<'_>, header: Option<&[String]>) -> String {
                 ),
             }
         }
+        SourceFormat::Parquet => {
+            let header = header.ok_or("the Parquet files' columns were not read")?;
+            let members: Vec<String> = header
+                .iter()
+                .map(|name| SnowflakeSql.render_loader_value_literal(name))
+                .map(|name| format!("{name}, GET($1, {name})"))
+                .collect();
+            format!("OBJECT_CONSTRUCT_KEEP_NULL({})", members.join(", "))
+        }
         _ => "$1".to_owned(),
-    }
+    })
 }
 
 /// The file's value of partition column `column`, cast to its type; `NULL` when its path has none.

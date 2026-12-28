@@ -1,12 +1,12 @@
 //! Decide whether Snowflake can load a files source's files itself.
 
-use crate::adapters::snowflake::_helpers::dialect::values::{copyable_type, plain_key};
+use crate::adapters::snowflake::_helpers::dialect::values::{copyable_type, unnamed_character};
 use crate::adapters::snowflake::main::copy::_stage_covers::stage_covers;
 use crate::adapters::snowflake::models::{CopyValue, DirectCheck};
 use crate::files_source::models::SourceFormat;
 use crate::project::models::MaskMethod;
 
-/// Why Snowflake cannot load the files exactly as SQLLoad would with a direct `COPY` from the stage (`stage_url`, or files copied to an internal stage when `None`), or `None` when it can.
+/// Why Snowflake cannot load the files exactly as SQLLoad would with a direct `COPY` from the stage (`stage_url`, or files copied to an internal stage when `None`), or `None` when it can. A CSV file holds only text, so its sampled types are guesses: a pinned type decides, and the `COPY` converts the text as SQLLoad's reader does.
 pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<String> {
     if let Some(stage_url) = check.stage_url
         && !stage_covers(stage_url, check.source)
@@ -31,15 +31,17 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
                 .iter()
                 .map(|data| data.file.relative_key.as_str()),
         )
-        .find(|key| !plain_key(key));
-    if let Some(key) = odd_key {
+        .find_map(odd_character);
+    if let Some((key, character)) = odd_key {
         return Some(format!(
-            "{key} has characters a stage path cannot name exactly"
+            "{key} has the character {character:?}, which a stage path cannot name exactly"
         ));
     }
+    let csv = check.format == SourceFormat::Csv;
     for (name, method) in check.masks {
         let column = check.columns.iter().find(|column| column.name == *name);
         let text_file = column.is_some_and(|column| match &column.value {
+            CopyValue::File { .. } if csv => true,
             CopyValue::File { file_type, .. } => file_type.as_ref().is_none_or(|file_type| {
                 *file_type == crate::column_types::models::ColumnType::Text
             }),
@@ -95,6 +97,7 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
             file_type: Some(file_type),
             ..
         } = &column.value
+            && !csv
             && *file_type != column.column_type
             && !(*file_type == crate::column_types::models::ColumnType::Text
                 && column.column_type == crate::column_types::models::ColumnType::Json)
@@ -106,4 +109,9 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
         }
     }
     None
+}
+
+/// `key` with the first character in it a stage path cannot name exactly, if any.
+fn odd_character(key: &str) -> Option<(&str, char)> {
+    unnamed_character(key).map(|character| (key, character))
 }

@@ -423,7 +423,7 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
         ParseProjectErrorTestCase {
             description: "whole records are not for spreadsheets",
             text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/data\"\n[sources.raw]\nkind = \"files\"\nconnection = \"lake\"\npath = \"raw/\"\nformat = \"xlsx\"\nshape = \"record\"\n",
-            expected_message: "[sources.raw] shape = \"record\" is for ndjson, json and csv files, not xlsx",
+            expected_message: "[sources.raw] shape = \"record\" is for ndjson, json, csv and parquet files, not xlsx",
         },
         ParseProjectErrorTestCase {
             description: "ZIP archives' members never go to a warehouse stage",
@@ -799,11 +799,6 @@ fn given_an_invalid_project_when_parsing_then_every_problem_is_named() {
             description: "a malformed path template fails parsing, before any file is listed",
             text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\npath_columns = \"{region/*\"\n",
             expected_message: "[sources.events] path_columns \"{region/*\": { in \"{region\" is never closed",
-        },
-        ParseProjectErrorTestCase {
-            description: "the record shape is for text files: Parquet files already have typed columns",
-            text: "[connections.lake]\nkind = \"filesystem\"\nroot = \"/tmp\"\n[sources.events]\nkind = \"files\"\nconnection = \"lake\"\npath = \"events/\"\nshape = \"record\"\n",
-            expected_message: "[sources.events] shape = \"record\" is for ndjson, json and csv files",
         },
         ParseProjectErrorTestCase {
             description: "record_column without the record shape is never silently ignored",

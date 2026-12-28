@@ -5,7 +5,7 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::constants::{
     SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
 };
-use crate::files_source::models::{FilesRead, StoredRead};
+use crate::files_source::models::{FilesRead, SourceFormat, StoredRead};
 use crate::loader::models::TableSpec;
 
 /// The columns a direct `COPY` of a files table fills, in the order the files source reads them, each under its name in the table, from the files (by their name for it), its path, or the file's name, version and row number.
@@ -49,14 +49,15 @@ fn stored_read(spec: &TableSpec, name: &str) -> StoredRead {
         .unwrap_or_default()
 }
 
-/// The type the known files hold column `name` as; a type with no portable equivalent is named as one the direct `COPY` never loads.
+/// The type the known files hold column `name` as, `None` when Parquet files hold only NULLs (Arrow's `Null`) in it, which any type loads; a type with no portable equivalent is named as one the direct `COPY` never loads. A JSON key or CSV column NULL in every sampled value keeps its sampled `text`, so a pin still converts later values as SQLLoad's reader does.
 pub(crate) fn file_type(spec: &TableSpec, name: &str) -> Option<ColumnType> {
     let files = spec.files.as_ref()?;
+    let parquet = files.encoding.format == SourceFormat::Parquet;
     let found = files
         .table
         .columns
         .iter()
-        .find(|found| found.name == name)?;
+        .find(|found| found.name == name && !(parquet && found.only_nulls))?;
     Some(match &found.column_type {
         Ok(column_type) => column_type.clone(),
         Err(reason) => ColumnType::Native(format!("unsupported ({reason})")),

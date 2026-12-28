@@ -20,6 +20,8 @@ pub(crate) struct SampledColumn {
     pub(crate) column_type: Option<Result<ColumnType, String>>,
     /// How the column is held when a direct `COPY` does not load it exactly.
     pub(crate) direct_refusal: Option<String>,
+    /// The same for Snowflake's own read (see [`snowflake_refusal`]).
+    pub(crate) snowflake_refusal: Option<String>,
     pub(crate) stored_read: StoredRead,
     /// Whether the sampled values were lists (`unnest = "all"` unnests the column): `Some(true)` when some held items and every other was NULL or empty, `Some(false)` once any was not a list, `None` while none decided.
     pub(crate) lists: Option<bool>,
@@ -79,13 +81,22 @@ pub(crate) fn schema_columns(schema: &SchemaRef) -> Vec<SampledColumn> {
         .iter()
         .map(|field| SampledColumn {
             name: field.name().clone(),
-            column_type: Some(portable_type(field)),
+            column_type: sampled_type(field),
             direct_refusal: direct_refusal(field.data_type()),
+            snowflake_refusal: snowflake_refusal(field.data_type()),
             stored_read: arrow_read(field.data_type()),
             lists: arrow_lists(field.data_type()),
             repeat_of: None,
         })
         .collect()
+}
+
+/// The type a Parquet file gives column `field`; `None` for a column of only NULLs (Arrow's `Null`, as polars and pyarrow write one), which leaves the type to other files or a pin, and is text when none gives one.
+fn sampled_type(field: &arrow_schema::Field) -> Option<Result<ColumnType, String>> {
+    match field.data_type() {
+        DataType::Null => None,
+        _ => Some(portable_type(field)),
+    }
 }
 
 /// The top-level field `name` of a Parquet schema.
@@ -112,15 +123,22 @@ pub(crate) fn parquet_columns(footer: &ArrowReaderMetadata) -> Vec<SampledColumn
         .fields()
         .iter()
         .map(|field| {
-            let (direct_refusal, stored_read) =
+            let ((direct_refusal, snowflake_refusal), stored_read) =
                 match stored_read(field.data_type(), stored_field(stored, field.name())) {
-                    Ok(read) => (direct_refusal(field.data_type()), read),
-                    Err(refusal) => (Some(refusal), StoredRead::Plain),
+                    Ok(read) => (
+                        (
+                            direct_refusal(field.data_type()),
+                            snowflake_refusal(field.data_type()),
+                        ),
+                        read,
+                    ),
+                    Err(refusal) => ((Some(refusal.clone()), Some(refusal)), StoredRead::Plain),
                 };
             SampledColumn {
                 name: field.name().clone(),
-                column_type: Some(portable_type(field)),
+                column_type: sampled_type(field),
                 direct_refusal,
+                snowflake_refusal,
                 stored_read,
                 lists: arrow_lists(field.data_type()),
                 repeat_of: None,
@@ -287,6 +305,85 @@ pub(crate) fn direct_refusal(data_type: &DataType) -> Option<String> {
     }
 }
 
+/// What keeps Snowflake's own read of a Parquet column of `data_type` (`USE_LOGICAL_TYPE`) from loading the values SQLLoad's reader loads: as [`direct_refusal`], except that it reads a column of only NULLs, and a list (of lists too) whose items are text, signed integers, booleans or dates, exactly; for any other nested value, why it reads it differently (live, 2026-12-28).
+pub(crate) fn snowflake_refusal(data_type: &DataType) -> Option<String> {
+    match data_type {
+        DataType::Null => None,
+        DataType::Dictionary(_, value) => snowflake_refusal(value),
+        DataType::List(_)
+        | DataType::LargeList(_)
+        | DataType::FixedSizeList(..)
+        | DataType::Struct(_)
+        | DataType::Map(..) => nested_difference(data_type).map(|why| {
+            format!(
+                "{data_type} (a nested type holding {why}; leave the column out with exclude_columns)"
+            )
+        }),
+        _ => direct_refusal(data_type),
+    }
+}
+
+/// Why Snowflake's own read of `footer`'s rows as whole records (`shape = "record"`) would not write the JSON SQLLoad's reader writes: the first column holding a value [`nested_difference`] names (a column of only NULLs writes `null` alike), with its type; `None` when there is none.
+pub(crate) fn record_refusal(footer: &ArrowReaderMetadata) -> Option<String> {
+    footer
+        .schema()
+        .fields()
+        .iter()
+        .find_map(|field| field_refusal(field))
+}
+
+/// Why Snowflake writes `field`'s values otherwise inside a row than SQLLoad's reader does, naming it; `None` when it writes them alike.
+fn field_refusal(field: &arrow_schema::Field) -> Option<String> {
+    let data_type = field.data_type();
+    let why = match data_type {
+        DataType::Null => None,
+        _ => nested_difference(data_type),
+    }?;
+    Some(format!(
+        "rows holding {} as {data_type} ({why})",
+        field.name()
+    ))
+}
+
+/// What a nested `data_type` holds that Snowflake's own read writes differently from SQLLoad's reader's JSON; `None` when it writes the same.
+fn nested_difference(data_type: &DataType) -> Option<&'static str> {
+    match data_type {
+        DataType::List(item) | DataType::LargeList(item) => nested_difference(item.data_type()),
+        DataType::Dictionary(_, value) => nested_difference(value),
+        DataType::Utf8
+        | DataType::LargeUtf8
+        | DataType::Utf8View
+        | DataType::Boolean
+        | DataType::Int8
+        | DataType::Int16
+        | DataType::Int32
+        | DataType::Int64
+        | DataType::Date32 => None,
+        DataType::Struct(_) => Some("a struct, whose NULL fields Snowflake leaves out"),
+        DataType::Map(..) => Some("a map, which Snowflake reads as key and value pairs"),
+        DataType::FixedSizeList(..) => Some("a fixed-size list"),
+        DataType::Float16 | DataType::Float32 | DataType::Float64 => Some(
+            "floating-point numbers, which Snowflake keeps as doubles where SQLLoad writes JSON numbers",
+        ),
+        DataType::Decimal32(..)
+        | DataType::Decimal64(..)
+        | DataType::Decimal128(..)
+        | DataType::Decimal256(..) => Some(
+            "decimals, which Snowflake writes as numbers where SQLLoad writes text such as \"1.50\"",
+        ),
+        DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Timestamp(..) => {
+            Some("times or timestamps, which Snowflake writes in its own text form")
+        }
+        DataType::Binary
+        | DataType::LargeBinary
+        | DataType::BinaryView
+        | DataType::FixedSizeBinary(_) => {
+            Some("binary values, which Snowflake writes as upper-case hex")
+        }
+        _ => Some("values whose JSON form Snowflake was not checked against"),
+    }
+}
+
 /// How one file's columns join those of newer files.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ColumnMerge<'a> {
@@ -302,7 +399,14 @@ pub(crate) struct ColumnMerge<'a> {
     pub(crate) pinned: &'a BTreeMap<String, ColumnType>,
 }
 
-/// `columns` plus `found`'s new columns, and a problem for each column whose type differs from an earlier file's.
+/// Whether `name` is a column the path or load fills (`replaced`), ignoring case.
+fn replaced_by(replaced: &[&str], name: &str) -> bool {
+    replaced
+        .iter()
+        .any(|replaced| replaced.eq_ignore_ascii_case(name))
+}
+
+/// `columns` plus `found`'s new columns, and a problem for each column whose type differs from an earlier file's; a column of `found` the path or load fills (`merge.replaced`, ignoring case) is left out unless `columns` holds it under its own name, kept beside the path's.
 pub(crate) fn merge_columns(
     mut columns: Vec<SampledColumn>,
     found: Vec<SampledColumn>,
@@ -310,21 +414,27 @@ pub(crate) fn merge_columns(
 ) -> (Vec<SampledColumn>, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     for column in found {
-        if merge.replaced.contains(&column.name.as_str()) {
+        let kept = columns.iter().any(|seen| seen.name == column.name);
+        if !kept && replaced_by(merge.replaced, &column.name) {
             continue;
         }
         let Some(existing) = columns.iter_mut().find(|seen| seen.name == column.name) else {
             columns.push(column);
             continue;
         };
-        if existing.direct_refusal.is_none() {
-            existing.direct_refusal = match joined_read(existing.stored_read, column.stored_read) {
-                Some(_) => column.direct_refusal,
-                None => Some(format!(
+        let differs = joined_read(existing.stored_read, column.stored_read)
+            .is_none()
+            .then(|| {
+                format!(
                     "{} stored as a bare integer in some files only (in {} or newer ones)",
                     column.name, merge.key
-                )),
-            };
+                )
+            });
+        if existing.direct_refusal.is_none() {
+            existing.direct_refusal = differs.clone().or(column.direct_refusal);
+        }
+        if existing.snowflake_refusal.is_none() {
+            existing.snowflake_refusal = differs.or(column.snowflake_refusal);
         }
         existing.stored_read =
             joined_read(existing.stored_read, column.stored_read).unwrap_or(existing.stored_read);
@@ -431,8 +541,9 @@ pub(crate) fn merge_schema(
         .into_iter()
         .map(|column| SampledColumn {
             name: column.name,
-            column_type: Some(column.column_type),
+            column_type: (!column.only_nulls).then_some(column.column_type),
             direct_refusal: column.direct_refusal,
+            snowflake_refusal: column.snowflake_refusal,
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of,
@@ -456,8 +567,10 @@ pub(crate) fn file_columns(columns: Vec<SampledColumn>) -> Vec<FileColumn> {
         .into_iter()
         .map(|column| FileColumn {
             name: column.name,
+            only_nulls: column.column_type.is_none(),
             column_type: column.column_type.unwrap_or(Ok(ColumnType::Text)),
             direct_refusal: column.direct_refusal,
+            snowflake_refusal: column.snowflake_refusal,
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of,

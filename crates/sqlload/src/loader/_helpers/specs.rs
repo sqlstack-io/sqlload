@@ -1512,6 +1512,8 @@ pub(crate) fn transform_input(
             exclude,
             allow,
             inferred: Vec::new(),
+            replaced: Vec::new(),
+            kept: Vec::new(),
         },
         input,
         nanos: table

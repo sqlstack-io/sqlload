@@ -12,6 +12,8 @@ use crate::row_batches::constants::FLATTEN_SEPARATOR;
 #[derive(Debug)]
 pub(crate) struct ColumnChecks {
     known: HashSet<String>,
+    replaced: Vec<String>,
+    kept: Vec<String>,
     exclude: GlobSet,
     allow: GlobSet,
     inferred: HashMap<String, ColumnType>,
@@ -28,6 +30,8 @@ impl ColumnChecks {
             .collect();
         Ok(Self {
             known: checks.known.iter().cloned().collect(),
+            replaced: checks.replaced.clone(),
+            kept: checks.kept.clone(),
             exclude: patterns(&checks.exclude)?,
             allow: patterns(&checks.allow)?,
             inferred,
@@ -44,11 +48,21 @@ impl ColumnChecks {
         }
     }
 
-    /// Whether `name` is a column of the source or one its patterns or SQLLoad's own columns drop.
+    /// Whether `name` is a column of the source or one its patterns, SQLLoad's own columns or the columns the path or load replace (ignoring case) drop.
     pub(crate) fn is_known(&self, name: &str) -> bool {
         self.known.contains(name)
             || (self.exclude.is_match(name) && !self.allow.is_match(name))
             || loader_column(name)
+            || self.replaces(name)
+    }
+
+    /// Whether `name` is the files' own column of one the path or load replaces, ignoring case, and not one kept beside it.
+    pub(crate) fn replaces(&self, name: &str) -> bool {
+        !self.kept.iter().any(|kept| kept == name)
+            && self
+                .replaced
+                .iter()
+                .any(|replaced| replaced.eq_ignore_ascii_case(name))
     }
 
     /// Whether `name` is an object whose `<name>__<key>` columns the source has, as `compat = "dlt"` flattens it.

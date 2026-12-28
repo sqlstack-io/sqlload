@@ -20,7 +20,12 @@ pub(in crate::adapters) fn batch_direct_problem(
     source: &FilesSource,
     planned: Option<String>,
 ) -> Option<String> {
-    let refused = batch_refusals(batch.footers, batch.files, &source.table.columns);
+    let refused = batch_refusals(
+        batch.footers,
+        batch.files,
+        &source.table.columns,
+        (false, None),
+    );
     let read = |name: &str| batch.read.columns.iter().any(|column| column.name == name);
     planned
         .or_else(|| narrowed_route_problem(batch.narrowed))

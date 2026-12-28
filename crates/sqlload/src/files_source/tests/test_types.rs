@@ -294,3 +294,26 @@ pub(crate) struct LateWarningTestCase {
     /// Text the warning must contain, or `None` when there is no warning.
     pub(crate) expected_warning: Option<&'static str>,
 }
+
+/// Parquet files planned newest first, each giving column `v` one Arrow type.
+pub(crate) struct NullParquetColumnTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) files: &'static [arrow_schema::DataType],
+    pub(crate) expected_type: ColumnType,
+    pub(crate) expected_only_nulls: bool,
+    /// Why a warehouse reading the files itself, and Snowflake's own read, would not load it exactly.
+    pub(crate) expected_refusals: (Option<&'static str>, Option<&'static str>),
+    /// The problems joined by `; `, or empty for none.
+    pub(crate) expected_problems: &'static str,
+}
+
+pub(crate) struct ParquetRecordsTestCase {
+    /// What the case checks.
+    pub(crate) description: &'static str,
+    /// Each row's JSON as SQLLoad's reader writes it, `|`-separated.
+    pub(crate) expected_rows: &'static str,
+    /// How Snowflake's refusal of reading the rows itself begins and ends.
+    pub(crate) expected_snowflake_refusal: (&'static str, &'static str),
+    /// Whether other warehouses leave the rows to SQLLoad's reader.
+    pub(crate) expected_others_refused: bool,
+}

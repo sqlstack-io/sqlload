@@ -9,6 +9,7 @@ use crate::files_source::_helpers::parquet::footers::object_reader;
 use crate::files_source::_helpers::plan::encoding::file_codec;
 use crate::files_source::_helpers::plan::shape::{output_schema, shape_batch};
 use crate::files_source::_helpers::text::text_reader::TextReader;
+use crate::files_source::_helpers::text::whole_records::parquet_rows_batch;
 use crate::files_source::errors::FilesError;
 use crate::files_source::models::{BatchFooters, Codec, FileRead, FilesRead, SourceFormat};
 
@@ -64,6 +65,10 @@ async fn read_parquet(
         .map_err(|error| error.to_string())?;
     let mut rows: u64 = 0;
     while let Some(batch) = stream.try_next().await.map_err(|error| error.to_string())? {
+        let batch = match &file.request.encoding.record {
+            Some(column) => parquet_rows_batch(&batch, column)?,
+            None => batch,
+        };
         let shaped = shape_batch(&batch, file.data, (&file.file_name, rows), file.schema)
             .map_err(|error| error.reason)?;
         rows += shaped.num_rows() as u64;

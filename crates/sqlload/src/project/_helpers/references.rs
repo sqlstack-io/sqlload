@@ -1066,12 +1066,9 @@ fn container_problems(place: &str, source: &SourceConfig) -> Vec<String> {
 fn encoding_problems(place: &str, source: &SourceConfig) -> Vec<String> {
     let mut problems: Vec<String> = Vec::new();
     match (source.shape, source.format, &source.record_column) {
-        (RecordShape::Record, SourceFormat::Parquet, _) => problems.push(format!(
-            "{place} shape = \"record\" is for ndjson, json and csv files; Parquet files already have typed columns"
-        )),
         (RecordShape::Record, format @ (SourceFormat::Xlsx | SourceFormat::Xml), _) => {
             problems.push(format!(
-                "{place} shape = \"record\" is for ndjson, json and csv files, not {format}"
+                "{place} shape = \"record\" is for ndjson, json, csv and parquet files, not {format}"
             ));
         }
         (RecordShape::Columns, _, Some(_)) => problems.push(format!(

@@ -327,6 +327,8 @@ async fn discover_and_read(
             .into_iter()
             .filter(|name| !pinned.iter().any(|(pinned, _)| pinned == name))
             .collect(),
+        replaced: Vec::new(),
+        kept: Vec::new(),
     };
     let request = FilesRead {
         nanos: Vec::new(),
@@ -335,7 +337,7 @@ async fn discover_and_read(
         checks,
         columns,
         batch_rows: 2,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(
@@ -455,9 +457,10 @@ async fn break_footer_and_read(folder: &OpenFolder, reuse: bool) -> Result<Strin
     let listed = discover_files(folder, &PathValues::default(), &encoding)
         .await
         .map_err(|error| error.to_string())?;
-    let footers = crate::files_source::main::batch_footers::batch_footers(folder, &listed.files)
-        .await
-        .map_err(|error| error.to_string())?;
+    let footers =
+        crate::files_source::main::batch_footers::batch_footers(folder, &listed.files, false)
+            .await
+            .map_err(|error| error.to_string())?;
     let kept = [BatchFooters::default(), footers][usize::from(reuse)].clone();
     let broken_from = body.len() - 4;
     body[broken_from..].fill(0);
@@ -475,7 +478,7 @@ async fn break_footer_and_read(folder: &OpenFolder, reuse: bool) -> Result<Strin
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(read_files(folder, &request, &kept, async |_| Ok(()))
         .await
@@ -512,7 +515,7 @@ async fn write_and_read_same_key(folder: &OpenFolder) -> Result<String, String> 
     for data in &mut files {
         data.file.relative_key = "x.parquet".to_owned();
     }
-    let footers = crate::files_source::main::batch_footers::batch_footers(folder, &files)
+    let footers = crate::files_source::main::batch_footers::batch_footers(folder, &files, false)
         .await
         .map_err(|error| error.to_string())?;
     let request = FilesRead {
@@ -526,7 +529,7 @@ async fn write_and_read_same_key(folder: &OpenFolder) -> Result<String, String> 
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(read_files(folder, &request, &footers, async |_| Ok(()))
         .await
@@ -642,7 +645,7 @@ async fn write_and_read_nested(
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(
@@ -657,6 +660,65 @@ async fn write_and_read_nested(
     .await
     .map_err(|error| error.to_string())?;
     Ok((column_type.to_string(), lines.join("|")))
+}
+
+/// The nested test file read with `shape = "record"`: why Snowflake may not read its rows whole itself (other warehouses never do), and each row's JSON as SQLLoad's reader writes it.
+pub(crate) async fn nested_parquet_records() -> Result<(Option<String>, bool, String), String> {
+    let (folder, root) = folder_with(&[]).await?;
+    let result = write_and_read_records(&folder).await;
+    let _ = std::fs::remove_dir_all(&root);
+    result
+}
+
+async fn write_and_read_records(
+    folder: &OpenFolder,
+) -> Result<(Option<String>, bool, String), String> {
+    let batch = nested_batch()?;
+    let mut body: Vec<u8> = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut body, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    write_file(folder, "part.parquet", Bytes::from(body))
+        .await
+        .map_err(|error| error.to_string())?;
+    let encoding = record_encoding(SourceFormat::Parquet, CsvOptions::default());
+    let listed = discover_files(folder, &PathValues::default(), &encoding)
+        .await
+        .map_err(|error| error.to_string())?;
+    let [record] = listed.columns.as_slice() else {
+        return Err(format!("not one record column: {}", column_list(&listed)));
+    };
+    let refusals = (
+        record.snowflake_refusal.clone(),
+        record.direct_refusal.is_some(),
+    );
+    let request = FilesRead {
+        nanos: Vec::new(),
+        files: listed.files.clone(),
+        encoding,
+        checks: TextChecks::default(),
+        columns: vec![DesiredColumn {
+            name: RECORD_COLUMN.to_owned(),
+            column_type: ColumnType::Json,
+            origin: ColumnOrigin::Source,
+        }],
+        batch_rows: 10,
+        warnings: Vec::new(),
+    };
+    let mut lines: Vec<String> = Vec::new();
+    read_files(
+        folder,
+        &request,
+        &BatchFooters::default(),
+        async |batch: RecordBatch| {
+            lines.extend(row_texts(&batch)?);
+            Ok(())
+        },
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok((refusals.0, refusals.1, lines.join("|")))
 }
 
 /// The type the reader finds in the footer of a file written with a column of `written`, with or without the embedded Arrow schema; other writers' files often have none.

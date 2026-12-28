@@ -17,8 +17,9 @@ pub fn batch_columns(
         .iter()
         .map(|column| SampledColumn {
             name: column.name.clone(),
-            column_type: Some(column.column_type.clone()),
+            column_type: (!column.only_nulls).then(|| column.column_type.clone()),
             direct_refusal: column.direct_refusal.clone(),
+            snowflake_refusal: column.snowflake_refusal.clone(),
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of.clone(),
@@ -32,6 +33,7 @@ pub fn batch_columns(
         let (mut found, _) = drop_loader_columns(parquet_columns(footer));
         for column in &mut found {
             column.direct_refusal = None;
+            column.snowflake_refusal = None;
             if let Some(seen) = known.columns.iter().find(|seen| seen.name == column.name) {
                 column.stored_read = seen.stored_read;
             }

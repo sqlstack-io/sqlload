@@ -49,6 +49,7 @@ pub(crate) async fn sample_file(
             for column in &mut columns {
                 if reader.flattened().contains(&column.name) {
                     column.direct_refusal = Some(FLATTENED_KEY.to_owned());
+                    column.snowflake_refusal = Some(FLATTENED_KEY.to_owned());
                 }
             }
             Ok((columns, reader.objects().iter().cloned().collect()))
@@ -67,6 +68,7 @@ pub(crate) fn json_columns(records: &[JsonRecord]) -> Vec<SampledColumn> {
                     name: key.clone(),
                     column_type: None,
                     direct_refusal: None,
+                    snowflake_refusal: None,
                     stored_read: StoredRead::Plain,
                     lists: None,
                     repeat_of: None,
@@ -114,6 +116,7 @@ fn text_column(name: &str) -> SampledColumn {
         name: name.to_owned(),
         column_type: None,
         direct_refusal: None,
+        snowflake_refusal: None,
         stored_read: StoredRead::Plain,
         lists: None,
         repeat_of: None,
@@ -147,6 +150,7 @@ pub(crate) fn csv_columns(names: &[String], batch: Option<&RecordBatch>) -> Vec<
             name: name.clone(),
             column_type,
             direct_refusal: None,
+            snowflake_refusal: None,
             stored_read: StoredRead::Plain,
             lists: Some(false),
             repeat_of: None,

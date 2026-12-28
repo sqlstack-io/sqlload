@@ -53,7 +53,9 @@ impl SnowflakeWriter {
         if covering.is_none() && !spec_files.copy_to_internal_stage {
             return Ok(None);
         }
-        let refused = batch_refusals(batch.footers, batch.files, &spec_files.table.columns);
+        let record = spec_files.encoding.record.as_deref();
+        let known = &spec_files.table.columns;
+        let refused = batch_refusals(batch.footers, batch.files, known, (true, record));
         if let Some(reason) = direct_check(
             spec,
             (batch.read, batch.files, &refused),

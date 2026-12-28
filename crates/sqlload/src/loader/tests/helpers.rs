@@ -637,7 +637,7 @@ pub(crate) fn gcs_reader(test_case: &GcsReaderTestCase) -> Result<Option<String>
         columns: Vec::new(),
         nanos: Vec::new(),
         batch_rows: 1000,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
@@ -662,9 +662,11 @@ pub(crate) fn bigquery_reader(
                 name: (*name).to_owned(),
                 column_type: Ok(column_type.clone()),
                 direct_refusal: None,
+                snowflake_refusal: None,
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
+                only_nulls: false,
             },
         )
         .collect();
@@ -685,9 +687,111 @@ pub(crate) fn bigquery_reader(
             .collect(),
         nanos: Vec::new(),
         batch_rows: 1000,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
+}
+
+/// The type Snowflake's direct `COPY` takes a files table's text column as, in files of the case's format holding only NULLs in it or not.
+pub(crate) fn snowflake_file_type(
+    test_case: &crate::loader::tests::test_types::SnowflakeFileTypeTestCase,
+) -> Result<Option<crate::column_types::models::ColumnType>, String> {
+    let mut spec = files_spec(StoreKind::Filesystem {
+        root: "/data".to_owned(),
+    })?;
+    spec.files.as_mut().ok_or("no files source")?.table.columns =
+        vec![crate::files_source::models::FileColumn {
+            name: "note".to_owned(),
+            column_type: Ok(crate::column_types::models::ColumnType::Text),
+            direct_refusal: None,
+            snowflake_refusal: None,
+            stored_read: crate::files_source::models::StoredRead::Plain,
+            lists: None,
+            repeat_of: None,
+            only_nulls: test_case.only_nulls,
+        }];
+    spec.files
+        .as_mut()
+        .ok_or("no files source")?
+        .encoding
+        .format = test_case.format;
+    Ok(crate::adapters::snowflake::_helpers::write::copy_columns::file_type(&spec, "note"))
+}
+
+/// A Parquet files source with partition column `order_date`, whose files hold `ORDER_ID` and `ORDER_DATE`, made into its table with the case's `numbered` as the names earlier loads gave: the table's column names, and the columns its reads keep with its notes.
+pub(crate) fn case_replaced_parts(
+    test_case: &crate::loader::tests::test_types::CaseReplacedTestCase,
+) -> Result<(Vec<String>, crate::files_source::models::CaseColumns), String> {
+    let numbered: Vec<crate::load_naming::models::NumberedName> = test_case
+        .numbered
+        .iter()
+        .map(
+            |(column, source)| crate::load_naming::models::NumberedName {
+                column: (*column).to_owned(),
+                source: (*source).to_owned(),
+                repeat: 0,
+            },
+        )
+        .collect();
+    use crate::column_types::models::ColumnType;
+    use crate::files_source::models::{FileColumn, StoredRead};
+    use crate::loader::_helpers::sources::files_source_parts;
+    let project = crate::project::main::parse_project::parse_project(
+        "[connections.files]\nkind = \"filesystem\"\nroot = \"/data\"\n[connections.wh]\nkind = \"duckdb\"\ndatabase = \":memory:\"\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n[sources.orders]\nkind = \"files\"\nconnection = \"files\"\npath = \"orders/\"\nformat = \"parquet\"\nwrite_strategy = \"append\"\npartition_columns = { order_date = \"date\" }\n",
+        &|_| None,
+    )
+    .map_err(|error| error.to_string())?;
+    let column = |name: &str, column_type: ColumnType| FileColumn {
+        name: name.to_owned(),
+        column_type: Ok(column_type),
+        direct_refusal: None,
+        snowflake_refusal: None,
+        stored_read: StoredRead::Plain,
+        lists: None,
+        repeat_of: None,
+        only_nulls: false,
+    };
+    let table = FilesTable {
+        files: Vec::new(),
+        columns: vec![column("ORDER_ID", ColumnType::Int)],
+        problems: Vec::new(),
+        skipped: 0,
+        unmatched: 0,
+        dropped: Vec::new(),
+        replaced: vec![column("ORDER_DATE", ColumnType::Text)],
+        objects: Vec::new(),
+    };
+    let location = Location {
+        store: StoreKind::Filesystem {
+            root: "/data".to_owned(),
+        },
+        prefix: "orders/".to_owned(),
+    };
+    let (source_table, files) = files_source_parts(
+        "orders",
+        &project.sources["orders"],
+        (
+            crate::column_types::models::Warehouse::DuckDb,
+            (
+                crate::load_naming::models::Naming::default(),
+                crate::load_naming::models::Compat::default(),
+            ),
+        ),
+        (location, table, &numbered),
+    )
+    .map_err(|error| error.to_string())?;
+    Ok((
+        source_table
+            .columns
+            .into_iter()
+            .map(|column| column.name)
+            .filter(|name| !name.starts_with("_sqlload_"))
+            .collect(),
+        crate::files_source::models::CaseColumns {
+            kept: files.checks.kept,
+            notes: files.notes,
+        },
+    ))
 }
 
 /// A Parquet files table in `drop/` of `store`, loading into DuckDB.
@@ -706,6 +810,7 @@ fn files_spec(store: StoreKind) -> Result<TableSpec, String> {
             skipped: 0,
             unmatched: 0,
             dropped: Vec::new(),
+            replaced: Vec::new(),
             objects: Vec::new(),
         },
         partition_types: Vec::new(),

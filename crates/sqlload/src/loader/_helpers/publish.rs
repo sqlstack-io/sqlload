@@ -1418,6 +1418,7 @@ impl Publisher {
                     headers: batch_headers(folder, files, &source_files.encoding).await?,
                     ..BatchFooters::default()
                 }),
+                (SourceFormat::Parquet, true) => Ok(batch_footers(folder, files, true).await?),
                 _ => Ok(BatchFooters::default()),
             };
         }
@@ -1429,7 +1430,7 @@ impl Publisher {
             .collect();
         let (columns, footers) = match source_files.encoding.format {
             SourceFormat::Parquet => {
-                let footers = batch_footers(folder, files).await?;
+                let footers = batch_footers(folder, files, false).await?;
                 let known = (&source_files.table, &source_files.encoding);
                 let (columns, problems) = batch_columns(&footers, files, known, &replaced);
                 if !problems.is_empty() {
@@ -1491,7 +1492,7 @@ impl Publisher {
             &spec.source_name,
             source,
             (spec.warehouse, (spec.naming, spec.compat)),
-            (source_files.location.clone(), found),
+            (source_files.location.clone(), found, &[]),
         )?;
         let known = known_names(&self.table);
         let resolved = resolve_known(run.project, &spec.source_name, &[source_table], &known);
@@ -1653,7 +1654,7 @@ pub(crate) async fn publish_table(
         warnings: table
             .files
             .iter()
-            .filter_map(|read| read.late_warning.clone())
+            .flat_map(|read| read.warnings.clone())
             .collect(),
         missing_columns: Vec::new(),
     })

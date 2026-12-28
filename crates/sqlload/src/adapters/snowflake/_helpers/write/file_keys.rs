@@ -5,7 +5,7 @@ use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::_helpers::dialect::text_values::{
     json_file_format, key_type, keys_query,
 };
-use crate::adapters::snowflake::_helpers::dialect::values::plain_key;
+use crate::adapters::snowflake::_helpers::dialect::values::{plain_key, stage_location};
 use crate::adapters::snowflake::_helpers::session::link::script_rows;
 use crate::adapters::snowflake::constants::KEYS_FILE_FORMAT;
 use crate::adapters::snowflake::main::stage::_stage_reference::stage_reference;
@@ -60,7 +60,7 @@ impl SnowflakeWriter {
                 json_file_format(source.encoding.compression)
             ),
             keys_query(
-                &format!("{}/{folder}", stage_reference(stage)),
+                &stage_location(&stage_reference(stage), folder),
                 &format,
                 &pattern,
             ),
