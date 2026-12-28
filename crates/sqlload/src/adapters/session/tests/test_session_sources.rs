@@ -968,6 +968,18 @@ fn given_a_sink_whose_first_delivery_fails_when_loading_then_no_sink_table_is_le
             expected_rows: None,
         },
         SinkDeliveryTestCase {
+            description: "a first merge that loads creates the table at its commit",
+            settings: "write_strategy = \"merge\"\nunique_key = \"id\"",
+            fails: &[false],
+            expected_rows: Some(ROWS),
+        },
+        SinkDeliveryTestCase {
+            description: "a first append that loads creates the table before its first rows",
+            settings: "write_strategy = \"append\"",
+            fails: &[false],
+            expected_rows: Some(ROWS),
+        },
+        SinkDeliveryTestCase {
             description: "a first delivery that fails, then one that loads, creates the table then",
             settings: "write_strategy = \"replace\"",
             fails: &[true, false],

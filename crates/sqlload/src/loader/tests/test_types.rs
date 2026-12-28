@@ -527,3 +527,12 @@ pub(crate) struct SpelledMoveTestCase {
     pub(crate) other_target: &'static str,
     pub(crate) expected_one_table: bool,
 }
+
+/// A `replace` table's build table, on a new table or one that exists.
+pub(crate) struct BuildCreateTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) warehouse: crate::column_types::models::Warehouse,
+    /// Whether the table doesn't exist yet, so its first commit creates it.
+    pub(crate) new_table: bool,
+    pub(crate) expected_statements: &'static [&'static str],
+}
