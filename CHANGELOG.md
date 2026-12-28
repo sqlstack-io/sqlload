@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.0](https://github.com/sqlstack-io/sqlload/compare/v0.122.3...v0.123.0) (2026-12-28)
+
+
+### Features
+
+* load files rewritten in place and handle partitions whose files left the folder ([#539](https://github.com/sqlstack-io/sqlload/issues/539)) ([93f6627](https://github.com/sqlstack-io/sqlload/commit/93f66279f4614f5d87582022feb7c2627fb1b9c3))
+
 ## [0.122.3](https://github.com/sqlstack-io/sqlload/compare/v0.122.2...v0.122.3) (2026-12-28)
 
 
