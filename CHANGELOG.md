@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.122.3](https://github.com/sqlstack-io/sqlload/compare/v0.122.2...v0.122.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* a CSV column pinned as bool loads into Snowflake in place, instead of failing with a SQL compilation error ([4be02f7](https://github.com/sqlstack-io/sqlload/commit/4be02f781ba81deca021db8f1baff05a92facdc3))
+* Snowflake loads pinned CSV columns, all-NULL Parquet columns, simple Parquet lists, Parquet record shape and paths with spaces in place ([133d4e9](https://github.com/sqlstack-io/sqlload/commit/133d4e9da44f2ecb2ee799cd0ac1133630c507c8))
+
 ## [0.122.2](https://github.com/sqlstack-io/sqlload/compare/v0.122.1...v0.122.2) (2026-12-28)
 
 
