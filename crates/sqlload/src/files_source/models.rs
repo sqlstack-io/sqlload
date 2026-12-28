@@ -297,10 +297,19 @@ pub struct MissingPartition {
 }
 
 impl MissingPartition {
+    /// The partition as `column=value (N rows)`.
+    pub fn label(&self, column: &str) -> String {
+        let noun = match self.rows {
+            1 => "row",
+            _ => "rows",
+        };
+        format!("{column}={} ({} {noun})", self.value, self.rows)
+    }
+
     /// `missing` (partitions of `column`) as a plan names them: one by its value and rows, more by their count, first and last value, and the first few with their rows; `plan --json` lists every one.
     pub(crate) fn shown(column: &str, missing: &[MissingPartition]) -> String {
         let shown: Vec<String> = (missing.iter().take(MISSING_SHOWN))
-            .map(|partition| format!("{column}={} ({} rows)", partition.value, partition.rows))
+            .map(|partition| partition.label(column))
             .collect();
         match missing {
             [_] => shown.join(""),

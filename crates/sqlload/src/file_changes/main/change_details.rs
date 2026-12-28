@@ -45,12 +45,7 @@ pub fn change_details(table: &TablePlan) -> Vec<PlanDetail> {
     details.push(PlanDetail {
         label: MISSING_LABEL.to_owned(),
         text: (read.missing.iter())
-            .map(|partition| {
-                format!(
-                    "{}={} ({} rows)",
-                    cursor.column, partition.value, partition.rows
-                )
-            })
+            .map(|partition| partition.label(&cursor.column))
             .collect::<Vec<String>>()
             .join(", "),
     });

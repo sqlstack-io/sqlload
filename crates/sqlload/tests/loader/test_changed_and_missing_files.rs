@@ -136,7 +136,7 @@ const NOV_2_GONE_DELETED: &[MergeStep] = &[
         loads: true,
         reload: false,
         expected_error: "",
-        expected_plan: "",
+        expected_plan: "deletes the rows of day=2026-11-02 (1 row), which the folder holds no files of",
     },
 ];
 
