@@ -1,15 +1,39 @@
 use crate::adapters::snowflake::_helpers::dialect::text_values::snowflake_encoding;
+use crate::adapters::snowflake::_helpers::dialect::text_values::{
+    csv_value, json_value, pinned_csv_value,
+};
 use crate::adapters::snowflake::models::CopyValue;
 use crate::adapters::snowflake::tests::helpers::{
-    EXTERNAL, INTERNAL, column, csv_in, direct_sql, many_files, order_columns,
+    EXTERNAL, INTERNAL, called_functions, column, csv_in, direct_sql, many_files, order_columns,
 };
 use crate::adapters::snowflake::tests::test_types::{
-    CopyFrom, DirectCopiesTestCase, SnowflakeEncodingTestCase,
+    CopyFrom, CopyFunctionsTestCase, DirectCopiesTestCase, SnowflakeEncodingTestCase,
 };
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::RECORD_COLUMN;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{CsvOptions, FilesEncoding, SourceFormat, StoredRead};
+
+/// The functions a `COPY` transformation may call, from Snowflake's list (`user-guide/data-load-transform`), with `LEFT` and `TYPEOF`, which its list leaves out but its `COPY` has run since SQLLoad first loaded files in place. A plain `SELECT` takes others, such as `LOWER`, that fail a `COPY`.
+const COPY_FUNCTIONS: [&str; 17] = [
+    "CAST",
+    "CONVERT_TIMEZONE",
+    "GET",
+    "IFF",
+    "IS_NULL_VALUE",
+    "IS_OBJECT",
+    "LEFT",
+    "NULLIF",
+    "PARSE_JSON",
+    "REGEXP_SUBSTR",
+    "TO_BINARY",
+    "TO_NUMBER",
+    "TO_VARCHAR",
+    "TRIM",
+    "TRY_TO_DOUBLE",
+    "TRY_TO_NUMBER",
+    "TYPEOF",
+];
 
 const WHOLE_FILE: CopyValue = CopyValue::File {
     file_type: None,
@@ -246,7 +270,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             header: &["paid"],
             expected_copies: Ok((
                 1,
-                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^(t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)$', 1, 1, 'i') IS NOT NULL), CASE WHEN REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^(t|tr|tru|true|y|ye|yes|on|1)$', 1, 1, 'i') IS NOT NULL THEN TRUE WHEN REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^(f|fa|fal|fals|false|n|no|of|off|0)$', 1, 1, 'i') IS NOT NULL THEN FALSE END"#,
             )),
         },
         DirectCopiesTestCase {
@@ -424,4 +448,100 @@ fn given_a_csv_encoding_when_choosing_snowflakes_then_only_charsets_decoded_alik
             test_case.description
         );
     }
+}
+
+#[test]
+fn given_a_csv_or_json_column_of_any_type_when_snowflake_copies_it_then_it_calls_only_functions_a_copy_can()
+-> Result<(), String> {
+    let test_cases = [
+        CopyFunctionsTestCase {
+            description: "bool",
+            column_type: ColumnType::Bool,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "smallint",
+            column_type: ColumnType::SmallInt,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "int32",
+            column_type: ColumnType::Int32,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "int",
+            column_type: ColumnType::Int,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "float",
+            column_type: ColumnType::Float,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "decimal",
+            column_type: ColumnType::Decimal {
+                precision: 10,
+                scale: 2,
+            },
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "date",
+            column_type: ColumnType::Date,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "time",
+            column_type: ColumnType::Time,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "timestamp_ntz",
+            column_type: ColumnType::TimestampNtz,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "timestamp_tz",
+            column_type: ColumnType::TimestampTz,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "text",
+            column_type: ColumnType::Text,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "json",
+            column_type: ColumnType::Json,
+            expected_unlisted: &[],
+        },
+        CopyFunctionsTestCase {
+            description: "binary",
+            column_type: ColumnType::Binary,
+            expected_unlisted: &[],
+        },
+    ];
+    for test_case in test_cases {
+        let column_type = &test_case.column_type;
+        let expressions = [
+            pinned_csv_value(("paid", "$1"), (column_type, "T")),
+            csv_value(("paid", "$1"), (column_type, "T"), true),
+            csv_value(("paid", "$1"), (column_type, "T"), false),
+            json_value(("paid", "GET($1, 'paid')"), (column_type, "T"), true),
+            json_value(("paid", "GET($1, 'paid')"), (column_type, "T"), false),
+        ];
+        let mut unlisted: Vec<String> = Vec::new();
+        for sql in &expressions {
+            unlisted.extend(called_functions(sql)?);
+        }
+        unlisted.retain(|function| !COPY_FUNCTIONS.contains(&function.as_str()));
+        assert_eq!(
+            unlisted, test_case.expected_unlisted,
+            "{}",
+            test_case.description
+        );
+    }
+    Ok(())
 }

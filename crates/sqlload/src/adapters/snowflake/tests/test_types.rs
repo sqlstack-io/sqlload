@@ -168,3 +168,11 @@ pub(crate) struct ListFailureTestCase {
     pub(crate) connection_named: bool,
     pub(crate) expected_message: &'static str,
 }
+
+pub(crate) struct CopyFunctionsTestCase {
+    pub(crate) description: &'static str,
+    /// The column's type, pinned or inferred.
+    pub(crate) column_type: ColumnType,
+    /// The functions its expressions call that a `COPY` can't.
+    pub(crate) expected_unlisted: &'static [&'static str],
+}
