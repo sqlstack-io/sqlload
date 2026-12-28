@@ -75,6 +75,7 @@ use crate::loader::constants::{
     PRIMARY_KEY_PLACEHOLDER, RELOAD_FIX, SOURCE_BATCH_ROWS,
 };
 use crate::loader::errors::LoaderError;
+use crate::loader::main::_file_changes::missing_in_range;
 use crate::loader::models::{
     DrainedFiles, FilesSource, FilesTransform, PlanOptions, ResolvedTables, SkippedTable,
     SourceEnd, SourceProblem, SourceReader, TablePlan, TableSpec, TransformRun,
@@ -1001,6 +1002,7 @@ pub(crate) fn input_read(
         batch_rows: SOURCE_BATCH_ROWS,
         warnings: Vec::new(),
         changed: Vec::new(),
+        missing: Vec::new(),
     }
 }
 
@@ -1323,6 +1325,10 @@ pub(crate) async fn plan_files(
         Ok(chosen) => chosen,
         Err(problem) => return Ok(Err(problem)),
     };
+    let (missing, missing_warning) = match missing_in_range(request, &selection, &files).await? {
+        Ok(found) => found,
+        Err(problem) => return Ok(Err(problem)),
+    };
     Ok(Ok(FilesRead {
         files: match &merged {
             Some((_, recorded)) if request.options.reload => reload_order(
@@ -1339,8 +1345,7 @@ pub(crate) async fn plan_files(
         columns,
         nanos,
         batch_rows: SOURCE_BATCH_ROWS,
-        warnings: late_warning
-            .into_iter()
+        warnings: (late_warning.into_iter().chain(missing_warning))
             .chain(
                 request
                     .files
@@ -1349,6 +1354,7 @@ pub(crate) async fn plan_files(
             )
             .collect(),
         changed,
+        missing,
     }))
 }
 

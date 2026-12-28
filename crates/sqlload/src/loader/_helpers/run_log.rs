@@ -48,6 +48,7 @@ use crate::loader::_helpers::sources::{FilesPlanRequest, LoadedSource, column_fi
 use crate::loader::_helpers::sources::{ReadPart, read_source, unarchived};
 use crate::loader::constants::{COPIED_VECTORS, REBUILD_FIX, TRANSFORM_REWROTE_NOTE};
 use crate::loader::errors::LoaderError;
+use crate::loader::main::_file_changes::replaced_files;
 use crate::loader::models::{
     CommitRange, LoadRun, MergeRebuild, ProjectPlan, Publisher, PythonLoad, RunEntry, SourceReader,
     TablePlan, TableSpec, TransformRun,
@@ -58,7 +59,7 @@ use crate::memory_budget::main::needed_budget::needed_budget;
 use crate::memory_budget::models::{KeptVector, MergeRoute};
 use crate::number_text::main::memory_text::memory_text;
 use crate::number_text::main::thousands::thousands;
-use crate::project::models::{OnChangedFiles, OnOverlappingFiles, WriteStrategy};
+use crate::project::models::{OnOverlappingFiles, WriteStrategy};
 use crate::publish_checks::main::key_sources::key_sources;
 use crate::publish_checks::models::CheckedCommit;
 use crate::routing::models::Route;
@@ -1308,43 +1309,6 @@ pub(crate) fn loaded_file(text: String, versioned: bool) -> LoadedFile {
             name: text,
             version: String::new(),
         },
-    }
-}
-
-/// Whether the table's load replaces the rows of files it loaded before that changed since (`on_changed_files = "replace"`, with such files planned).
-pub(crate) fn replaces_changed(table: &TablePlan) -> bool {
-    table.spec.file_changes.changed == OnChangedFiles::Replace
-        && table
-            .files
-            .as_ref()
-            .is_some_and(|read| !read.changed.is_empty())
-}
-
-/// What the commit of a group's `files` (no partition values) replaces: under `on_changed_files = "replace"`, the rows of those of them loaded before at another version, else what the plan planned.
-fn replaced_files(table: &TablePlan, files: &[DataFile]) -> CommitRange {
-    let Some(read) = table.files.as_ref() else {
-        return CommitRange::Planned;
-    };
-    let replaces = replaces_changed(table);
-    let location = table
-        .spec
-        .files
-        .as_ref()
-        .map(|files| files.location.to_string());
-    let names: Vec<String> = files
-        .iter()
-        .map(|data| {
-            format!(
-                "{}{}",
-                location.as_deref().unwrap_or_default(),
-                data.file.relative_key
-            )
-        })
-        .filter(|name| replaces && read.changed.iter().any(|changed| changed.name == *name))
-        .collect();
-    match names.is_empty() {
-        true => CommitRange::Planned,
-        false => CommitRange::Files(names),
     }
 }
 

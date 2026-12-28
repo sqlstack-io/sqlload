@@ -81,6 +81,7 @@ use crate::loader::constants::FILES_MISSING_COLUMN;
 use crate::loader::constants::FILES_TARGET_IN_PLACE;
 use crate::loader::constants::RANGE_NEEDS_CURSOR;
 use crate::loader::errors::LoaderError;
+use crate::loader::main::_file_changes::with_missing;
 use crate::loader::main::_files_schema::files_schema;
 use crate::loader::main::_logged_plan::with_run_log;
 use crate::loader::main::_plan_files::plan_files_table;
@@ -1746,7 +1747,8 @@ pub(crate) fn commit_rule(request: &CommitRequest<'_>) -> Result<CommitRule, Str
         if matches!(request.mode, WriteMode::Merge { .. }) || keyed {
             return Ok(CommitRule::FileGroups(ordered_groups(&files.files)));
         }
-        return Ok(CommitRule::FileGroups(file_groups(&files.files, by_value)));
+        let groups = file_groups(&files.files, by_value);
+        return Ok(CommitRule::FileGroups(with_missing(spec, files, groups)));
     }
     if keyed {
         return Ok(CommitRule::Whole(WholeReason::ReplaceKey));

@@ -1,4 +1,5 @@
 pub(in crate::loader) mod _check_source;
+pub(in crate::loader) mod _file_changes;
 pub(in crate::loader) mod _files_repair;
 pub(in crate::loader) mod _files_schema;
 pub(in crate::loader) mod _files_window;

@@ -157,6 +157,24 @@ pub(crate) fn loaded_files_query<A: SqlAdapter + ?Sized>(
     )
 }
 
+/// The query of each source file the table holds rows of with their count, as `name|rows`.
+pub(crate) fn file_rows_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    (table, layout): (&TableName, &crate::loader::models::TableLayout),
+    file_column: &str,
+) -> String {
+    let file = adapter.render_identifier(file_column);
+    let filter = adapter
+        .render_whole_table_filter(layout)
+        .map(|filter| format!(" WHERE {filter}"))
+        .unwrap_or_default();
+    format!(
+        "SELECT {file} || '|' || {} FROM {}{filter} GROUP BY {file}",
+        adapter.render_text_cast("COUNT(*)"),
+        adapter.render_qualified_name(table)
+    )
+}
+
 /// The query listing the tables in `parent`'s schema named as its child tables are, `<parent>__<field>` (the staging tables among them too), read from `columns`, the warehouse's `information_schema.columns` that lists that schema: each name follows `1` when the table has a parent-id column under either naming, as a child table does, and `0` when not.
 pub(crate) fn child_tables_query<A: SqlAdapter + ?Sized>(
     adapter: &A,

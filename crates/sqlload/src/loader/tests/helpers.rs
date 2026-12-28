@@ -639,6 +639,7 @@ pub(crate) fn gcs_reader(test_case: &GcsReaderTestCase) -> Result<Option<String>
         batch_rows: 1000,
         warnings: Vec::new(),
         changed: Vec::new(),
+        missing: Vec::new(),
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }
@@ -690,6 +691,7 @@ pub(crate) fn bigquery_reader(
         batch_rows: 1000,
         warnings: Vec::new(),
         changed: Vec::new(),
+        missing: Vec::new(),
     };
     Ok(reader_offer(&spec, Some(&read), None).direct_blocked)
 }

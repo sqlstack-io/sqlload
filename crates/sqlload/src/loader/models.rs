@@ -25,7 +25,7 @@ use crate::column_types::models::{ColumnType, Warehouse};
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::models::{
     AfterLoad, AfterLoadReport, FileColumn, FilesEncoding, FilesOrder, FilesRead, FilesTable,
-    Footer, LoadedFile, PathValues, StoredRead, TextChecks,
+    Footer, LoadedFile, MissingPartition, PathValues, StoredRead, TextChecks,
 };
 use crate::load_cancel::constants::LOAD_CANCELLED;
 use crate::loader::_helpers::render::problem_item;
@@ -1941,8 +1941,19 @@ pub struct FileChanges {
 }
 
 impl FileChanges {
-    /// The plan's note on each loaded file that `read` reads again at another version, and what `on_changed_files` does with the rows loaded from it before.
-    pub(crate) fn notes(&self, read: &FilesRead) -> Vec<String> {
+    /// The plan's notes on a files table's `read`: each loaded file it reads again at another version, and what `on_changed_files` does with the rows loaded from it before; and the partitions of the range on `cursor` that `on_missing_partitions = "delete"` deletes.
+    pub(crate) fn notes(
+        &self,
+        read: Option<&FilesRead>,
+        cursor: Option<&CursorSpec>,
+    ) -> Vec<String> {
+        let Some(read) = read else {
+            return Vec::new();
+        };
+        let deletes = (self.missing == OnMissingPartitions::Delete && !read.missing.is_empty())
+            .then(|| cursor.map(|cursor| MissingPartition::shown(&cursor.column, &read.missing)))
+            .flatten()
+            .map(|shown| format!("deletes the rows of {shown}, which the folder holds no files of (on_missing_partitions = \"delete\")"));
         let does = match self.changed {
             OnChangedFiles::Replace => {
                 "replace the ones loaded from it before (on_changed_files = \"replace\")"
@@ -1959,6 +1970,7 @@ impl FileChanges {
                     file.version
                 )
             })
+            .chain(deletes)
             .collect()
     }
 }
