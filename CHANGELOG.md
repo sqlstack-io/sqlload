@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.1](https://github.com/sqlstack-io/sqlload/compare/v0.122.0...v0.122.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* Snowflake sources read every column when the session sets QUOTED_IDENTIFIERS_IGNORE_CASE ([#532](https://github.com/sqlstack-io/sqlload/issues/532)) ([1b2c508](https://github.com/sqlstack-io/sqlload/commit/1b2c5080b9517f54cf19d6429d56cdde110ebf45))
+
 ## [0.122.0](https://github.com/sqlstack-io/sqlload/compare/v0.121.2...v0.122.0) (2026-12-23)
 
 
