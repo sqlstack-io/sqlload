@@ -246,7 +246,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             header: &["paid"],
             expected_copies: Ok((
                 1,
-                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1', 'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0')), CASE WHEN LOWER(TRIM(NULLIF($1, ''), ' \t\r\n\f')) IN ('t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1') THEN TRUE WHEN"#,
+                r#"FROM (SELECT IFF(NULLIF($1, '') IS NULL OR (REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^(t|tr|tru|true|y|ye|yes|on|1|f|fa|fal|fals|false|n|no|of|off|0)$', 1, 1, 'i') IS NOT NULL), CASE WHEN REGEXP_SUBSTR(TRIM(NULLIF($1, ''), ' \t\r\n\f'), '^(t|tr|tru|true|y|ye|yes|on|1)$', 1, 1, 'i') IS NOT NULL THEN TRUE WHEN"#,
             )),
         },
         DirectCopiesTestCase {

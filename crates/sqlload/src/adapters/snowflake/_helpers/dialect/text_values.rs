@@ -14,9 +14,9 @@ use crate::files_source::models::{Charset, Compression, CsvOptions};
 /// The characters SQLLoad's reader trims from a pinned CSV value before converting it, as a Snowflake string.
 const READER_SPACE: &str = r"' \t\r\n\f'";
 
-/// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as SQL lists.
-const TRUE_TEXTS: &str = "'t', 'tr', 'tru', 'true', 'y', 'ye', 'yes', 'on', '1'";
-const FALSE_TEXTS: &str = "'f', 'fa', 'fal', 'fals', 'false', 'n', 'no', 'of', 'off', '0'";
+/// The texts SQLLoad's reader reads as `true` and as `false` in a pinned `bool` column, ignoring case and surrounding spaces, as regular expression alternatives: a `COPY` matches them with `REGEXP_SUBSTR`, as it can call neither `LOWER` nor `IN`.
+const TRUE_TEXTS: &str = "t|tr|tru|true|y|ye|yes|on|1";
+const FALSE_TEXTS: &str = "f|fa|fal|fals|false|n|no|of|off|0";
 
 /// The `FILE_FORMAT` a direct `COPY` reads JSON and NDJSON with: one record per object, whether the file holds objects one after another or one top-level array of them; a key given twice keeps its last value, as SQLLoad's reader does.
 pub(crate) fn json_file_format(compression: Compression) -> String {
@@ -178,7 +178,7 @@ pub(crate) fn pinned_csv_value(
     };
     let value = match column_type {
         ColumnType::Bool => format!(
-            "CASE WHEN LOWER({trimmed}) IN ({TRUE_TEXTS}) THEN TRUE WHEN LOWER({trimmed}) IN ({FALSE_TEXTS}) THEN FALSE END"
+            "CASE WHEN REGEXP_SUBSTR({trimmed}, '^({TRUE_TEXTS})$', 1, 1, 'i') IS NOT NULL THEN TRUE WHEN REGEXP_SUBSTR({trimmed}, '^({FALSE_TEXTS})$', 1, 1, 'i') IS NOT NULL THEN FALSE END"
         ),
         ColumnType::TimestampTz => {
             let offset = "([Zz]|[+-][0-9]{2}:[0-9]{2})$";
@@ -219,7 +219,9 @@ fn pinned_fits(trimmed: &str, column_type: &ColumnType) -> Option<String> {
                 precision.saturating_sub(*scale)
             ))
         ),
-        ColumnType::Bool => format!("LOWER({trimmed}) IN ({TRUE_TEXTS}, {FALSE_TEXTS})"),
+        ColumnType::Bool => format!(
+            "REGEXP_SUBSTR({trimmed}, '^({TRUE_TEXTS}|{FALSE_TEXTS})$', 1, 1, 'i') IS NOT NULL"
+        ),
         ColumnType::Date => matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),
         ColumnType::Time => matches("[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?"),
         ColumnType::TimestampNtz => {
