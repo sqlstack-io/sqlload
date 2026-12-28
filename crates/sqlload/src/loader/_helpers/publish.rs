@@ -1420,6 +1420,21 @@ impl Publisher {
                     headers: batch_headers(folder, files, &source_files.encoding).await?,
                     ..BatchFooters::default()
                 }),
+                (SourceFormat::Parquet, true) => {
+                    let footers = batch_footers(folder, files).await?;
+                    let headers = footers
+                        .parquet
+                        .iter()
+                        .map(|(key, footer)| {
+                            let names = footer.schema().fields().iter();
+                            (
+                                key.clone(),
+                                names.map(|field| field.name().clone()).collect(),
+                            )
+                        })
+                        .collect();
+                    Ok(BatchFooters { headers, ..footers })
+                }
                 _ => Ok(BatchFooters::default()),
             };
         }

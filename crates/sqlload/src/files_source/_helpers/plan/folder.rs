@@ -2,18 +2,24 @@ use crate::column_types::models::ColumnType;
 use crate::file_store::main::list_files::list_files;
 use crate::file_store::models::OpenFolder;
 use crate::files_source::_helpers::archive::zip_archive::archive_members;
+use futures_util::{StreamExt, TryStreamExt};
+
+use crate::files_source::_helpers::parquet::footers::parquet_footer;
 use crate::files_source::_helpers::plan::columns::{
     ColumnMerge, SampledColumn, case_problems, drop_loader_columns, file_columns, merge_columns,
+    record_refusal,
 };
 use crate::files_source::_helpers::plan::encoding::{file_codec, file_names};
 use crate::files_source::_helpers::plan::partitions::data_file;
 use crate::files_source::_helpers::plan::sample::newest_columns;
 use crate::files_source::constants::{
-    SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
+    CONCURRENT_FOOTER_READS, SCHEMA_SAMPLE_FILES, SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN,
+    SOURCE_VERSION_COLUMN,
 };
 use crate::files_source::errors::FilesError;
 use crate::files_source::models::{
-    Compression, FilesEncoding, FilesTable, ListedFiles, PathValues, SourceFormat, StoredRead,
+    Codec, Compression, DataFile, FilesEncoding, FilesTable, ListedFiles, PathValues, SourceFormat,
+    StoredRead,
 };
 use crate::store_paths::models::{Location, StoreKind};
 
@@ -51,9 +57,13 @@ pub(crate) async fn listed_table(
         .chain([SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN, SOURCE_ROW_COLUMN])
         .collect();
     if let Some(record) = &encoding.record {
+        let column = match encoding.format {
+            SourceFormat::Parquet => parquet_record_column(record, folder, &files).await?,
+            _ => record_column(record),
+        };
         return Ok(FilesTable {
             files: files.into_iter().map(|(data, _)| data).collect(),
-            columns: file_columns(vec![record_column(record)]),
+            columns: file_columns(vec![column]),
             problems,
             skipped: listed.skipped,
             unmatched: listed.unmatched,
@@ -130,6 +140,27 @@ fn record_column(name: &str) -> SampledColumn {
         lists: Some(false),
         repeat_of: None,
     }
+}
+
+/// The `json` column a `shape = "record"` Parquet source loads each row into: only SQLLoad's reader and Snowflake read the rows whole, Snowflake not when a sampled file holds a column it writes otherwise (see [`record_refusal`]).
+async fn parquet_record_column(
+    name: &str,
+    folder: &OpenFolder,
+    files: &[(DataFile, Codec)],
+) -> Result<SampledColumn, FilesError> {
+    let footers: Vec<_> = futures_util::stream::iter(files.iter().rev().take(SCHEMA_SAMPLE_FILES))
+        .map(|(data, _)| parquet_footer(folder, &data.file))
+        .buffered(CONCURRENT_FOOTER_READS)
+        .try_collect()
+        .await?;
+    Ok(SampledColumn {
+        direct_refusal: Some(
+            "Parquet rows loaded whole (shape = \"record\"), which SQLLoad's reader writes as JSON"
+                .to_owned(),
+        ),
+        snowflake_refusal: footers.iter().find_map(record_refusal),
+        ..record_column(name)
+    })
 }
 
 /// The listed files `encoding` reads and `values` keeps, sorted by key, with their decompression; how many others were skipped; and a problem for each file whose path lacks a value.

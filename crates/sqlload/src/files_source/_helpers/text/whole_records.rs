@@ -6,6 +6,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 
 use crate::files_source::_helpers::text::json_records::JsonRecord;
+use crate::row_batches::_helpers::arrow_json::normalise_column;
 
 /// `records` as one text column `column`, each object's compact JSON text (keys in file order, a key given twice once with its last value, where it last appears), and the line each starts on.
 pub(crate) fn json_records_batch(
@@ -15,6 +16,14 @@ pub(crate) fn json_records_batch(
     let texts: Vec<String> = records.iter().map(object_text).collect();
     let batch = one_column(column, texts)?;
     Ok((batch, records.iter().map(|record| record.line).collect()))
+}
+
+/// `batch`'s rows, read from a Parquet file, as one text column `column`: each row a JSON object of its columns in the file's order, a NULL as `null`, values written as nested Parquet values are.
+pub(crate) fn parquet_rows_batch(batch: &RecordBatch, column: &str) -> Result<RecordBatch, String> {
+    let rows: ArrayRef = Arc::new(arrow_array::StructArray::from(batch.clone()));
+    let (field, texts) = normalise_column(column, &rows)?;
+    RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![texts])
+        .map_err(|error| error.to_string())
 }
 
 /// `batch`'s rows, CSV fields as text columns, as one text column `column`: each line a JSON array of its fields, a NULL field as `null`.

@@ -323,6 +323,17 @@ pub(crate) fn snowflake_refusal(data_type: &DataType) -> Option<String> {
     }
 }
 
+/// Why Snowflake's own read of `footer`'s rows as whole records (`shape = "record"`) would not write the JSON SQLLoad's reader writes: the first column holding a value [`nested_difference`] names (a column of only NULLs writes `null` alike), with its type; `None` when there is none.
+pub(crate) fn record_refusal(footer: &ArrowReaderMetadata) -> Option<String> {
+    footer.schema().fields().iter().find_map(|field| {
+        let data_type = field.data_type();
+        (*data_type != DataType::Null)
+            .then(|| nested_difference(data_type))
+            .flatten()
+            .map(|why| format!("rows holding {} as {data_type} ({why})", field.name()))
+    })
+}
+
 /// What a nested `data_type` holds that Snowflake's own read writes differently from SQLLoad's reader's JSON; `None` when it writes the same.
 fn nested_difference(data_type: &DataType) -> Option<&'static str> {
     match data_type {

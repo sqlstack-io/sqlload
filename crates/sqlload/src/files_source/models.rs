@@ -179,7 +179,7 @@ pub struct FilesRead {
 #[derive(Debug, Clone, Default)]
 pub struct BatchFooters {
     pub parquet: std::collections::BTreeMap<String, ArrowReaderMetadata>,
-    /// CSV files' column names by store key, read once where the destination reads the files itself (by position).
+    /// CSV files' column names by store key, read once where the destination reads the files itself (by position); and Parquet files' when each row loads whole (`shape = "record"`), which the destination builds from them.
     pub headers: std::collections::BTreeMap<String, Vec<String>>,
 }
 
