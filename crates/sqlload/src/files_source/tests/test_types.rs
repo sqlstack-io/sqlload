@@ -2,6 +2,7 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::models::{
     Codec, Compression, FilesEncoding, SourceFormat, UnmatchedPaths,
 };
+use crate::project::models::OnChangedFiles;
 use crate::store_paths::models::StoreKind;
 
 /// Listed files, as (key, modified ms), and the order a merge applies them in.
@@ -20,6 +21,8 @@ pub(crate) struct SelectFilesTestCase {
     pub(crate) held: &'static [(&'static str, &'static str)],
     /// Whether loaded files leave the folder (`after_load`).
     pub(crate) removed: bool,
+    /// The table's `on_changed_files`.
+    pub(crate) on_changed: OnChangedFiles,
     pub(crate) cursor_type: Option<ColumnType>,
     pub(crate) bounds: (Option<&'static str>, Option<&'static str>),
     /// The table's `cursor_start`.
@@ -28,6 +31,8 @@ pub(crate) struct SelectFilesTestCase {
     pub(crate) expected_keys: Result<&'static [&'static str], &'static str>,
     /// The keys of the late files the load warns of.
     pub(crate) expected_late: &'static [&'static str],
+    /// The names of the loaded files listed at another version that the load reads again.
+    pub(crate) expected_changed: &'static [&'static str],
 }
 
 pub(crate) struct FileSelectionTestCase {
