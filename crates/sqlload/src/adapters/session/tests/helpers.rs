@@ -1587,6 +1587,8 @@ impl CallerConnection for SnowflakeSourceCaller {
             fail_on: self.fail_on.clone(),
             copy_stall: self.copy_stall,
             get_stall: self.get_stall,
+            folds_quoted: self.folds_quoted,
+            header: Arc::default(),
         }))
     }
 
@@ -1652,7 +1654,21 @@ impl CallerSession for SnowflakeSourceSession {
                     &["UPDATED_AT", "TIMESTAMP_NTZ(9)", "Y"],
                 ],
             ),
+            _ if query.starts_with("SHOW PARAMETERS LIKE 'QUOTED_IDENTIFIERS_IGNORE_CASE'") => {
+                named(
+                    &["key", "value"],
+                    &[&[
+                        "QUOTED_IDENTIFIERS_IGNORE_CASE",
+                        ["false", "true"][usize::from(self.folds_quoted)],
+                    ]],
+                )
+            }
             _ if query.starts_with("COPY INTO") => {
+                *self
+                    .header
+                    .lock()
+                    .map_err(|_| SessionError::new("poisoned"))? =
+                    unloaded_header(query, self.folds_quoted);
                 std::thread::sleep(self.copy_stall);
                 record(&self.calls, "returned COPY INTO".to_owned())?;
                 named(
@@ -1667,14 +1683,39 @@ impl CallerSession for SnowflakeSourceSession {
     fn stage_files(&self, stage_path: &str, into: &Path) -> Result<(), SessionError> {
         self.called(format!("GET {stage_path} file://{}/", into.display()))?;
         std::thread::sleep(self.get_stall);
-        unloaded_parquet(&self.served, &into.join("data_0_0_0.snappy.parquet"))
-            .map_err(SessionError::new)?;
+        let mut header = self
+            .header
+            .lock()
+            .map_err(|_| SessionError::new("poisoned"))?
+            .clone();
+        if header.is_empty() {
+            header = ["SQLLOAD_COLUMN_1", "SQLLOAD_COLUMN_2", "SQLLOAD_COLUMN_3"]
+                .map(str::to_owned)
+                .to_vec();
+        }
+        unloaded_parquet(
+            &self.served,
+            (&header, &into.join("data_0_0_0.snappy.parquet")),
+        )
+        .map_err(SessionError::new)?;
         record(&self.calls, "returned GET".to_owned())
     }
 }
 
-/// Write `rows` to the Parquet file `path` as Snowflake unloads `SHOP.ORDERS` for a `session` source: `id` and `name`, and `updated_at` as whole microseconds.
-fn unloaded_parquet(rows: &[SnowflakeRow], path: &Path) -> Result<(), String> {
+/// The header Snowflake gives the files `COPY INTO` query `copy` unloads: each `AS "<alias>"` of its query as written, or in upper case when the session `folds` quoted identifiers (`QUOTED_IDENTIFIERS_IGNORE_CASE`).
+fn unloaded_header(copy: &str, folds: bool) -> Vec<String> {
+    copy.split(" AS \"")
+        .skip(1)
+        .filter_map(|after| after.split_once('"').map(|(alias, _)| alias))
+        .map([str::to_owned, str::to_uppercase][usize::from(folds)])
+        .collect()
+}
+
+/// Write `rows` to the Parquet file `path` as Snowflake unloads `SHOP.ORDERS` for a `session` source under `header`: the id, the name, and the update time as whole microseconds.
+fn unloaded_parquet(
+    rows: &[SnowflakeRow],
+    (header, path): (&[String], &Path),
+) -> Result<(), String> {
     let micros = rows
         .iter()
         .map(|(_, _, updated_at)| {
@@ -1683,18 +1724,13 @@ fn unloaded_parquet(rows: &[SnowflakeRow], path: &Path) -> Result<(), String> {
                 .map_err(|error| error.to_string())
         })
         .collect::<Result<Vec<i64>, String>>()?;
-    let columns: Vec<(&str, ArrayRef)> = vec![
-        (
-            "id",
-            Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0))),
-        ),
-        (
-            "name",
-            Arc::new(StringArray::from_iter_values(rows.iter().map(|row| row.1))),
-        ),
-        ("updated_at", Arc::new(Int64Array::from(micros))),
+    let values: Vec<ArrayRef> = vec![
+        Arc::new(Int64Array::from_iter_values(rows.iter().map(|row| row.0))),
+        Arc::new(StringArray::from_iter_values(rows.iter().map(|row| row.1))),
+        Arc::new(Int64Array::from(micros)),
     ];
-    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let batch = RecordBatch::try_from_iter(header.iter().cloned().zip(values))
+        .map_err(|error| error.to_string())?;
     let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
     let mut writer = parquet::arrow::ArrowWriter::try_new(file, batch.schema(), None)
         .map_err(|error| error.to_string())?;
@@ -1759,7 +1795,7 @@ pub(crate) fn snowflake_source_load(
 
 /// Each load's `COPY INTO`, `GET` and `REMOVE` statements, a load of `settings` per entry of `served` through a fake Snowflake session unloading its rows, and the destination table's rows after the last as `id:name:updated_at` by id; fails when a load fails or leaves a local folder behind.
 pub(crate) fn snowflake_source_loads(
-    settings: &str,
+    (settings, folds_quoted): (&str, bool),
     served: &[&[SnowflakeRow]],
 ) -> Result<(Vec<Vec<String>>, Vec<String>), String> {
     let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
@@ -1770,6 +1806,7 @@ pub(crate) fn snowflake_source_loads(
     for (load, rows) in served.iter().enumerate() {
         let caller = SnowflakeSourceCaller {
             served: rows.to_vec(),
+            folds_quoted,
             ..SnowflakeSourceCaller::default()
         };
         let (outcomes, calls) = snowflake_source_load(&project, caller)?;

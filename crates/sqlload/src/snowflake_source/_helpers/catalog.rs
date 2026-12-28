@@ -8,7 +8,8 @@ use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::snowflake_source::_helpers::type_map::{loaded_name, natural_type};
 use crate::snowflake_source::_helpers::unload_query::{in_database, subquery, table_name};
 use crate::snowflake_source::constants::{
-    CATALOG_COLUMNS, CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, SHOW_ROWS_MAX,
+    CATALOG_COLUMNS, CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, FOLDED_COLUMN_REASON,
+    SHOW_ROWS_MAX,
 };
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::sql_api::models::SqlRows;
@@ -228,4 +229,36 @@ fn catalog_number(value: &str) -> Option<i64> {
         Ok(number) => Some(number),
         Err(_) => None,
     }
+}
+
+/// Whether `SHOW PARAMETERS LIKE 'QUOTED_IDENTIFIERS_IGNORE_CASE'` shows the session folding quoted identifiers to upper case.
+pub(crate) fn folds_quoted(shown: &SqlRows) -> bool {
+    shown.rows.iter().any(|row| {
+        shown
+            .value(row, "value")
+            .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+    })
+}
+
+/// `table` as a session that folds quoted identifiers reads it: there `"id"` names whichever column is `ID` ignoring case, so where two columns' names differ only in case, as `"id"` and `"ID"` do, each that isn't the upper-case one would be read with another's values; its type is why it can't be read, which fails the plan naming it.
+pub(crate) fn folded_table(mut table: SourceTable) -> SourceTable {
+    let spelling = |column: &SourceColumn| {
+        column
+            .source_spelling
+            .clone()
+            .unwrap_or_else(|| column.name.clone())
+    };
+    let names: Vec<String> = table.columns.iter().map(spelling).collect();
+    for (column, name) in table.columns.iter_mut().zip(&names) {
+        let upper = name.to_uppercase();
+        let shared = names
+            .iter()
+            .any(|other| other != name && other.to_uppercase() == upper);
+        if shared && *name != upper {
+            column.column_type = Err(format!(
+                "{FOLDED_COLUMN_REASON}, where \"{name}\" and another column of the table both name {upper}, so SQLLoad can't read \"{name}\" apart from it; rename one of the two, or read the table in a session that doesn't set the parameter"
+            ));
+        }
+    }
+    table
 }

@@ -16,10 +16,10 @@ fn given_files_of_a_snowflake_unload_when_databricks_copies_them_then_timestamps
             description: "into a staging table: timestamps from microseconds whatever the session's time zone, JSON as text, the merge row by batch, file and row",
             builds: false,
             expected_statement: "COPY INTO `main`.`raw`.`orders_stage` FROM (SELECT \
-         CAST(`ID` AS BIGINT) AS `ID`, \
-         CAST(timestamp_micros(CAST(`at` AS BIGINT)) AS TIMESTAMP) AS `at`, \
-         CAST(timestampadd(MICROSECOND, CAST(`wall` AS BIGINT), TIMESTAMP_NTZ'1970-01-01 00:00:00') AS TIMESTAMP_NTZ) AS `wall`, \
-         CAST(`payload` AS STRING) AS `payload`, \
+         CAST(`SQLLOAD_COLUMN_1` AS BIGINT) AS `ID`, \
+         CAST(timestamp_micros(CAST(`SQLLOAD_COLUMN_2` AS BIGINT)) AS TIMESTAMP) AS `at`, \
+         CAST(timestampadd(MICROSECOND, CAST(`SQLLOAD_COLUMN_3` AS BIGINT), TIMESTAMP_NTZ'1970-01-01 00:00:00') AS TIMESTAMP_NTZ) AS `wall`, \
+         CAST(`SQLLOAD_COLUMN_4` AS STRING) AS `payload`, \
          CAST('eu' AS STRING) AS `region`, \
          CAST(NULL AS STRING) AS `missing`, \
          CAST(3 * 281474976710656 + (CASE url_decode(replace(_metadata.file_path, '+', '%2B')) WHEN 's3://lake/unload/run1/data_0_1_0.snappy.parquet' THEN 1000 WHEN 's3://lake/unload/run1/data_0_2_0.snappy.parquet' THEN 1001 ELSE raise_error(concat('sqlload: COPY INTO read a file outside the batch: ', _metadata.file_path)) END) * 4294967296 + _metadata.row_index AS BIGINT) AS `_sqlload_row`, \
@@ -31,10 +31,10 @@ fn given_files_of_a_snowflake_unload_when_databricks_copies_them_then_timestamps
             description: "into a build table: final types, JSON parsed",
             builds: true,
             expected_statement: "COPY INTO `main`.`raw`.`orders_stage` FROM (SELECT \
-         CAST(`ID` AS BIGINT) AS `ID`, \
-         CAST(timestamp_micros(CAST(`at` AS BIGINT)) AS TIMESTAMP) AS `at`, \
-         CAST(timestampadd(MICROSECOND, CAST(`wall` AS BIGINT), TIMESTAMP_NTZ'1970-01-01 00:00:00') AS TIMESTAMP_NTZ) AS `wall`, \
-         parse_json(`payload`) AS `payload`, \
+         CAST(`SQLLOAD_COLUMN_1` AS BIGINT) AS `ID`, \
+         CAST(timestamp_micros(CAST(`SQLLOAD_COLUMN_2` AS BIGINT)) AS TIMESTAMP) AS `at`, \
+         CAST(timestampadd(MICROSECOND, CAST(`SQLLOAD_COLUMN_3` AS BIGINT), TIMESTAMP_NTZ'1970-01-01 00:00:00') AS TIMESTAMP_NTZ) AS `wall`, \
+         parse_json(`SQLLOAD_COLUMN_4`) AS `payload`, \
          CAST('eu' AS STRING) AS `region`, \
          CAST(NULL AS STRING) AS `missing`, \
          CAST(3 * 281474976710656 + (CASE url_decode(replace(_metadata.file_path, '+', '%2B')) WHEN 's3://lake/unload/run1/data_0_1_0.snappy.parquet' THEN 1000 WHEN 's3://lake/unload/run1/data_0_2_0.snappy.parquet' THEN 1001 ELSE raise_error(concat('sqlload: COPY INTO read a file outside the batch: ', _metadata.file_path)) END) * 4294967296 + _metadata.row_index AS BIGINT) AS `_sqlload_row`, \

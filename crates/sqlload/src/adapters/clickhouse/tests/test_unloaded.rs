@@ -26,10 +26,10 @@ fn given_a_snowflake_unload_when_clickhouse_reads_one_of_its_files_then_timestam
             ],
             signed: true,
             expected_insert: "INSERT INTO `raw`.`orders__staging` (`id`, `at`, `wall`, `blob`, `region`, `missing`, `_sqlload_row`, `_sqlload_load_id`, `_sqlload_loaded_at`) SELECT \
-                CAST(`id` AS T), \
-                CAST(fromUnixTimestamp64Micro(CAST(`at` AS Int64), 'UTC') AS T), \
-                CAST(fromUnixTimestamp64Micro(CAST(`wall` AS Int64), 'UTC') AS T), \
-                CAST(substring(`blob`, 1) AS T), \
+                CAST(`SQLLOAD_COLUMN_1` AS T), \
+                CAST(fromUnixTimestamp64Micro(CAST(`SQLLOAD_COLUMN_2` AS Int64), 'UTC') AS T), \
+                CAST(fromUnixTimestamp64Micro(CAST(`SQLLOAD_COLUMN_3` AS Int64), 'UTC') AS T), \
+                CAST(substring(`SQLLOAD_COLUMN_4`, 1) AS T), \
                 CAST(CAST('eu' AS String) AS T), \
                 CAST(NULL AS T), \
                 CAST(3 * 281474976710656 + 2 * 4294967296 + rowNumberInAllBlocks() AS T), \
@@ -42,7 +42,7 @@ fn given_a_snowflake_unload_when_clickhouse_reads_one_of_its_files_then_timestam
             description: "without a merge row the file is read unsigned from a public bucket, in any order",
             columns: vec![desired("id", ColumnType::Int)],
             signed: false,
-            expected_insert: "INSERT INTO `raw`.`orders__staging` (`id`) SELECT CAST(`id` AS T) \
+            expected_insert: "INSERT INTO `raw`.`orders__staging` (`id`) SELECT CAST(`SQLLOAD_COLUMN_1` AS T) \
                 FROM s3('https://unload.s3.eu-west-2.amazonaws.com/run/data_0_1_0.snappy.parquet', NOSIGN, 'Parquet')",
         },
     ];

@@ -6,6 +6,7 @@ use arrow_schema::{DataType, Schema, SchemaRef};
 
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::postgres_source::models::ReadColumn;
+use crate::snowflake_source::main::unloaded_column::unloaded_column;
 
 /// The Arrow schema the read columns are handed on in.
 pub(crate) fn output_schema(columns: &[ReadColumn]) -> Result<SchemaRef, String> {
@@ -19,7 +20,7 @@ pub(crate) fn output_schema(columns: &[ReadColumn]) -> Result<SchemaRef, String>
     Ok(Arc::new(Schema::new(fields)))
 }
 
-/// An unloaded batch in `schema`: times and timestamps from whole microseconds, every other column cast to its type; a value that does not convert is an error, never NULL.
+/// An unloaded batch in `schema`, whose fields its columns are in order, each under its [place's name](unloaded_column): times and timestamps from whole microseconds, every other column cast to its type; a value that does not convert, or a file whose columns are not the unload's, is an error, never NULL.
 pub(crate) fn convert_batch(
     batch: &RecordBatch,
     schema: &SchemaRef,
@@ -28,13 +29,32 @@ pub(crate) fn convert_batch(
         safe: false,
         ..CastOptions::default()
     };
+    let found = batch.schema_ref();
+    if found.fields().len() != schema.fields().len() {
+        return Err(format!(
+            "the unloaded files have {} columns, not the unload's {}",
+            found.fields().len(),
+            schema.fields().len()
+        ));
+    }
+    if let Some((place, field)) = found
+        .fields()
+        .iter()
+        .enumerate()
+        .find(|(place, field)| !field.name().eq_ignore_ascii_case(&unloaded_column(*place)))
+    {
+        return Err(format!(
+            "the unloaded files' column {} is {}, not {}",
+            place + 1,
+            field.name(),
+            unloaded_column(place)
+        ));
+    }
     let columns: Vec<ArrayRef> = schema
         .fields()
         .iter()
-        .map(|field| {
-            let unloaded = batch
-                .column_by_name(field.name())
-                .ok_or_else(|| format!("the unloaded files have no column {}", field.name()))?;
+        .zip(batch.columns())
+        .map(|(field, unloaded)| {
             let counted = matches!(
                 field.data_type(),
                 DataType::Timestamp(..) | DataType::Time64(_)
