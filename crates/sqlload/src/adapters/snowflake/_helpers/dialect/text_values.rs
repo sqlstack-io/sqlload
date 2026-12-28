@@ -160,6 +160,67 @@ pub(crate) fn csv_value(
     }
 }
 
+/// The value of CSV field `field`, named `name`, in a column pinned as `column_type` (`sql_type`) in `columns`, which decides its type whatever sampling guessed. The value converts as SQLLoad's reader converts the field's text, and the load fails on text that would convert differently, or not at all, naming the column and value: Snowflake's own casts would round `1.5` into an integer, read a timestamp without an offset in the session's time zone, and accept dates in other forms.
+pub(crate) fn pinned_csv_value(
+    (name, field): (&str, &str),
+    (column_type, sql_type): (&ColumnType, &str),
+) -> String {
+    let value = csv_value((name, field), (column_type, sql_type), false);
+    let matches = |pattern: &str| format!("REGEXP_SUBSTR({field}, '^{pattern}$') IS NOT NULL");
+    let integer = |(min, max): (i64, i64)| {
+        format!(
+            "{} AND TRY_TO_NUMBER({field}) BETWEEN {min} AND {max}",
+            matches("[+-]?[0-9]+")
+        )
+    };
+    let fits = match column_type {
+        ColumnType::SmallInt => integer((i16::MIN.into(), i16::MAX.into())),
+        ColumnType::Int32 => integer((i32::MIN.into(), i32::MAX.into())),
+        ColumnType::Int => integer((i64::MIN, i64::MAX)),
+        ColumnType::Float => format!(
+            "{} AND TRY_TO_DOUBLE({field}) BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308",
+            matches("[+-]?[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?")
+        ),
+        ColumnType::Decimal { precision, scale } => format!(
+            "{} AND REGEXP_SUBSTR({field}, '[0-9]') IS NOT NULL",
+            matches(&format!(
+                "[+-]?[0-9]{{0,{}}}([.][0-9]{{0,{scale}}})?",
+                precision.saturating_sub(*scale)
+            ))
+        ),
+        ColumnType::Bool => format!(
+            "REGEXP_SUBSTR({field}, '^(true|false|t|f|yes|no|y|n|on|off|1|0)$', 1, 1, 'i') IS NOT NULL"
+        ),
+        ColumnType::Date => matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),
+        ColumnType::Time => matches("[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?"),
+        ColumnType::TimestampNtz => {
+            matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?")
+        }
+        ColumnType::TimestampTz => matches(RFC3339_PATTERN),
+        _ => return value,
+    };
+    format!(
+        "IFF({field} IS NULL OR ({fits}), {value}, {})",
+        pinned_misfit((name, field), (column_type, sql_type))
+    )
+}
+
+/// An expression failing the load for a value of `name` (`get`) that does not convert to its pinned `column_type`, naming the column and value, typed as `sql_type`; the CSV error names its file and line itself.
+fn pinned_misfit(
+    (name, get): (&str, &str),
+    (column_type, sql_type): (&ColumnType, &str),
+) -> String {
+    let literal = |text: &str| SnowflakeSql.render_loader_value_literal(text);
+    format!(
+        "CAST(TO_VARCHAR(TO_NUMBER({} || {} || LEFT(TO_VARCHAR({get}), 80) || {})) AS {sql_type})",
+        literal(MISFIT_MARKER),
+        literal(&format!("{name}: ")),
+        literal(&format!(
+            " does not convert to {column_type}, the type pinned for {name} in columns"
+        )),
+    )
+}
+
 /// Text `text` as `column_type` (`sql_type`), as SQLLoad's reader parses it: binary as the text's UTF-8 bytes, times and timestamps cut to microseconds (dropping further digits, as arrow's parser does), timestamps with an offset in UTC.
 fn text_cast(text: &str, (column_type, sql_type): (&ColumnType, &str)) -> String {
     match column_type {

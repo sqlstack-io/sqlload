@@ -7,6 +7,7 @@ use crate::adapters::session::main::_execute_statement::execute_statement;
 use crate::adapters::session::main::_query_named::query_named;
 use crate::adapters::session::main::_run_statements::run_statements;
 use crate::adapters::session::models::SessionDestination;
+use crate::adapters::snowflake::_helpers::dialect::values::stage_location;
 use crate::adapters::snowflake::constants::STAGE_FOLDER;
 use crate::adapters::snowflake::models::{
     SnowflakeApi, SnowflakeDestination, SnowflakeLink, SnowflakeSql, StagedFile,
@@ -152,9 +153,9 @@ pub(crate) async fn caller_put(
     .map_err(|error| ApiError::Protocol(format!("cannot write a staged file: {error}")))?;
     let local = format!("file://{}", path.display().to_string().replace('\\', "/"));
     let statement = format!(
-        "PUT {} @{}/{folder}/ AUTO_COMPRESS = FALSE OVERWRITE = TRUE",
+        "PUT {} {} AUTO_COMPRESS = FALSE OVERWRITE = TRUE",
         SnowflakeSql.render_loader_value_literal(&local),
-        file.stage
+        stage_location(&format!("@{}", file.stage), &format!("{folder}/"))
     );
     let put = run(session, statement).await;
     drop(directory);

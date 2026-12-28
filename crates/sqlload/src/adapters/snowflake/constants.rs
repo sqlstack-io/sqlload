@@ -72,8 +72,8 @@ pub const COPY_OPTIONS: &str = "ON_ERROR = ABORT_STATEMENT FORCE = TRUE";
 /// Starts the error a direct `COPY` raises for a file it was not given, so a mismatch fails instead of loading wrong file names.
 pub const UNEXPECTED_FILE_MARKER: &str = "sqlload: unexpected staged file ";
 
-/// Characters a file key may hold for SQLLoad to name it in a stage path exactly.
-pub const STAGE_KEY_SYMBOLS: &str = "._-=/+";
+/// Characters a file key may hold for SQLLoad to name it in a stage path exactly; a path holding a space is quoted (see `stage_location`).
+pub const STAGE_KEY_SYMBOLS: &str = "._-=/+ ";
 
 /// Snowflake's codes for a missing privilege: `003001` is "Insufficient privileges".
 pub const PRIVILEGE_CODES: &[&str] = &["003001"];

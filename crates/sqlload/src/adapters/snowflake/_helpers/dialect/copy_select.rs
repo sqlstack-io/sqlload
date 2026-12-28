@@ -3,8 +3,9 @@
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::_helpers::dialect::text_values::{
     csv_field, csv_file_format, csv_value, json_file_format, json_record_guard, json_value,
+    pinned_csv_value,
 };
-use crate::adapters::snowflake::_helpers::dialect::values::partition_text;
+use crate::adapters::snowflake::_helpers::dialect::values::{partition_text, stage_location};
 use crate::adapters::snowflake::constants::{
     COPY_OPTIONS, MISFIT_MARKER, PARQUET_COPY_FORMAT, UNEXPECTED_FILE_MARKER,
 };
@@ -64,12 +65,11 @@ pub(crate) fn copy_sql(
         ),
     };
     Ok(format!(
-        "COPY INTO {} ({}) FROM (SELECT {} FROM {}/{}) FILES = ({}) {file_format} {COPY_OPTIONS}",
+        "COPY INTO {} ({}) FROM (SELECT {} FROM {}) FILES = ({}) {file_format} {COPY_OPTIONS}",
         SnowflakeSql.render_qualified_name(request.target),
         names.join(", "),
         values.join(", "),
-        request.stage,
-        request.folder,
+        stage_location(request.stage, request.folder),
         keys.join(", ")
     ))
 }
@@ -105,14 +105,14 @@ fn column_value(
         }
         CopyValue::File { .. } if request.encoding.format == SourceFormat::Csv => {
             match header_position(header.unwrap_or_default(), &column.source) {
-                Some(position) => csv_value(
-                    (
-                        &column.name,
-                        &csv_field(position + 1, &request.encoding.csv.null_values),
-                    ),
-                    (&column.column_type, &sql_type),
-                    inferred,
-                ),
+                Some(position) => {
+                    let field = csv_field(position + 1, &request.encoding.csv.null_values);
+                    let typed = (&column.column_type, sql_type.as_str());
+                    match inferred {
+                        true => csv_value((&column.name, &field), typed, true),
+                        false => pinned_csv_value((&column.name, &field), typed),
+                    }
+                }
                 None => "NULL".to_owned(),
             }
         }
