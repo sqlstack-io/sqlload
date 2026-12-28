@@ -27,6 +27,7 @@ pub mod duckdb_source;
 pub mod envelope;
 #[cfg(feature = "kafka")]
 pub mod exporter;
+pub mod file_changes;
 pub mod file_format;
 pub mod file_store;
 pub mod files_source;

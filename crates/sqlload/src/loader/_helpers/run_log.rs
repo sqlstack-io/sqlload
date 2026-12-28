@@ -26,6 +26,7 @@ use crate::adapters::files::models::PendingPhase;
 use crate::batch_plan::constants::MAX_BATCH_FILES;
 use crate::batch_plan::models::FileGroup;
 use crate::column_types::models::ColumnType;
+use crate::file_changes::main::replaced_files::replaced_files;
 use crate::file_store::main::list_files::list_files;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::read_file::read_file;
@@ -1362,7 +1363,7 @@ impl Publisher {
             None => BatchFooters::default(),
         };
         let range = match group.values.is_empty() {
-            true => CommitRange::Planned,
+            true => replaced_files(&self.table, files),
             false => CommitRange::Values(group.values.clone()),
         };
         if self.load_runs((files, &footers, folder), &range).await? {

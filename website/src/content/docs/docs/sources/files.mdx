@@ -78,7 +78,7 @@ moved or deleted, and a folder holding only those counts as empty.
 
 | Strategy | Reads |
 |----------|-------|
-| `append` | Files not loaded yet, by `_sqlload_source_file`. A file rewritten in place since, or loaded without a version (an empty `_sqlload_source_version`), fails the table; `--reload` fixes it. |
+| `append` | Files not loaded yet, by `_sqlload_source_file`. A file rewritten in place since fails the table unless [`on_changed_files`](#rewritten-files-and-emptied-partitions) says otherwise; one loaded without a version (an empty `_sqlload_source_version`) fails it too, and `--reload` fixes it. |
 | `delete_insert` with a partition `cursor_column` (from `partition_columns` or `path_columns`) | The newest loaded partition and everything after it, each replaced whole. |
 | `delete_insert` with a `replace_key` | New or changed files. See [Replacing rows by a key](#replacing-rows-by-a-key). |
 | `replace` | Every file, swapped in as a new table. |
@@ -124,6 +124,18 @@ table's `cursor_start`, and Parquet files holding no rows, give no warning.
 
 To find them, each `plan` reads the table's file and version columns (billed on BigQuery), unless
 the load has `--start-cursor` or `--reload`.
+
+### Rewritten files and emptied partitions
+
+`on_changed_files` (default `"fail"`) says what an `append` does with a loaded file listed again
+under its name at another version: `"append"` loads the new rows beside the old ones; `"replace"`
+deletes every row loaded from the file and loads the new ones in the same commit. `plan` names both.
+`on_missing_partitions` covers a `delete_insert` on a partition cursor, for a partition of its range
+that the table holds rows of and the folder no longer holds files of: `"warn"` (default) keeps the
+rows and warns once per table (`plan --json` lists them under `missing_partitions`); `"ignore"`
+keeps them silently; `"delete"` deletes them with the range's load, refusing when no file of the
+range is left. Under `warn` and `ignore`, a `--start-cursor` or `--end-cursor` range with no files
+is cleared, and `warn` says so. Both are for database targets.
 
 ### Replacing rows by a key
 

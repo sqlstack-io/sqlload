@@ -60,6 +60,7 @@ use crate::project::models::SendMode;
 use crate::batch_plan::main::window_concurrency::window_concurrency;
 use crate::bigquery_source::main::selected_rows_query::selected_rows_query;
 use crate::bigquery_source::models::BigQueryReadRequest;
+use crate::file_changes::main::replaces_changed::replaces_changed;
 use crate::files_source::models::BatchFooters;
 use crate::files_source::models::DataFile;
 use crate::files_source::models::{FilesRead, FilesTable, SourceFormat, TextChecks};
@@ -175,10 +176,11 @@ use std::sync::Arc;
 use crate::loader::_helpers::table_plan::added_constants;
 use crate::routing::models::Route;
 
-/// Whether `append` can write the batches straight into the table: not a logged table (its rows wait for a changed `ctx.state`), and a writer that can (on Snowflake, a route loading files into the table itself), and, for an unload the destination reads itself, one that [loads it directly](unloads_directly).
+/// Whether `append` can write the batches straight into the table: not a logged table (its rows wait for a changed `ctx.state`), nor one replacing changed files (`on_changed_files = "replace"`, whose commits delete their old rows), and a writer that can (on Snowflake, a route loading files into the table itself), and, for an unload the destination reads itself, one that [loads it directly](unloads_directly).
 fn writes_directly(table: &TablePlan, writer: &Writer) -> bool {
     table.mode == WriteMode::Append
         && table.logged.is_none()
+        && !replaces_changed(table)
         && writer.writes_directly()
         && (!table.route.as_ref().is_some_and(Route::pulls_unloaded) || unloads_directly(writer))
 }
@@ -843,16 +845,7 @@ impl Publisher {
     pub(crate) async fn cut(&mut self, range: CommitRange) -> Result<(), LoaderError> {
         self.flush_batch().await?;
         let unfinished = self.partition_unfinished(&range)?;
-        self.waiting_range = Some(match (self.waiting_range.take(), range) {
-            (Some(CommitRange::Window { from, .. }), CommitRange::Window { to, .. }) => {
-                CommitRange::Window { from, to }
-            }
-            (Some(CommitRange::Values(mut values)), CommitRange::Values(more)) => {
-                values.extend(more);
-                CommitRange::Values(values)
-            }
-            (_, range) => range,
-        });
+        self.waiting_range = Some(CommitRange::joined(self.waiting_range.take(), range));
         let unchanged = self.run.is_some() && self.state == self.committed_state;
         let held = publishes_once(&self.table)
             && !(matches!(self.table.mode, WriteMode::Merge { .. })

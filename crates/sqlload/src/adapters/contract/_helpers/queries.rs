@@ -6,7 +6,7 @@ use crate::adapters::contract::constants::{
     MAX_INSERT_ROWS, MAX_INSERT_SQL_BYTES, STAGING_SUFFIX, STAGING_TIME_DIGITS, STAGING_TIME_FORMAT,
 };
 use crate::adapters::contract::models::{
-    CheckQuery, CursorQuery, CursorRead, CursorValue, TableName,
+    CheckQuery, CursorQuery, CursorRange, CursorRead, CursorValue, TableName,
 };
 use crate::adapters::contract::types::SqlAdapter;
 use crate::column_types::models::ColumnType;
@@ -153,6 +153,51 @@ pub(crate) fn loaded_files_query<A: SqlAdapter + ?Sized>(
         .unwrap_or_default();
     format!(
         "SELECT DISTINCT {expression} FROM {}{filter}",
+        adapter.render_qualified_name(table)
+    )
+}
+
+/// The query of each source file the table holds rows of with their count, as `name|rows`; with a cursor `range` (its column, type and `from <= value < to` bounds), only the rows in it, so the scan follows the range, not the table.
+pub(crate) fn file_rows_query<A: SqlAdapter + ?Sized>(
+    adapter: &A,
+    (table, layout): (&TableName, &crate::loader::models::TableLayout),
+    file_column: &str,
+    range: Option<CursorRange<'_>>,
+) -> String {
+    let file = adapter.render_identifier(file_column);
+    let mut conditions: Vec<String> =
+        (adapter.render_whole_table_filter(layout).into_iter()).collect();
+    if let Some(CursorRange {
+        column,
+        column_type,
+        from,
+        to,
+    }) = range
+    {
+        let sql_type = adapter.render_loader_logical_type(column_type).sql;
+        let compared = match column_type {
+            ColumnType::Text | ColumnType::Varchar(_) => {
+                adapter.render_binary_text(&adapter.render_identifier(column))
+            }
+            _ => adapter.render_identifier(column),
+        };
+        for (bound, operator) in [(from, ">="), (to, "<")] {
+            let Some(bound) = bound else {
+                continue;
+            };
+            conditions.push(format!(
+                "{compared} {operator} CAST({} AS {sql_type})",
+                adapter.render_loader_value_literal(bound)
+            ));
+        }
+    }
+    let filter = match conditions.is_empty() {
+        true => String::new(),
+        false => format!(" WHERE {}", conditions.join(" AND ")),
+    };
+    format!(
+        "SELECT {file} || '|' || {} FROM {}{filter} GROUP BY {file}",
+        adapter.render_text_cast("COUNT(*)"),
         adapter.render_qualified_name(table)
     )
 }

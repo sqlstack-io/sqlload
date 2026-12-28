@@ -250,3 +250,6 @@ pub const IN_PLACE_REFUSAL: &str =
     "in_place_only: the destination would not read the files in place";
 /// Why `in_place_only` refuses a files source loading into a files target.
 pub const FILES_TARGET_IN_PLACE: &str = "in_place_only: the destination would not read the files in place: a files target is written by SQLLoad";
+
+/// The plan detail listing every partition of a `delete_insert` range the table has rows of and the folder no files of, which only `plan -v` and `--json` show.
+pub const MISSING_LABEL: &str = "missing";

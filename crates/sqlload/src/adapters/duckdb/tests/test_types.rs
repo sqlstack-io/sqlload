@@ -200,3 +200,12 @@ pub(crate) struct RecoveredAmongTestCase {
     /// The rows `raw.t0` keeps: the other load's.
     pub(crate) expected_kept: i64,
 }
+
+pub(crate) struct FileRowsTestCase {
+    pub(crate) description: &'static str,
+    /// The cursor column and its type; `None` for the whole table.
+    pub(crate) cursor: Option<(&'static str, ColumnType)>,
+    /// The range's `from` and `to` bounds on the cursor.
+    pub(crate) bounds: (Option<&'static str>, Option<&'static str>),
+    pub(crate) expected_lines: &'static [&'static str],
+}

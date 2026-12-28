@@ -1,7 +1,7 @@
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::cdc::constants::{CDC_FILES_PROBLEM, CDC_TARGETS_PROBLEM};
 use crate::files_source::models::FilesOrder;
-use crate::loader::models::SettingOrigin;
+use crate::loader::models::{FileChanges, SettingOrigin};
 use crate::project::models::{
     Deletes, MaskMethod, NullKeys, OnDuplicateKeys, OnOverlappingFiles, SourceKind, TableChecks,
     TableOverride, WriteStrategy,
@@ -11,8 +11,8 @@ use crate::row_batches::models::Unnest;
 use crate::row_deletes::main::deletes_problems::deletes_problems;
 use crate::table_options::_helpers::nesting::nesting;
 use crate::table_options::_helpers::rules::{
-    after_load_problems, cursor_problems, dedupe_settings, overlapping_files_problem,
-    replace_key_problems, strategy_problems,
+    after_load_problems, changed_files_problem, cursor_problems, dedupe_settings,
+    missing_partitions_problem, overlapping_files_problem, replace_key_problems, strategy_problems,
 };
 use crate::table_options::main::layered::layered;
 use crate::table_options::models::{Nesting, OptionContext, TableStrategy};
@@ -75,12 +75,12 @@ pub(crate) fn dedupe_options(
     (on_duplicate_keys, newest_by, problems)
 }
 
-/// The table's `on_overlapping_files` (its source's only when the table takes the source's strategy, or replaces by key), and the problems with the settings of a files source: `order`, `on_overlapping_files` and `after_load`.
+/// The table's `on_overlapping_files`, `on_changed_files` and `on_missing_partitions` (each its source's only when the table takes the source's strategy, or replaces by key), and the problems with the settings of a files source: `order`, those three and `after_load`.
 pub(crate) fn files_options(
     context: &OptionContext<'_>,
     overrides: &TableOverride,
     (chosen, strategy): (&TableStrategy, WriteStrategy),
-) -> (Option<OnOverlappingFiles>, Vec<String>) {
+) -> ((Option<OnOverlappingFiles>, FileChanges), Vec<String>) {
     let (settings, defaults) = (&overrides.settings, &context.source.defaults);
     let keyed = chosen.keyed;
     let mut problems: Vec<String> = Vec::new();
@@ -90,16 +90,40 @@ pub(crate) fn files_options(
         problems.push(format!("order = \"path\" orders the files a merge or a delete_insert by replace_key applies in turn; {strategy} loads them without an order, so remove it"));
     }
     let own_strategy = chosen.strategy_origin == SettingOrigin::Table && !keyed;
+    let applies = |origin: &SettingOrigin| !own_strategy || *origin == SettingOrigin::Table;
     let overlapping = layered(
         &settings.on_overlapping_files,
         &defaults.on_overlapping_files,
     )
-    .filter(|(_, origin)| !own_strategy || *origin == SettingOrigin::Table)
+    .filter(|(_, origin)| applies(origin))
+    .map(|(value, _)| value);
+    let changed = layered(&settings.on_changed_files, &defaults.on_changed_files)
+        .filter(|(_, origin)| applies(origin))
+        .map(|(value, _)| value);
+    let missing = layered(
+        &settings.on_missing_partitions,
+        &defaults.on_missing_partitions,
+    )
+    .filter(|(_, origin)| applies(origin))
     .map(|(value, _)| value);
     let files = context.source.kind == SourceKind::Files;
     problems.extend(overlapping.and_then(|_| overlapping_files_problem(files, strategy, keyed)));
+    problems.extend(changed.and_then(|_| changed_files_problem(files, strategy)));
+    let partitioned = !keyed && chosen.cursor.is_some();
+    problems.extend(missing.and_then(|_| missing_partitions_problem(files, strategy, partitioned)));
+    let files_target = context.target.path.is_some();
+    if files_target && changed.is_some() {
+        problems.push("on_changed_files is for database targets so far, not a files target, which keeps every file's rows".to_owned());
+    }
+    if files_target && missing.is_some() {
+        problems.push("on_missing_partitions is for database targets so far, not a files target, which can't tell which partitions it holds".to_owned());
+    }
     problems.extend(after_load_problems(context, (strategy, keyed)));
-    (overlapping, problems)
+    let file_changes = FileChanges {
+        changed: changed.unwrap_or_default(),
+        missing: missing.unwrap_or_default(),
+    };
+    ((overlapping, file_changes), problems)
 }
 
 /// The table's `null_keys` (its own, else its source's on a merge or a `delete_insert` by key), and the problems with it and with `mask`: `null_keys` on a table matching no key, a masked cursor or key column, and an `hmac` mask without the source's `mask_key`.

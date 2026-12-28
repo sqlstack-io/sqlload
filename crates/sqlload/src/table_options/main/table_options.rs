@@ -20,7 +20,8 @@ pub fn table_options(
     let dedupe = (strategy, chosen.merges, unique_key);
     let (on_duplicate_keys, newest_by, found) = dedupe_options(context, overrides, dedupe);
     problems.extend(found);
-    let (overlapping, found) = files_options(context, overrides, (chosen, strategy));
+    let ((overlapping, file_changes), found) =
+        files_options(context, overrides, (chosen, strategy));
     problems.extend(found);
     let (null_keys, found) = key_options(context, overrides, (chosen, strategy, unique_key));
     problems.extend(found);
@@ -44,6 +45,7 @@ pub fn table_options(
         on_duplicate_keys,
         newest_by,
         overlapping,
+        file_changes,
         null_keys,
         deletes,
         checks,

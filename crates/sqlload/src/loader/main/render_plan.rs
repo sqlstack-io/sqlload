@@ -4,6 +4,7 @@ use crate::loader::_helpers::render::{
     load_item, merged_errors, reads_text, text_item, text_view, tree, usual_details, view_lines,
 };
 use crate::loader::_helpers::resolve::display_name;
+use crate::loader::constants::MISSING_LABEL;
 use crate::loader::models::{PlanItem, ProjectPlan, TablePlan};
 use crate::plan_text::main::plan_lines::plan_lines;
 use crate::plan_text::models::{LoadedTable, PlanParts};
@@ -23,7 +24,12 @@ pub fn render_plan(plan: &ProjectPlan, verbose: bool) -> (Vec<String>, bool) {
         .iter()
         .filter(|table| table.schema.blocked.is_none())
         .collect();
-    let items: Vec<PlanItem> = ready.iter().map(|table| load_item(table)).collect();
+    let items: Vec<PlanItem> = (ready.iter().map(|table| load_item(table)))
+        .map(|mut item| {
+            item.details.retain(|detail| detail.label != MISSING_LABEL);
+            item
+        })
+        .collect();
     let usual = usual_details(&ready, &items);
     let tables: Vec<LoadedTable<'_>> = ready
         .iter()

@@ -48,6 +48,7 @@ use crate::column_types::models::ColumnType;
 use crate::column_types::models::Warehouse;
 use crate::cursor_bounds::main::source_trim::source_trim;
 use crate::databricks_source::constants::DATABRICKS_SOURCE;
+use crate::file_changes::main::with_missing::with_missing;
 use crate::files_source::constants::SOURCE_ROW_COLUMN;
 use crate::files_source::models::FilesRead;
 use crate::files_source::models::{Compression, SourceFormat};
@@ -1746,7 +1747,8 @@ pub(crate) fn commit_rule(request: &CommitRequest<'_>) -> Result<CommitRule, Str
         if matches!(request.mode, WriteMode::Merge { .. }) || keyed {
             return Ok(CommitRule::FileGroups(ordered_groups(&files.files)));
         }
-        return Ok(CommitRule::FileGroups(file_groups(&files.files, by_value)));
+        let groups = file_groups(&files.files, by_value);
+        return Ok(CommitRule::FileGroups(with_missing(spec, files, groups)));
     }
     if keyed {
         return Ok(CommitRule::Whole(WholeReason::ReplaceKey));

@@ -46,6 +46,8 @@ pub async fn unloaded_read(
         nanos: Vec::new(),
         batch_rows: SOURCE_BATCH_ROWS,
         warnings: Vec::new(),
+        changed: Vec::new(),
+        missing: Vec::new(),
     };
     Ok((folder, opened, read))
 }

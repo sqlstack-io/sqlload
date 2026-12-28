@@ -271,3 +271,35 @@ pub(crate) fn overlapping_files_problem(
         )),
     }
 }
+
+/// Why `on_changed_files` does not apply to a table loaded by `strategy`: it is for an `append` of a source of `files`, which skips the files it loaded; the other strategies read a changed file again.
+pub(crate) fn changed_files_problem(files: bool, strategy: WriteStrategy) -> Option<String> {
+    const FOR: &str =
+        "on_changed_files says what an append does with a file it loaded that has changed since";
+    match (files, strategy) {
+        (true, WriteStrategy::Append) => None,
+        (false, _) => Some(format!("{FOR}; this source reads no files, so remove it")),
+        (true, strategy) => Some(format!(
+            "{FOR}; {strategy} reads a changed file again, so remove it"
+        )),
+    }
+}
+
+/// Why `on_missing_partitions` does not apply to a table loaded by `strategy`: it is for a `delete_insert` on a cursor (`partitioned`, not by `replace_key`) of a source of `files`, which replaces the partitions of its range that the folder holds files of.
+pub(crate) fn missing_partitions_problem(
+    files: bool,
+    strategy: WriteStrategy,
+    partitioned: bool,
+) -> Option<String> {
+    const FOR: &str = "on_missing_partitions says what a delete_insert on a partition cursor does with a partition of its range that the table holds rows of and the folder no longer holds files of";
+    match (files, strategy, partitioned) {
+        (true, WriteStrategy::DeleteInsert, true) => None,
+        (false, _, _) => Some(format!("{FOR}; this source reads no files, so remove it")),
+        (true, WriteStrategy::DeleteInsert, false) => Some(format!(
+            "{FOR}; this delete_insert has no cursor_column, or replaces replace_key values, so remove it"
+        )),
+        (true, strategy, _) => Some(format!(
+            "{FOR}; {strategy} replaces no partitions, so remove it"
+        )),
+    }
+}

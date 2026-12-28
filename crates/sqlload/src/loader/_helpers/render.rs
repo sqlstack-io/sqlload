@@ -23,6 +23,7 @@ use crate::batch_plan::main::cursor_rules::cursor_rules;
 use crate::batch_plan::main::read_at_once::read_at_once;
 use crate::column_parse::main::parse_lines::parse_lines;
 use crate::column_types::models::ColumnType;
+use crate::file_changes::main::change_details::change_details;
 use crate::files_source::models::SourceFormat;
 use crate::kept_tables::main::adopting_line::adopting_line;
 use crate::load_naming::main::is_load_column::is_load_column;
@@ -642,7 +643,8 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
         spec.files
             .iter()
             .flat_map(|source| source.notes.iter())
-            .map(|note| detail("note", note.as_str())),
+            .map(|note| detail("note", note.as_str()))
+            .chain(change_details(table)),
     );
     details.extend(table.output.as_ref().map(files_line));
     details.extend(
@@ -1360,6 +1362,7 @@ fn sections(plan: &ProjectPlan, text: bool) -> PlanView {
             .chain(ready.iter().filter_map(|table| warning_item(table)))
             .collect(),
         missing_columns: plan.missing_columns(),
+        missing_partitions: plan.missing_partitions(),
     }
 }
 
@@ -1516,10 +1519,7 @@ fn table_result(outcome: &TableOutcome) -> TableResult {
         note,
         error,
         retryable: outcome.retryable,
-        after_load: match &outcome.loaded {
-            Ok(loaded) => loaded.after_load.clone(),
-            Err(_) => None,
-        },
+        after_load: (outcome.loaded.iter()).find_map(|loaded| loaded.after_load.clone()),
         replaced_keys: match &outcome.loaded {
             Ok(loaded) => loaded.replaced_keys.clone(),
             Err(_) => None,

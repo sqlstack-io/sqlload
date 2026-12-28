@@ -31,6 +31,7 @@ use crate::duckdb_source::main::{
 };
 #[cfg(feature = "duckdb")]
 use crate::duckdb_source::models::DuckDbReadRequest;
+use crate::file_changes::main::missing_in_range::missing_in_range;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::constants::{
@@ -95,8 +96,8 @@ use crate::project::main::reader_flatten::reader_flatten;
 use crate::project::main::snowflake_session::snowflake_session;
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::{
-    BatchStep, ConnectionConfig, OnDuplicateKeys, OnSchemaChange, ProjectConfig, SourceConfig,
-    SourceKind, TableOverride, TableSettings, WriteStrategy,
+    BatchStep, ConnectionConfig, OnDuplicateKeys, OnMissingPartitions, OnSchemaChange,
+    ProjectConfig, SourceConfig, SourceKind, TableOverride, TableSettings, WriteStrategy,
 };
 use crate::python_sources::main::transform_files::transform_files;
 use crate::python_sources::main::transform_range::transform_range;
@@ -1000,6 +1001,8 @@ pub(crate) fn input_read(
         nanos: input.nanos.clone(),
         batch_rows: SOURCE_BATCH_ROWS,
         warnings: Vec::new(),
+        changed: Vec::new(),
+        missing: Vec::new(),
     }
 }
 
@@ -1297,6 +1300,7 @@ pub(crate) async fn plan_files(
         location: &location,
         loaded: &loaded,
         removed: spec.after_load != AfterLoad::Keep,
+        on_changed: spec.file_changes.changed,
         held: &held,
         cursor,
         paths: &request.files.paths,
@@ -1316,8 +1320,30 @@ pub(crate) async fn plan_files(
     let nanos = nanosecond_columns(spec, &request.files.table.columns, request.live);
     let parquet = request.files.encoding.format == SourceFormat::Parquet;
     let folder = parquet.then(|| open_folder(&request.files.location));
-    let (files, late_warning) = match select_files(&selection, folder.transpose()?.as_ref()).await {
+    let selected = select_files(&selection, folder.transpose()?.as_ref()).await;
+    let (files, changed, late_warning) = match selected {
         Ok(chosen) => chosen,
+        Err(problem) => return Ok(Err(problem)),
+    };
+    let checks_missing = spec.strategy == WriteStrategy::DeleteInsert
+        && cursor.is_some()
+        && spec.replace_key.is_empty()
+        && spec.file_changes.missing != OnMissingPartitions::Ignore
+        && !request.options.reload
+        && live_has(SOURCE_FILE_COLUMN);
+    let missing = match request.loaded {
+        LoadedSource::Query(destination) if checks_missing => {
+            missing_in_range(
+                (spec, destination),
+                (&selection, request.options.ranged()),
+                &files,
+            )
+            .await?
+        }
+        _ => Ok((Vec::new(), None)),
+    };
+    let (missing, missing_warning) = match missing {
+        Ok(found) => found,
         Err(problem) => return Ok(Err(problem)),
     };
     Ok(Ok(FilesRead {
@@ -1336,8 +1362,7 @@ pub(crate) async fn plan_files(
         columns,
         nanos,
         batch_rows: SOURCE_BATCH_ROWS,
-        warnings: late_warning
-            .into_iter()
+        warnings: (late_warning.into_iter().chain(missing_warning))
             .chain(
                 request
                     .files
@@ -1345,6 +1370,8 @@ pub(crate) async fn plan_files(
                     .null_warning(&request.files.encoding.pinned),
             )
             .collect(),
+        changed,
+        missing,
     }))
 }
 

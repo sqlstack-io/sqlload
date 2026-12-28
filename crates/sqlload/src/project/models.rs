@@ -1189,6 +1189,12 @@ pub struct TableSettings {
     /// What a files source's `delete_insert` by `replace_key` does when two files of its folder hold one key value: fail (default) or let the file last in `order` replace it.
     #[serde(default)]
     pub on_overlapping_files: Option<OnOverlappingFiles>,
+    /// What a files source's `append` does with a loaded file whose version changed: fail (default), add its rows beside the old ones, or replace the old ones.
+    #[serde(default)]
+    pub on_changed_files: Option<OnChangedFiles>,
+    /// What a files source's `delete_insert` on a partition cursor does with a partition in its range that the table holds rows of and the folder holds no files of: keep the rows with a warning (default), keep them silently, or delete them.
+    #[serde(default)]
+    pub on_missing_partitions: Option<OnMissingPartitions>,
     /// The column, or columns compared in order, whose higher value is the newer version of a row: of the rows sharing a `unique_key` a merge keeps the newest, and never overwrites a loaded row with an older one.
     #[serde(default, deserialize_with = "deserialize_optional_keys")]
     pub newest_by: Option<Vec<String>>,
@@ -1252,6 +1258,32 @@ pub enum OnOverlappingFiles {
     Fail,
     /// The file's commit replaces the value's rows, whichever file loaded them: the file last in `order` wins.
     LastWins,
+}
+
+/// What a files source's `append` does with a file it loaded before, listed again under the same name at another version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnChangedFiles {
+    /// Fail the load, naming the file: a file that should never change did.
+    #[default]
+    Fail,
+    /// Load its rows beside the ones loaded from its earlier versions, as one name reused by each export.
+    Append,
+    /// Delete every row loaded from it, whatever its version, and load its rows in the same commit, as a corrected file.
+    Replace,
+}
+
+/// What a files source's `delete_insert` on a partition cursor does with a partition in its range that the table holds rows of and the folder holds no files of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnMissingPartitions {
+    /// Keep its rows, with one warning for the table.
+    #[default]
+    Warn,
+    /// Keep its rows, silently: old files leave the folder on purpose.
+    Ignore,
+    /// Delete its rows in the commit that loads the range, so the table matches the folder.
+    Delete,
 }
 
 /// What a merge does with a row whose key the source no longer holds, found by `load --sync-deletes`, or a captured delete does to a merged row.

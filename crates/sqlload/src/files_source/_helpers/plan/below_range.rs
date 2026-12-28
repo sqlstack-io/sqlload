@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::column_types::models::ColumnType;
-use crate::file_store::models::OpenFolder;
+use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::_helpers::parquet::footers::parquet_footer;
+use crate::files_source::_helpers::plan::partitions::data_file;
 use crate::files_source::_helpers::plan::window::in_window;
 use crate::files_source::constants::{LATE_FILES_SHOWN, LATE_FOOTERS_READ, SOURCE_VERSION_COLUMN};
 use crate::files_source::models::{DataFile, FileSelection};
@@ -114,4 +115,38 @@ pub(crate) async fn late_warning(
         named.len(),
         shown.join(", ")
     ))
+}
+
+/// The partition cursor values of the files the table holds (`held`, by name), read from their names below `request.location` as a listed file's are from its key, whether or not they are still listed.
+pub(crate) fn held_values(
+    request: &FileSelection<'_>,
+    held: &HashMap<&str, Vec<&str>>,
+) -> HashSet<String> {
+    let mut values: HashSet<String> = HashSet::new();
+    let Some((column, _)) = request.cursor else {
+        return values;
+    };
+    for name in held.keys() {
+        let Some(relative_key) = name.strip_prefix(request.location) else {
+            continue;
+        };
+        let file = StoredFile {
+            path: object_store::path::Path::from(relative_key),
+            relative_key: relative_key.to_owned(),
+            size: 0,
+            etag: None,
+            modified_ms: 0,
+            member: None,
+        };
+        let (Some(data), _) = data_file(file, request.paths) else {
+            continue;
+        };
+        values.extend(
+            data.partitions
+                .into_iter()
+                .find(|(key, _)| key == column)
+                .map(|(_, value)| value),
+        );
+    }
+    values
 }

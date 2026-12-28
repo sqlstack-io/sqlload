@@ -361,3 +361,12 @@ pub enum CheckQuery<'a> {
         held_by: Option<&'a TableName>,
     },
 }
+
+/// A cursor range a query keeps to: the rows whose `column` (of `column_type`) lies in `from <= value < to`, either bound open when `None`.
+#[derive(Debug, Clone, Copy)]
+pub struct CursorRange<'a> {
+    pub column: &'a str,
+    pub column_type: &'a crate::column_types::models::ColumnType,
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
+}

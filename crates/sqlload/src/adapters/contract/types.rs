@@ -13,9 +13,9 @@ use crate::adapters::contract::_helpers::promote::{
     drop_and_rename, merge_statement, swap_statements,
 };
 use crate::adapters::contract::_helpers::queries::{
-    check_query, child_tables_query, cursor_query, insert_rows, loaded_files_query, rows_query,
-    schema_tables_query, staged_minimum_query, staging_tables_query, staging_time, stale_staging,
-    superseded_delete,
+    check_query, child_tables_query, cursor_query, file_rows_query, insert_rows,
+    loaded_files_query, rows_query, schema_tables_query, staged_minimum_query,
+    staging_tables_query, staging_time, stale_staging, superseded_delete,
 };
 use crate::adapters::contract::_helpers::recreate::recreate_statements;
 use crate::adapters::contract::_helpers::schema::{
@@ -32,8 +32,8 @@ use crate::adapters::contract::main::_kept_row_ids::kept_row_ids;
 use crate::adapters::contract::main::_older_rows::older_rows;
 use crate::adapters::contract::main::_rekeyed_row_ids::rekeyed_row_ids;
 use crate::adapters::contract::models::{
-    ChangeApply, ChangeWrite, CheckQuery, CursorQuery, CursorRead, CursorValue, MarkWrite,
-    TableName, TombstoneWrite, WriteMode, WriteStatementsRequest, WriteTarget,
+    ChangeApply, ChangeWrite, CheckQuery, CursorQuery, CursorRange, CursorRead, CursorValue,
+    MarkWrite, TableName, TombstoneWrite, WriteMode, WriteStatementsRequest, WriteTarget,
 };
 use crate::column_types::models::{ColumnType, LiveColumnType, TypeFit, Warehouse, WarehouseType};
 use crate::loader::errors::LoaderError;
@@ -747,6 +747,16 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
     /// A query for the smallest cursor `column` among `staging`'s rows and how to read it, as a cursor's maximum is read; NULL without one.
     fn render_staged_minimum(&self, staging: &TableName, column: &DesiredColumn) -> CursorRead {
         staged_minimum_query(self, staging, column)
+    }
+
+    /// The query of each source file `table` holds rows of with their count, as `name|rows`, within a cursor `range` when given (see [`file_rows_query`]).
+    fn render_file_rows_query(
+        &self,
+        table: (&TableName, &TableLayout),
+        file_column: &str,
+        range: Option<CursorRange<'_>>,
+    ) -> String {
+        file_rows_query(self, table, file_column, range)
     }
 
     /// `SELECT DISTINCT file || '|' || version`; without a version column, just the file names.

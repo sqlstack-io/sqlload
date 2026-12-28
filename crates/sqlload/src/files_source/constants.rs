@@ -191,3 +191,6 @@ pub const LATE_FILES_SHOWN: usize = 5;
 
 /// How many late Parquet files' footers a load reads to leave empty ones out of its warning; later ones count as holding rows.
 pub const LATE_FOOTERS_READ: usize = 20;
+
+/// Most missing partitions a plan note names; `plan --json` lists every one.
+pub const MISSING_SHOWN: usize = 5;
