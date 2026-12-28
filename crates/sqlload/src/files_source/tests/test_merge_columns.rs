@@ -95,6 +95,7 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
                 name: "v".to_owned(),
                 column_type: Some(Ok(column_type)),
                 direct_refusal: None,
+                snowflake_refusal: None,
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
@@ -135,15 +136,15 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
 }
 
 #[test]
-fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_and_alone_it_is_text_loaded_directly()
+fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_and_snowflake_alone_reads_it_itself()
  {
     let test_cases = [
         NullParquetColumnTestCase {
-            description: "alone it is text, NULL in every row, and Snowflake can load it directly",
+            description: "alone it is text, NULL in every row: Snowflake reads it itself, other warehouses leave it to SQLLoad's reader",
             files: &[DataType::Null],
             expected_type: ColumnType::Text,
             expected_only_nulls: true,
-            expected_direct_refusal: None,
+            expected_refusals: (Some("Null"), None),
             expected_problems: "",
         },
         NullParquetColumnTestCase {
@@ -151,7 +152,7 @@ fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_a
             files: &[DataType::Null, DataType::Int64],
             expected_type: ColumnType::Int,
             expected_only_nulls: false,
-            expected_direct_refusal: None,
+            expected_refusals: (Some("Null"), None),
             expected_problems: "",
         },
         NullParquetColumnTestCase {
@@ -159,7 +160,7 @@ fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_a
             files: &[DataType::Int64, DataType::Null],
             expected_type: ColumnType::Int,
             expected_only_nulls: false,
-            expected_direct_refusal: None,
+            expected_refusals: (Some("Null"), None),
             expected_problems: "",
         },
         NullParquetColumnTestCase {
@@ -167,7 +168,7 @@ fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_a
             files: &[DataType::Int64, DataType::Null, DataType::Utf8],
             expected_type: ColumnType::Int,
             expected_only_nulls: false,
-            expected_direct_refusal: None,
+            expected_refusals: (Some("Null"), None),
             expected_problems: "column v is int in newer files but text in c; pin a type that holds both",
         },
     ];
@@ -185,13 +186,16 @@ fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_a
             (
                 column.column_type.clone(),
                 column.only_nulls,
-                column.direct_refusal.as_deref(),
+                (
+                    column.direct_refusal.as_deref(),
+                    column.snowflake_refusal.as_deref(),
+                ),
                 problems.join("; ")
             ),
             (
                 Ok(test_case.expected_type),
                 test_case.expected_only_nulls,
-                test_case.expected_direct_refusal,
+                test_case.expected_refusals,
                 test_case.expected_problems.to_owned()
             ),
             "{}",

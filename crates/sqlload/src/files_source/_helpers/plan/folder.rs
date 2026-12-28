@@ -102,6 +102,7 @@ fn record_column(name: &str) -> SampledColumn {
         name: name.to_owned(),
         column_type: Some(Ok(ColumnType::Json)),
         direct_refusal: None,
+        snowflake_refusal: None,
         stored_read: StoredRead::Plain,
         lists: Some(false),
         repeat_of: None,

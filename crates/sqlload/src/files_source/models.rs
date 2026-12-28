@@ -115,6 +115,8 @@ pub struct FileColumn {
     pub column_type: Result<ColumnType, String>,
     /// How the column is held when a direct `COPY` does not load it exactly, among the files this was read from.
     pub direct_refusal: Option<String>,
+    /// The same for Snowflake's own read, which loads some of those exactly (a column of only NULLs, some lists).
+    pub snowflake_refusal: Option<String>,
     /// How a stage read returns the column's values, where that takes more than a cast.
     pub stored_read: StoredRead,
     /// Whether the sampled values were lists, for `unnest = "all"`; `None` while every one was NULL or empty.

@@ -1019,6 +1019,7 @@ async fn transform_sample(
             name,
             column_type: Ok(column_type),
             direct_refusal: None,
+            snowflake_refusal: None,
             stored_read: StoredRead::Plain,
             lists: None,
             repeat_of: None,

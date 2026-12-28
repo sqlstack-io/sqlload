@@ -662,6 +662,7 @@ pub(crate) fn bigquery_reader(
                 name: (*name).to_owned(),
                 column_type: Ok(column_type.clone()),
                 direct_refusal: None,
+                snowflake_refusal: None,
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,

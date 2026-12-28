@@ -22,6 +22,7 @@ pub fn key_columns(
             only_nulls: column_type.is_none(),
             column_type: Ok(column_type.unwrap_or(ColumnType::Text)),
             direct_refusal: None,
+            snowflake_refusal: None,
             stored_read: StoredRead::Plain,
             lists: None,
             repeat_of: None,

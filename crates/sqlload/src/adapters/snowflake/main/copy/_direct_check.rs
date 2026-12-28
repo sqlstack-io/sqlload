@@ -28,7 +28,7 @@ pub(in crate::adapters) fn direct_check(
     }
     let mut all_refused: Vec<(String, String)> = refused.to_vec();
     for column in &source.table.columns {
-        if let Some(arrow_type) = &column.direct_refusal {
+        if let Some(arrow_type) = &column.snowflake_refusal {
             all_refused.push((column.name.clone(), arrow_type.clone()));
         }
     }

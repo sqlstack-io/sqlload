@@ -301,7 +301,8 @@ pub(crate) struct NullParquetColumnTestCase {
     pub(crate) files: &'static [arrow_schema::DataType],
     pub(crate) expected_type: ColumnType,
     pub(crate) expected_only_nulls: bool,
-    pub(crate) expected_direct_refusal: Option<&'static str>,
+    /// Why a warehouse reading the files itself, and Snowflake's own read, would not load it exactly.
+    pub(crate) expected_refusals: (Option<&'static str>, Option<&'static str>),
     /// The problems joined by `; `, or empty for none.
     pub(crate) expected_problems: &'static str,
 }
