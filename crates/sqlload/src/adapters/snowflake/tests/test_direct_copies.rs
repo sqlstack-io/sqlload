@@ -523,6 +523,10 @@ fn given_a_csv_or_json_column_of_any_type_when_snowflake_copies_it_then_it_calls
             expected_unlisted: &[],
         },
     ];
+    assert_eq!(
+        called_functions("LOWER(TRIM($1, ' (')) || CAST(x AS NUMBER(38,0)) IN ('a(')")?,
+        ["CAST", "LOWER", "TRIM"]
+    );
     for test_case in test_cases {
         let column_type = &test_case.column_type;
         let expressions = [
