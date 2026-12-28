@@ -77,16 +77,24 @@ FROM (SELECT * FROM MARTS.EVENTS -- all of it\n)",
 #[test]
 fn given_a_session_that_folds_quoted_names_when_planning_a_read_then_a_column_another_shadows_is_refused_by_name()
  {
-    let refused = "Event_Id: the session sets QUOTED_IDENTIFIERS_IGNORE_CASE, where \"Event_Id\" and another column of the table both name EVENT_ID, so SQLLoad can't read \"Event_Id\" apart from it; exclude it with excluded_columns, rename it, or read the table in a session that doesn't set the parameter";
+    let refused = "Event_Id: the session sets QUOTED_IDENTIFIERS_IGNORE_CASE, where \"Event_Id\" and another column of the table both name EVENT_ID, so SQLLoad can't read \"Event_Id\" apart from it; rename one of the two, or read the table in a session that doesn't set the parameter";
     let test_cases = [
         FoldedColumnsTestCase {
             description: "a session that doesn't fold reads both columns of a case-only pair",
             folds: false,
+            pinned: &[],
             expected_columns: Ok(4),
         },
         FoldedColumnsTestCase {
             description: "a folding session refuses the pair's mixed-case column, and reads the upper-case one and a mixed-case name no other column shares",
             folds: true,
+            pinned: &[],
+            expected_columns: Err(vec![refused]),
+        },
+        FoldedColumnsTestCase {
+            description: "a pin on the shadowed column doesn't make it readable",
+            folds: true,
+            pinned: &[("Event_Id", ColumnType::Int)],
             expected_columns: Err(vec![refused]),
         },
     ];
@@ -97,7 +105,15 @@ fn given_a_session_that_folds_quoted_names_when_planning_a_read_then_a_column_an
             .push(column("Event_Id", None, "NUMBER(18,0)", ColumnType::Int));
         let table = [std::convert::identity, folded_table][usize::from(test_case.folds)](table);
         assert_eq!(
-            read_columns(&table, &BTreeMap::new()).map(|columns| columns.len()),
+            read_columns(
+                &table,
+                &test_case
+                    .pinned
+                    .iter()
+                    .map(|(name, pinned)| ((*name).to_owned(), pinned.clone()))
+                    .collect(),
+            )
+            .map(|columns| columns.len()),
             test_case
                 .expected_columns
                 .map_err(|problems| problems.into_iter().map(str::to_owned).collect()),

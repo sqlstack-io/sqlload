@@ -8,7 +8,8 @@ use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::snowflake_source::_helpers::type_map::{loaded_name, natural_type};
 use crate::snowflake_source::_helpers::unload_query::{in_database, subquery, table_name};
 use crate::snowflake_source::constants::{
-    CATALOG_COLUMNS, CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, SHOW_ROWS_MAX,
+    CATALOG_COLUMNS, CATALOG_NOT_NULL, CATALOG_SCHEMA, DESCRIBED_NOT_NULL, FOLDED_COLUMN_REASON,
+    SHOW_ROWS_MAX,
 };
 use crate::snowflake_source::errors::SnowflakeSourceError;
 use crate::sql_api::models::SqlRows;
@@ -255,7 +256,7 @@ pub(crate) fn folded_table(mut table: SourceTable) -> SourceTable {
             .any(|other| other != name && other.to_uppercase() == upper);
         if shared && *name != upper {
             column.column_type = Err(format!(
-                "the session sets QUOTED_IDENTIFIERS_IGNORE_CASE, where \"{name}\" and another column of the table both name {upper}, so SQLLoad can't read \"{name}\" apart from it; exclude it with excluded_columns, rename it, or read the table in a session that doesn't set the parameter"
+                "{FOLDED_COLUMN_REASON}, where \"{name}\" and another column of the table both name {upper}, so SQLLoad can't read \"{name}\" apart from it; rename one of the two, or read the table in a session that doesn't set the parameter"
             ));
         }
     }

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use crate::column_types::models::ColumnType;
 use crate::postgres_source::models::{ReadColumn, SourceTable, WireType};
 use crate::snowflake_source::_helpers::type_map::{quote_identifier, unload_expression};
+use crate::snowflake_source::constants::FOLDED_COLUMN_REASON;
 
 /// How to read every column of `table`, using `pinned` types where given and the natural mapping otherwise; each read column's expression is its quoted Snowflake name, which cursor filters compare against.
 pub fn read_columns(
@@ -15,6 +16,10 @@ pub fn read_columns(
     let mut problems: Vec<String> = Vec::new();
     for column in &table.columns {
         let output = match (pinned.get(&column.name), &column.column_type) {
+            (_, Err(reason)) if reason.starts_with(FOLDED_COLUMN_REASON) => {
+                problems.push(format!("{}: {reason}", column.name));
+                continue;
+            }
             (Some(pinned), _) => pinned.clone(),
             (None, Ok(natural)) => natural.clone(),
             (None, Err(reason)) => {
