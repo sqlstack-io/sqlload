@@ -33,6 +33,7 @@ use crate::duckdb_source::main::{
 use crate::duckdb_source::models::DuckDbReadRequest;
 use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::models::{OpenFolder, StoredFile};
+use crate::files_source::_helpers::plan::folder::differs_in_case;
 use crate::files_source::constants::{
     SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
 };
@@ -53,7 +54,7 @@ use crate::load_events::main::end_step::end_step;
 use crate::load_events::main::step_doing::step_doing;
 use crate::load_events::models::{Role, StepEnd};
 use crate::load_naming::main::loaded_name::loaded_name;
-use crate::load_naming::models::{Compat, Naming};
+use crate::load_naming::models::{Compat, Naming, NumberedName};
 use crate::loader::_helpers::destination::{files_read_as, nanosecond_columns};
 use crate::loader::_helpers::python::{fitting_type, python_tables, read_schema};
 use crate::loader::_helpers::resolve::{
@@ -974,6 +975,7 @@ pub(crate) async fn discover_files_table(
         source,
         (warehouse, (naming, compat)),
         (location, table),
+        &[],
     )?;
     Ok((
         table,
@@ -1050,12 +1052,13 @@ fn input_read(input: &FilesTransform, encoding: &FilesEncoding, data: &DataFile)
     }
 }
 
-/// A files source's table and files from the files found: the file columns, partition columns and source-file columns as one source table.
+/// A files source's table and files from the files found: the file columns, partition columns and source-file columns as one source table. A column of the files differing only in case from one the path or load fills is replaced by it, unless `numbered`, the names earlier loads' numbering gave, holds it: then it loads beside that one, as those loads named both.
 pub(crate) fn files_source_parts(
     source_name: &str,
     source: &SourceConfig,
     (warehouse, (naming, compat)): (Warehouse, (Naming, Compat)),
     (location, table): (Location, FilesTable),
+    numbered: &[NumberedName],
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
         flatten: reader_flatten(source, source_name, (naming, compat)),
@@ -1068,6 +1071,7 @@ pub(crate) fn files_source_parts(
         .map(|(name, _)| name.as_str())
         .chain([SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN, SOURCE_ROW_COLUMN])
         .collect();
+    let table = with_kept_case(table, numbered);
     let overrides = source.tables.get(source_name);
     let rule = (naming, sql_adapter(warehouse).max_identifier_length());
     let pinned_only = pinned_unsampled(overrides, (&table, &added, rule))?;
@@ -1085,7 +1089,34 @@ pub(crate) fn files_source_parts(
             table.dropped.join(", ")
         )
     });
-    let notes: Vec<String> = dropped.into_iter().collect();
+    let kept_case: Vec<String> = table
+        .columns
+        .iter()
+        .filter(|column| differs_in_case(&added, &column.name))
+        .map(|column| column.name.clone())
+        .collect();
+    let replacing = |name: &str| {
+        added
+            .iter()
+            .find(|added| added.eq_ignore_ascii_case(name))
+            .map_or_else(String::new, |added| (*added).to_owned())
+    };
+    let notes: Vec<String> = dropped
+        .into_iter()
+        .chain(table.replaced.iter().map(|column| {
+            format!(
+                "{} in the files is replaced by this load's {}",
+                column.name,
+                replacing(&column.name)
+            )
+        }))
+        .chain(kept_case.iter().map(|name| {
+            format!(
+                "keeps {name} from the files beside this load's {}, as earlier loads named both; --reload loads only this load's",
+                replacing(name)
+            )
+        }))
+        .collect();
     let unsampled = pinned_only.clone();
     let typed = table
         .columns
@@ -1127,6 +1158,7 @@ pub(crate) fn files_source_parts(
     let checks = TextChecks {
         known: columns.iter().map(|column| column.name.clone()).collect(),
         replaced: added.iter().map(|name| (*name).to_owned()).collect(),
+        kept: kept_case,
         exclude: [
             source.exclude_columns.as_slice(),
             overrides.map_or(&[], |table| table.exclude_columns.as_slice()),
@@ -1169,6 +1201,16 @@ pub(crate) fn files_source_parts(
             archive: None,
         },
     ))
+}
+
+/// `table` with each of its `replaced` columns that `numbered` holds as a source column back among its columns.
+fn with_kept_case(mut table: FilesTable, numbered: &[NumberedName]) -> FilesTable {
+    let (kept, replaced): (Vec<FileColumn>, Vec<FileColumn>) = std::mem::take(&mut table.replaced)
+        .into_iter()
+        .partition(|column| numbered.iter().any(|name| name.source == column.name));
+    table.columns.extend(kept);
+    table.replaced = replaced;
+    table
 }
 
 /// What a files source's load reads: the files in the cursor window that are not loaded yet.

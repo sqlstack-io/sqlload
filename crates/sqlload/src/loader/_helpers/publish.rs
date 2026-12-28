@@ -1494,6 +1494,7 @@ impl Publisher {
             source,
             (spec.warehouse, (spec.naming, spec.compat)),
             (source_files.location.clone(), found),
+            &[],
         )?;
         let known = known_names(&self.table);
         let resolved = resolve_known(run.project, &spec.source_name, &[source_table], &known);

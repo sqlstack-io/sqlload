@@ -1,6 +1,7 @@
 use crate::column_types::models::ColumnType;
 use crate::loader::tests::helpers::{
-    bigquery_reader, gcs_reader, selected_reader, snowflake_file_types, transform_reader,
+    bigquery_reader, case_replaced_parts, gcs_reader, selected_reader, snowflake_file_types,
+    transform_reader,
 };
 use crate::loader::tests::test_types::{
     BigQueryReaderTestCase, GcsReaderTestCase, SelectedReaderTestCase, TransformReaderTestCase,
@@ -228,6 +229,43 @@ fn given_a_files_column_of_only_nulls_when_snowflake_copies_the_files_then_its_p
         snowflake_file_types(&[("empty", true), ("note", false)])?,
         vec![None, Some(ColumnType::Text)],
         "a column of only NULLs gives no file type, so a pin loads it in place; a column with values keeps the files' type"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_a_file_column_differing_only_in_case_from_a_partition_column_when_making_the_table_then_the_path_replaces_it_unless_earlier_loads_named_both()
+-> Result<(), String> {
+    use crate::load_naming::models::NumberedName;
+    assert_eq!(
+        case_replaced_parts(&[])?,
+        (
+            vec!["ORDER_ID".to_owned(), "order_date".to_owned()],
+            Vec::new(),
+            vec!["ORDER_DATE in the files is replaced by this load's order_date".to_owned()],
+        ),
+        "a new table has one order_date, from the path"
+    );
+    let numbered = [
+        NumberedName {
+            column: "order_date".to_owned(),
+            source: "ORDER_DATE".to_owned(),
+            repeat: 0,
+        },
+        NumberedName {
+            column: "order_date_1".to_owned(),
+            source: "order_date".to_owned(),
+            repeat: 0,
+        },
+    ];
+    assert_eq!(
+        case_replaced_parts(&numbered)?,
+        (
+            vec!["ORDER_ID".to_owned(), "ORDER_DATE".to_owned(), "order_date".to_owned()],
+            vec!["ORDER_DATE".to_owned()],
+            vec!["keeps ORDER_DATE from the files beside this load's order_date, as earlier loads named both; --reload loads only this load's".to_owned()],
+        ),
+        "a table earlier loads numbered keeps the files' column beside the path's"
     );
     Ok(())
 }

@@ -41,6 +41,7 @@ pub(crate) async fn listed_table(
             skipped: listed.skipped,
             unmatched: listed.unmatched,
             dropped: Vec::new(),
+            replaced: Vec::new(),
             objects: Vec::new(),
         });
     }
@@ -57,12 +58,14 @@ pub(crate) async fn listed_table(
             skipped: listed.skipped,
             unmatched: listed.unmatched,
             dropped: Vec::new(),
+            replaced: Vec::new(),
             objects: Vec::new(),
         });
     }
     let text_format = encoding.format != SourceFormat::Parquet;
     let mut columns: Vec<SampledColumn> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
+    let mut case_replaced: Vec<SampledColumn> = Vec::new();
     let (sampled, objects) = newest_columns(folder, &files, encoding).await?;
     for ((data, _), found) in files.iter().rev().zip(sampled) {
         let (found, loader) = drop_loader_columns(found);
@@ -71,6 +74,9 @@ pub(crate) async fn listed_table(
                 dropped.push(name);
             }
         }
+        let (case_only, found): (Vec<SampledColumn>, Vec<SampledColumn>) = found
+            .into_iter()
+            .partition(|column| differs_in_case(&replaced, &column.name));
         let merge = ColumnMerge {
             key: &data.file.relative_key,
             replaced: &replaced,
@@ -81,6 +87,15 @@ pub(crate) async fn listed_table(
         let (merged, conflicts) = merge_columns(columns, found, merge);
         columns = merged;
         problems.extend(conflicts);
+        let (merged, _) = merge_columns(
+            case_replaced,
+            case_only,
+            ColumnMerge {
+                replaced: &[],
+                ..merge
+            },
+        );
+        case_replaced = merged;
     }
     if text_format {
         problems.extend(case_problems(&columns));
@@ -92,8 +107,16 @@ pub(crate) async fn listed_table(
         skipped: listed.skipped,
         unmatched: listed.unmatched,
         dropped,
+        replaced: file_columns(case_replaced),
         objects,
     })
+}
+
+/// Whether `name` differs only in case from one of `replaced`, the columns the path or load fills.
+pub(crate) fn differs_in_case(replaced: &[&str], name: &str) -> bool {
+    replaced
+        .iter()
+        .any(|replaced| *replaced != name && replaced.eq_ignore_ascii_case(name))
 }
 
 /// The one `json` column a `shape = "record"` source loads each record into.

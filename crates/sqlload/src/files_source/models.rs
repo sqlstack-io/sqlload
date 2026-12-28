@@ -153,6 +153,8 @@ pub struct FilesTable {
     pub unmatched: usize,
     /// The loader's own columns found in the files (as they spell them), dropped for this load's.
     pub dropped: Vec<String>,
+    /// The files' own columns whose names differ only in case from one the path or load fills (`ORDER_DATE` beside a partition `order_date`), in first-seen order: that one replaces them, unless earlier loads named both.
+    pub replaced: Vec<FileColumn>,
     /// The objects `flatten` flattened into `<object>__<key>` columns in the sampled JSON records, by those names, sorted (a key holding `__` inside an object is not one).
     pub objects: Vec<String>,
 }
@@ -194,6 +196,8 @@ pub struct TextChecks {
     pub inferred: Vec<String>,
     /// Columns whose values come from the path or the load: a key or header of the same name, ignoring case, is the files' own column they replace, dropped.
     pub replaced: Vec<String>,
+    /// Columns of the files that differ only in case from a `replaced` one but load beside it, as earlier loads named both: never dropped.
+    pub kept: Vec<String>,
 }
 
 /// A source file already in the destination.

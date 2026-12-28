@@ -327,8 +327,8 @@ async fn discover_and_read(
             .into_iter()
             .filter(|name| !pinned.iter().any(|(pinned, _)| pinned == name))
             .collect(),
-
         replaced: Vec::new(),
+        kept: Vec::new(),
     };
     let request = FilesRead {
         nanos: Vec::new(),

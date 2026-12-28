@@ -689,7 +689,7 @@ pub(crate) async fn record_numbered(
     append_run(table, destination, &RunRecord { numbered, ..record }).await
 }
 
-/// The names numbering gave the table's columns in its earlier loads, from the newest record of its run log holding a list (empty once a rebuild left none); `None` when the table doesn't exist or none of its live columns look numbered (`x` beside `x_1`), so the log is read only then.
+/// The names numbering gave the table's columns in its earlier loads, from the newest record of its run log holding a list (empty once a rebuild left none); `None` when the table doesn't exist or none of its live columns look numbered (`x` beside `x_1`), so the log is read only then, and for a table whose plan is blocked unless the files hold a column differing only in case from one the path or load fills, which an earlier load may have numbered beside it.
 pub(crate) async fn kept_numbered(
     plan: &TablePlan,
     destination: &Destination,
@@ -698,7 +698,12 @@ pub(crate) async fn kept_numbered(
     let numbered = live
         .iter()
         .any(|column| numbered_beside(&column.name, live));
-    if !plan.exists || !numbered || plan.schema.blocked.is_some() {
+    let case_replaced = plan
+        .spec
+        .files
+        .as_ref()
+        .is_some_and(|files| !files.table.replaced.is_empty());
+    if !plan.exists || !numbered || (plan.schema.blocked.is_some() && !case_replaced) {
         return Ok(None);
     }
     let (log, _) = read_run_log(plan, destination).await?;
