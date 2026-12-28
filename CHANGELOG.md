@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.122.2](https://github.com/sqlstack-io/sqlload/compare/v0.122.1...v0.122.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* a session table's first load that fails leaves no table ([#533](https://github.com/sqlstack-io/sqlload/issues/533)) ([0d13a5e](https://github.com/sqlstack-io/sqlload/commit/0d13a5e6846699681ad6544d8c93e4ac92457bb7))
+
 ## [0.122.1](https://github.com/sqlstack-io/sqlload/compare/v0.122.0...v0.122.1) (2026-12-28)
 
 
