@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use arrow_schema::{DataType, Field, Schema};
 
 use crate::column_types::models::ColumnType;
 use crate::files_source::_helpers::plan::columns::{
-    ColumnMerge, SampledColumn, file_columns, merge_columns,
+    ColumnMerge, SampledColumn, file_columns, merge_columns, merge_schema,
 };
-use crate::files_source::tests::test_types::MergeColumnsTestCase;
+use crate::files_source::tests::test_types::{MergeColumnsTestCase, NullParquetColumnTestCase};
 
 const DECIMAL_12_2: ColumnType = ColumnType::Decimal {
     precision: 12,
@@ -125,6 +128,72 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
         assert_eq!(
             problems.join("; "),
             test_case.expected_problems,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_and_alone_it_is_text_loaded_directly()
+ {
+    let test_cases = [
+        NullParquetColumnTestCase {
+            description: "alone it is text, NULL in every row, and Snowflake can load it directly",
+            files: &[DataType::Null],
+            expected_type: ColumnType::Text,
+            expected_only_nulls: true,
+            expected_direct_refusal: None,
+            expected_problems: "",
+        },
+        NullParquetColumnTestCase {
+            description: "an older file of integers types it",
+            files: &[DataType::Null, DataType::Int64],
+            expected_type: ColumnType::Int,
+            expected_only_nulls: false,
+            expected_direct_refusal: None,
+            expected_problems: "",
+        },
+        NullParquetColumnTestCase {
+            description: "a newer file of integers types it, the NULL file not conflicting as text would",
+            files: &[DataType::Int64, DataType::Null],
+            expected_type: ColumnType::Int,
+            expected_only_nulls: false,
+            expected_direct_refusal: None,
+            expected_problems: "",
+        },
+        NullParquetColumnTestCase {
+            description: "two typed files still conflict as before",
+            files: &[DataType::Int64, DataType::Null, DataType::Utf8],
+            expected_type: ColumnType::Int,
+            expected_only_nulls: false,
+            expected_direct_refusal: None,
+            expected_problems: "column v is int in newer files but text in c; pin a type that holds both",
+        },
+    ];
+    for test_case in test_cases {
+        let mut columns = Vec::new();
+        let mut problems = Vec::new();
+        for (file, data_type) in ["a", "b", "c"].iter().zip(test_case.files) {
+            let schema = Arc::new(Schema::new(vec![Field::new("v", data_type.clone(), true)]));
+            let (merged, found) = merge_schema(columns, &schema, file, &[]);
+            columns = merged;
+            problems.extend(found);
+        }
+        let column = &columns[0];
+        assert_eq!(
+            (
+                column.column_type.clone(),
+                column.only_nulls,
+                column.direct_refusal.as_deref(),
+                problems.join("; ")
+            ),
+            (
+                Ok(test_case.expected_type),
+                test_case.expected_only_nulls,
+                test_case.expected_direct_refusal,
+                test_case.expected_problems.to_owned()
+            ),
             "{}",
             test_case.description
         );

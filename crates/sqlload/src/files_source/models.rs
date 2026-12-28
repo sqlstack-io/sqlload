@@ -121,6 +121,8 @@ pub struct FileColumn {
     pub lists: Option<bool>,
     /// The header this column repeats, when a file's header has it more than once; its `name` is then numbered (`Qty_1`).
     pub repeat_of: Option<String>,
+    /// Whether every sampled value was NULL, so no file gave the column a type and it is `text` unless pinned.
+    pub only_nulls: bool,
 }
 
 /// How a stage read returns a Parquet column's values (with `USE_LOGICAL_TYPE`), where loading them exactly takes more than a cast.
@@ -165,8 +167,8 @@ pub struct FilesRead {
     /// Time and timestamp columns read at nanoseconds, as the files hold them, where the destination keeps them.
     pub nanos: Vec<String>,
     pub batch_rows: usize,
-    /// The warning for new files below a `delete_insert`'s range that the load leaves out, as a day that arrived late would be; `None` when there are none.
-    pub late_warning: Option<String>,
+    /// What `plan` warns of: new files below a `delete_insert`'s range that the load leaves out, as a day that arrived late would be, and columns that load as `text` only because every sampled value was NULL.
+    pub warnings: Vec<String>,
 }
 
 /// One batch's Parquet footers by store key (`StoredFile::store_key`), read once; a file missing here has its footer read when it is.

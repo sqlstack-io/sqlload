@@ -1655,7 +1655,7 @@ pub(crate) async fn publish_table(
         warnings: table
             .files
             .iter()
-            .filter_map(|read| read.late_warning.clone())
+            .flat_map(|read| read.warnings.clone())
             .collect(),
         missing_columns: Vec::new(),
     })

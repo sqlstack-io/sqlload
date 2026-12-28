@@ -1022,6 +1022,7 @@ async fn transform_sample(
             stored_read: StoredRead::Plain,
             lists: None,
             repeat_of: None,
+            only_nulls: false,
         })
         .collect();
     let sample = format!("{}{}", folder.location, newest.file.relative_key);
@@ -1044,7 +1045,7 @@ fn input_read(input: &FilesTransform, encoding: &FilesEncoding, data: &DataFile)
         columns: input.input.clone(),
         nanos: input.nanos.clone(),
         batch_rows: SOURCE_BATCH_ROWS,
-        late_warning: None,
+        warnings: Vec::new(),
     }
 }
 
@@ -1378,8 +1379,36 @@ pub(crate) async fn plan_files(
         columns,
         nanos,
         batch_rows: SOURCE_BATCH_ROWS,
-        late_warning,
+        warnings: late_warning
+            .into_iter()
+            .chain(null_warning(
+                &request.files.table.columns,
+                &request.files.encoding.pinned,
+            ))
+            .collect(),
     }))
+}
+
+/// The warning for the files' columns that load as `text` only because every sampled value was NULL and no pin gives them a type: one line naming them all.
+fn null_warning(
+    columns: &[FileColumn],
+    pinned: &std::collections::BTreeMap<String, ColumnType>,
+) -> Option<String> {
+    let names: Vec<&str> = columns
+        .iter()
+        .filter(|column| column.only_nulls && !pinned.contains_key(&column.name))
+        .map(|column| column.name.as_str())
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "{} held only NULLs in the sampled files, so {} as text; pin a type in columns to load another",
+            names.join(", "),
+            match names.len() {
+                1 => "it loads",
+                _ => "they load",
+            }
+        )
+    })
 }
 
 /// The stored `files` that `after_load` settles once their rows commit: under a `--reload` that lists the `move_to` folder too, those read from it stay where they are.

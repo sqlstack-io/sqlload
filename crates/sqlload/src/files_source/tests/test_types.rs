@@ -294,3 +294,14 @@ pub(crate) struct LateWarningTestCase {
     /// Text the warning must contain, or `None` when there is no warning.
     pub(crate) expected_warning: Option<&'static str>,
 }
+
+/// Parquet files planned newest first, each giving column `v` one Arrow type.
+pub(crate) struct NullParquetColumnTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) files: &'static [arrow_schema::DataType],
+    pub(crate) expected_type: ColumnType,
+    pub(crate) expected_only_nulls: bool,
+    pub(crate) expected_direct_refusal: Option<&'static str>,
+    /// The problems joined by `; `, or empty for none.
+    pub(crate) expected_problems: &'static str,
+}

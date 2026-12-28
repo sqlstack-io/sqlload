@@ -79,13 +79,21 @@ pub(crate) fn schema_columns(schema: &SchemaRef) -> Vec<SampledColumn> {
         .iter()
         .map(|field| SampledColumn {
             name: field.name().clone(),
-            column_type: Some(portable_type(field)),
+            column_type: sampled_type(field),
             direct_refusal: direct_refusal(field.data_type()),
             stored_read: arrow_read(field.data_type()),
             lists: arrow_lists(field.data_type()),
             repeat_of: None,
         })
         .collect()
+}
+
+/// The type a Parquet file gives column `field`; `None` for a column of only NULLs (Arrow's `Null`, as polars and pyarrow write one), which leaves the type to other files or a pin, and is text when none gives one.
+fn sampled_type(field: &arrow_schema::Field) -> Option<Result<ColumnType, String>> {
+    match field.data_type() {
+        DataType::Null => None,
+        _ => Some(portable_type(field)),
+    }
 }
 
 /// The top-level field `name` of a Parquet schema.
@@ -119,7 +127,7 @@ pub(crate) fn parquet_columns(footer: &ArrowReaderMetadata) -> Vec<SampledColumn
                 };
             SampledColumn {
                 name: field.name().clone(),
-                column_type: Some(portable_type(field)),
+                column_type: sampled_type(field),
                 direct_refusal,
                 stored_read,
                 lists: arrow_lists(field.data_type()),
@@ -262,7 +270,8 @@ pub(crate) fn direct_refusal(data_type: &DataType) -> Option<String> {
         | DataType::Date64
         | DataType::Time32(_)
         | DataType::Time64(_)
-        | DataType::Timestamp(..) => true,
+        | DataType::Timestamp(..)
+        | DataType::Null => true,
         DataType::Decimal32(precision, _)
         | DataType::Decimal64(precision, _)
         | DataType::Decimal128(precision, _)
@@ -431,7 +440,7 @@ pub(crate) fn merge_schema(
         .into_iter()
         .map(|column| SampledColumn {
             name: column.name,
-            column_type: Some(column.column_type),
+            column_type: (!column.only_nulls).then_some(column.column_type),
             direct_refusal: column.direct_refusal,
             stored_read: column.stored_read,
             lists: column.lists,
@@ -456,6 +465,7 @@ pub(crate) fn file_columns(columns: Vec<SampledColumn>) -> Vec<FileColumn> {
         .into_iter()
         .map(|column| FileColumn {
             name: column.name,
+            only_nulls: column.column_type.is_none(),
             column_type: column.column_type.unwrap_or(Ok(ColumnType::Text)),
             direct_refusal: column.direct_refusal,
             stored_read: column.stored_read,

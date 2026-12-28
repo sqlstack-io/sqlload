@@ -25,6 +25,7 @@ fn given_a_file_column_when_duckdb_would_read_the_files_itself_then_its_reader_n
             stored_read: StoredRead::default(),
             lists: None,
             repeat_of: None,
+            only_nulls: false,
         };
         assert_eq!(
             reserved_name(&column).is_some(),

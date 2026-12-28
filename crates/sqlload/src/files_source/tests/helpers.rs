@@ -335,7 +335,7 @@ async fn discover_and_read(
         checks,
         columns,
         batch_rows: 2,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(
@@ -475,7 +475,7 @@ async fn break_footer_and_read(folder: &OpenFolder, reuse: bool) -> Result<Strin
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(read_files(folder, &request, &kept, async |_| Ok(()))
         .await
@@ -526,7 +526,7 @@ async fn write_and_read_same_key(folder: &OpenFolder) -> Result<String, String> 
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     Ok(read_files(folder, &request, &footers, async |_| Ok(()))
         .await
@@ -642,7 +642,7 @@ async fn write_and_read_nested(
             origin: ColumnOrigin::Source,
         }],
         batch_rows: 10,
-        late_warning: None,
+        warnings: Vec::new(),
     };
     let mut lines: Vec<String> = Vec::new();
     read_files(

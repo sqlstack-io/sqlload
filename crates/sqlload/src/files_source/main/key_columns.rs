@@ -19,6 +19,7 @@ pub fn key_columns(
         }
         columns.push(FileColumn {
             name,
+            only_nulls: column_type.is_none(),
             column_type: Ok(column_type.unwrap_or(ColumnType::Text)),
             direct_refusal: None,
             stored_read: StoredRead::Plain,
