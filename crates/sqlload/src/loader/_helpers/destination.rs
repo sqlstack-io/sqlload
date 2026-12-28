@@ -1123,6 +1123,19 @@ pub(in crate::loader) fn crash_point(point: &str) {
 
 /// The write mode of one commit: the planned one, with a `delete_insert` narrowed to the commit's window or partitions (its `replace_key` kept).
 pub(in crate::loader) fn commit_mode(planned: &WriteMode, range: Option<CommitRange>) -> WriteMode {
+    if let (WriteMode::Append, Some(CommitRange::Files(names))) = (planned, &range)
+        && !names.is_empty()
+    {
+        return WriteMode::DeleteInsert {
+            cursor_column: Some(SOURCE_FILE_COLUMN.to_owned()),
+            from: None,
+            to: None,
+            values: names.clone(),
+            null_cursors: false,
+            replace_key: Vec::new(),
+            not_null_keys: Vec::new(),
+        };
+    }
     let narrowed = match range {
         Some(CommitRange::Window { from, to }) => (from, to, Vec::new()),
         Some(CommitRange::Values(values)) if !values.is_empty() => (None, None, values),

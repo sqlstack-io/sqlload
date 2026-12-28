@@ -36,9 +36,9 @@ use crate::loader::errors::LoaderError;
 use crate::masking::models::MaskRules;
 use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::project::models::{
-    BatchStep, Contract, Deletes, NewTables, NullCursor, NullKeys, OnCursorOutOfRange,
-    OnDuplicateKeys, OnOverlappingFiles, OnSchemaChange, OutputEncoding, Policy, ProjectConfig,
-    SendMode, TableChecks, WriteStrategy,
+    BatchStep, Contract, Deletes, NewTables, NullCursor, NullKeys, OnChangedFiles,
+    OnCursorOutOfRange, OnDuplicateKeys, OnMissingPartitions, OnOverlappingFiles, OnSchemaChange,
+    OutputEncoding, Policy, ProjectConfig, SendMode, TableChecks, WriteStrategy,
 };
 use crate::python_sources::models::TransformCall;
 use crate::python_sources::types::PythonHost;
@@ -157,6 +157,8 @@ pub struct TableSpec {
     pub replace_key: Vec<String>,
     /// What a files source's `delete_insert` by `replace_key` does when two files of its folder hold one key value.
     pub on_overlapping_files: OnOverlappingFiles,
+    /// What a files source does with loaded files that changed, and partitions whose files left its folder.
+    pub file_changes: FileChanges,
     /// The columns, compared in order, whose higher values are a row's newer version (`newest_by`): a merge keeps the newest of the rows sharing a key and never overwrites a loaded row with an older one; empty, the last row read wins.
     pub newest_by: Vec<String>,
     pub cursor: Option<CursorSpec>,
@@ -1385,6 +1387,29 @@ pub enum CommitRange {
     },
     /// A files source's partitions, by the cursor's value.
     Values(Vec<String>),
+    /// Under an `append` with `on_changed_files = "replace"`, the loaded files (by `_sqlload_source_file`) whose rows the commit replaces, whatever version loaded them.
+    Files(Vec<String>),
+}
+
+impl CommitRange {
+    /// What a commit replaces once `next` is cut after `waiting`, the range still waiting to commit: windows join from the first's start to the second's end, partition values and replaced files add up (files stay replaced when a later cut replaces none), and any other range is the latest.
+    pub(crate) fn joined(waiting: Option<CommitRange>, next: CommitRange) -> CommitRange {
+        match (waiting, next) {
+            (Some(CommitRange::Window { from, .. }), CommitRange::Window { to, .. }) => {
+                CommitRange::Window { from, to }
+            }
+            (Some(CommitRange::Values(mut values)), CommitRange::Values(more)) => {
+                values.extend(more);
+                CommitRange::Values(values)
+            }
+            (Some(CommitRange::Files(mut names)), CommitRange::Files(more)) => {
+                names.extend(more);
+                CommitRange::Files(names)
+            }
+            (Some(CommitRange::Files(names)), _) => CommitRange::Files(names),
+            (_, next) => next,
+        }
+    }
 }
 
 /// A merge into a table built beside it: a files source's under `--reload`, each file merging into `build`, or a DuckDB merge whose updates DuckDB can't read back in place under its memory share (`keeps`). `build` replaces the table at the end of the load, with `records` (under `--reload`, a reset, then one per file; every commit's otherwise) in the swap's transaction, so a load that fails first leaves the table and its run log as they were.
@@ -1905,5 +1930,35 @@ impl From<crate::loader::errors::LoaderError> for SourceProblem {
             retryable: error.is_retryable(),
             message: error.to_string(),
         }
+    }
+}
+
+/// What a files table does with a loaded file listed again at another version (`on_changed_files`, for `append`) and with a partition of its range that only the table still holds (`on_missing_partitions`, for `delete_insert` on a partition cursor).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileChanges {
+    pub changed: OnChangedFiles,
+    pub missing: OnMissingPartitions,
+}
+
+impl FileChanges {
+    /// The plan's note on each loaded file that `read` reads again at another version, and what `on_changed_files` does with the rows loaded from it before.
+    pub(crate) fn notes(&self, read: &FilesRead) -> Vec<String> {
+        let does = match self.changed {
+            OnChangedFiles::Replace => {
+                "replace the ones loaded from it before (on_changed_files = \"replace\")"
+            }
+            _ => "load beside the ones loaded from it before (on_changed_files = \"append\")",
+        };
+        read.changed
+            .iter()
+            .map(|file| {
+                format!(
+                    "{} changed since it loaded (version {} is now {}); its rows {does}",
+                    file.key,
+                    file.was.join(", "),
+                    file.version
+                )
+            })
+            .collect()
     }
 }

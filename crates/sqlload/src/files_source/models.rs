@@ -13,6 +13,7 @@ use crate::files_source::_helpers::plan::folder::{
     differs_in_case, kept_note, numbered_source, replaced_note,
 };
 use crate::files_source::constants::DEFAULT_CSV_ENCODING;
+use crate::project::models::OnChangedFiles;
 use crate::row_batches::models::Flatten;
 use crate::schema_plan::models::DesiredColumn;
 
@@ -233,6 +234,8 @@ pub struct FilesRead {
     pub batch_rows: usize,
     /// What `plan` warns of: new files below a `delete_insert`'s range that the load leaves out, as a day that arrived late would be, and columns that load as `text` only because every sampled value was NULL.
     pub warnings: Vec<String>,
+    /// The loaded files listed again at another version that this read loads again (`on_changed_files = "append"` or `"replace"`); empty otherwise.
+    pub changed: Vec<ChangedFile>,
 }
 
 /// One batch's Parquet footers by store key (`StoredFile::store_key`), read once; a file missing here has its footer read when it is.
@@ -268,6 +271,19 @@ pub struct LoadedFile {
     pub version: String,
 }
 
+/// A loaded file listed again under its name at another version, which `on_changed_files = "append"` or `"replace"` loads again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedFile {
+    /// Its name as `_sqlload_source_file` records it.
+    pub name: String,
+    /// Its key below the source's folder.
+    pub key: String,
+    /// The versions its rows in the table were loaded at.
+    pub was: Vec<String>,
+    /// The version listed now.
+    pub version: String,
+}
+
 /// What decides which files a load reads.
 #[derive(Debug, Clone, Copy)]
 pub struct FileSelection<'a> {
@@ -278,6 +294,8 @@ pub struct FileSelection<'a> {
     pub loaded: &'a [LoadedFile],
     /// Whether loaded files leave the folder once they load (`after_load`), so a loaded name at another version is a new file, not one rewritten in place.
     pub removed: bool,
+    /// What a loaded file listed at another version does: fails the load, or loads again (`on_changed_files`); a new file under `removed` loads, unless it replaces.
+    pub on_changed: OnChangedFiles,
     /// Source files a `delete_insert` on a partition cursor holds, with their versions: a listed one at another version whose cursor value lies below `from` fails, rather than being skipped and keeping its old rows. Empty otherwise.
     pub held: &'a [LoadedFile],
     /// The partition column the cursor is on, and its type.

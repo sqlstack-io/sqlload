@@ -58,7 +58,7 @@ use crate::memory_budget::main::needed_budget::needed_budget;
 use crate::memory_budget::models::{KeptVector, MergeRoute};
 use crate::number_text::main::memory_text::memory_text;
 use crate::number_text::main::thousands::thousands;
-use crate::project::models::{OnOverlappingFiles, WriteStrategy};
+use crate::project::models::{OnChangedFiles, OnOverlappingFiles, WriteStrategy};
 use crate::publish_checks::main::key_sources::key_sources;
 use crate::publish_checks::models::CheckedCommit;
 use crate::routing::models::Route;
@@ -1311,6 +1311,43 @@ pub(crate) fn loaded_file(text: String, versioned: bool) -> LoadedFile {
     }
 }
 
+/// Whether the table's load replaces the rows of files it loaded before that changed since (`on_changed_files = "replace"`, with such files planned).
+pub(crate) fn replaces_changed(table: &TablePlan) -> bool {
+    table.spec.file_changes.changed == OnChangedFiles::Replace
+        && table
+            .files
+            .as_ref()
+            .is_some_and(|read| !read.changed.is_empty())
+}
+
+/// What the commit of a group's `files` (no partition values) replaces: under `on_changed_files = "replace"`, the rows of those of them loaded before at another version, else what the plan planned.
+fn replaced_files(table: &TablePlan, files: &[DataFile]) -> CommitRange {
+    let Some(read) = table.files.as_ref() else {
+        return CommitRange::Planned;
+    };
+    let replaces = replaces_changed(table);
+    let location = table
+        .spec
+        .files
+        .as_ref()
+        .map(|files| files.location.to_string());
+    let names: Vec<String> = files
+        .iter()
+        .map(|data| {
+            format!(
+                "{}{}",
+                location.as_deref().unwrap_or_default(),
+                data.file.relative_key
+            )
+        })
+        .filter(|name| replaces && read.changed.iter().any(|changed| changed.name == *name))
+        .collect();
+    match names.is_empty() {
+        true => CommitRange::Planned,
+        false => CommitRange::Files(names),
+    }
+}
+
 /// A files source's file groups, a merge's committed so each commit's rows come from files carrying the same columns, and a column a file lacks stays as the table holds it.
 impl Publisher {
     /// Load `groups` of the table's planned files, each group a commit (or, for a merge, one per run of its files carrying the same columns).
@@ -1362,7 +1399,7 @@ impl Publisher {
             None => BatchFooters::default(),
         };
         let range = match group.values.is_empty() {
-            true => CommitRange::Planned,
+            true => replaced_files(&self.table, files),
             false => CommitRange::Values(group.values.clone()),
         };
         if self.load_runs((files, &footers, folder), &range).await? {

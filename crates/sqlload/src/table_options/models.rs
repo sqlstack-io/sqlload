@@ -1,7 +1,7 @@
 use crate::column_parse::models::ColumnParse;
 use crate::column_types::models::Warehouse;
 use crate::load_naming::models::{Compat, Naming};
-use crate::loader::models::{CdcSpec, CursorSpec, SettingOrigin, TableLayout};
+use crate::loader::models::{CdcSpec, CursorSpec, FileChanges, SettingOrigin, TableLayout};
 use crate::project::models::{
     Deletes, NullKeys, OnDuplicateKeys, OnOverlappingFiles, SourceConfig, TableChecks,
     WriteStrategy,
@@ -48,6 +48,7 @@ pub struct TableOptions {
     pub on_duplicate_keys: Option<(OnDuplicateKeys, SettingOrigin)>,
     pub newest_by: Vec<String>,
     pub overlapping: Option<OnOverlappingFiles>,
+    pub file_changes: FileChanges,
     pub null_keys: Option<NullKeys>,
     pub deletes: Option<Deletes>,
     pub checks: Option<TableChecks>,

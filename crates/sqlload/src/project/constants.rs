@@ -34,6 +34,8 @@ pub const TABLE_SETTING_KEYS: &[&str] = &[
     "null_keys",
     "replace_key",
     "on_overlapping_files",
+    "on_changed_files",
+    "on_missing_partitions",
     "newest_by",
     "naming",
     "compat",

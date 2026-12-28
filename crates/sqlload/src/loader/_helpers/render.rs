@@ -638,11 +638,16 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
                 )
             }),
     );
+    let changed = table
+        .files
+        .iter()
+        .flat_map(|read| spec.file_changes.notes(read));
     details.extend(
         spec.files
             .iter()
-            .flat_map(|source| source.notes.iter())
-            .map(|note| detail("note", note.as_str())),
+            .flat_map(|source| source.notes.iter().cloned())
+            .chain(changed)
+            .map(|note| detail("note", note)),
     );
     details.extend(table.output.as_ref().map(files_line));
     details.extend(
