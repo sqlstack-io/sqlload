@@ -7,7 +7,10 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::_helpers::plan::columns::{
     ColumnMerge, SampledColumn, file_columns, merge_columns, merge_schema,
 };
-use crate::files_source::tests::test_types::{MergeColumnsTestCase, NullParquetColumnTestCase};
+use crate::files_source::models::StoredRead;
+use crate::files_source::tests::test_types::{
+    MergeColumnsTestCase, MergedReadTestCase, NullParquetColumnTestCase,
+};
 
 const DECIMAL_12_2: ColumnType = ColumnType::Decimal {
     precision: 12,
@@ -198,6 +201,60 @@ fn given_a_parquet_column_of_only_nulls_when_planning_then_other_files_type_it_a
                 test_case.expected_refusals,
                 test_case.expected_problems.to_owned()
             ),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_json_column_some_files_hold_as_a_list_of_floats_when_merging_then_snowflake_refuses_reading_it_one_way_for_all()
+ {
+    let refused = "v stored as a list of floats in some files only (in b or newer ones)";
+    let test_cases = [
+        MergedReadTestCase {
+            description: "floats in every file: read alike",
+            newer: StoredRead::Doubles,
+            older: StoredRead::Doubles,
+            expected_refusal: None,
+        },
+        MergedReadTestCase {
+            description: "floats in a newer file, integers in an older one",
+            newer: StoredRead::Doubles,
+            older: StoredRead::Plain,
+            expected_refusal: Some(refused),
+        },
+        MergedReadTestCase {
+            description: "integers in a newer file, floats in an older one",
+            newer: StoredRead::Plain,
+            older: StoredRead::Doubles,
+            expected_refusal: Some(refused),
+        },
+    ];
+    let pinned = BTreeMap::new();
+    for test_case in test_cases {
+        let column = |stored_read: StoredRead| {
+            vec![SampledColumn {
+                name: "v".to_owned(),
+                column_type: Some(Ok(ColumnType::Json)),
+                direct_refusal: None,
+                snowflake_refusal: None,
+                stored_read,
+                lists: Some(true),
+                repeat_of: None,
+            }]
+        };
+        let merge = ColumnMerge {
+            key: "b",
+            replaced: &[],
+            widen_numbers: false,
+            as_text: false,
+            pinned: &pinned,
+        };
+        let (merged, _) = merge_columns(column(test_case.newer), column(test_case.older), merge);
+        assert_eq!(
+            merged[0].snowflake_refusal.as_deref(),
+            test_case.expected_refusal,
             "{}",
             test_case.description
         );

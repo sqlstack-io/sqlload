@@ -43,6 +43,7 @@ fn held_as(column: &FileColumn) -> Option<String> {
         (Ok(_), None, StoredRead::Plain) => None,
         (Ok(_), None, StoredRead::Nanos) => Some("nanoseconds".to_owned()),
         (Ok(_), None, StoredRead::Epoch(_)) => Some("an epoch integer".to_owned()),
+        (Ok(_), None, StoredRead::Doubles) => Some("floats inside a list".to_owned()),
     };
     Some(format!("column {} is held as {}", column.name, held?))
 }

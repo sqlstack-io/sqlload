@@ -124,6 +124,12 @@ fn column_value(
             (&column.column_type, &sql_type),
             inferred,
         ),
+        CopyValue::File {
+            stored: StoredRead::Doubles,
+            ..
+        } if column.column_type == ColumnType::Json => {
+            format!("GET($1, {})", literal(&column.source))
+        }
         CopyValue::File { .. } if column.column_type == ColumnType::Json => format!(
             "PARSE_JSON(CAST(GET($1, {}) AS VARCHAR))",
             literal(&column.source)

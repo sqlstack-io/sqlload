@@ -22,6 +22,7 @@ use crate::file_store::main::open_folder::open_folder;
 use crate::file_store::main::write_file::write_file;
 use crate::file_store::models::{OpenFolder, StoredFile};
 use crate::files_source::_helpers::plan::below_range::late_warning;
+use crate::files_source::_helpers::plan::columns::{record_refusal, snowflake_refusal};
 use crate::files_source::_helpers::text::csv_records::{CsvQuoting, FirstRecord, QuoteTracker};
 use crate::files_source::_helpers::text::json_records::{JsonSplitter, flattened_record};
 use crate::files_source::constants::RECORD_COLUMN;
@@ -729,6 +730,39 @@ async fn write_and_read_records(
     .await
     .map_err(|error| error.to_string())?;
     Ok((refusals.0, refusals.1, lines.join("|")))
+}
+
+/// A list of `item`.
+pub(crate) fn list(item: DataType) -> DataType {
+    DataType::List(Arc::new(Field::new("item", item, true)))
+}
+
+/// Whether `refusal` holds `expected`'s text, or there is none where none is expected.
+pub(crate) fn refusal_holds(refusal: Option<&str>, expected: Option<&str>) -> bool {
+    expected.map_or(refusal.is_none(), |text| {
+        refusal.is_some_and(|reason| reason.contains(text))
+    })
+}
+
+/// Snowflake's refusals of reading a file of `columns`, each with one NULL row, itself: of its first column alone, and of its rows whole (`shape = "record"`).
+pub(crate) fn snowflake_refusals(
+    columns: &[(&str, DataType)],
+) -> Result<(Option<String>, Option<String>), String> {
+    let batch = RecordBatch::try_from_iter(
+        columns
+            .iter()
+            .map(|(name, data_type)| (*name, arrow_array::new_null_array(data_type, 1))),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut buffer, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    let footer = ArrowReaderMetadata::load(&Bytes::from(buffer), ArrowReaderOptions::new())
+        .map_err(|error| error.to_string())?;
+    let first = footer.schema().field(0).data_type().clone();
+    Ok((snowflake_refusal(&first), record_refusal(&footer)))
 }
 
 /// The type the reader finds in the footer of a file written with a column of `written`, with or without the embedded Arrow schema; other writers' files often have none.
