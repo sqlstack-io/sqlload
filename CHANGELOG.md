@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.2](https://github.com/sqlstack-io/sqlload/compare/v0.123.1...v0.123.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* load Parquet float lists and whole rows with floats in place on Snowflake ([#543](https://github.com/sqlstack-io/sqlload/issues/543)) ([65b1df4](https://github.com/sqlstack-io/sqlload/commit/65b1df4cf2e5bab6e41c321eb7619ea8dd96af61))
+
 ## [0.123.1](https://github.com/sqlstack-io/sqlload/compare/v0.123.0...v0.123.1) (2026-12-29)
 
 
