@@ -120,9 +120,13 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
         .iter()
         .find(|(text, _)| statement.contains(text.as_str()))
     {
+        let file = statement
+            .split_once("METADATA$FILENAME = '")
+            .and_then(|(_, rest)| rest.split_once('\''))
+            .map_or("", |(file, _)| file);
         return Err((
             StatusCode::UNPROCESSABLE_ENTITY,
-            json!({ "code": code, "message": message }),
+            json!({ "code": code, "message": message.replace("{FILENAME}", file) }),
         ));
     }
     if let Some(text) = guard

@@ -11,8 +11,9 @@ use crate::names_helpers::{
 use crate::snowflake_helpers::{
     checks_pass, copy_stops_explained, copy_stops_unexplained, flaky_probes,
     integration_and_orders, lake_stage, no_stage_or_channel, no_stage_or_host, no_user_stage,
-    not_owned, old_leftovers, pinned_misfit_csv, repeated_id, rows_dropped, similar_integration,
-    stage_exists, stage_on_other_integration, swap_fails,
+    not_owned, old_leftovers, pinned_misfit_csv, pinned_misfit_json_csv, repeated_id, rows_dropped,
+    similar_integration, stage_exists, stage_on_other_integration, swap_fails,
+    uploaded_copy_stops_explained,
 };
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,
@@ -123,6 +124,15 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
                 "REMOVE @~/sqlload/",
             ],
             expected_unplanned: &[WRITES_PARQUET],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "copy_to_internal_stage, a pinned value the COPY stops at: the load fails naming the person's own file, not the copy uploaded to @~",
+            settings: "write_strategy = \"append\"\ncopy_to_internal_stage = true\nformat = \"csv\"\n[sources.orders.tables.orders]\ncolumns = { code = \"int\" }",
+            file_set: pinned_misfit_csv,
+            prepare: uploaded_copy_stops_explained,
+            expected_error: "src/day=2026-11-01/part-0.csv: line 4: code: 1.5 does not convert to int, the type pinned for code in columns",
+            expected_sent: &["FROM @~/sqlload/", "METADATA$FILE_ROW_NUMBER = 3"],
             ..BASE
         },
         RouteTestCase {
@@ -938,6 +948,16 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
                 "CREATE OR REPLACE TEMPORARY FILE FORMAT \"DB\".\"RAW\".\"_SQLLOAD_MISFIT\" TYPE = CSV",
                 "FROM @DB.RAW.LAKE_STAGE/src/day=2026-11-01/part-0.csv (FILE_FORMAT => \"DB\".\"RAW\".\"_SQLLOAD_MISFIT\") WHERE METADATA$FILENAME = 'src/day=2026-11-01/part-0.csv' AND METADATA$FILE_ROW_NUMBER = 3",
             ],
+            ..base
+        },
+        RouteTestCase {
+            description: "the same stop in a load staged before it writes, which stages a JSON column as text: the second read checks the columns as that COPY read them, so it never parses that column as JSON, which the COPY did not",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"day\"\nformat = \"csv\"\n[sources.orders.tables.orders]\ncolumns = { code = \"int\", attrs = \"json\" }",
+            file_set: pinned_misfit_json_csv,
+            prepare: copy_stops_explained,
+            expected_error: "src/day=2026-11-01/part-0.csv: line 4: code: 1.5 does not convert to int, the type pinned for code in columns",
+            expected_sent: &[FROM_FILE_STAGE, "METADATA$FILE_ROW_NUMBER = 3"],
+            expected_unsent: &["PARSE_JSON"],
             ..base
         },
         RouteTestCase {

@@ -113,6 +113,29 @@ pub(crate) fn copy_stops_explained(fake: &sqlload_testkit::fake_snowflake::model
     ));
 }
 
+/// One CSV file as [`pinned_misfit_csv`], with a JSON column `attrs` the case pins as `json`.
+pub(crate) fn pinned_misfit_json_csv() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    Ok(vec![(
+        "day=2026-11-01/part-0.csv".to_owned(),
+        bytes::Bytes::from_static(b"id,code,attrs\n1,10,{}\n2,20,{}\n3,1.5,{}\n"),
+    )])
+}
+
+/// The `COPY` of uploaded files stopping at the third row, naming the file by its `@~` name as live Snowflake does, and the second read of that row failing with SQLLoad's own message.
+pub(crate) fn uploaded_copy_stops_explained(
+    fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake,
+) {
+    let mut state = fake.state.lock();
+    state.failing_with.push((
+        "METADATA$FILE_ROW_NUMBER = 3".to_owned(),
+        ("100038".to_owned(), "Numeric value 'sqlload: code: 1.5 does not convert to int, the type pinned for code in columns' is not recognized".to_owned()),
+    ));
+    state.failing_with.push((
+        "COPY INTO".to_owned(),
+        ("100038".to_owned(), "Numeric value '$METADATA$kFileRowNumber' is not recognized\n  File '{FILENAME}', line 4, character 1\n  Row 3, column $METADATA$kFileRowNumber".to_owned()),
+    ));
+}
+
 /// [`lake_stage`], the build table's checks finding 4 rows, none with a NULL `id` and no repeated `id`.
 pub(crate) fn checks_pass(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
     lake_stage(fake);

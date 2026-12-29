@@ -108,7 +108,7 @@ impl SnowflakeWriter {
         loaded
     }
 
-    /// `error`, from a `COPY` of `batch` from `place`, with the file, line and SQLLoad's own message for the value that stopped it: Snowflake's `COPY` error names the file and line, but shows a metadata column's placeholder in place of the value (or of SQLLoad's message) whenever the `COPY` reads one, as every direct `COPY` does, so that row alone is read again without them (only after a failure). Any other error, or one the second read does not explain, is returned as it was.
+    /// `error`, from a `COPY` of `batch` from `place`, with the source file, line and SQLLoad's own message for the value that stopped it: Snowflake's `COPY` error names the file and line, but shows a metadata column's placeholder in place of the value (or of SQLLoad's message) whenever the `COPY` reads one, as every direct `COPY` does, so that row alone is read again without them (only after a failure). Any other error, or one the second read does not explain, is returned as it was.
     async fn explained(
         &self,
         batch: &DirectBatch<'_>,
@@ -132,7 +132,7 @@ impl SnowflakeWriter {
         let columns = filled_columns(
             spec,
             (batch.read, batch.live),
-            batch.write_columns,
+            &copied_columns(batch),
             (batch.target.load_id, batch.loaded_at),
         );
         let request = DirectCopy {
@@ -175,9 +175,10 @@ impl SnowflakeWriter {
             .err()
             .and_then(|reread| misfit_reason(&reread.to_string()))
         {
-            Some(reason) => {
-                LoaderError::Invalid(format!("{}: line {}: {reason}", failed.file, failed.line))
-            }
+            Some(reason) => LoaderError::Invalid(format!(
+                "{}{}: line {}: {reason}",
+                spec_files.location, data.file.relative_key, failed.line
+            )),
             None => error,
         }
     }
@@ -263,10 +264,7 @@ impl SnowflakeWriter {
                 .staging
                 .cloned()
                 .filter(|_| !batch.target.builds && batch.mode.staged_key().is_some());
-            let carried = match keyed {
-                Some(_) => staged_as_text(batch.target.columns),
-                None => batch.write_columns.to_vec(),
-            };
+            let carried = copied_columns(batch);
             let held = held_types(&carried);
             let (staging, create) = SnowflakeSql.render_create_staging_table(
                 &spec.destination,
@@ -371,12 +369,8 @@ impl SnowflakeWriter {
         let Some(staging) = batch.target.staging.cloned() else {
             return Ok(None);
         };
-        let staged = staged_as_text(batch.target.columns);
-        let carried = match batch.target.builds {
-            true => batch.write_columns,
-            false => &staged,
-        };
-        let columns = filled_columns(spec, (read, batch.live), carried, literals);
+        let carried = copied_columns(batch);
+        let columns = filled_columns(spec, (read, batch.live), &carried, literals);
         let mut rows: u64 = 0;
         for statement in copy(&staging, &columns)? {
             rows += copy_rows(&self.destination, &statement).await?;
@@ -459,6 +453,23 @@ fn held_types(columns: &[DesiredColumn]) -> Vec<DesiredColumn> {
             _ => column,
         })
         .collect()
+}
+
+/// The columns `batch`'s `COPY`s read: as staged, JSON and UUID as text, where they go into a staging table the commit writes from (through the table that hashes only under a mode matching keys); as written otherwise. A direct batch has no staging table, so one too large for one request reads them as written too.
+fn copied_columns(batch: &DirectBatch<'_>) -> Vec<DesiredColumn> {
+    let hashes = batch
+        .spec
+        .masked
+        .columns
+        .values()
+        .any(|method| *method == MaskMethod::Hash);
+    match batch.target.staging.is_some()
+        && !batch.target.builds
+        && (!hashes || batch.mode.staged_key().is_some())
+    {
+        true => staged_as_text(batch.target.columns),
+        false => batch.write_columns.to_vec(),
+    }
 }
 
 /// The columns a staging table holds, as the staged rows carry them: JSON and UUIDs as text; also the columns that write a table of `held_types` on with no cast.
