@@ -326,13 +326,13 @@ pinned in `columns`, or loaded as `text` with
 the [`_sqlload_source_*` columns](/docs/concepts/projects/#columns-sqlload-adds).
 
 - Parquet lists, structs and maps load as `json`, with decimals and times inside as strings such as
-  `"1.50"`. Snowflake reads lists of text, integers, booleans, dates and floats itself. A float
-  inside keeps its value but Snowflake writes its text, such as `1.000000000000000e+00` for `1.0`,
-  and keeps NaN and infinities as `NaN` and `Infinity`, which aren't standard JSON. It fails `plan`
-  on a list holding decimals, times, timestamps or binary, which it writes in other text, on a
-  struct, whose NULL fields it leaves out, and on a map, which it reads as key and value pairs,
-  naming the column: leave it out with `exclude_columns`. Other destinations' files go through
-  SQLLoad.
+  `"1.50"`. Snowflake reads lists of text, integers, booleans, dates and 64-bit floats itself. A
+  float inside keeps its value but Snowflake writes its text, such as `1.000000000000000e+00` for
+  `1.0`, and keeps NaN and infinities as `NaN` and `Infinity`, which aren't standard JSON. It fails
+  `plan` on a list holding 32-bit floats, which it widens to other values, decimals, times,
+  timestamps or binary, which it writes in other text, on a struct, whose NULL fields it leaves
+  out, and on a map, which it reads as key and value pairs, naming the column: leave it out with
+  `exclude_columns`. Other destinations' files go through SQLLoad.
 - A Parquet column holding only NULLs in every sampled file loads as `text`, and `plan` says so;
   pin a type in `columns` to load another.
 - A CSV column's pinned type decides, whatever the sample suggests. A value that doesn't convert to
@@ -414,9 +414,9 @@ write_strategy = "append"
 - **Parquet**: each row as an object of its file's columns, in the file's order, a NULL as `null`,
   such as `{"id": 1, "price": "1.50", "tags": ["a"], "note": null}`. Values look as in nested
   Parquet columns: decimals, times and timestamps as strings, binary as lower-case hex. Files with
-  different columns load as they are. Snowflake builds each row itself, floats as in nested
-  columns, and fails `plan` on a file with a decimal, time, timestamp, binary, struct or map column,
-  naming it.
+  different columns load as they are. Snowflake builds each row itself, 64-bit floats as in nested
+  columns, and fails `plan` on a file with a 32-bit float, decimal, time, timestamp, binary, struct
+  or map column, naming it.
 - Nothing is sampled, so tables pin no other `columns`; partition, path, constant and
   `_sqlload_source_*` columns load beside it. The column is `json` (`VARIANT` in Snowflake).
   Excel and XML can't use it.

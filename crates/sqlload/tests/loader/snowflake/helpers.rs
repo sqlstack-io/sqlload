@@ -158,9 +158,9 @@ pub(crate) fn repeated_id(fake: &sqlload_testkit::fake_snowflake::models::FakeSn
     ]);
 }
 
-/// One Parquet file holding floats inside lists, as a model writes scores and samples: 32- and 64-bit floats, a list of lists, empty and NULL lists, a NULL element, NaN, both infinities, the largest double and the smallest subnormal one, and a plain double column beside them.
+/// One Parquet file holding floats inside lists, as a model writes scores and samples: doubles, a list of lists, empty and NULL lists, a NULL element, NaN, both infinities, the largest double and the smallest subnormal one, and a plain double column beside them.
 pub(crate) fn float_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, String> {
-    use arrow_array::builder::{Float32Builder, Float64Builder, ListBuilder};
+    use arrow_array::builder::{Float64Builder, ListBuilder};
     use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
     let mut scores = ListBuilder::new(Float64Builder::new());
     let rows: [Option<Vec<Option<f64>>>; 4] = [
@@ -179,15 +179,6 @@ pub(crate) fn float_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, Strin
     for row in rows {
         scores.append_option(row);
     }
-    let mut halves = ListBuilder::new(Float32Builder::new());
-    for row in [
-        Some(vec![Some(0.5f32)]),
-        Some(vec![Some(1.5)]),
-        Some(vec![]),
-        None,
-    ] {
-        halves.append_option(row);
-    }
     let mut matrix = ListBuilder::new(ListBuilder::new(Float64Builder::new()));
     for row in [
         Some(vec![Some(vec![Some(0.1), Some(0.9)])]),
@@ -203,7 +194,6 @@ pub(crate) fn float_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, Strin
             std::sync::Arc::new(Int64Array::from(vec![1, 2, 3, 4])) as ArrayRef,
         ),
         ("scores", std::sync::Arc::new(scores.finish()) as ArrayRef),
-        ("score32", std::sync::Arc::new(halves.finish()) as ArrayRef),
         ("matrix", std::sync::Arc::new(matrix.finish()) as ArrayRef),
         (
             "ratio",

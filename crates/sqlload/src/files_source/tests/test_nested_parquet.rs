@@ -117,13 +117,25 @@ fn given_parquet_floats_inside_lists_or_whole_rows_when_planning_a_snowflake_loa
             expected_record_refusal: None,
         },
         SnowflakeNestedTestCase {
-            description: "a large list of 32-bit floats",
+            description: "a large list of doubles",
             columns: vec![(
                 "scores",
-                DataType::LargeList(Arc::new(Field::new("item", DataType::Float32, true))),
+                DataType::LargeList(Arc::new(Field::new("item", DataType::Float64, true))),
             )],
             expected_column_refusal: None,
             expected_record_refusal: None,
+        },
+        SnowflakeNestedTestCase {
+            description: "32-bit floats inside a list stay refused, whole rows too: Snowflake widens 0.1 to 0.10000000149011612 where SQLLoad writes 0.1",
+            columns: vec![("scores", list(DataType::Float32))],
+            expected_column_refusal: Some("32-bit floats"),
+            expected_record_refusal: Some("rows holding scores as List(Float32"),
+        },
+        SnowflakeNestedTestCase {
+            description: "whole rows with a 32-bit float column stay refused, though the column alone loads",
+            columns: vec![("ratio", DataType::Float32)],
+            expected_column_refusal: None,
+            expected_record_refusal: Some("rows holding ratio as Float32 (32-bit floats"),
         },
         SnowflakeNestedTestCase {
             description: "a list of lists of doubles, as a matrix",

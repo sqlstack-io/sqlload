@@ -929,10 +929,7 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             description: "Parquet floats inside lists, lists of lists, empty and NULL lists, NaN and infinities: Snowflake COPYs them from the file stage itself, each list as it reads it, never through text, which keeps only 16 digits of a double",
             file_set: float_lists_parquet,
             expected_plan: &[PULLS],
-            expected_sent: &[
-                FROM_FILE_STAGE,
-                "GET($1, 'scores'), GET($1, 'score32'), GET($1, 'matrix')",
-            ],
+            expected_sent: &[FROM_FILE_STAGE, "GET($1, 'scores'), GET($1, 'matrix')"],
             expected_unsent: &["FROM @~/sqlload/", "CAST(GET($1, 'scores') AS VARCHAR)"],
             ..base
         },
