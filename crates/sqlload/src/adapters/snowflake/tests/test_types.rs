@@ -176,3 +176,16 @@ pub(crate) struct CopyFunctionsTestCase {
     /// The functions its expressions call that a `COPY` can't.
     pub(crate) expected_unlisted: &'static [&'static str],
 }
+
+pub(crate) struct PinnedOffsetTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) value: &'static str,
+    /// Whether SQLLoad's reader parses it, which the direct `COPY`'s pattern must agree with.
+    pub(crate) expected_parsed: bool,
+}
+
+pub(crate) struct FailedRowTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) message: &'static str,
+    pub(crate) expected_row: Option<(&'static str, u64, u64)>,
+}

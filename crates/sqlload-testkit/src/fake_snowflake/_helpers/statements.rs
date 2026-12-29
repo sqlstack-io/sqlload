@@ -115,6 +115,16 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
     let statement = request["statement"].as_str().unwrap_or_default().to_owned();
     let mut guard = state.lock();
     guard.statements.push(statement.clone());
+    if let Some((_, (code, message))) = guard
+        .failing_with
+        .iter()
+        .find(|(text, _)| statement.contains(text.as_str()))
+    {
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": code, "message": message }),
+        ));
+    }
     if let Some(text) = guard
         .failing_statements
         .iter()

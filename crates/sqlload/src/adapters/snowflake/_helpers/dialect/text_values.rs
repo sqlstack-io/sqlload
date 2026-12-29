@@ -2,8 +2,8 @@
 
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::constants::{
-    LATIN1_ENCODING, MAX_JSON_INT, MIN_JSON_INT, MISFIT_MARKER, RFC3339_PATTERN,
-    SNOWFLAKE_ENCODINGS, UTF8_ENCODING,
+    LATIN1_ENCODING, MAX_JSON_INT, MIN_JSON_INT, MISFIT_MARKER, PINNED_OFFSET_PATTERN,
+    RFC3339_PATTERN, SNOWFLAKE_ENCODINGS, UTF8_ENCODING,
 };
 use crate::adapters::snowflake::models::SnowflakeSql;
 use crate::column_types::main::combined_type::combined_type;
@@ -181,11 +181,7 @@ pub(crate) fn pinned_csv_value(
             "CASE WHEN REGEXP_SUBSTR({trimmed}, '^({TRUE_TEXTS})$', 1, 1, 'i') IS NOT NULL THEN TRUE WHEN REGEXP_SUBSTR({trimmed}, '^({FALSE_TEXTS})$', 1, 1, 'i') IS NOT NULL THEN FALSE END"
         ),
         ColumnType::TimestampTz => {
-            let offset = "([Zz]|[+-][0-9]{2}:[0-9]{2})$";
-            let in_utc = format!(
-                "IFF(REGEXP_SUBSTR({trimmed}, '{offset}') IS NULL, {trimmed} || 'Z', {trimmed})"
-            );
-            csv_value((name, &in_utc), (column_type, sql_type), false)
+            csv_value((name, &in_utc(&trimmed)), (column_type, sql_type), false)
         }
         _ => csv_value((name, &trimmed), (column_type, sql_type), false),
     };
@@ -195,9 +191,19 @@ pub(crate) fn pinned_csv_value(
     )
 }
 
-/// The condition under which `trimmed`, a CSV field's text without surrounding spaces, converts to pinned `column_type` as SQLLoad's reader converts it; `None` for a type whose text loads as written.
+/// `trimmed`, a timestamp's text, with `Z` added when it has no offset: SQLLoad's reader reads such a timestamp in UTC, never in the session's time zone.
+fn in_utc(trimmed: &str) -> String {
+    format!(
+        "IFF(REGEXP_SUBSTR({trimmed}, '{PINNED_OFFSET_PATTERN}$') IS NULL, {trimmed} || 'Z', {trimmed})"
+    )
+}
+
+/// The condition under which `trimmed`, a CSV field's text without surrounding spaces, converts to pinned `column_type` as SQLLoad's reader converts it; `None` for a type whose text loads as written. Dates, times and timestamps must also be real ones (`TRY_TO_DATE` and the like), so a value such as `2026-02-30` fails with SQLLoad's message, naming the column, rather than with Snowflake's own.
 fn pinned_fits(trimmed: &str, column_type: &ColumnType) -> Option<String> {
     let matches = |pattern: &str| format!("REGEXP_SUBSTR({trimmed}, '^{pattern}$') IS NOT NULL");
+    let real = |pattern: &str, parse: &str| {
+        format!("{} AND {parse}({trimmed}) IS NOT NULL", matches(pattern))
+    };
     let integer = |(min, max): (i64, i64)| {
         format!(
             "{} AND TRY_TO_NUMBER({trimmed}) BETWEEN {min} AND {max}",
@@ -222,13 +228,18 @@ fn pinned_fits(trimmed: &str, column_type: &ColumnType) -> Option<String> {
         ColumnType::Bool => format!(
             "REGEXP_SUBSTR({trimmed}, '^({TRUE_TEXTS}|{FALSE_TEXTS})$', 1, 1, 'i') IS NOT NULL"
         ),
-        ColumnType::Date => matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"),
-        ColumnType::Time => matches("[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?"),
-        ColumnType::TimestampNtz => {
-            matches("[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?")
-        }
-        ColumnType::TimestampTz => matches(
-            "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})?",
+        ColumnType::Date => real("[0-9]{4}-[0-9]{2}-[0-9]{2}", "TRY_TO_DATE"),
+        ColumnType::Time => real("[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?", "TRY_TO_TIME"),
+        ColumnType::TimestampNtz => real(
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?",
+            "TRY_TO_TIMESTAMP_NTZ",
+        ),
+        ColumnType::TimestampTz => format!(
+            "{} AND TRY_TO_TIMESTAMP_TZ({}) IS NOT NULL",
+            matches(&format!(
+                "[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}[Tt ][0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}([.][0-9]+)?{PINNED_OFFSET_PATTERN}?"
+            )),
+            in_utc(trimmed)
         ),
         _ => return None,
     })

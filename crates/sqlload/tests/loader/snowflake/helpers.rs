@@ -85,6 +85,34 @@ pub(crate) fn lake_stage(fake: &sqlload_testkit::fake_snowflake::models::FakeSno
     );
 }
 
+/// One CSV file whose third row holds `1.5` in `code`, which the case pins as `int`.
+pub(crate) fn pinned_misfit_csv() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    Ok(vec![(
+        "day=2026-11-01/part-0.csv".to_owned(),
+        bytes::Bytes::from_static(b"id,code\n1,10\n2,20\n3,1.5\n"),
+    )])
+}
+
+/// [`lake_stage`], the `COPY` stopping at the third row as live Snowflake does when it reads a metadata column: the file and line named, a placeholder in place of the value.
+pub(crate) fn copy_stops_unexplained(
+    fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake,
+) {
+    lake_stage(fake);
+    fake.state.lock().failing_with.push((
+        "COPY INTO".to_owned(),
+        ("100038".to_owned(), "Numeric value '$METADATA$kFileRowNumber' is not recognized\n  File 'src/day=2026-11-01/part-0.csv', line 4, character 1\n  Row 3, column $METADATA$kFileRowNumber\n  If you would like to continue loading when an error is encountered, use other values such as 'SKIP_FILE' or 'CONTINUE' for the ON_ERROR option.".to_owned()),
+    ));
+}
+
+/// [`copy_stops_unexplained`], the second read of that row failing with SQLLoad's own message, as it does live.
+pub(crate) fn copy_stops_explained(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
+    copy_stops_unexplained(fake);
+    fake.state.lock().failing_with.push((
+        "METADATA$FILE_ROW_NUMBER = 3".to_owned(),
+        ("100038".to_owned(), "Numeric value 'sqlload: code: 1.5 does not convert to int, the type pinned for code in columns' is not recognized".to_owned()),
+    ));
+}
+
 /// [`lake_stage`], the build table's checks finding 4 rows, none with a NULL `id` and no repeated `id`.
 pub(crate) fn checks_pass(fake: &sqlload_testkit::fake_snowflake::models::FakeSnowflake) {
     lake_stage(fake);
