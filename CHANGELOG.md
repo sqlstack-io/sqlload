@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.1](https://github.com/sqlstack-io/sqlload/compare/v0.123.0...v0.123.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* load hour-only offsets in place on Snowflake and name a bad pinned value ([#541](https://github.com/sqlstack-io/sqlload/issues/541)) ([c9e3dff](https://github.com/sqlstack-io/sqlload/commit/c9e3dffa821d6cdc1ec21c4e6c22f1560c20ec5a))
+
 ## [0.123.0](https://github.com/sqlstack-io/sqlload/compare/v0.122.3...v0.123.0) (2026-12-28)
 
 
