@@ -5,13 +5,17 @@ use crate::adapters::contract::main::staging_id::staging_id;
 use crate::adapters::contract::models::{DirectBatch, DirectLoaded};
 use crate::adapters::contract::models::{TableName, WriteMode, WriteStatementsRequest};
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::snowflake::_helpers::dialect::copy_select::{file_format, misfit_select};
+use crate::adapters::snowflake::_helpers::session::link::script_rows;
 use crate::adapters::snowflake::_helpers::write::copy_columns::copy_columns;
 use crate::adapters::snowflake::constants::{
-    MAX_COPY_SQL_BYTES, MAX_FRACTION_DIGITS, MAX_SCRIPT_BYTES, STAGE_FOLDER, USER_STAGE,
+    MAX_COPY_SQL_BYTES, MAX_FRACTION_DIGITS, MAX_SCRIPT_BYTES, MISFIT_FILE_FORMAT, MISFIT_MARKER,
+    STAGE_FOLDER, USER_STAGE,
 };
 use crate::adapters::snowflake::main::copy::_copy_rows::copy_rows;
 use crate::adapters::snowflake::main::copy::_direct_check::direct_check;
 use crate::adapters::snowflake::main::copy::_direct_copies::direct_copies;
+use crate::adapters::snowflake::main::copy::_failed_row::failed_row;
 use crate::adapters::snowflake::main::copy::_script_copy_rows::script_copy_rows;
 use crate::adapters::snowflake::main::copy::_stage_covers::stage_covers;
 use crate::adapters::snowflake::main::stage::_remove_staged::remove_staged;
@@ -92,12 +96,91 @@ impl SnowflakeWriter {
             },
             false => self.copy_from(batch, &place).await,
         };
+        let loaded = match loaded {
+            Err(error) => Err(self.explained(batch, &place, error).await),
+            loaded => loaded,
+        };
         if place.uploaded
             && let Err(error) = remove_staged(&self.destination, &place.stage, &place.folder).await
         {
             tracing::warn!(%error, load_id = %batch.target.load_id, "cannot remove a batch's uploaded files; the next load removes them after a day");
         }
         loaded
+    }
+
+    /// `error`, from a `COPY` of `batch` from `place`, with the source file, line and SQLLoad's own message for the value that stopped it: Snowflake's `COPY` error names the file and line, but shows a metadata column's placeholder in place of the value (or of SQLLoad's message) whenever the `COPY` reads one, as every direct `COPY` does, so that row alone is read again without them (only after a failure). Any other error, or one the second read does not explain, is returned as it was.
+    async fn explained(
+        &self,
+        batch: &DirectBatch<'_>,
+        place: &CopyPlace,
+        error: LoaderError,
+    ) -> LoaderError {
+        let LoaderError::Snowflake(failure) = &error else {
+            return error;
+        };
+        let (Some(failed), Some(spec_files)) =
+            (failed_row(&failure.to_string()), batch.spec.files.as_ref())
+        else {
+            return error;
+        };
+        let Some(data) = batch.files.iter().find(|data| {
+            format!("{}{}", place.filename_prefix, data.file.relative_key) == failed.file
+        }) else {
+            return error;
+        };
+        let spec = batch.spec;
+        let columns = filled_columns(
+            spec,
+            (batch.read, batch.live),
+            &copied_columns(batch),
+            (batch.target.load_id, batch.loaded_at),
+        );
+        let request = DirectCopy {
+            target: &spec.destination,
+            stage: &place.stage,
+            folder: &place.folder,
+            filename_prefix: &place.filename_prefix,
+            source: &spec_files.location,
+            files: batch.files,
+            columns: &columns,
+            encoding: &spec_files.encoding,
+            inferred: &batch.read.checks.inferred,
+            headers: &batch.footers.headers,
+        };
+        let format = SnowflakeSql.render_qualified_name(&TableName {
+            table: MISFIT_FILE_FORMAT.to_owned(),
+            ..spec.destination.clone()
+        });
+        let header = batch
+            .footers
+            .headers
+            .get(&data.file.store_key())
+            .map(Vec::as_slice);
+        let Ok(select) = misfit_select(
+            &request,
+            (header, data),
+            (&failed.file, failed.row, &format),
+        ) else {
+            return error;
+        };
+        let script = [
+            format!(
+                "CREATE OR REPLACE TEMPORARY FILE FORMAT {format} {}",
+                file_format(&request)
+            ),
+            select,
+        ];
+        let reread = script_rows(&self.destination, &script).await;
+        match reread
+            .err()
+            .and_then(|reread| misfit_reason(&reread.to_string()))
+        {
+            Some(reason) => LoaderError::Invalid(format!(
+                "{}{}: line {}: {reason}",
+                spec_files.location, data.file.relative_key, failed.line
+            )),
+            None => error,
+        }
     }
 
     /// Upload `batch`'s files unchanged to `@~` under `folder`; nothing is decoded.
@@ -181,10 +264,7 @@ impl SnowflakeWriter {
                 .staging
                 .cloned()
                 .filter(|_| !batch.target.builds && batch.mode.staged_key().is_some());
-            let carried = match keyed {
-                Some(_) => staged_as_text(batch.target.columns),
-                None => batch.write_columns.to_vec(),
-            };
+            let carried = copied_columns(batch);
             let held = held_types(&carried);
             let (staging, create) = SnowflakeSql.render_create_staging_table(
                 &spec.destination,
@@ -289,12 +369,8 @@ impl SnowflakeWriter {
         let Some(staging) = batch.target.staging.cloned() else {
             return Ok(None);
         };
-        let staged = staged_as_text(batch.target.columns);
-        let carried = match batch.target.builds {
-            true => batch.write_columns,
-            false => &staged,
-        };
-        let columns = filled_columns(spec, (read, batch.live), carried, literals);
+        let carried = copied_columns(batch);
+        let columns = filled_columns(spec, (read, batch.live), &carried, literals);
         let mut rows: u64 = 0;
         for statement in copy(&staging, &columns)? {
             rows += copy_rows(&self.destination, &statement).await?;
@@ -379,6 +455,23 @@ fn held_types(columns: &[DesiredColumn]) -> Vec<DesiredColumn> {
         .collect()
 }
 
+/// The columns `batch`'s `COPY`s read: as staged, JSON and UUID as text, where they go into a staging table the commit writes from (through the table that hashes only under a mode matching keys); as written otherwise. A direct batch has no staging table, so one too large for one request reads them as written too.
+fn copied_columns(batch: &DirectBatch<'_>) -> Vec<DesiredColumn> {
+    let hashes = batch
+        .spec
+        .masked
+        .columns
+        .values()
+        .any(|method| *method == MaskMethod::Hash);
+    match batch.target.staging.is_some()
+        && !batch.target.builds
+        && (!hashes || batch.mode.staged_key().is_some())
+    {
+        true => staged_as_text(batch.target.columns),
+        false => batch.write_columns.to_vec(),
+    }
+}
+
 /// The columns a staging table holds, as the staged rows carry them: JSON and UUIDs as text; also the columns that write a table of `held_types` on with no cast.
 pub(in crate::adapters) fn staged_as_text(columns: &[DesiredColumn]) -> Vec<DesiredColumn> {
     columns
@@ -444,4 +537,12 @@ pub(in crate::adapters) fn filled_columns(
         });
     }
     filled
+}
+
+/// SQLLoad's own message in Snowflake's error for a value that failed it (`Numeric value 'sqlload: code: 1.5 does not convert to int, ...' is not recognized`), without the marker; `None` when the error is not SQLLoad's.
+fn misfit_reason(message: &str) -> Option<String> {
+    let start = message.find(MISFIT_MARKER)? + MISFIT_MARKER.len();
+    let reason = &message[start..];
+    let end = reason.rfind("' is not recognized").unwrap_or(reason.len());
+    Some(reason[..end].to_owned())
 }

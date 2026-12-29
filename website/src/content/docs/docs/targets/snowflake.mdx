@@ -197,10 +197,10 @@ SQLLoad's own reader.
 - A column the direct `COPY` can't load exactly, such as `Float16`, a decimal over 38 digits or a
   struct, fails `plan`, or the load for a later batch, naming the column.
 - A CSV column loads as its pinned type, converted as SQLLoad's reader converts it; a value that
-  doesn't convert fails the load, naming the column. A `timestamp_tz` without an offset is UTC.
-  Some forms the reader also accepts fail here: `NaN` and `inf` floats, a decimal written with an
-  exponent, a date with a time part, a time such as `9:30` or `9:30 PM`, and offsets such as
-  `+0530` or `+05`.
+  doesn't convert fails the load, naming the file, line, column and value. A `timestamp_tz` takes
+  an offset as `Z`, `+05:30`, `+0530` or `+05`, and one without an offset is UTC. Some forms the
+  reader also accepts fail here: `NaN` and `inf` floats, a decimal written with an exponent, a date
+  with a time part, and a time such as `9:30` or `9:30 PM`.
 - Paths may hold spaces. A path holding a character a stage path can't name exactly fails `plan`,
   showing the character.
 - Files no external stage covers fail `plan`, unless the source sets

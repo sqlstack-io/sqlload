@@ -63,8 +63,8 @@ pub const MAX_COPY_SQL_BYTES: usize = 900 * 1024;
 pub const MAX_SCRIPT_BYTES: usize = 1536 * 1024;
 
 /// How Snowflake reads the Parquet files.
-pub const PARQUET_COPY_FORMAT: &str =
-    "FILE_FORMAT = (TYPE = PARQUET USE_LOGICAL_TYPE = TRUE BINARY_AS_TEXT = FALSE)";
+pub const PARQUET_FILE_FORMAT: &str =
+    "TYPE = PARQUET USE_LOGICAL_TYPE = TRUE BINARY_AS_TEXT = FALSE";
 
 /// Every `COPY` loads the files it names, whatever Snowflake's 64-day load history says, and stops at the first bad value.
 pub const COPY_OPTIONS: &str = "ON_ERROR = ABORT_STATEMENT FORCE = TRUE";
@@ -93,6 +93,10 @@ pub const MAX_FRACTION_DIGITS: u8 = 9;
 /// An RFC 3339 timestamp with an offset, as SQLLoad's JSON inference recognises one (`T`, `t` or a space between date and time).
 pub const RFC3339_PATTERN: &str = "[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?([Zz]|[+-][0-9]{2}:[0-9]{2})";
 
+/// The offset of a timestamp SQLLoad's reader parses in a pinned `timestamp_tz` column: `Z`, or a sign, hours and optional minutes as `+HH`, `+HHMM` or `+HH:MM` under 24 hours in all (arrow takes minutes past 59, so `+05:75` is 6 hours 15, as Snowflake reads it too; Snowflake would also take `+24` and `+23:60`, which the reader refuses).
+pub const PINNED_OFFSET_PATTERN: &str =
+    "([Zz]|[+-](([01][0-9]|2[0-2])(:?[0-9]{2})?|23(:?[0-5][0-9])?))";
+
 /// The largest and smallest integers SQLLoad's JSON inference reads as `int`; others are text.
 pub const MAX_JSON_INT: &str = "9223372036854775807";
 pub const MIN_JSON_INT: &str = "-9223372036854775808";
@@ -102,6 +106,12 @@ pub const MISFIT_MARKER: &str = "sqlload: ";
 
 /// The temporary file format a JSON batch's key query reads the stage with, in the loader schema; it goes with the session.
 pub const KEYS_FILE_FORMAT: &str = "_SQLLOAD_KEYS";
+
+/// The temporary file format a failed direct `COPY`'s row is read again with, to explain the failure.
+pub const MISFIT_FILE_FORMAT: &str = "_SQLLOAD_MISFIT";
+
+/// What Snowflake shows in a `COPY` error in place of the value (or SQLLoad's message) when the `COPY` reads a metadata column, such as `$METADATA$kFilename` (live, 2026-12-29).
+pub const METADATA_PLACEHOLDER: &str = "$METADATA$k";
 
 /// The most staged files of one table uploading at once.
 pub const CONCURRENT_UPLOADS: usize = 4;

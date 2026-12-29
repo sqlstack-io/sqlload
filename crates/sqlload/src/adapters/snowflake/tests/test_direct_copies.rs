@@ -2,20 +2,24 @@ use crate::adapters::snowflake::_helpers::dialect::text_values::snowflake_encodi
 use crate::adapters::snowflake::_helpers::dialect::text_values::{
     csv_value, json_value, pinned_csv_value,
 };
+use crate::adapters::snowflake::main::copy::_failed_row::failed_row;
 use crate::adapters::snowflake::models::CopyValue;
 use crate::adapters::snowflake::tests::helpers::{
     EXTERNAL, INTERNAL, called_functions, column, csv_in, direct_sql, many_files, order_columns,
 };
 use crate::adapters::snowflake::tests::test_types::{
-    CopyFrom, CopyFunctionsTestCase, DirectCopiesTestCase, SnowflakeEncodingTestCase,
+    CopyFrom, CopyFunctionsTestCase, DirectCopiesTestCase, FailedRowTestCase, PinnedOffsetTestCase,
+    SnowflakeEncodingTestCase,
 };
+use crate::column_types::main::arrow_field::arrow_field;
+use crate::column_types::main::exact_cast::exact_cast;
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::RECORD_COLUMN;
 use crate::files_source::main::text_charset::text_charset;
 use crate::files_source::models::{CsvOptions, FilesEncoding, SourceFormat, StoredRead};
 
 /// The functions a `COPY` transformation may call, from Snowflake's list (`user-guide/data-load-transform`), with `LEFT` and `TYPEOF`, which its list leaves out but its `COPY` has run since SQLLoad first loaded files in place. A plain `SELECT` takes others, such as `LOWER`, that fail a `COPY`.
-const COPY_FUNCTIONS: [&str; 17] = [
+const COPY_FUNCTIONS: [&str; 21] = [
     "CAST",
     "CONVERT_TIMEZONE",
     "GET",
@@ -30,8 +34,12 @@ const COPY_FUNCTIONS: [&str; 17] = [
     "TO_NUMBER",
     "TO_VARCHAR",
     "TRIM",
+    "TRY_TO_DATE",
     "TRY_TO_DOUBLE",
     "TRY_TO_NUMBER",
+    "TRY_TO_TIME",
+    "TRY_TO_TIMESTAMP_NTZ",
+    "TRY_TO_TIMESTAMP_TZ",
     "TYPEOF",
 ];
 
@@ -548,4 +556,142 @@ fn given_a_csv_or_json_column_of_any_type_when_snowflake_copies_it_then_it_calls
         );
     }
     Ok(())
+}
+
+#[test]
+fn given_a_csv_timestamp_pinned_as_timestamp_tz_when_snowflake_copies_it_then_it_accepts_the_offsets_sqlloads_reader_parses()
+-> Result<(), String> {
+    let test_cases = [
+        PinnedOffsetTestCase {
+            description: "hours and minutes with a colon",
+            value: "2026-01-02 03:04:05.123456+00:00",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "Z",
+            value: "2026-01-02T03:04:05Z",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "no offset, read in UTC",
+            value: "2026-01-02 03:04:05",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "hours only, as Postgres writes a whole-hour offset",
+            value: "2026-01-02 03:04:05+00",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "hours only after a fraction",
+            value: "2026-01-02 03:04:05.123456+00",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "hours and minutes without a colon",
+            value: "2026-01-02 03:04:05+0000",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "a negative hour",
+            value: "2026-01-02 03:04:05-05",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "a half hour",
+            value: "2026-01-02 03:04:05+05:30",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "a negative half hour without a colon",
+            value: "2026-01-02 03:04:05-0930",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "the largest offset under a day",
+            value: "2026-01-02 03:04:05+23:59",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "minutes past 59, which the reader adds to the hours",
+            value: "2026-01-02 03:04:05+05:75",
+            expected_parsed: true,
+        },
+        PinnedOffsetTestCase {
+            description: "24 hours, which Snowflake would take",
+            value: "2026-01-02 03:04:05+24",
+            expected_parsed: false,
+        },
+        PinnedOffsetTestCase {
+            description: "23 hours 60, a whole day",
+            value: "2026-01-02 03:04:05+23:60",
+            expected_parsed: false,
+        },
+        PinnedOffsetTestCase {
+            description: "a single digit of hours",
+            value: "2026-01-02 03:04:05+5",
+            expected_parsed: false,
+        },
+        PinnedOffsetTestCase {
+            description: "three digits of offset",
+            value: "2026-01-02 03:04:05+053",
+            expected_parsed: false,
+        },
+    ];
+    let sql = pinned_csv_value(("ts", "$1"), (&ColumnType::TimestampTz, "T"));
+    let start = sql.find("'^").ok_or("no anchored pattern")? + 2;
+    let end = start + sql[start..].find("$'").ok_or("no pattern end")?;
+    let pattern =
+        regex::Regex::new(&format!("^{}$", &sql[start..end])).map_err(|error| error.to_string())?;
+    let field = arrow_field("ts", &ColumnType::TimestampTz).ok_or("no arrow field")?;
+    for test_case in test_cases {
+        let text: arrow_array::ArrayRef =
+            std::sync::Arc::new(arrow_array::StringArray::from(vec![test_case.value]));
+        let parsed = exact_cast(&text, field.data_type()).is_ok();
+        assert_eq!(
+            (parsed, pattern.is_match(test_case.value)),
+            (test_case.expected_parsed, test_case.expected_parsed),
+            "{}: {} (reader, pattern)",
+            test_case.description,
+            test_case.value
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn given_a_copy_error_when_finding_the_row_it_stopped_at_then_only_one_showing_a_metadata_placeholder_names_one()
+ {
+    let test_cases = [
+        FailedRowTestCase {
+            description: "Snowflake's error for a COPY reading metadata columns, as seen live",
+            message: "unexpected response: 100038 (22018): 01c9662e: Numeric value '$METADATA$kFileRowNumber' is not recognized\n  File 'bad/int/1.csv', line 4, character 1\n  Row 3, column $METADATA$kFileRowNumber\n  If you would like to continue loading when an error is encountered, use other values such as 'SKIP_FILE' or 'CONTINUE' for the ON_ERROR option.",
+            expected_row: Some(("bad/int/1.csv", 4, 3)),
+        },
+        FailedRowTestCase {
+            description: "a file name holding a space and a quote, on line 12",
+            message: "100040 (22007): Date '$METADATA$kFilename' is not recognized\n  File 'new york/it's.csv', line 12, character 1\n  Row 11, column $METADATA$kFilename",
+            expected_row: Some(("new york/it's.csv", 12, 11)),
+        },
+        FailedRowTestCase {
+            description: "an error showing the value itself needs no second read",
+            message: "100038 (22018): Numeric value 'sqlload: v: 1.5 does not convert to int' is not recognized\n  File 'bad/int/1.csv', line 4, character 0\n  Row 3, column \"X1\"[\"V\":1]",
+            expected_row: None,
+        },
+        FailedRowTestCase {
+            description: "a placeholder without a file and line names no row",
+            message: "100038 (22018): Numeric value '$METADATA$kFilename' is not recognized",
+            expected_row: None,
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            failed_row(test_case.message).map(|row| (row.file, row.line, row.row)),
+            test_case
+                .expected_row
+                .map(|(file, line, row)| (file.to_owned(), line, row)),
+            "{}",
+            test_case.description
+        );
+    }
 }

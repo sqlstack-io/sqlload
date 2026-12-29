@@ -7,7 +7,7 @@ use crate::adapters::snowflake::_helpers::dialect::text_values::{
 };
 use crate::adapters::snowflake::_helpers::dialect::values::{partition_text, stage_location};
 use crate::adapters::snowflake::constants::{
-    COPY_OPTIONS, MISFIT_MARKER, PARQUET_COPY_FORMAT, UNEXPECTED_FILE_MARKER,
+    COPY_OPTIONS, MISFIT_MARKER, PARQUET_FILE_FORMAT, UNEXPECTED_FILE_MARKER,
 };
 use crate::adapters::snowflake::models::SnowflakeSql;
 use crate::adapters::snowflake::models::{CopyColumn, CopyValue, DirectCopy};
@@ -36,16 +36,11 @@ pub(crate) fn copy_sql(
         .collect();
     let mut names: Vec<String> = Vec::new();
     let mut values: Vec<String> = Vec::new();
-    let mut guarded = false;
-    for column in request.columns {
-        let value = column_value(request, (header, files, &matches), column)?;
-        let value = match (&column.value, &request.encoding.format) {
-            (CopyValue::File { .. }, SourceFormat::Json | SourceFormat::Ndjson) if !guarded => {
-                guarded = true;
-                json_record_guard(&value, &sql_type(column))
-            }
-            _ => value,
-        };
+    for (column, value) in request
+        .columns
+        .iter()
+        .zip(selected_values(request, (header, files, &matches))?)
+    {
         names.push(SnowflakeSql.render_identifier(&column.name));
         values.push(value);
     }
@@ -53,25 +48,77 @@ pub(crate) fn copy_sql(
         .iter()
         .map(|data| literal(&data.file.relative_key))
         .collect();
-    let file_format = match request.encoding.format {
-        SourceFormat::Parquet => PARQUET_COPY_FORMAT.to_owned(),
-        SourceFormat::Csv => format!(
-            "FILE_FORMAT = ({})",
-            csv_file_format(&request.encoding.csv, request.encoding.compression)
-        ),
-        _ => format!(
-            "FILE_FORMAT = ({})",
-            json_file_format(request.encoding.compression)
-        ),
-    };
     Ok(format!(
-        "COPY INTO {} ({}) FROM (SELECT {} FROM {}) FILES = ({}) {file_format} {COPY_OPTIONS}",
+        "COPY INTO {} ({}) FROM (SELECT {} FROM {}) FILES = ({}) FILE_FORMAT = ({}) {COPY_OPTIONS}",
         SnowflakeSql.render_qualified_name(request.target),
         names.join(", "),
         values.join(", "),
         stage_location(request.stage, request.folder),
-        keys.join(", ")
+        keys.join(", "),
+        file_format(request)
     ))
+}
+
+/// The `SELECT` reading row `row` of `file` (as `METADATA$FILENAME` names it) again, with the temporary file format `format` holding [`file_format`]: the values its files' columns convert to in a `COPY`, without the metadata columns, so a value that fails fails with its own message (a `COPY` reading a metadata column shows the metadata column's placeholder instead).
+pub(crate) fn misfit_select(
+    request: &DirectCopy<'_>,
+    (header, data): (Option<&[String]>, &DataFile),
+    (file, row, format): (&str, u64, &str),
+) -> Result<String, String> {
+    let literal = |text: &str| SnowflakeSql.render_loader_value_literal(text);
+    let matched = [format!("METADATA$FILENAME = {}", literal(file))];
+    let values: Vec<String> = request
+        .columns
+        .iter()
+        .zip(selected_values(
+            request,
+            (header, std::slice::from_ref(data), &matched),
+        )?)
+        .filter(|(column, _)| matches!(column.value, CopyValue::File { .. }))
+        .map(|(_, value)| value)
+        .collect();
+    Ok(format!(
+        "SELECT {} FROM {} (FILE_FORMAT => {}) WHERE METADATA$FILENAME = {} AND METADATA$FILE_ROW_NUMBER = {row}",
+        match values.is_empty() {
+            true => "NULL".to_owned(),
+            false => values.join(", "),
+        },
+        stage_location(
+            request.stage,
+            &format!("{}{}", request.folder, data.file.relative_key)
+        ),
+        format,
+        literal(file)
+    ))
+}
+
+/// What a direct `COPY` of `request` reads its files with, inside `FILE_FORMAT = (...)` or a `CREATE FILE FORMAT`.
+pub(crate) fn file_format(request: &DirectCopy<'_>) -> String {
+    match request.encoding.format {
+        SourceFormat::Parquet => PARQUET_FILE_FORMAT.to_owned(),
+        SourceFormat::Csv => csv_file_format(&request.encoding.csv, request.encoding.compression),
+        _ => json_file_format(request.encoding.compression),
+    }
+}
+
+/// Each of `request.columns`' values in a `SELECT` from the stage of `files` (`matches` their `METADATA$FILENAME` conditions), CSV columns placed by `header`; the first JSON file column also fails a record that is not an object.
+fn selected_values(
+    request: &DirectCopy<'_>,
+    (header, files, matches): (Option<&[String]>, &[DataFile], &[String]),
+) -> Result<Vec<String>, String> {
+    let mut values: Vec<String> = Vec::with_capacity(request.columns.len());
+    let mut guarded = false;
+    for column in request.columns {
+        let value = column_value(request, (header, files, matches), column)?;
+        values.push(match (&column.value, &request.encoding.format) {
+            (CopyValue::File { .. }, SourceFormat::Json | SourceFormat::Ndjson) if !guarded => {
+                guarded = true;
+                json_record_guard(&value, &sql_type(column))
+            }
+            _ => value,
+        });
+    }
+    Ok(values)
 }
 
 fn sql_type(column: &CopyColumn) -> String {
