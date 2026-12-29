@@ -115,6 +115,20 @@ fn run_one(state: &SharedState, body: &[u8]) -> Outcome {
     let statement = request["statement"].as_str().unwrap_or_default().to_owned();
     let mut guard = state.lock();
     guard.statements.push(statement.clone());
+    if let Some((_, (code, message))) = guard
+        .failing_with
+        .iter()
+        .find(|(text, _)| statement.contains(text.as_str()))
+    {
+        let file = statement
+            .split_once("METADATA$FILENAME = '")
+            .and_then(|(_, rest)| rest.split_once('\''))
+            .map_or("", |(file, _)| file);
+        return Err((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": code, "message": message.replace("{FILENAME}", file) }),
+        ));
+    }
     if let Some(text) = guard
         .failing_statements
         .iter()

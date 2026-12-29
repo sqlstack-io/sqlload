@@ -234,6 +234,7 @@ const EMAIL: TextFile = TextFile {
 
 /// `0` rows.
 const NO_ROWS: &str = "SELECT CAST(count(*) AS VARCHAR) FROM raw.scores";
+const PINNED_TIMESTAMPS: &str = "format = \"csv\"\nwrite_strategy = \"append\"\n[sources.scores.tables.scores]\ncolumns = { ts = \"timestamp_tz\" }\n";
 
 /// `0` while the table was never created.
 const NO_TABLE: &str =
@@ -425,6 +426,38 @@ fn given_json_and_csv_files_when_loading_into_duckdb_then_rows_partitions_and_js
                     encode: zstd,
                 }],
                 expected_error: "part-0.csv.zst: line 3: id: cannot convert",
+            }],
+            check_query: NO_ROWS,
+            expected_result: "0",
+        },
+        TextFilesScenarioTestCase {
+            description: "a CSV column pinned as timestamp_tz takes an offset as +HH:MM, +HHMM or +HH, negative and half-hour ones too, or Z, and reads one without an offset in UTC",
+            store: local_store,
+            settings: PINNED_TIMESTAMPS,
+            runs: &[TextFilesRun {
+                files: &[TextFile {
+                    key: "part-0.csv",
+                    contents: "id,ts\n1,2026-01-02 03:04:05.123456+00:00\n2,2026-01-02T03:04:05Z\n3,2026-01-02 03:04:05\n4,2026-01-02 03:04:05+00\n5,2026-01-02 03:04:05.123456+00\n6,2026-01-02 03:04:05+0000\n7,2026-01-02 03:04:05-05\n8,2026-01-02 03:04:05+05:30\n9,2026-01-02 03:04:05-0930\n",
+                    encode: plain,
+                }],
+                expected_error: "",
+                expected_plan: "",
+            }],
+            check_query: "SELECT string_agg(id || '=' || epoch_us(ts), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "1=1767323045123456,2=1767323045000000,3=1767323045000000,4=1767323045000000,5=1767323045123456,6=1767323045000000,7=1767341045000000,8=1767303245000000,9=1767357245000000",
+        },
+        TextFilesScenarioTestCase {
+            description: "an offset of 24 hours in a CSV column pinned as timestamp_tz fails the load with its line, as Snowflake's direct COPY refuses it too",
+            store: local_store,
+            settings: PINNED_TIMESTAMPS,
+            runs: &[TextFilesRun {
+                files: &[TextFile {
+                    key: "part-0.csv",
+                    contents: "id,ts\n1,2026-01-02 03:04:05+24\n",
+                    encode: plain,
+                }],
+                expected_error: "part-0.csv: line 2: ts: cannot convert",
+                expected_plan: "",
             }],
             check_query: NO_ROWS,
             expected_result: "0",

@@ -344,6 +344,14 @@ pub struct SnowflakeWriter {
     pub uploads: tokio::task::JoinSet<Result<(), LoaderError>>,
 }
 
+/// The row a direct `COPY` stopped at, as its error names it: the file (as `METADATA$FILENAME` names it), its line counted from the file's start, and the row counted as `METADATA$FILE_ROW_NUMBER` counts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedRow {
+    pub file: String,
+    pub line: u64,
+    pub row: u64,
+}
+
 /// Where a direct batch's `COPY` reads its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyPlace {

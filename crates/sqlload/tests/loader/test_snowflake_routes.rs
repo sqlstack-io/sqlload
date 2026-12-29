@@ -9,9 +9,11 @@ use crate::names_helpers::{
     upper_case_table,
 };
 use crate::snowflake_helpers::{
-    checks_pass, flaky_probes, float_lists_parquet, integration_and_orders, lake_stage,
-    no_stage_or_channel, no_stage_or_host, no_user_stage, not_owned, old_leftovers, repeated_id,
-    rows_dropped, similar_integration, stage_exists, stage_on_other_integration, swap_fails,
+    checks_pass, copy_stops_explained, copy_stops_unexplained, flaky_probes, float_lists_parquet,
+    integration_and_orders, lake_stage, no_stage_or_channel, no_stage_or_host, no_user_stage,
+    not_owned, old_leftovers, pinned_misfit_csv, pinned_misfit_json_csv, repeated_id, rows_dropped,
+    similar_integration, stage_exists, stage_on_other_integration, swap_fails,
+    uploaded_copy_stops_explained,
 };
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,
@@ -47,6 +49,7 @@ const FILE_STAGE: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { nam
 const FILE_STAGE_ELSEWHERE: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/other/\", connection = \"lake\" }";
 const FILE_STAGE_UNCONNECTED: &str = "{ type = \"internal_user_stage\" }\nfile_stage = { name = \"DB.RAW.LAKE_STAGE\", url = \"s3://fake-bucket/\" }";
 const FROM_FILE_STAGE: &str = "FROM @DB.RAW.LAKE_STAGE/src/";
+const PINNED_CODE: &str = "write_strategy = \"append\"\nformat = \"csv\"\n[sources.orders.tables.orders]\ncolumns = { code = \"int\" }";
 const CHECKED_REPLACE: &str = "write_strategy = \"replace\"\nchecks = { unique = [\"id\"], not_null = [\"id\"], min_rows = 1, max_row_drop = \"20%\" }";
 const USER: &str = "{ type = \"internal_user_stage\" }";
 const TABLE: &str = "{ type = \"internal_table_stage\" }";
@@ -121,6 +124,15 @@ fn given_a_snowflake_target_when_planning_and_loading_then_rows_take_the_route_i
                 "REMOVE @~/sqlload/",
             ],
             expected_unplanned: &[WRITES_PARQUET],
+            ..BASE
+        },
+        RouteTestCase {
+            description: "copy_to_internal_stage, a pinned value the COPY stops at: the load fails naming the person's own file, not the copy uploaded to @~",
+            settings: "write_strategy = \"append\"\ncopy_to_internal_stage = true\nformat = \"csv\"\n[sources.orders.tables.orders]\ncolumns = { code = \"int\" }",
+            file_set: pinned_misfit_csv,
+            prepare: uploaded_copy_stops_explained,
+            expected_error: "src/day=2026-11-01/part-0.csv: line 4: code: 1.5 does not convert to int, the type pinned for code in columns",
+            expected_sent: &["FROM @~/sqlload/", "METADATA$FILE_ROW_NUMBER = 3"],
             ..BASE
         },
         RouteTestCase {
@@ -940,6 +952,38 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             expected_plan: &[PULLS],
             expected_sent: &[FROM_FILE_STAGE],
             expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "a pinned CSV value Snowflake's COPY stops at, its error showing a metadata column's placeholder: that row alone is read again without metadata columns, and the load fails naming the file, line, column and value",
+            settings: PINNED_CODE,
+            file_set: pinned_misfit_csv,
+            prepare: copy_stops_explained,
+            expected_error: "src/day=2026-11-01/part-0.csv: line 4: code: 1.5 does not convert to int, the type pinned for code in columns",
+            expected_sent: &[
+                FROM_FILE_STAGE,
+                "CREATE OR REPLACE TEMPORARY FILE FORMAT \"DB\".\"RAW\".\"_SQLLOAD_MISFIT\" TYPE = CSV",
+                "FROM @DB.RAW.LAKE_STAGE/src/day=2026-11-01/part-0.csv (FILE_FORMAT => \"DB\".\"RAW\".\"_SQLLOAD_MISFIT\") WHERE METADATA$FILENAME = 'src/day=2026-11-01/part-0.csv' AND METADATA$FILE_ROW_NUMBER = 3",
+            ],
+            ..base
+        },
+        RouteTestCase {
+            description: "the same stop in a load staged before it writes, which stages a JSON column as text: the second read checks the columns as that COPY read them, so it never parses that column as JSON, which the COPY did not",
+            settings: "write_strategy = \"delete_insert\"\ncursor_column = \"day\"\nformat = \"csv\"\n[sources.orders.tables.orders]\ncolumns = { code = \"int\", attrs = \"json\" }",
+            file_set: pinned_misfit_json_csv,
+            prepare: copy_stops_explained,
+            expected_error: "src/day=2026-11-01/part-0.csv: line 4: code: 1.5 does not convert to int, the type pinned for code in columns",
+            expected_sent: &[FROM_FILE_STAGE, "METADATA$FILE_ROW_NUMBER = 3"],
+            expected_unsent: &["PARSE_JSON"],
+            ..base
+        },
+        RouteTestCase {
+            description: "the same stop when the second read finds nothing wrong: Snowflake's own error stands",
+            settings: PINNED_CODE,
+            file_set: pinned_misfit_csv,
+            prepare: copy_stops_unexplained,
+            expected_error: "Numeric value '$METADATA$kFileRowNumber' is not recognized",
+            expected_sent: &[FROM_FILE_STAGE, "METADATA$FILE_ROW_NUMBER = 3"],
             ..base
         },
         RouteTestCase {

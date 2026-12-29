@@ -92,6 +92,8 @@ pub struct FakeState {
     pub answers: Vec<(String, Vec<String>)>,
     /// SQL API statements holding one of these texts fail, as a warehouse error would.
     pub failing_statements: Vec<String>,
+    /// SQL API statements holding the first text of a pair fail with Snowflake's code and message, first match first; `{FILENAME}` in the message reads as the first `METADATA$FILENAME` the statement compares.
+    pub failing_with: Vec<(String, (String, String))>,
 }
 
 impl FakeState {
