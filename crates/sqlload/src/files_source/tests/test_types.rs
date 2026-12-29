@@ -322,3 +322,25 @@ pub(crate) struct ParquetRecordsTestCase {
     /// Whether other warehouses leave the rows to SQLLoad's reader.
     pub(crate) expected_others_refused: bool,
 }
+
+pub(crate) struct SnowflakeNestedTestCase {
+    /// What the case checks.
+    pub(crate) description: &'static str,
+    /// The columns of the file, each with one NULL row: `snowflake_refusal` reads the first alone, `record_refusal` the whole file.
+    pub(crate) columns: Vec<(&'static str, arrow_schema::DataType)>,
+    /// Text Snowflake's refusal of reading the first column itself holds, or `None` when it reads it.
+    pub(crate) expected_column_refusal: Option<&'static str>,
+    /// Text Snowflake's refusal of reading the file's rows whole holds, or `None` when it reads them.
+    pub(crate) expected_record_refusal: Option<&'static str>,
+}
+
+pub(crate) struct MergedReadTestCase {
+    /// What the case checks.
+    pub(crate) description: &'static str,
+    /// How the newer file's stage read returns the column.
+    pub(crate) newer: crate::files_source::models::StoredRead,
+    /// How the older file's stage read returns it.
+    pub(crate) older: crate::files_source::models::StoredRead,
+    /// Snowflake's refusal of reading the merged column itself, or `None`.
+    pub(crate) expected_refusal: Option<&'static str>,
+}

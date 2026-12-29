@@ -9,7 +9,7 @@ use crate::names_helpers::{
     upper_case_table,
 };
 use crate::snowflake_helpers::{
-    checks_pass, copy_stops_explained, copy_stops_unexplained, flaky_probes,
+    checks_pass, copy_stops_explained, copy_stops_unexplained, flaky_probes, float_lists_parquet,
     integration_and_orders, lake_stage, no_stage_or_channel, no_stage_or_host, no_user_stage,
     not_owned, old_leftovers, pinned_misfit_csv, pinned_misfit_json_csv, repeated_id, rows_dropped,
     similar_integration, stage_exists, stage_on_other_integration, swap_fails,
@@ -934,6 +934,23 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             description: "covered files: Snowflake COPYs them from the file stage, and no rows pass through SQLLoad",
             expected_plan: &[PULLS],
             expected_sent: &[OWN_STAGE, FROM_FILE_STAGE],
+            expected_unsent: &["FROM @~/sqlload/"],
+            ..base
+        },
+        RouteTestCase {
+            description: "Parquet floats inside lists, lists of lists, empty and NULL lists, NaN and infinities: Snowflake COPYs them from the file stage itself, each list as it reads it, never through text, which keeps only 16 digits of a double",
+            file_set: float_lists_parquet,
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE, "GET($1, 'scores'), GET($1, 'matrix')"],
+            expected_unsent: &["FROM @~/sqlload/", "CAST(GET($1, 'scores') AS VARCHAR)"],
+            ..base
+        },
+        RouteTestCase {
+            description: "the same file's rows loaded whole: Snowflake builds each row from its columns itself, floats included",
+            settings: "write_strategy = \"append\"\nshape = \"record\"",
+            file_set: float_lists_parquet,
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE],
             expected_unsent: &["FROM @~/sqlload/"],
             ..base
         },

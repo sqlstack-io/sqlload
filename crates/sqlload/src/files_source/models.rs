@@ -141,6 +141,8 @@ pub enum StoredRead {
     Nanos,
     /// A bare integer an embedded Arrow type names a timestamp or date: units of 10^-scale seconds since the epoch.
     Epoch(u8),
+    /// A list (of lists too) of 64-bit floats: read as the stage returns it, since its text keeps only 16 digits of each double.
+    Doubles,
 }
 
 /// What a files source holds: its data files and their combined schema.

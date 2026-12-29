@@ -208,3 +208,62 @@ pub(crate) fn repeated_id(fake: &sqlload_testkit::fake_snowflake::models::FakeSn
         ("COUNT(*) - COUNT(".to_owned(), vec!["4,0".to_owned()]),
     ]);
 }
+
+/// One Parquet file holding floats inside lists, as a model writes scores and samples: doubles, a list of lists, empty and NULL lists, a NULL element, NaN, both infinities, the largest double and the smallest subnormal one, and a plain double column beside them.
+pub(crate) fn float_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    use arrow_array::builder::{Float64Builder, ListBuilder};
+    use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
+    let mut scores = ListBuilder::new(Float64Builder::new());
+    let rows: [Option<Vec<Option<f64>>>; 4] = [
+        Some(vec![Some(0.25), Some(1.0)]),
+        Some(vec![]),
+        None,
+        Some(vec![
+            None,
+            Some(f64::NAN),
+            Some(f64::INFINITY),
+            Some(f64::NEG_INFINITY),
+            Some(f64::MAX),
+            Some(5e-324),
+        ]),
+    ];
+    for row in rows {
+        scores.append_option(row);
+    }
+    let mut matrix = ListBuilder::new(ListBuilder::new(Float64Builder::new()));
+    for row in [
+        Some(vec![Some(vec![Some(0.1), Some(0.9)])]),
+        Some(vec![Some(vec![Some(1.0)])]),
+        Some(vec![]),
+        None,
+    ] {
+        matrix.append_option(row);
+    }
+    let batch = RecordBatch::try_from_iter([
+        (
+            "id",
+            std::sync::Arc::new(Int64Array::from(vec![1, 2, 3, 4])) as ArrayRef,
+        ),
+        ("scores", std::sync::Arc::new(scores.finish()) as ArrayRef),
+        ("matrix", std::sync::Arc::new(matrix.finish()) as ArrayRef),
+        (
+            "ratio",
+            std::sync::Arc::new(Float64Array::from(vec![
+                Some(1.0),
+                Some(f64::NAN),
+                Some(f64::INFINITY),
+                None,
+            ])) as ArrayRef,
+        ),
+    ])
+    .map_err(|error| error.to_string())?;
+    let mut body: Vec<u8> = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut body, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    Ok(vec![(
+        "day=2026-11-01/part-0.parquet".to_owned(),
+        bytes::Bytes::from(body),
+    )])
+}

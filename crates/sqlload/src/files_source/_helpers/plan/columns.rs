@@ -238,6 +238,9 @@ pub(crate) fn stored_read(
             _,
             _,
         ) => None,
+        (DataType::List(_) | DataType::LargeList(_), _, _) if holds_doubles(data_type) => {
+            Some(StoredRead::Doubles)
+        }
         _ => Some(StoredRead::Plain),
     };
     read.ok_or_else(|| {
@@ -305,7 +308,7 @@ pub(crate) fn direct_refusal(data_type: &DataType) -> Option<String> {
     }
 }
 
-/// What keeps Snowflake's own read of a Parquet column of `data_type` (`USE_LOGICAL_TYPE`) from loading the values SQLLoad's reader loads: as [`direct_refusal`], except that it reads a column of only NULLs, and a list (of lists too) whose items are text, signed integers, booleans or dates, exactly; for any other nested value, why it reads it differently (live, 2026-12-28).
+/// What keeps Snowflake's own read of a Parquet column of `data_type` (`USE_LOGICAL_TYPE`) from loading the values SQLLoad's reader loads: as [`direct_refusal`], except that it reads a column of only NULLs, and a list (of lists too) whose items are text, signed integers, booleans, dates or 64-bit floats, exactly (each float as the same double, written as Snowflake writes one, NaN and infinities kept as Snowflake's `NaN` and `Infinity`); for any other nested value, why it reads it differently (live, 2026-12-28).
 pub(crate) fn snowflake_refusal(data_type: &DataType) -> Option<String> {
     match data_type {
         DataType::Null => None,
@@ -345,7 +348,17 @@ fn field_refusal(field: &arrow_schema::Field) -> Option<String> {
     ))
 }
 
-/// What a nested `data_type` holds that Snowflake's own read writes differently from SQLLoad's reader's JSON; `None` when it writes the same.
+/// Whether `data_type` is a list (of lists too) of 64-bit floats.
+fn holds_doubles(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::List(item) | DataType::LargeList(item) => holds_doubles(item.data_type()),
+        DataType::Dictionary(_, value) => holds_doubles(value),
+        DataType::Float64 => true,
+        _ => false,
+    }
+}
+
+/// What a nested `data_type` holds that Snowflake's own read writes differently from SQLLoad's reader's JSON; `None` when it writes the same values, a float as the same double even where its text differs.
 fn nested_difference(data_type: &DataType) -> Option<&'static str> {
     match data_type {
         DataType::List(item) | DataType::LargeList(item) => nested_difference(item.data_type()),
@@ -358,12 +371,16 @@ fn nested_difference(data_type: &DataType) -> Option<&'static str> {
         | DataType::Int16
         | DataType::Int32
         | DataType::Int64
-        | DataType::Date32 => None,
+        | DataType::Date32
+        | DataType::Float64 => None,
         DataType::Struct(_) => Some("a struct, whose NULL fields Snowflake leaves out"),
         DataType::Map(..) => Some("a map, which Snowflake reads as key and value pairs"),
         DataType::FixedSizeList(..) => Some("a fixed-size list"),
-        DataType::Float16 | DataType::Float32 | DataType::Float64 => Some(
-            "floating-point numbers, which Snowflake keeps as doubles where SQLLoad writes JSON numbers",
+        DataType::Float16 => {
+            Some("half-precision floats, which make Snowflake refuse the whole file")
+        }
+        DataType::Float32 => Some(
+            "32-bit floats, which Snowflake widens to longer doubles than the shortest ones SQLLoad writes, such as 0.10000000149011612 for 0.1",
         ),
         DataType::Decimal32(..)
         | DataType::Decimal64(..)
@@ -425,8 +442,15 @@ pub(crate) fn merge_columns(
         let differs = joined_read(existing.stored_read, column.stored_read)
             .is_none()
             .then(|| {
+                let doubles =
+                    [existing.stored_read, column.stored_read].contains(&StoredRead::Doubles);
+                let held = if doubles {
+                    "a list of floats"
+                } else {
+                    "a bare integer"
+                };
                 format!(
-                    "{} stored as a bare integer in some files only (in {} or newer ones)",
+                    "{} stored as {held} in some files only (in {} or newer ones)",
                     column.name, merge.key
                 )
             });
@@ -501,7 +525,8 @@ fn holds_both(
 pub(crate) fn joined_read(seen: StoredRead, found: StoredRead) -> Option<StoredRead> {
     match (seen, found) {
         (seen, found) if seen == found => Some(seen),
-        (StoredRead::Epoch(_), _) | (_, StoredRead::Epoch(_)) => None,
+        (StoredRead::Epoch(_) | StoredRead::Doubles, _)
+        | (_, StoredRead::Epoch(_) | StoredRead::Doubles) => None,
         _ => Some(StoredRead::Nanos),
     }
 }
