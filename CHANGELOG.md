@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.4](https://github.com/sqlstack-io/sqlload/compare/v0.123.3...v0.123.4) (2026-12-30)
+
+
+### Bug Fixes
+
+* **snowflake:** parse native ARRAY and OBJECT values as JSON ([#547](https://github.com/sqlstack-io/sqlload/issues/547)) ([b37f376](https://github.com/sqlstack-io/sqlload/commit/b37f376214a8a7404fb9f499cf3af73e8a3d3c8d))
+
 ## [0.123.3](https://github.com/sqlstack-io/sqlload/compare/v0.123.2...v0.123.3) (2026-12-30)
 
 
