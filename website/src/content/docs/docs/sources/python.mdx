@@ -104,11 +104,11 @@ Dicts, `sl.json` and Arrow structs flatten alike. See
 #### NaN and infinities
 
 NaN, `inf` and `-inf` load as themselves in a `float` column or an `array(float)` list. Where the
-column can't hold them, the table fails, naming the column and the row: a decimal or integer pin, a
-nested value loading as `json`, or `array(float)` on Snowflake. `on_nonfinite="null"` loads them as
-NULL, nested ones too, and `plan` says so on the `schema` lines. `on_nonfinite` doesn't apply to
-Arrow data: its float columns and `array(float)` lists keep NaN and infinities (failing into
-Snowflake), and in nested values that load as `json` they load as NULL.
+column can't hold them, the table fails, naming the column and the row: a decimal or integer pin,
+or a nested value loading as `json`. `on_nonfinite="null"` loads them as NULL, nested ones too,
+and `plan` says so on the `schema` lines. `on_nonfinite` doesn't apply to
+Arrow data: its float columns and `array(float)` lists keep NaN and infinities, and in nested
+values that load as `json` they load as NULL.
 
 ### Fields
 

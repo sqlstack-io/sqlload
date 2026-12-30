@@ -286,10 +286,10 @@ fn given_an_array_when_mapping_it_then_its_note_names_its_own_loss_and_its_eleme
             expected_loss: Some("elements: each uuid is a JSON string"),
         },
         ArrayLossTestCase {
-            description: "Snowflake: a float element can't be NaN or infinite",
+            description: "Snowflake: a float element keeps NaN and infinities, so plan notes no loss",
             element: ColumnType::Float,
             warehouse: Warehouse::Snowflake,
-            expected_loss: Some("elements: NaN and infinities can't be held"),
+            expected_loss: None,
         },
     ];
     for test_case in test_cases {

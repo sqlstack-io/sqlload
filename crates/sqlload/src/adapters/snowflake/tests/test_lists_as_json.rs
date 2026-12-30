@@ -2,36 +2,51 @@ use crate::adapters::snowflake::tests::helpers::staged_float_lists;
 use crate::adapters::snowflake::tests::test_types::ListsAsJsonTestCase;
 
 #[test]
-fn given_float_arrays_when_staging_for_snowflake_then_values_json_holds_load_and_nan_fails_by_row()
-{
+fn given_float_arrays_when_staging_for_snowflake_then_every_value_is_json_parse_json_reads_back_exactly()
+ {
     let test_cases = [
         ListsAsJsonTestCase {
             description: "finite floats, NULL elements, empty and NULL arrays load as JSON text",
             rows: vec![Some(vec![Some(1.5), None]), Some(vec![]), None],
-            expected_text: Ok("[1.5,null]|[]|null"),
+            float32: false,
+            expected_text: "[1.5,null]|[]|null",
         },
         ListsAsJsonTestCase {
-            description: "NaN would load as a NULL element, so the batch fails, compat the row",
-            rows: vec![Some(vec![Some(1.5)]), Some(vec![Some(2.0), Some(f64::NAN)])],
-            expected_text: Err(
-                "column ratios, row 2: an array holds NaN or an infinity, which a Snowflake array holds as JSON and cannot keep; pin array(text) to keep such values as text",
-            ),
+            description: "NaN and infinities are Snowflake's tokens beside NULL elements and lists, never null",
+            rows: vec![
+                Some(vec![Some(f64::NAN), None, Some(f64::INFINITY)]),
+                None,
+                Some(vec![Some(f64::NEG_INFINITY), Some(0.1)]),
+            ],
+            float32: false,
+            expected_text: "[NaN,null,Infinity]|null|[-Infinity,0.1]",
         },
         ListsAsJsonTestCase {
-            description: "an infinity fails the same way",
-            rows: vec![Some(vec![Some(f64::NEG_INFINITY)])],
-            expected_text: Err(
-                "column ratios, row 1: an array holds NaN or an infinity, which a Snowflake array holds as JSON and cannot keep; pin array(text) to keep such values as text",
-            ),
+            description: "64-bit extremes keep every digit",
+            rows: vec![Some(vec![Some(f64::MAX), Some(5e-324), Some(-0.0)])],
+            float32: false,
+            expected_text: "[1.7976931348623157e+308,5e-324,-0.0]",
+        },
+        ListsAsJsonTestCase {
+            description: "32-bit floats are widened as a float column widens them, with the same tokens and NULLs",
+            rows: vec![
+                Some(vec![
+                    Some(0.1),
+                    Some(f64::NAN),
+                    None,
+                    Some(f64::NEG_INFINITY),
+                ]),
+                None,
+                Some(vec![Some(f64::INFINITY), Some(3.4028234663852886e38)]),
+            ],
+            float32: true,
+            expected_text: "[0.10000000149011612,NaN,null,-Infinity]|null|[Infinity,3.4028234663852886e+38]",
         },
     ];
     for test_case in test_cases {
         assert_eq!(
-            staged_float_lists(test_case.rows),
-            test_case
-                .expected_text
-                .map(str::to_owned)
-                .map_err(str::to_owned),
+            staged_float_lists(test_case.rows, test_case.float32),
+            Ok(test_case.expected_text.to_owned()),
             "{}",
             test_case.description
         );

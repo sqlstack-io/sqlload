@@ -113,7 +113,7 @@ pub(crate) fn widens_in_place(live: &ColumnType, target: &ColumnType) -> bool {
     }
 }
 
-/// What an element of type `element` loses as the JSON value a Snowflake `ARRAY` holds it as: a decimal, date, time, timestamp or uuid becomes a JSON string, a float holds no NaN or infinity, and a `varchar(n)`'s length limit is not enforced; bools, integers and text keep their values.
+/// What an element of type `element` loses as the JSON value a Snowflake `ARRAY` holds it as: a decimal, date, time, timestamp or uuid becomes a JSON string, and a `varchar(n)`'s length limit is not enforced; bools, integers, floats (NaN and infinities included) and text keep their values.
 fn json_element_loss(element: &ColumnType) -> Option<Cow<'static, str>> {
     match element {
         ColumnType::Decimal { .. }
@@ -122,7 +122,6 @@ fn json_element_loss(element: &ColumnType) -> Option<Cow<'static, str>> {
         | ColumnType::TimestampTz
         | ColumnType::TimestampNtz
         | ColumnType::Uuid => Some(Cow::Owned(format!("each {element} is a JSON string"))),
-        ColumnType::Float => Some(Cow::Borrowed("NaN and infinities can't be held")),
         ColumnType::Varchar(_) => Some(Cow::Borrowed("the length limit is not enforced")),
         _ => None,
     }

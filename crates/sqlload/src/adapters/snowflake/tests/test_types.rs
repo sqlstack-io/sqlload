@@ -95,8 +95,10 @@ pub(crate) struct ListsAsJsonTestCase {
     pub(crate) description: &'static str,
     /// The float lists, one per row; `None` is a NULL list or a NULL element.
     pub(crate) rows: Vec<Option<Vec<Option<f64>>>>,
-    /// Each row's JSON text joined by `|`, or the error.
-    pub(crate) expected_text: Result<&'static str, &'static str>,
+    /// Whether the lists hold 32-bit floats (the rows' values narrowed) rather than 64-bit ones.
+    pub(crate) float32: bool,
+    /// Each row's JSON text joined by `|`.
+    pub(crate) expected_text: &'static str,
 }
 
 pub(crate) struct SnowflakeEncodingTestCase {
