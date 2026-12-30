@@ -200,8 +200,8 @@ SQLLoad's own reader.
   text, integers, booleans, dates and floats. A float keeps its value, written as Snowflake
   writes a double, such as `1.000000000000000e+00`; NaN and infinities stay `NaN` and `Infinity`,
   never NULL, which isn't standard JSON. A 32-bit float becomes the double Snowflake widens it to,
-  as in a float column: `0.1` reads back as `0.10000000149011612`, where SQLLoad's own reader
-  writes `0.1`. `plan` fails, naming the column, on decimals, times, timestamps and binary, which
+  as in a float column: `0.1` reads back as `0.10000000149011612`, as SQLLoad's own reader writes
+  it in a list; in a whole row, the reader writes `0.1`. `plan` fails, naming the column, on decimals, times, timestamps and binary, which
   Snowflake writes in other text, on a struct, whose NULL fields it leaves out, and on a map,
   which it reads as key and value pairs.
 - A CSV column loads as its pinned type, converted as SQLLoad's reader converts it; a value that
