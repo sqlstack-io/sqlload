@@ -11,7 +11,7 @@ use crate::column_types::constants::ARROW_TYPE_METADATA_KEY;
 use crate::column_types::models::ColumnType;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::Naming;
-use crate::row_batches::_helpers::arrow_json::normalise_column;
+use crate::row_batches::_helpers::arrow_json::map_rows;
 use crate::row_batches::constants::{
     DATA_KEYS_SHARE, FLATTEN_SEPARATOR, FLATTENED_METADATA_KEY, FLATTENED_SEPARATOR, MANY_KEYS,
 };
@@ -144,7 +144,7 @@ fn expand(
         return Ok(false);
     }
     let parent = path.join(FLATTEN_SEPARATOR);
-    for (key, values) in key_columns(field, array, flatten.as_text)? {
+    for (key, values) in key_columns(field, array, (flatten.as_text, flatten.nonfinite))? {
         let name = names.claim(&parent, key.name())?;
         let below: Vec<&str> = path.iter().copied().chain([key.name().as_str()]).collect();
         let named = Arc::new(key.as_ref().clone().with_name(name));
@@ -179,20 +179,25 @@ fn is_json(field: &Field) -> bool {
         .is_some_and(|kind| *kind == ColumnType::Json.to_string())
 }
 
-/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference (a map's read from its JSON text, a NaN or infinite float in it as `null`, as a standard JSON parser takes no NaN token); nothing for a column of NULLs; an error naming the row of a value that is not an object.
+/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference (a map's typed from its entries, a NaN or infinite float as [`map_rows`] says under `nonfinite`); nothing for a column of NULLs; an error naming the row of a value that is not an object.
 pub(crate) fn key_columns(
     field: &Field,
     array: &ArrayRef,
-    as_text: bool,
+    (as_text, nonfinite): (bool, NonFinite),
 ) -> Result<Vec<(Arc<Field>, ArrayRef)>, String> {
     match (array.data_type(), is_json(field)) {
         _ if array.logical_null_count() == array.len() => Ok(Vec::new()),
         (DataType::Struct(_), _) => struct_children(array),
         (DataType::Utf8, true) => json_keys(field, array, as_text),
         (DataType::Map(..), _) => {
-            let (json_field, json_array) =
-                normalise_column(field.name(), array, (NonFinite::Null, 0))?;
-            json_keys(&json_field, &json_array, as_text)
+            let batch = columns_batch(map_rows(field.name(), array, (nonfinite, 0))?, as_text)?;
+            let schema = batch.schema();
+            Ok(schema
+                .fields()
+                .iter()
+                .cloned()
+                .zip(batch.columns().iter().cloned())
+                .collect())
         }
         (DataType::Utf8, false) => {
             let (row, shape) = text_shape(array);

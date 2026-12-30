@@ -13,8 +13,9 @@ use arrow_schema::{DataType, Field, TimeUnit};
 
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::models::ColumnType;
+use crate::row_batches::_helpers::json_seed::raw_cell;
 use crate::row_batches::constants::UTC_ZONE;
-use crate::row_batches::models::{JsonWriter, NonFinite, NonFiniteFix};
+use crate::row_batches::models::{Cell, JsonWriter, NonFinite, NonFiniteFix, RowColumns};
 
 /// How a yielded Arrow column is carried on.
 enum Normal {
@@ -184,6 +185,61 @@ fn normal_form(data_type: &DataType) -> Normal {
         | DataType::LargeListView(_)
         | DataType::Map(..) => Normal::Json,
         _ => Normal::Cast(DataType::Utf8),
+    }
+}
+
+/// Map column `name`'s entries as rows of cells, one column per key: a float value as itself, a NaN or infinite one NULL under [`NonFinite::Null`], and any other value as its JSON reads, a NaN or infinite float nested in it as `nonfinite` says (its refusal naming `name.key` and the row after `rows_before`); a NULL map is a row of NULLs.
+pub(crate) fn map_rows(
+    name: &str,
+    array: &ArrayRef,
+    (nonfinite, rows_before): (NonFinite, usize),
+) -> Result<RowColumns, String> {
+    let maps = array.as_map();
+    let mut rows = RowColumns::new();
+    let mut json = ArrowJson {
+        nonfinite,
+        ..ArrowJson::default()
+    };
+    for row in 0..maps.len() {
+        if maps.is_valid(row) {
+            let entries = maps.value(row);
+            let (keys, values) = (entries.column(0), entries.column(1));
+            for entry in 0..entries.len() {
+                let key = display_text(keys.as_ref(), entry);
+                let cell = map_cell(values.as_ref(), entry, &mut json)?;
+                if let Some(value) = json.refused.take() {
+                    return Err(NonFinite::json_problem(
+                        &format!("{name}.{key}"),
+                        NonFiniteFix::UnnestOrFlatten,
+                        rows_before + row + 1,
+                        value,
+                    ));
+                }
+                rows.push(&key, cell);
+            }
+        }
+        rows.end_row();
+    }
+    Ok(rows)
+}
+
+/// The cell for `values[entry]`, a map's value.
+fn map_cell(values: &dyn Array, entry: usize, json: &mut ArrowJson) -> Result<Cell, String> {
+    let float = match values.data_type() {
+        _ if values.is_null(entry) => return Ok(Cell::Null),
+        DataType::Float64 => values.as_primitive::<Float64Type>().value(entry),
+        DataType::Float32 => {
+            let value = values.as_primitive::<Float32Type>().value(entry);
+            value.to_string().parse().unwrap_or(f64::from(value))
+        }
+        _ => {
+            let text = json.text(values, entry);
+            return raw_cell(&text).map_err(|error| error.to_string());
+        }
+    };
+    match (float.is_finite(), json.nonfinite) {
+        (false, NonFinite::Null) => Ok(Cell::Null),
+        _ => Ok(Cell::Float(float)),
     }
 }
 

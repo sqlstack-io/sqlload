@@ -225,6 +225,49 @@ pub(crate) fn flattened(test_case: &FlattenBatchTestCase) -> Result<String, Stri
     flatten_batch(batch, &rule).map(|batch| render(&batch))
 }
 
+/// One of two maps, the one `path` names, flattened with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; and `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; the rendered batch, or the error.
+pub(crate) fn flattened_maps(path: &str, nonfinite: NonFinite) -> Result<String, String> {
+    use arrow_array::builder::{MapBuilder, StringBuilder};
+    let mut floats = MapBuilder::new(None, StringBuilder::new(), Float64Builder::new());
+    for (key, value) in [("a", 1.5), ("b", f64::NAN)] {
+        floats.keys().append_value(key);
+        floats.values().append_value(value);
+    }
+    floats.append(true).map_err(|error| error.to_string())?;
+    floats.append(false).map_err(|error| error.to_string())?;
+    for (key, value) in [("a", f64::INFINITY), ("c", f64::NEG_INFINITY)] {
+        floats.keys().append_value(key);
+        floats.values().append_value(value);
+    }
+    floats.append(true).map_err(|error| error.to_string())?;
+    let mut lists = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        ListBuilder::new(Float64Builder::new()),
+    );
+    lists.keys().append_value("v");
+    lists.values().values().append_value(1.0);
+    lists.values().values().append_value(f64::NAN);
+    lists.values().append(true);
+    lists.append(true).map_err(|error| error.to_string())?;
+    lists.append(false).map_err(|error| error.to_string())?;
+    lists.append(true).map_err(|error| error.to_string())?;
+    let columns: Vec<(&str, ArrayRef)> = match path {
+        "m" => vec![("m", Arc::new(floats.finish()))],
+        _ => vec![("s", Arc::new(lists.finish()))],
+    };
+    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let rule = crate::row_batches::models::Flatten {
+        nonfinite,
+        ..flatten_rule(
+            paths(&[path]),
+            (&[], &[]),
+            (1000, crate::load_naming::models::Naming::SnakeCase),
+        )
+    };
+    flatten_batch(&batch, &rule).map(|batch| render(&batch))
+}
+
 /// The flatten rule flattening `objects`, keeping `keep` whole and refusing to flatten `pinned`, down to `max_depth`, matching names as `naming` does.
 pub(crate) fn flatten_rule(
     objects: crate::row_batches::models::FlattenObjects,
