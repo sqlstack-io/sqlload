@@ -10,10 +10,10 @@ use crate::names_helpers::{
 };
 use crate::snowflake_helpers::{
     checks_pass, copy_stops_explained, copy_stops_unexplained, flaky_probes, float_lists_parquet,
-    integration_and_orders, lake_stage, no_stage_or_channel, no_stage_or_host, no_user_stage,
-    not_owned, old_leftovers, pinned_misfit_csv, pinned_misfit_json_csv, repeated_id, rows_dropped,
-    similar_integration, stage_exists, stage_on_other_integration, swap_fails,
-    uploaded_copy_stops_explained,
+    float32_lists_parquet, integration_and_orders, lake_stage, no_stage_or_channel,
+    no_stage_or_host, no_user_stage, not_owned, old_leftovers, pinned_misfit_csv,
+    pinned_misfit_json_csv, repeated_id, rows_dropped, similar_integration, stage_exists,
+    stage_on_other_integration, swap_fails, uploaded_copy_stops_explained,
 };
 use crate::test_types::{
     DebugStageTestCase, MaskMatrixTestCase, RouteFileSet, RouteFiles, RouteOutcome, RouteTestCase,
@@ -953,7 +953,7 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             ..base
         },
         RouteTestCase {
-            description: "the same file under on_nonfinite = \"null\" fails the plan, naming the setting, rather than the COPY keeping the NaN and infinities it would load as NULL",
+            description: "the float lists file under on_nonfinite = \"null\" fails the plan, naming the setting, rather than the COPY keeping the NaN and infinities it would load as NULL",
             settings: "write_strategy = \"append\"\n[sources.orders.tables.orders]\non_nonfinite = \"null\"",
             file_set: float_lists_parquet,
             expected_error: "cannot load these files exactly by reading them itself",
@@ -961,6 +961,23 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
                 "on_nonfinite = \"null\" loads NaN and infinities inside nested values as NULL, which the direct COPY keeps as doubles; remove on_nonfinite to keep them",
             ],
             expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
+            description: "Parquet 32-bit floats inside a list: Snowflake COPYs them from the file stage, each widened to the double a float column holds, never through text",
+            file_set: float32_lists_parquet,
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE, "GET($1, 'scores')"],
+            expected_unsent: &["FROM @~/sqlload/", "CAST(GET($1, 'scores') AS VARCHAR)"],
+            ..base
+        },
+        RouteTestCase {
+            description: "the same 32-bit floats loaded as whole rows",
+            settings: "write_strategy = \"append\"\nshape = \"record\"",
+            file_set: float32_lists_parquet,
+            expected_plan: &[PULLS],
+            expected_sent: &[FROM_FILE_STAGE],
+            expected_unsent: &["FROM @~/sqlload/"],
             ..base
         },
         RouteTestCase {
