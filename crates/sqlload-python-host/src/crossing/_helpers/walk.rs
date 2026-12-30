@@ -10,7 +10,7 @@ use pyo3::types::{
 };
 use pyo3::{Bound, PyAny, PyErr, PyResult, Python};
 use sqlload::row_batches::models::{
-    Cell, Flatten, FlattenObjects, JsonWriter, NonFinite, RowColumns,
+    Cell, Flatten, FlattenObjects, JsonWriter, NonFinite, NonFiniteFix, RowColumns,
 };
 
 use crate::crossing::constants::{
@@ -175,10 +175,13 @@ impl<'py> Walker<'py> {
         match self.refused.take() {
             None => Ok(cell),
             Some(number) => {
-                let list = matches!(self.plain(value)?, Plain::Array(_));
+                let fix = match self.plain(value)? {
+                    Plain::Array(_) => NonFiniteFix::PinList,
+                    _ => NonFiniteFix::PinFloat,
+                };
                 Err(PyValueError::new_err(NonFinite::json_problem(
                     name,
-                    list,
+                    fix,
                     row + 1,
                     number,
                 )))

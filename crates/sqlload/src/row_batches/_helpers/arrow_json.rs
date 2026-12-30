@@ -14,7 +14,7 @@ use arrow_schema::{DataType, Field, TimeUnit};
 use crate::column_types::main::arrow_field::arrow_field;
 use crate::column_types::models::ColumnType;
 use crate::row_batches::constants::UTC_ZONE;
-use crate::row_batches::models::{JsonWriter, NonFinite};
+use crate::row_batches::models::{JsonWriter, NonFinite, NonFiniteFix};
 
 /// How a yielded Arrow column is carried on.
 enum Normal {
@@ -65,17 +65,17 @@ pub(crate) fn normalise_column(
                     false => builder.append_value(json.text(array.as_ref(), row)),
                 }
                 if let Some(value) = json.refused.take() {
-                    let list = matches!(
-                        array.data_type(),
+                    let fix = match array.data_type() {
                         DataType::List(_)
-                            | DataType::LargeList(_)
-                            | DataType::FixedSizeList(..)
-                            | DataType::ListView(_)
-                            | DataType::LargeListView(_)
-                    );
+                        | DataType::LargeList(_)
+                        | DataType::FixedSizeList(..)
+                        | DataType::ListView(_)
+                        | DataType::LargeListView(_) => NonFiniteFix::PinList,
+                        _ => NonFiniteFix::PinFloat,
+                    };
                     return Err(NonFinite::json_problem(
                         name,
-                        list,
+                        fix,
                         rows_before + row + 1,
                         value,
                     ));

@@ -26,6 +26,18 @@ pub(crate) struct NormaliseBatchTestCase {
     pub(crate) expected_batch: &'static str,
 }
 
+pub(crate) struct TokenSplitTestCase {
+    pub(crate) description: &'static str,
+    /// Each row's `items`, a `json` column holding SQLLoad's own text, unnested to `max_depth`.
+    pub(crate) items: &'static [&'static str],
+    /// Each row's `notes`, a `json` column the parent keeps.
+    pub(crate) notes: &'static [&'static str],
+    pub(crate) max_depth: u32,
+    pub(crate) nonfinite: NonFinite,
+    /// The parent rendered, then each child as `table = rendered`, or the error text.
+    pub(crate) expected_batches: Result<&'static [&'static str], &'static str>,
+}
+
 pub(crate) struct NonFiniteTokensTestCase {
     pub(crate) description: &'static str,
     pub(crate) text: &'static str,

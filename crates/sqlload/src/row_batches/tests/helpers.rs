@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, Int32Builder, ListBuilder};
 use arrow_array::{
-    ArrayRef, Float32Array, Int8Array, LargeStringArray, RecordBatch, StructArray,
+    ArrayRef, Float32Array, Int8Array, LargeStringArray, RecordBatch, StringArray, StructArray,
     TimestampNanosecondArray, UInt64Array, new_null_array,
 };
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
@@ -317,6 +317,7 @@ pub(crate) fn unnested(
         live: &[],
         ids: &ids,
         roots: roots.as_deref(),
+        nonfinite: crate::row_batches::models::NonFinite::Refuse,
     };
     let mut choices: crate::row_batches::types::ListChoices = test_case
         .chosen
@@ -360,4 +361,56 @@ pub(crate) fn every_list() -> crate::row_batches::models::Unnest {
 /// `unnest` naming `tags` alone.
 pub(crate) fn tags_only() -> crate::row_batches::models::Unnest {
     crate::row_batches::models::Unnest::Paths(vec!["tags".to_owned()])
+}
+
+/// `test_case`'s `items` and `notes`, `json` columns holding Snowflake's tokens as SQLLoad writes them when a table unnests, split with `items` unnested; the parent rendered, then each child as `table = rendered`.
+pub(crate) fn token_split(
+    test_case: &crate::row_batches::tests::test_types::TokenSplitTestCase,
+) -> Result<Vec<String>, String> {
+    let json = |name: &str| {
+        Field::new(name, DataType::Utf8, true).with_metadata(std::collections::HashMap::from([(
+            ARROW_TYPE_METADATA_KEY.to_owned(),
+            crate::column_types::models::ColumnType::Json.to_string(),
+        )]))
+    };
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(StringArray::from(test_case.items.to_vec())),
+        Arc::new(StringArray::from(test_case.notes.to_vec())),
+    ];
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(vec![json("items"), json("notes")])),
+        columns,
+    )
+    .map_err(|error| error.to_string())?;
+    let ids: Vec<String> = (1..=batch.num_rows())
+        .map(|row| format!("P{row}"))
+        .collect();
+    let unnest = crate::row_batches::models::Unnest::Paths(vec!["items".to_owned()]);
+    let flatten = crate::row_batches::models::Flatten::default();
+    let request = crate::row_batches::models::UnnestRequest {
+        table: "orders",
+        unnest: &unnest,
+        max_depth: test_case.max_depth,
+        naming: crate::load_naming::models::Naming::Source,
+        compat: crate::load_naming::models::Compat::Sqlload,
+        name_limit: None,
+        flatten: &flatten,
+        live: &[],
+        ids: &ids,
+        roots: None,
+        nonfinite: test_case.nonfinite,
+    };
+    let split = crate::row_batches::main::unnest_batch::unnest_batch(
+        &batch,
+        &request,
+        &mut crate::row_batches::types::ListChoices::default(),
+    )?;
+    let mut shown = vec![render(&split.parent)];
+    shown.extend(
+        split
+            .children
+            .iter()
+            .map(|child| format!("{} = {}", child.table, render(&child.batch))),
+    );
+    Ok(shown)
 }
