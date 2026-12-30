@@ -95,8 +95,8 @@ pub(crate) struct ListsAsJsonTestCase {
     pub(crate) description: &'static str,
     /// The float lists, one per row; `None` is a NULL list or a NULL element.
     pub(crate) rows: Vec<Option<Vec<Option<f64>>>>,
-    /// Whether the lists hold 32-bit floats (the rows' values narrowed) rather than 64-bit ones.
-    pub(crate) float32: bool,
+    /// The lists' element type: `Float64`, or `Float32` for the rows' values narrowed.
+    pub(crate) element: arrow_schema::DataType,
     /// Each row's JSON text joined by `|`.
     pub(crate) expected_text: &'static str,
 }

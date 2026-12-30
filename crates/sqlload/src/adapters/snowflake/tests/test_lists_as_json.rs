@@ -8,7 +8,7 @@ fn given_float_arrays_when_staging_for_snowflake_then_every_value_is_json_parse_
         ListsAsJsonTestCase {
             description: "finite floats, NULL elements, empty and NULL arrays load as JSON text",
             rows: vec![Some(vec![Some(1.5), None]), Some(vec![]), None],
-            float32: false,
+            element: arrow_schema::DataType::Float64,
             expected_text: "[1.5,null]|[]|null",
         },
         ListsAsJsonTestCase {
@@ -18,13 +18,13 @@ fn given_float_arrays_when_staging_for_snowflake_then_every_value_is_json_parse_
                 None,
                 Some(vec![Some(f64::NEG_INFINITY), Some(0.1)]),
             ],
-            float32: false,
+            element: arrow_schema::DataType::Float64,
             expected_text: "[NaN,null,Infinity]|null|[-Infinity,0.1]",
         },
         ListsAsJsonTestCase {
             description: "64-bit extremes keep every digit",
             rows: vec![Some(vec![Some(f64::MAX), Some(5e-324), Some(-0.0)])],
-            float32: false,
+            element: arrow_schema::DataType::Float64,
             expected_text: "[1.7976931348623157e+308,5e-324,-0.0]",
         },
         ListsAsJsonTestCase {
@@ -39,13 +39,13 @@ fn given_float_arrays_when_staging_for_snowflake_then_every_value_is_json_parse_
                 None,
                 Some(vec![Some(f64::INFINITY), Some(3.4028234663852886e38)]),
             ],
-            float32: true,
+            element: arrow_schema::DataType::Float32,
             expected_text: "[0.10000000149011612,NaN,null,-Infinity]|null|[Infinity,3.4028234663852886e+38]",
         },
     ];
     for test_case in test_cases {
         assert_eq!(
-            staged_float_lists(test_case.rows, test_case.float32),
+            staged_float_lists(test_case.rows, test_case.element),
             Ok(test_case.expected_text.to_owned()),
             "{}",
             test_case.description
