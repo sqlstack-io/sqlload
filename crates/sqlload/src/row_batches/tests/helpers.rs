@@ -252,10 +252,12 @@ pub(crate) fn flattened_maps(path: &str, nonfinite: NonFinite) -> Result<String,
     lists.append(true).map_err(|error| error.to_string())?;
     lists.append(false).map_err(|error| error.to_string())?;
     lists.append(true).map_err(|error| error.to_string())?;
-    let columns: Vec<(&str, ArrayRef)> = match path {
-        "m" => vec![("m", Arc::new(floats.finish()))],
-        _ => vec![("s", Arc::new(lists.finish()))],
-    };
+    let both: [(&str, ArrayRef); 2] = [
+        ("m", Arc::new(floats.finish())),
+        ("s", Arc::new(lists.finish())),
+    ];
+    let columns: Vec<(&str, ArrayRef)> =
+        both.into_iter().filter(|(name, _)| *name == path).collect();
     let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
     let rule = crate::row_batches::models::Flatten {
         nonfinite,

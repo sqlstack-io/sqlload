@@ -1,7 +1,7 @@
 use crate::row_batches::models::FlattenObjects;
 use crate::row_batches::models::NonFinite;
 use crate::row_batches::tests::helpers::{flattened, flattened_maps, paths};
-use crate::row_batches::tests::test_types::FlattenBatchTestCase;
+use crate::row_batches::tests::test_types::{FlattenBatchTestCase, FlattenMapTestCase};
 
 #[test]
 fn given_listed_top_level_objects_when_flattening_then_one_level_becomes_typed_columns_and_the_rest_stays_json()
@@ -254,59 +254,62 @@ fn given_dotted_paths_or_all_when_flattening_then_objects_flatten_at_every_level
 #[test]
 fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_them_and_nested_ones_follow_on_nonfinite()
  {
-    let test_cases: [(&str, &str, NonFinite, Result<&str, &str>); 6] = [
-        (
-            "a float value keeps NaN and infinities by default, a NULL map is a row of NULLs",
-            "m",
-            NonFinite::Refuse,
-            Ok(
+    let test_cases = [
+        FlattenMapTestCase {
+            description: "a float value keeps NaN and infinities by default, a NULL map is a row of NULLs",
+            path: "m",
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok(
                 "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
             ),
-        ),
-        (
-            "where json keeps them a float value is the same",
-            "m",
-            NonFinite::Keep,
-            Ok(
+        },
+        FlattenMapTestCase {
+            description: "where json keeps them a float value is the same",
+            path: "m",
+            nonfinite: NonFinite::Keep,
+            expected_batch: Ok(
                 "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
             ),
-        ),
-        (
-            "on_nonfinite = null loads a float value as NULL (a key with no other value has no type yet, as a column of NULLs)",
-            "m",
-            NonFinite::Null,
-            Ok("m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL"),
-        ),
-        (
-            "a NaN nested in a value that loads as json is refused, naming the map and key, the row and the fix",
-            "s",
-            NonFinite::Refuse,
-            Err(
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads a float value as NULL (a key with no other value has no type yet, as a column of NULLs)",
+            path: "m",
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok(
+                "m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL",
+            ),
+        },
+        FlattenMapTestCase {
+            description: "a NaN nested in a value that loads as json is refused, naming the map and key, the row and the fix",
+            path: "s",
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Err(
                 "column s.v: row 1 of a batch holds NaN inside a nested value, which json can't hold",
             ),
-        ),
-        (
-            "where json keeps them, a nested NaN stays as a token",
-            "s",
-            NonFinite::Keep,
-            Ok("s__v:Utf8(json) / [1.0,NaN]; NULL; NULL"),
-        ),
-        (
-            "on_nonfinite = null writes a nested NaN as null",
-            "s",
-            NonFinite::Null,
-            Ok("s__v:Utf8(json) / [1.0,null]; NULL; NULL"),
-        ),
+        },
+        FlattenMapTestCase {
+            description: "where json keeps them, a nested NaN stays as a token",
+            path: "s",
+            nonfinite: NonFinite::Keep,
+            expected_batch: Ok("s__v:Utf8(json) / [1.0,NaN]; NULL; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null writes a nested NaN as null",
+            path: "s",
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok("s__v:Utf8(json) / [1.0,null]; NULL; NULL"),
+        },
     ];
-    for (description, path, nonfinite, expected) in test_cases {
-        let result = flattened_maps(path, nonfinite);
+    for test_case in test_cases {
+        let result = flattened_maps(test_case.path, test_case.nonfinite);
         assert_eq!(
             result
                 .as_ref()
                 .map(String::as_str)
                 .map_err(|error| error.split(';').next().unwrap_or_default()),
-            expected,
-            "{description}: {result:?}"
+            test_case.expected_batch,
+            "{}: {result:?}",
+            test_case.description
         );
     }
 }

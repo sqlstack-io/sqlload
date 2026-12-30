@@ -1,7 +1,6 @@
 use crate::row_batches::_helpers::json_seed::raw_cell;
 use crate::row_batches::_helpers::nonfinite_tokens::{first_nonfinite, masked};
-use crate::row_batches::models::Cell;
-use crate::row_batches::tests::test_types::NonFiniteTokensTestCase;
+use crate::row_batches::tests::test_types::{NonFiniteTokensTestCase, RawCellTestCase};
 
 #[test]
 fn given_json_text_holding_snowflake_tokens_when_masking_then_only_values_are_masked_and_every_offset_stays()
@@ -57,26 +56,47 @@ fn given_json_text_holding_snowflake_tokens_when_masking_then_only_values_are_ma
 
 #[test]
 fn given_a_whole_scalar_token_when_reading_its_cell_then_it_is_a_float_and_a_quoted_one_text() {
-    let cells: Vec<String> = ["NaN", "Infinity", "-Infinity", "\"NaN\"", "1e400", "-1"]
-        .into_iter()
-        .map(|text| match raw_cell(text) {
-            Ok(Cell::Float(value)) => format!("float {value}"),
-            Ok(Cell::Text(text)) => format!("text {text}"),
-            Ok(Cell::Number(text)) => format!("number {text}"),
-            Ok(Cell::Int(value)) => format!("int {value}"),
-            Ok(_) => "other".to_owned(),
-            Err(error) => error.to_string(),
-        })
-        .collect();
-    assert_eq!(
-        cells,
-        [
-            "float NaN",
-            "float inf",
-            "float -inf",
-            "text NaN",
-            "number 1e400",
-            "int -1"
-        ]
-    );
+    let test_cases = [
+        RawCellTestCase {
+            description: "NaN is a float",
+            text: "NaN",
+            expected_cell: "Ok(Float(NaN))",
+        },
+        RawCellTestCase {
+            description: "Infinity is a float",
+            text: "Infinity",
+            expected_cell: "Ok(Float(inf))",
+        },
+        RawCellTestCase {
+            description: "-Infinity is a float",
+            text: "-Infinity",
+            expected_cell: "Ok(Float(-inf))",
+        },
+        RawCellTestCase {
+            description: "a quoted token is text",
+            text: "\"NaN\"",
+            expected_cell: "Ok(Text(\"NaN\"))",
+        },
+        RawCellTestCase {
+            description: "a number beyond a double stays a number's text",
+            text: "1e400",
+            expected_cell: "Ok(Number(\"1e400\"))",
+        },
+        RawCellTestCase {
+            description: "a negative integer stays an integer",
+            text: "-1",
+            expected_cell: "Ok(Int(-1))",
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            format!(
+                "{:?}",
+                raw_cell(test_case.text).map_err(|error| error.to_string())
+            ),
+            test_case.expected_cell,
+            "{}",
+            test_case.description
+        );
+    }
 }

@@ -125,3 +125,19 @@ pub(crate) struct UnnestBatchTestCase {
     /// The parent rendered as `schema / rows`, then each child as `table = schema / rows`, then the choices made (`chosen: path=true,...`) under `"all"`, or the error text.
     pub(crate) expected_batches: Result<&'static [&'static str], &'static str>,
 }
+
+pub(crate) struct RawCellTestCase {
+    pub(crate) description: &'static str,
+    /// One raw JSON value.
+    pub(crate) text: &'static str,
+    /// The cell's debug text.
+    pub(crate) expected_cell: &'static str,
+}
+
+pub(crate) struct FlattenMapTestCase {
+    pub(crate) description: &'static str,
+    /// The map to flatten: `m` (text to doubles) or `s` (text to lists of doubles).
+    pub(crate) path: &'static str,
+    pub(crate) nonfinite: crate::row_batches::models::NonFinite,
+    pub(crate) expected_batch: Result<&'static str, &'static str>,
+}
