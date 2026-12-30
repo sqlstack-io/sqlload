@@ -192,7 +192,10 @@ fn normal_form(data_type: &DataType) -> Normal {
 pub(crate) fn map_rows(array: &ArrayRef, nonfinite: NonFinite) -> Result<RowColumns, String> {
     let maps = array.as_map();
     let mut rows = RowColumns::new();
-    let mut json = ArrowJson::default();
+    let mut json = ArrowJson {
+        nonfinite: NonFinite::Keep,
+        ..ArrowJson::default()
+    };
     for row in 0..maps.len() {
         if maps.is_valid(row) {
             let entries = maps.value(row);
@@ -208,27 +211,24 @@ pub(crate) fn map_rows(array: &ArrayRef, nonfinite: NonFinite) -> Result<RowColu
     Ok(rows)
 }
 
-/// The cell for `values[entry]`, a map's scalar value.
+/// The cell for `values[entry]`, a map's scalar value; a NaN or infinite float NULL under [`NonFinite::Null`].
 fn map_cell(
     values: &dyn Array,
     entry: usize,
     (json, nonfinite): (&mut ArrowJson, NonFinite),
 ) -> Result<Cell, String> {
-    let float = match values.data_type() {
-        _ if values.is_null(entry) => return Ok(Cell::Null),
-        DataType::Float64 => values.as_primitive::<Float64Type>().value(entry),
+    let cell = match values.data_type() {
+        _ if values.is_null(entry) => Cell::Null,
+        DataType::Float64 => Cell::Float(values.as_primitive::<Float64Type>().value(entry)),
         DataType::Float32 => {
             let value = values.as_primitive::<Float32Type>().value(entry);
-            value.to_string().parse().unwrap_or(f64::from(value))
+            Cell::Float(value.to_string().parse().unwrap_or(f64::from(value)))
         }
-        _ => {
-            let text = json.text(values, entry);
-            return raw_cell(&text).map_err(|error| error.to_string());
-        }
+        _ => raw_cell(&json.text(values, entry)).map_err(|error| error.to_string())?,
     };
-    match (float.is_finite(), nonfinite) {
-        (false, NonFinite::Null) => Ok(Cell::Null),
-        _ => Ok(Cell::Float(float)),
+    match cell {
+        Cell::Float(value) if !value.is_finite() && nonfinite == NonFinite::Null => Ok(Cell::Null),
+        cell => Ok(cell),
     }
 }
 

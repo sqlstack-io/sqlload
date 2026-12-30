@@ -225,7 +225,7 @@ pub(crate) fn flattened(test_case: &FlattenBatchTestCase) -> Result<String, Stri
     flatten_batch(batch, &rule).map(|batch| render(&batch))
 }
 
-/// The map `column` names, flattened at `flatten` with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; or `n`, text to maps of text to doubles, `{k: {x: NaN}}`, `{k: {x: 2}}`, NULL; the rendered batch, or the error.
+/// The map `column` names, flattened at `flatten` with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; `n`, text to maps of text to doubles, `{k: {x: NaN}}`, `{k: {x: 2}}`, NULL; or `d`, text to dictionary-encoded doubles, `{x: NaN}`, `{x: 2}`; the rendered batch, or the error.
 pub(crate) fn flattened_maps(
     column: &str,
     flatten: &[&str],
@@ -271,10 +271,24 @@ pub(crate) fn flattened_maps(
         maps.append(true).map_err(|error| error.to_string())?;
     }
     maps.append(false).map_err(|error| error.to_string())?;
-    let all: [(&str, ArrayRef); 3] = [
+    let mut encoded = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        arrow_array::builder::PrimitiveDictionaryBuilder::<
+            arrow_array::types::Int32Type,
+            arrow_array::types::Float64Type,
+        >::new(),
+    );
+    for value in [f64::NAN, 2.0] {
+        encoded.keys().append_value("x");
+        encoded.values().append_value(value);
+        encoded.append(true).map_err(|error| error.to_string())?;
+    }
+    let all: [(&str, ArrayRef); 4] = [
         ("m", Arc::new(floats.finish())),
         ("s", Arc::new(lists.finish())),
         ("n", Arc::new(maps.finish())),
+        ("d", Arc::new(encoded.finish())),
     ];
     let columns: Vec<(&str, ArrayRef)> = all
         .into_iter()

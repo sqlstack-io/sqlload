@@ -310,6 +310,20 @@ fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_
             nonfinite: NonFinite::Null,
             expected_batch: Ok("n__k__x:Float64 / NULL; 2.0; NULL"),
         },
+        FlattenMapTestCase {
+            description: "a dictionary-encoded float value keeps NaN by default",
+            column: "d",
+            flatten: &["d"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok("d__x:Float64 / NaN; 2.0"),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads a dictionary-encoded NaN as NULL",
+            column: "d",
+            flatten: &["d"],
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok("d__x:Float64 / NULL; 2.0"),
+        },
     ];
     for test_case in test_cases {
         let result = flattened_maps(test_case.column, test_case.flatten, test_case.nonfinite);

@@ -136,7 +136,7 @@ pub(crate) struct RawCellTestCase {
 
 pub(crate) struct FlattenMapTestCase {
     pub(crate) description: &'static str,
-    /// The map: `m` (text to doubles), `s` (text to lists of doubles) or `n` (text to maps of text to doubles).
+    /// The map: `m` (text to doubles), `s` (text to lists of doubles), `n` (text to maps of text to doubles) or `d` (text to dictionary-encoded doubles).
     pub(crate) column: &'static str,
     /// The paths flattened.
     pub(crate) flatten: &'static [&'static str],
