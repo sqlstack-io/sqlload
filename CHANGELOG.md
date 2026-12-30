@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.3](https://github.com/sqlstack-io/sqlload/compare/v0.123.2...v0.123.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* keep NaN and infinities in Snowflake float arrays ([#545](https://github.com/sqlstack-io/sqlload/issues/545)) ([ca9f861](https://github.com/sqlstack-io/sqlload/commit/ca9f861f71d8c19a8fc4201dfadac7d0f0aa8943))
+
 ## [0.123.2](https://github.com/sqlstack-io/sqlload/compare/v0.123.1...v0.123.2) (2026-12-29)
 
 
