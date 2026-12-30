@@ -275,9 +275,7 @@ fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_
             "on_nonfinite = null loads a float value as NULL (a key with no other value has no type yet, as a column of NULLs)",
             "m",
             NonFinite::Null,
-            Ok(
-                "m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL",
-            ),
+            Ok("m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL"),
         ),
         (
             "a NaN nested in a value that loads as json is refused, naming the map and key, the row and the fix",

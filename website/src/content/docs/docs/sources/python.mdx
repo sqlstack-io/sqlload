@@ -107,8 +107,10 @@ NaN, `inf` and `-inf` load as themselves in a `float` column or an `array(float)
 column can't hold them, the table fails, naming the column and the row: a decimal or integer pin,
 or a nested value loading as `json`, from dicts and Arrow data alike, and from Parquet files and
 DuckDB, BigQuery and Databricks sources too. On Snowflake, whose `VARIANT`, `ARRAY` and `OBJECT`
-hold them as doubles, a nested value keeps them as `NaN`, `Infinity` and `-Infinity`, unless the
-table unnests. `on_nonfinite="null"` loads them as NULL, nested ones too, and `plan` says so on
+hold them as doubles, a nested value keeps them as `NaN`, `Infinity` and `-Infinity`. An unnested
+list's or a flattened map's values load them as themselves where they land in a `float` column, and
+follow the same rule as any nested value where they load as `json`. `on_nonfinite="null"` loads
+them as NULL, nested, unnested and flattened ones too, and `plan` says so on
 the `schema` lines, except for Parquet files Snowflake loads in place, whose `COPY` keeps them, so
 the setting fails `plan` there. Arrow float columns and `array(float)` lists keep them either way.
 

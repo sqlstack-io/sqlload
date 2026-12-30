@@ -789,6 +789,39 @@ fn nan_at_row(rows: usize, row: usize) -> Result<Vec<(String, bytes::Bytes)>, St
     Ok(vec![("nan.parquet".to_owned(), bytes::Bytes::from(buffer))])
 }
 
+/// One Parquet file of one row: `id` 1, `scores`, a list of doubles `[1.5, NaN, inf, -inf]`, and `tags`, a list of text `["a"]`.
+pub(crate) fn nonfinite_scores_and_tags() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    let mut scores =
+        arrow_array::builder::ListBuilder::new(arrow_array::builder::Float64Builder::new());
+    scores.append_value([
+        Some(1.5),
+        Some(f64::NAN),
+        Some(f64::INFINITY),
+        Some(f64::NEG_INFINITY),
+    ]);
+    let mut tags =
+        arrow_array::builder::ListBuilder::new(arrow_array::builder::StringBuilder::new());
+    tags.append_value([Some("a")]);
+    let columns: Vec<(&str, arrow_array::ArrayRef)> = vec![
+        (
+            "id",
+            std::sync::Arc::new(arrow_array::Int64Array::from(vec![1])),
+        ),
+        ("scores", std::sync::Arc::new(scores.finish())),
+        ("tags", std::sync::Arc::new(tags.finish())),
+    ];
+    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut buffer, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    Ok(vec![(
+        "scores.parquet".to_owned(),
+        bytes::Bytes::from(buffer),
+    )])
+}
+
 /// A full batch of microseconds, a batch of INT96 under embedded microseconds, then a batch of microseconds, the newest files planning samples.
 pub(crate) fn int96_in_a_later_batch() -> Result<Vec<(String, bytes::Bytes)>, String> {
     let mut files: Vec<(String, bytes::Bytes)> = Vec::new();
