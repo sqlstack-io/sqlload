@@ -35,6 +35,7 @@ pub async fn unloaded_read(
         sql: table.spec.query_sql(),
         columns: &table.read_columns,
         filter,
+        nonfinite: table.spec.flatten.nonfinite,
     };
     unload_session_rows(session, &request, (&folder, SESSION_FILE)).await?;
     let (opened, files) = unloaded_files(folder.path()).await?;

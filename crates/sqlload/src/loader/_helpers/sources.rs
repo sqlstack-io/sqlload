@@ -918,7 +918,7 @@ pub(crate) async fn discover_files_table(
     let folder = open_folder(&location)?;
     let (values, _) = path_values((source_name, source), warehouse)?;
     let encoding = FilesEncoding {
-        flatten: reader_flatten(source, source_name, (naming, compat)),
+        flatten: reader_flatten(source, source_name, (naming, compat, warehouse)),
         pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
@@ -962,7 +962,9 @@ pub(crate) async fn discover_files_table(
                 masked: Vec::new(),
                 arrays: Vec::new(),
                 naming: (naming, sql_adapter(warehouse).max_identifier_length()),
-                flatten: table_flatten((source, overrides), (compat, naming, true)).0,
+                flatten: table_flatten((source, overrides), (compat, naming, true))
+                    .0
+                    .on_target(warehouse, false),
             };
             let (table, input) = input
                 .sampled((&folder, host, call), &encoding, table)
@@ -1014,7 +1016,7 @@ pub(crate) fn files_source_parts(
     (location, table, numbered): (Location, FilesTable, &[NumberedName]),
 ) -> Result<(SourceTable, FilesSource), LoaderError> {
     let encoding = FilesEncoding {
-        flatten: reader_flatten(source, source_name, (naming, compat)),
+        flatten: reader_flatten(source, source_name, (naming, compat, warehouse)),
         pinned: files_pins((source_name, source), warehouse)?,
         ..source.files_encoding()
     };
@@ -1567,6 +1569,7 @@ async fn read_each(
                 columns: &table.read_columns,
                 filter: filter.as_deref(),
                 filtered: table.spec.row_filter.is_some(),
+                nonfinite: table.spec.flatten.nonfinite,
             };
             Ok(read_bigquery_rows(reader, &request, on_batch).await?)
         }
@@ -1579,6 +1582,7 @@ async fn read_each(
                 sql: table.spec.query_sql(),
                 columns: &table.read_columns,
                 filter: filter.as_deref(),
+                nonfinite: table.spec.flatten.nonfinite,
             };
             Ok(read_databricks_rows(reader, &request, on_batch).await?)
         }
@@ -1592,6 +1596,7 @@ async fn read_each(
                 sql: table.spec.query_sql(),
                 columns: &table.read_columns,
                 filter: filter.as_deref(),
+                nonfinite: table.spec.flatten.nonfinite,
             };
             Ok(read_duckdb_rows(reader, &request, SOURCE_BATCH_ROWS, on_batch).await?)
         }

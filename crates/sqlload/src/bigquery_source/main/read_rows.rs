@@ -26,7 +26,7 @@ pub async fn read_rows(
             batch = receiver.recv() => {
                 let Some(batch) = batch else { break };
                 let batch = loaded_batch(&batch, request.table)
-                    .and_then(|batch| convert_batch(&batch, (&schema, &json)))
+                    .and_then(|batch| convert_batch(&batch, (&schema, &json, request.nonfinite)))
                     .map_err(BigQuerySourceError::Invalid)?;
                 rows += batch.num_rows() as u64;
                 on_batch(batch)

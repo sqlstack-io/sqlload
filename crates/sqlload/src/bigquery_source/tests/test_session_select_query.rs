@@ -9,6 +9,7 @@ use crate::bigquery_source::models::BigQueryReadRequest;
 use crate::bigquery_source::tests::test_types::SessionSelectTestCase;
 use crate::column_types::models::ColumnType;
 use crate::postgres_source::models::SourceTable;
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_column_a_client_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_the_storage_read_api_sends_it()
@@ -79,6 +80,7 @@ fn given_a_column_a_client_could_give_another_way_when_a_session_reads_it_then_t
             columns: &columns,
             filter: Some("`v` IS NOT NULL"),
             filtered: false,
+            nonfinite: NonFinite::Refuse,
         };
         assert_eq!(
             session_select_query("p", &request),

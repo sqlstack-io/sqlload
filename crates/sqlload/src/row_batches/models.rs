@@ -4,7 +4,9 @@ use crate::row_batches::types::ListChoices;
 
 use arrow_array::RecordBatch;
 
+use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::column_parse::models::{BadValue, ColumnParse};
+use crate::column_types::models::Warehouse;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::{Compat, Naming};
 use crate::row_batches::constants::FLATTEN_SEPARATOR;
@@ -293,6 +295,16 @@ impl JsonWriter {
         self.text.push('"');
     }
 
+    /// Append a NaN or infinite float as Snowflake's `NaN`, `Infinity` or `-Infinity`, which standard JSON has no form for.
+    pub fn nonfinite(&mut self, value: f64) {
+        self.text
+            .push_str(match (value.is_nan(), value.is_sign_negative()) {
+                (true, _) => "NaN",
+                (false, false) => "Infinity",
+                (false, true) => "-Infinity",
+            });
+    }
+
     /// Append a float as the shortest number text that reads back the same; NaN and infinities are `null`.
     pub fn float(&mut self, value: f64) {
         match serde_json::Number::from_f64(value) {
@@ -358,8 +370,20 @@ pub struct Flatten {
     pub excluded: ExcludePatterns,
     /// `infer_types = false`: the keys of JSON objects flattening reads, and dict rows, load as `text` rather than typed by inference.
     pub as_text: bool,
-    /// `on_nonfinite = "null"`: NaN and infinite floats in dict rows read as NULL, rather than kept as floats (and refused where a `json` value would hold them).
-    pub nonfinite_null: bool,
+    /// What a NaN or infinite float becomes: in dict rows, and inside a nested value that loads as `json` on every route.
+    pub nonfinite: NonFinite,
+}
+
+/// What a NaN or infinite float inside a nested value that loads as `json` becomes; a float column keeps one either way, unless `on_nonfinite = "null"` reads dict rows' as NULL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NonFinite {
+    /// The load fails, naming the column, the row and `on_nonfinite`: the destination's `json` can't hold one.
+    #[default]
+    Refuse,
+    /// NULL (`on_nonfinite = "null"`).
+    Null,
+    /// Snowflake's own `NaN`, `Infinity` and `-Infinity`, which its `VARIANT`, `ARRAY` and `OBJECT` keep as doubles.
+    Keep,
 }
 
 /// A table's `exclude_columns` patterns, matched as one set.
@@ -399,7 +423,36 @@ impl ExcludePatterns {
     }
 }
 
+impl NonFinite {
+    /// The refusal for `value`, a NaN or infinite float inside a nested value of column `column` in row `row` (from 1) of a batch: pin the column as `array(float)` when it is a `list`, as `float` otherwise, or set `on_nonfinite = "null"`.
+    pub fn json_problem(column: &str, list: bool, row: usize, value: f64) -> String {
+        let named = match (value.is_nan(), value.is_sign_negative()) {
+            (true, _) => "NaN",
+            (false, false) => "inf",
+            (false, true) => "-inf",
+        };
+        let pin = match list {
+            true => format!("pin {column} as array(float) when it is a list of numbers"),
+            false => format!("pin {column} as float"),
+        };
+        format!(
+            "column {column}: row {row} of a batch holds {named} inside a nested value, which json can't hold; {pin}, or set on_nonfinite = \"null\" to load NaN and infinities as NULL"
+        )
+    }
+}
+
 impl Flatten {
+    /// The same, keeping NaN and infinities inside nested values where `warehouse`'s `json` holds them ([`SqlAdapter::json_keeps_nonfinite`](crate::adapters::contract::types::SqlAdapter::json_keeps_nonfinite)), unless the table `unnests`, whose child rows read the nested values again as standard JSON; `on_nonfinite = "null"` still loads them as NULL.
+    pub fn on_target(mut self, warehouse: Warehouse, unnests: bool) -> Self {
+        if self.nonfinite == NonFinite::Refuse
+            && sql_adapter(warehouse).json_keeps_nonfinite()
+            && !unnests
+        {
+            self.nonfinite = NonFinite::Keep;
+        }
+        self
+    }
+
     /// Whether no object flattens.
     pub fn is_none(&self) -> bool {
         self.objects == FlattenObjects::None

@@ -17,4 +17,6 @@ pub struct DatabricksReadRequest<'a> {
     pub columns: &'a [ReadColumn],
     /// A Databricks SQL condition on the read columns, already rendered.
     pub filter: Option<&'a str>,
+    /// What a NaN or infinite float inside a nested value that loads as `json` becomes.
+    pub nonfinite: crate::row_batches::models::NonFinite,
 }

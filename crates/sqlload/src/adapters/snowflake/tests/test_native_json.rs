@@ -100,6 +100,29 @@ fn given_text_that_is_not_json_in_a_native_array_or_object_column_when_writing_t
             ),
         },
         NonJsonTextTestCase {
+            description: "NaN and infinities outside strings write, as Snowflake's JSON holds them as doubles",
+            column_type: ColumnType::Native("ARRAY".to_owned()),
+            texts: vec![
+                Some("[NaN,Infinity,-Infinity,\"NaN\"]"),
+                Some("[[1.5,NaN]]"),
+            ],
+            expected_problem: None,
+        },
+        NonJsonTextTestCase {
+            description: "a bare NaN is a number, not a list, so it fails an ARRAY column",
+            column_type: ColumnType::Native("ARRAY".to_owned()),
+            texts: vec![Some("NaN")],
+            expected_problem: Some(
+                "column scores: row 1 of a batch holds \"NaN\", which is JSON but not an array, and a native(\"ARRAY\") column reads each value as a JSON array; pin scores as json, or as the type its values have",
+            ),
+        },
+        NonJsonTextTestCase {
+            description: "escaped quotes and backslashes inside strings don't hide a token after them",
+            column_type: ColumnType::Native("OBJECT".to_owned()),
+            texts: vec![Some(r#"{"a\"NaN":NaN}"#), Some(r#"{"x\\":-Infinity}"#)],
+            expected_problem: None,
+        },
+        NonJsonTextTestCase {
             description: "a native VARIANT takes plain text",
             column_type: ColumnType::Native("VARIANT".to_owned()),
             texts: vec![Some("abc")],

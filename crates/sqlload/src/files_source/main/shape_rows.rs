@@ -12,5 +12,11 @@ pub fn shape_rows(
     read: &FilesRead,
 ) -> Result<RecordBatch, String> {
     let schema = output_schema(&read.columns, &read.nanos)?;
-    shape_batch(batch, file, (file_name, rows_before), &schema).map_err(|error| error.reason)
+    shape_batch(
+        batch,
+        file,
+        (file_name, rows_before),
+        (&schema, read.encoding.flatten.nonfinite),
+    )
+    .map_err(|error| error.reason)
 }

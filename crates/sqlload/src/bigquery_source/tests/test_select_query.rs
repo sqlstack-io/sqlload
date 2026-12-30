@@ -2,6 +2,7 @@ use crate::bigquery_source::_helpers::query::select_query;
 use crate::bigquery_source::models::BigQueryReadRequest;
 use crate::bigquery_source::tests::helpers::orders;
 use crate::bigquery_source::tests::test_types::SelectQueryTestCase;
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_table_or_query_when_selecting_it_with_a_cursor_filter_then_the_filter_stays_outside_and_an_instant_follows_the_table()
@@ -40,6 +41,7 @@ fn given_a_table_or_query_when_selecting_it_with_a_cursor_filter_then_the_filter
             columns: &[],
             filter: Some("`id` > 3"),
             filtered: false,
+            nonfinite: NonFinite::Refuse,
         };
         assert_eq!(
             select_query("p", &request, test_case.as_of),

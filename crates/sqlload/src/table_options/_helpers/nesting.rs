@@ -62,6 +62,7 @@ pub(crate) fn nesting(
         (context.source, Some(overrides)),
         (compat, naming, transform),
     );
+    let flatten = flatten.on_target(context.target.warehouse, unnest != Unnest::None);
     problems.extend(found);
     match unnest {
         Unnest::None if overrides.max_depth.is_some() && flatten.is_none() => {

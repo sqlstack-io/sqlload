@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow_array::builder::{Int32Builder, ListBuilder};
+use arrow_array::builder::{Float64Builder, Int32Builder, ListBuilder};
 use arrow_array::{
     ArrayRef, Float32Array, Int8Array, LargeStringArray, RecordBatch, StructArray,
     TimestampNanosecondArray, UInt64Array, new_null_array,
@@ -16,6 +16,7 @@ use crate::row_batches::main::json_rows::json_rows;
 use crate::row_batches::main::merge_schema::merge_schema;
 use crate::row_batches::main::projection::projection;
 use crate::row_batches::main::settled_schema::settled_schema;
+use crate::row_batches::models::NonFinite;
 use crate::row_batches::models::{FieldSpec, JsonLayout, JsonRead};
 use crate::row_batches::tests::test_types::{
     FlattenBatchTestCase, JsonRowsTestCase, ProjectionTestCase,
@@ -111,7 +112,7 @@ pub(crate) fn merged_table(texts: &[&str]) -> Result<String, String> {
     let schema: SchemaRef = Arc::new(settled_schema(&merged));
     let conformed: Vec<RecordBatch> = batches
         .iter()
-        .map(|batch| conform_batch(batch, &schema))
+        .map(|batch| conform_batch(batch, (&schema, NonFinite::Refuse)))
         .collect::<Result<_, String>>()?;
     let table = arrow_select::concat::concat_batches(&schema, &conformed)
         .map_err(|error| error.to_string())?;
@@ -152,6 +153,31 @@ pub(crate) fn nested() -> RecordBatch {
     )]);
     let columns: Vec<(&str, ArrayRef)> =
         vec![("l", Arc::new(list.finish())), ("r", Arc::new(record))];
+    RecordBatch::try_from_iter(columns)
+        .unwrap_or_else(|_| RecordBatch::new_empty(Arc::new(Schema::empty())))
+}
+
+/// A list of doubles, `[1.5]` then `[1.5, NaN]`.
+pub(crate) fn nan_list() -> RecordBatch {
+    let mut list = ListBuilder::new(Float64Builder::new());
+    list.values().append_value(1.5);
+    list.append(true);
+    list.values().append_value(1.5);
+    list.values().append_value(f64::NAN);
+    list.append(true);
+    let columns: Vec<(&str, ArrayRef)> = vec![("l", Arc::new(list.finish()))];
+    RecordBatch::try_from_iter(columns)
+        .unwrap_or_else(|_| RecordBatch::new_empty(Arc::new(Schema::empty())))
+}
+
+/// A struct with a 32-bit float field, `{x: 1}` then `{x: -inf}`.
+pub(crate) fn infinite_record() -> RecordBatch {
+    let inner: ArrayRef = Arc::new(Float32Array::from(vec![1.0, f32::NEG_INFINITY]));
+    let record = StructArray::from(vec![(
+        Arc::new(Field::new("x", DataType::Float32, true)),
+        inner,
+    )]);
+    let columns: Vec<(&str, ArrayRef)> = vec![("r", Arc::new(record))];
     RecordBatch::try_from_iter(columns)
         .unwrap_or_else(|_| RecordBatch::new_empty(Arc::new(Schema::empty())))
 }
@@ -216,7 +242,7 @@ pub(crate) fn flatten_rule(
         naming,
         excluded: crate::row_batches::models::ExcludePatterns::default(),
         as_text: false,
-        nonfinite_null: false,
+        nonfinite: NonFinite::Refuse,
     }
 }
 
