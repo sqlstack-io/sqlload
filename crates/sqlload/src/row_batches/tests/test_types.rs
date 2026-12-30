@@ -136,8 +136,10 @@ pub(crate) struct RawCellTestCase {
 
 pub(crate) struct FlattenMapTestCase {
     pub(crate) description: &'static str,
-    /// The map to flatten: `m` (text to doubles) or `s` (text to lists of doubles).
-    pub(crate) path: &'static str,
+    /// The map: `m` (text to doubles), `s` (text to lists of doubles) or `n` (text to maps of text to doubles).
+    pub(crate) column: &'static str,
+    /// The paths flattened.
+    pub(crate) flatten: &'static [&'static str],
     pub(crate) nonfinite: crate::row_batches::models::NonFinite,
     pub(crate) expected_batch: Result<&'static str, &'static str>,
 }

@@ -257,7 +257,8 @@ fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_
     let test_cases = [
         FlattenMapTestCase {
             description: "a float value keeps NaN and infinities by default, a NULL map is a row of NULLs",
-            path: "m",
+            column: "m",
+            flatten: &["m"],
             nonfinite: NonFinite::Refuse,
             expected_batch: Ok(
                 "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
@@ -265,7 +266,8 @@ fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_
         },
         FlattenMapTestCase {
             description: "where json keeps them a float value is the same",
-            path: "m",
+            column: "m",
+            flatten: &["m"],
             nonfinite: NonFinite::Keep,
             expected_batch: Ok(
                 "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
@@ -273,35 +275,44 @@ fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_
         },
         FlattenMapTestCase {
             description: "on_nonfinite = null loads a float value as NULL (a key with no other value has no type yet, as a column of NULLs)",
-            path: "m",
+            column: "m",
+            flatten: &["m"],
             nonfinite: NonFinite::Null,
             expected_batch: Ok(
                 "m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL",
             ),
         },
         FlattenMapTestCase {
-            description: "a NaN nested in a value that loads as json is refused, naming the map and key, the row and the fix",
-            path: "s",
+            description: "a map of lists flattens to Arrow lists, which keep the NaN for a pin or json to decide",
+            column: "s",
+            flatten: &["s"],
             nonfinite: NonFinite::Refuse,
-            expected_batch: Err(
-                "column s.v: row 1 of a batch holds NaN inside a nested value, which json can't hold",
-            ),
+            expected_batch: Ok("s__v:List(Float64) / [1.0, NaN]; NULL; NULL"),
         },
         FlattenMapTestCase {
-            description: "where json keeps them, a nested NaN stays as a token",
-            path: "s",
+            description: "flattening a map of maps reaches the inner map's float values, NaN kept, even where json keeps tokens",
+            column: "n",
+            flatten: &["n", "n.k"],
             nonfinite: NonFinite::Keep,
-            expected_batch: Ok("s__v:Utf8(json) / [1.0,NaN]; NULL; NULL"),
+            expected_batch: Ok("n__k__x:Float64 / NaN; 2.0; NULL"),
         },
         FlattenMapTestCase {
-            description: "on_nonfinite = null writes a nested NaN as null",
-            path: "s",
+            description: "flattening a map of maps by default keeps the NaN in its float column instead of refusing it",
+            column: "n",
+            flatten: &["n", "n.k"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok("n__k__x:Float64 / NaN; 2.0; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads the inner map's NaN as NULL",
+            column: "n",
+            flatten: &["n", "n.k"],
             nonfinite: NonFinite::Null,
-            expected_batch: Ok("s__v:Utf8(json) / [1.0,null]; NULL; NULL"),
+            expected_batch: Ok("n__k__x:Float64 / NULL; 2.0; NULL"),
         },
     ];
     for test_case in test_cases {
-        let result = flattened_maps(test_case.path, test_case.nonfinite);
+        let result = flattened_maps(test_case.column, test_case.flatten, test_case.nonfinite);
         assert_eq!(
             result
                 .as_ref()

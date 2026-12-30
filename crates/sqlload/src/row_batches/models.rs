@@ -430,7 +430,7 @@ pub enum NonFiniteFix {
     PinList,
     /// Pin the column as `float`.
     PinFloat,
-    /// A child table's column, which can't be pinned: unnest it or flatten it, so its numbers load as float columns.
+    /// Unnest or flatten the column, so its numbers load as float columns: it holds objects, or is a child table's column, which can't be pinned.
     UnnestOrFlatten,
 }
 

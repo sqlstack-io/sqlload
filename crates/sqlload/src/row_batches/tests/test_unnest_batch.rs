@@ -265,7 +265,7 @@ fn given_nan_and_infinities_written_as_tokens_when_unnesting_then_float_columns_
             max_depth: 1000,
             nonfinite: NonFinite::Refuse,
             expected_batches: Err(
-                "column notes: row 2 of a batch holds NaN inside a nested value, which json can't hold; pin notes as float, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
+                "column notes: row 2 of a batch holds NaN inside a nested value, which json can't hold; unnest or flatten notes (raising max_depth when it is deeper) so its numbers load as float columns, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
             ),
         },
     ];

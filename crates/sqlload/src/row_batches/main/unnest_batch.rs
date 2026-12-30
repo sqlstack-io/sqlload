@@ -60,9 +60,13 @@ fn refuse_tokens(field: &Field, column: &ArrayRef) -> Result<(), String> {
     };
     for (row, text) in texts.iter().enumerate() {
         if let Some(value) = text.and_then(first_nonfinite) {
-            let fix = match text.is_some_and(|text| text.trim_start().starts_with('[')) {
-                true => NonFiniteFix::PinList,
-                false => NonFiniteFix::PinFloat,
+            let fix = match text
+                .map(str::trim_start)
+                .and_then(|text| text.chars().next())
+            {
+                Some('[') => NonFiniteFix::PinList,
+                Some('{') => NonFiniteFix::UnnestOrFlatten,
+                _ => NonFiniteFix::PinFloat,
             };
             return Err(NonFinite::json_problem(field.name(), fix, row + 1, value));
         }

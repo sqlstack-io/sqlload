@@ -225,8 +225,12 @@ pub(crate) fn flattened(test_case: &FlattenBatchTestCase) -> Result<String, Stri
     flatten_batch(batch, &rule).map(|batch| render(&batch))
 }
 
-/// One of two maps, the one `path` names, flattened with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; and `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; the rendered batch, or the error.
-pub(crate) fn flattened_maps(path: &str, nonfinite: NonFinite) -> Result<String, String> {
+/// The map `column` names, flattened at `flatten` with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; or `n`, text to maps of text to doubles, `{k: {x: NaN}}`, `{k: {x: 2}}`, NULL; the rendered batch, or the error.
+pub(crate) fn flattened_maps(
+    column: &str,
+    flatten: &[&str],
+    nonfinite: NonFinite,
+) -> Result<String, String> {
     use arrow_array::builder::{MapBuilder, StringBuilder};
     let mut floats = MapBuilder::new(None, StringBuilder::new(), Float64Builder::new());
     for (key, value) in [("a", 1.5), ("b", f64::NAN)] {
@@ -252,17 +256,35 @@ pub(crate) fn flattened_maps(path: &str, nonfinite: NonFinite) -> Result<String,
     lists.append(true).map_err(|error| error.to_string())?;
     lists.append(false).map_err(|error| error.to_string())?;
     lists.append(true).map_err(|error| error.to_string())?;
-    let both: [(&str, ArrayRef); 2] = [
+    let mut maps = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        MapBuilder::new(None, StringBuilder::new(), Float64Builder::new()),
+    );
+    for value in [f64::NAN, 2.0] {
+        maps.keys().append_value("k");
+        maps.values().keys().append_value("x");
+        maps.values().values().append_value(value);
+        maps.values()
+            .append(true)
+            .map_err(|error| error.to_string())?;
+        maps.append(true).map_err(|error| error.to_string())?;
+    }
+    maps.append(false).map_err(|error| error.to_string())?;
+    let all: [(&str, ArrayRef); 3] = [
         ("m", Arc::new(floats.finish())),
         ("s", Arc::new(lists.finish())),
+        ("n", Arc::new(maps.finish())),
     ];
-    let columns: Vec<(&str, ArrayRef)> =
-        both.into_iter().filter(|(name, _)| *name == path).collect();
+    let columns: Vec<(&str, ArrayRef)> = all
+        .into_iter()
+        .filter(|(name, _)| *name == column)
+        .collect();
     let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
     let rule = crate::row_batches::models::Flatten {
         nonfinite,
         ..flatten_rule(
-            paths(&[path]),
+            paths(flatten),
             (&[], &[]),
             (1000, crate::load_naming::models::Naming::SnakeCase),
         )

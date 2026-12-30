@@ -188,33 +188,18 @@ fn normal_form(data_type: &DataType) -> Normal {
     }
 }
 
-/// Map column `name`'s entries as rows of cells, one column per key: a float value as itself, a NaN or infinite one NULL under [`NonFinite::Null`], and any other value as its JSON reads, a NaN or infinite float nested in it as `nonfinite` says (its refusal naming `name.key` and the row after `rows_before`); a NULL map is a row of NULLs.
-pub(crate) fn map_rows(
-    name: &str,
-    array: &ArrayRef,
-    (nonfinite, rows_before): (NonFinite, usize),
-) -> Result<RowColumns, String> {
+/// A map column of scalars as rows of cells, one column per key: a float value as itself, a NaN or infinite one NULL under [`NonFinite::Null`], any other value as its JSON reads; a NULL map is a row of NULLs.
+pub(crate) fn map_rows(array: &ArrayRef, nonfinite: NonFinite) -> Result<RowColumns, String> {
     let maps = array.as_map();
     let mut rows = RowColumns::new();
-    let mut json = ArrowJson {
-        nonfinite,
-        ..ArrowJson::default()
-    };
+    let mut json = ArrowJson::default();
     for row in 0..maps.len() {
         if maps.is_valid(row) {
             let entries = maps.value(row);
             let (keys, values) = (entries.column(0), entries.column(1));
             for entry in 0..entries.len() {
                 let key = display_text(keys.as_ref(), entry);
-                let cell = map_cell(values.as_ref(), entry, &mut json)?;
-                if let Some(value) = json.refused.take() {
-                    return Err(NonFinite::json_problem(
-                        &format!("{name}.{key}"),
-                        NonFiniteFix::UnnestOrFlatten,
-                        rows_before + row + 1,
-                        value,
-                    ));
-                }
+                let cell = map_cell(values.as_ref(), entry, (&mut json, nonfinite))?;
                 rows.push(&key, cell);
             }
         }
@@ -223,8 +208,12 @@ pub(crate) fn map_rows(
     Ok(rows)
 }
 
-/// The cell for `values[entry]`, a map's value.
-fn map_cell(values: &dyn Array, entry: usize, json: &mut ArrowJson) -> Result<Cell, String> {
+/// The cell for `values[entry]`, a map's scalar value.
+fn map_cell(
+    values: &dyn Array,
+    entry: usize,
+    (json, nonfinite): (&mut ArrowJson, NonFinite),
+) -> Result<Cell, String> {
     let float = match values.data_type() {
         _ if values.is_null(entry) => return Ok(Cell::Null),
         DataType::Float64 => values.as_primitive::<Float64Type>().value(entry),
@@ -237,7 +226,7 @@ fn map_cell(values: &dyn Array, entry: usize, json: &mut ArrowJson) -> Result<Ce
             return raw_cell(&text).map_err(|error| error.to_string());
         }
     };
-    match (float.is_finite(), json.nonfinite) {
+    match (float.is_finite(), nonfinite) {
         (false, NonFinite::Null) => Ok(Cell::Null),
         _ => Ok(Cell::Float(float)),
     }
