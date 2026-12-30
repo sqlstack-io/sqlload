@@ -50,7 +50,7 @@ use crate::project::models::{FilesFormat, OutputCompression};
 use crate::routing::constants::LOADER_READS_BECAUSE;
 use crate::routing::models::{FileFormat, Route, Step, Store};
 use crate::row_batches::main::flatten_lines::flatten_lines;
-use crate::row_batches::models::Unnest;
+use crate::row_batches::models::{NonFinite, Unnest};
 use crate::run_log::main::describe_state::describe_state;
 use crate::run_log::main::runs_table::runs_table;
 use crate::schema_plan::models::{ColumnChange, ColumnOrigin, TableAction};
@@ -525,10 +525,10 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
             .map(|python| detail("schema", python_columns_line(table, python)))
             .into_iter()
             .chain(text_columns_line(spec).map(|line| detail("schema", line)))
-            .chain(spec.flatten.nonfinite_null.then(|| {
+            .chain((spec.flatten.nonfinite == NonFinite::Null).then(|| {
                 detail(
                     "schema",
-                    "NaN and infinite floats of dict rows load as NULL (on_nonfinite = \"null\")",
+                    "NaN and infinite floats in json values and dict rows load as NULL (on_nonfinite = \"null\")",
                 )
             })),
     );

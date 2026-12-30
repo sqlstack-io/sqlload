@@ -323,7 +323,13 @@ fn merge_then_conform(batches: Vec<RecordBatch>) -> Vec<RecordBatch> {
     let schema = std::sync::Arc::new(settled_schema(&merged));
     batches
         .iter()
-        .map(|batch| conform_batch(batch, &schema).unwrap_or_else(|error| panic!("{error}")))
+        .map(|batch| {
+            conform_batch(
+                batch,
+                (&schema, sqlload::row_batches::models::NonFinite::Null),
+            )
+            .unwrap_or_else(|error| panic!("{error}"))
+        })
         .collect()
 }
 

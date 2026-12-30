@@ -10,7 +10,7 @@ use pyo3::types::{
 use pyo3::{Bound, Py, PyAny, PyResult, Python};
 use sqlload::python_sources::constants::{CHECKPOINT_METHOD, HTTP_JOB_METHOD, JSON_DATA_METHOD};
 use sqlload::row_batches::main::json_read_spec::json_read_spec;
-use sqlload::row_batches::models::{JsonLayout, JsonRead};
+use sqlload::row_batches::models::{JsonLayout, JsonRead, NonFinite};
 
 use crate::crossing::_helpers::arrow_import::{ArrowStream, arrow_batch};
 use crate::crossing::_helpers::parser::{panic_if, panicked};
@@ -182,7 +182,7 @@ impl<'py> Producer<'py> {
         };
         let serialised = match serialised {
             Some(bytes)
-                if !self.dispatch.flatten.nonfinite_null
+                if self.dispatch.flatten.nonfinite != NonFinite::Null
                     && writes_null(&bytes)
                     && holds_nonfinite(rows)? =>
             {

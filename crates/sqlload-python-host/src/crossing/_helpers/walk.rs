@@ -9,7 +9,9 @@ use pyo3::types::{
     PyType, PyTypeMethods,
 };
 use pyo3::{Bound, PyAny, PyErr, PyResult, Python};
-use sqlload::row_batches::models::{Cell, Flatten, FlattenObjects, JsonWriter, RowColumns};
+use sqlload::row_batches::models::{
+    Cell, Flatten, FlattenObjects, JsonWriter, NonFinite, RowColumns,
+};
 
 use crate::crossing::constants::{
     EPOCH_ORDINAL, MICROS_PER_DAY, MICROS_PER_SECOND, NUMPY_ARRAY, NUMPY_MODULE,
@@ -24,8 +26,8 @@ struct Walker<'py> {
     decimal: Bound<'py, PyType>,
     utc: Bound<'py, PyAny>,
     enumeration: Bound<'py, PyType>,
-    /// `on_nonfinite = "null"`: NaN and infinite floats read as NULL.
-    nonfinite_null: bool,
+    /// What a NaN or infinite float becomes (top-level floats stay floats unless it is [`NonFinite::Null`]).
+    nonfinite: NonFinite,
     /// Whether the column being read is pinned as an array, whose NaN and infinite elements cross as their text.
     elements: bool,
     /// The first NaN or infinite float written inside the nested value being read, which JSON can't hold.
@@ -100,7 +102,7 @@ fn collision(object: &str, key: &str, name: &str, clash: &str) -> PyErr {
 
 /// Whether any value of `rows`, a list of dicts, is or holds a NaN or infinite float, which orjson writes as `null`.
 pub(crate) fn holds_nonfinite(rows: &Bound<'_, PyList>) -> PyResult<bool> {
-    let walker = Walker::new(rows.py(), false)?;
+    let walker = Walker::new(rows.py(), NonFinite::Refuse)?;
     for row in rows.iter() {
         if walker.nonfinite(&row)? {
             return Ok(true);
@@ -111,7 +113,7 @@ pub(crate) fn holds_nonfinite(rows: &Bound<'_, PyList>) -> PyResult<bool> {
 
 /// Read `rows`, a list of dicts, column by column, holding the GIL; each dict `flatten` flattens becomes one typed column per key, `<object>__<key>`, and its dicts in turn.
 pub(crate) fn walk_rows(rows: &Bound<'_, PyList>, flatten: &Flatten) -> PyResult<RowColumns> {
-    let mut walker = Walker::new(rows.py(), flatten.nonfinite_null)?;
+    let mut walker = Walker::new(rows.py(), flatten.nonfinite)?;
     let mut columns = RowColumns::new();
     let mut names = FlatNames::default();
     for (index, row) in rows.iter().enumerate() {
@@ -145,7 +147,7 @@ pub(crate) fn walk_rows(rows: &Bound<'_, PyList>, flatten: &Flatten) -> PyResult
 }
 
 impl<'py> Walker<'py> {
-    fn new(py: Python<'py>, nonfinite_null: bool) -> PyResult<Self> {
+    fn new(py: Python<'py>, nonfinite: NonFinite) -> PyResult<Self> {
         let datetime = py.import("datetime")?;
         Ok(Self {
             writer: JsonWriter::new(),
@@ -155,13 +157,13 @@ impl<'py> Walker<'py> {
             decimal: py.import("decimal")?.getattr("Decimal")?.cast_into()?,
             utc: datetime.getattr("timezone")?.getattr("utc")?,
             enumeration: py.import("enum")?.getattr("Enum")?.cast_into()?,
-            nonfinite_null,
+            nonfinite,
             elements: false,
             refused: None,
         })
     }
 
-    /// The cell for `value` in column `name`, at `path` (keys from the row down) in row `row` of the batch: a NaN or infinite float inside a nested value fails it, as `json` can't hold one, unless the column is pinned as an array, whose elements keep it, or `on_nonfinite = "null"` reads it as NULL.
+    /// The cell for `value` in column `name`, at `path` (keys from the row down) in row `row` of the batch: a NaN or infinite float inside a nested value fails it, as `json` can't hold one, unless the column is pinned as an array, whose elements keep it, the destination keeps it ([`NonFinite::Keep`]), or `on_nonfinite = "null"` reads it as NULL.
     fn column_cell(
         &mut self,
         value: &Bound<'py, PyAny>,
@@ -172,11 +174,15 @@ impl<'py> Walker<'py> {
         let cell = self.cell(value)?;
         match self.refused.take() {
             None => Ok(cell),
-            Some(number) => Err(PyValueError::new_err(format!(
-                "column {name}: row {} of a batch holds {} inside a nested value, which json can't hold; pin {name} as array(float) when it is a list of numbers, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
-                row + 1,
-                nonfinite_text(number)
-            ))),
+            Some(number) => {
+                let list = matches!(self.plain(value)?, Plain::Array(_));
+                Err(PyValueError::new_err(NonFinite::json_problem(
+                    name,
+                    list,
+                    row + 1,
+                    number,
+                )))
+            }
         }
     }
 
@@ -214,7 +220,7 @@ impl<'py> Walker<'py> {
                 Ok(number) => Cell::Int(number),
                 Err(_) => Cell::Number(number.str()?.to_str()?.to_owned()),
             },
-            Plain::Float(number) => match number.is_finite() || !self.nonfinite_null {
+            Plain::Float(number) => match number.is_finite() || self.nonfinite != NonFinite::Null {
                 true => Cell::Float(number),
                 false => Cell::Null,
             },
@@ -242,10 +248,11 @@ impl<'py> Walker<'py> {
                 Err(_) => self.writer.raw(number.str()?.to_str()?),
             },
             Plain::Float(number) if number.is_finite() => self.writer.float(number),
-            Plain::Float(number) => match (self.nonfinite_null, self.elements) {
-                (true, _) => self.writer.raw("null"),
-                (false, true) => self.writer.string(nonfinite_text(number)),
-                (false, false) => {
+            Plain::Float(number) => match (self.nonfinite, self.elements) {
+                (NonFinite::Null, _) => self.writer.raw("null"),
+                (_, true) => self.writer.string(nonfinite_text(number)),
+                (NonFinite::Keep, false) => self.writer.nonfinite(number),
+                (NonFinite::Refuse, false) => {
                     self.refused.get_or_insert(number);
                     self.writer.raw("null");
                 }

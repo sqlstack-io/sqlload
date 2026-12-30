@@ -901,6 +901,22 @@ impl SourceConfig {
         )
     }
 
+    /// Whether `table` of this files source unnests into child tables, as plan reads its `unnest`: listed paths or `"all"`, or under `compat = "dlt"` every list of JSON and NDJSON files; an empty list unnests nothing.
+    pub fn unnests(&self, table: &str, compat: Compat) -> bool {
+        match self
+            .tables
+            .get(table)
+            .and_then(|overrides| overrides.unnest.as_ref())
+        {
+            None => {
+                compat == Compat::Dlt
+                    && matches!(self.format, SourceFormat::Json | SourceFormat::Ndjson)
+            }
+            Some(PathsSetting::Paths(paths)) => !paths.is_empty(),
+            Some(PathsSetting::Word(_)) => true,
+        }
+    }
+
     /// How a files source's files are encoded, with defaults for what is not set; the elements a table's `unnest` paths end in are XML `lists`, so one that appears once still lands in its child table.
     pub fn files_encoding(&self) -> FilesEncoding {
         let mut xml = self.xml.clone().unwrap_or_default();

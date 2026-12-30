@@ -21,4 +21,6 @@ pub struct BigQueryReadRequest<'a> {
     pub filter: Option<&'a str>,
     /// The filter holds the table's own `where`, which may use any GoogleSQL, more than a read session's row restriction takes, so the table is read through a query job.
     pub filtered: bool,
+    /// What a NaN or infinite float inside a nested value that loads as `json` becomes.
+    pub nonfinite: crate::row_batches::models::NonFinite,
 }

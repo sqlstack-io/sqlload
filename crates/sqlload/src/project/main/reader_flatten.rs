@@ -1,22 +1,27 @@
 //! How the files reader flattens a table's JSON records.
 
+use crate::column_types::models::Warehouse;
 use crate::load_naming::models::{Compat, Naming};
 use crate::project::main::table_flatten::table_flatten;
 use crate::project::models::SourceConfig;
 use crate::row_batches::models::Flatten;
 
-/// How the files reader flattens the JSON records of `source`'s table `name`: as its `flatten` says (see [`table_flatten`]), or not at all when a `transform` runs, whose output flattens instead.
+/// How the files reader flattens the JSON records of `source`'s table `name` loading into `warehouse`: as its `flatten` says (see [`table_flatten`]), keeping NaN and infinities where [`Flatten::on_target`] says for a table that doesn't unnest ([`SourceConfig::unnests`]); or not at all when a `transform` runs, whose output flattens instead, its input then standard JSON, with NaN and infinities as its `on_nonfinite` says.
 pub fn reader_flatten(
     source: &SourceConfig,
     name: &str,
-    (naming, compat): (Naming, Compat),
+    (naming, compat, warehouse): (Naming, Compat, Warehouse),
 ) -> Flatten {
     let overrides = source.tables.get(name);
+    let flatten = table_flatten((source, overrides), (compat, naming, false)).0;
     match overrides
         .and_then(|table| table.settings.transform.as_ref())
         .or(source.defaults.transform.as_ref())
     {
-        Some(_) => Flatten::default(),
-        None => table_flatten((source, overrides), (compat, naming, false)).0,
+        Some(_) => Flatten {
+            nonfinite: flatten.nonfinite,
+            ..Flatten::default()
+        },
+        None => flatten.on_target(warehouse, source.unnests(name, compat)),
     }
 }

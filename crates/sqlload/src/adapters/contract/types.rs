@@ -154,6 +154,11 @@ pub trait SqlAdapter: Sync + std::fmt::Debug {
         ColumnType::Native(live.data_type.clone())
     }
 
+    /// Whether the warehouse's `json` holds NaN and infinities as doubles, written as `NaN`, `Infinity` and `-Infinity` (Snowflake's `VARIANT`, `ARRAY` and `OBJECT`), so a nested value keeps them rather than failing the load.
+    fn json_keeps_nonfinite(&self) -> bool {
+        false
+    }
+
     /// Whether a column pinned `native("VARIANT")` reads as `json` and loads its values parsed into the warehouse's `VARIANT` (DuckDB), rather than passing the type through.
     fn parses_variant_pins(&self) -> bool {
         false

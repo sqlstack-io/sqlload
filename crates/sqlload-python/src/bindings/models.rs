@@ -9,6 +9,7 @@ use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods, PyList, PyListMethods};
 use pyo3::{Bound, PyAny, PyRef, PyResult, Python, pyclass, pymethods};
 use sqlload::row_batches::main::conform_batch::conform_batch;
 use sqlload::row_batches::main::settled_schema::settled_schema;
+use sqlload::row_batches::models::NonFinite;
 
 use sqlload_python_host::crossing::errors::CrossError;
 use sqlload_python_host::crossing::models::{Polled, TableBatches};
@@ -49,7 +50,7 @@ impl BatchStream {
         Ok(stats)
     }
 
-    /// Every remaining batch, cast to the merged schema, as one `pyarrow.Table`.
+    /// Every remaining batch, cast to the merged schema, as one `pyarrow.Table`; read back into Python, not loaded, so no destination decides and a NaN or infinite float in a list cast to JSON text stays NULL.
     fn read_all<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let mut batches: Vec<RecordBatch> = Vec::new();
         while let Some(batch) = self.next_batch(py)? {
@@ -58,7 +59,8 @@ impl BatchStream {
         let schema = self.settled()?;
         let tables = PyList::empty(py);
         for batch in &batches {
-            let conformed = conform_batch(batch, &schema).map_err(PyValueError::new_err)?;
+            let conformed =
+                conform_batch(batch, (&schema, NonFinite::Null)).map_err(PyValueError::new_err)?;
             tables.append(conformed.to_pyarrow(py)?)?;
         }
         py.import("pyarrow")?

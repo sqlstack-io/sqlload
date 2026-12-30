@@ -1,6 +1,7 @@
 use arrow_array::ArrayRef;
 
 use crate::column_types::models::ColumnType;
+use crate::row_batches::models::NonFinite;
 
 pub(crate) struct SourceColumnTestCase {
     pub(crate) description: &'static str,
@@ -17,6 +18,8 @@ pub(crate) struct ConvertBatchTestCase {
     /// The column as the Storage Read API sends it.
     pub(crate) read: fn() -> ArrayRef,
     pub(crate) output: ColumnType,
+    /// What a NaN or infinite float inside a JSON value becomes.
+    pub(crate) nonfinite: NonFinite,
     /// The converted value as text; `None` when the conversion fails.
     pub(crate) expected_value: Option<&'static str>,
 }

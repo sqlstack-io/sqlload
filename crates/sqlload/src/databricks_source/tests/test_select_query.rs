@@ -7,6 +7,7 @@ use crate::databricks_source::main::read_columns::read_columns;
 use crate::databricks_source::models::DatabricksReadRequest;
 use crate::databricks_source::tests::test_types::{CollatedSelectTestCase, SelectQueryTestCase};
 use crate::postgres_source::models::{ReadColumn, SourceTable, WireType};
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_table_or_query_when_selecting_it_then_names_are_backquoted_in_the_catalog_and_a_query_keeps_the_filter_outside()
@@ -56,6 +57,7 @@ fn given_a_table_or_query_when_selecting_it_then_names_are_backquoted_in_the_cat
             sql: test_case.sql,
             columns: &columns,
             filter: test_case.filter,
+            nonfinite: NonFinite::Refuse,
         };
         assert_eq!(
             select_query("main", &request),
@@ -116,6 +118,7 @@ fn given_a_string_column_when_reading_it_then_a_non_binary_collation_is_compared
             sql: None,
             columns: &columns,
             filter: None,
+            nonfinite: NonFinite::Refuse,
         };
         assert_eq!(
             select_query("main", &request),

@@ -10,6 +10,7 @@ use crate::column_types::main::exact_cast::exact_cast;
 use crate::column_types::models::ColumnType;
 use crate::postgres_source::models::ReadColumn;
 use crate::row_batches::main::normalise_batch::normalise_batch;
+use crate::row_batches::models::NonFinite;
 
 /// The Arrow schema the read columns are handed on in, with the columns `json` reads from records and lists.
 pub(crate) fn output_schema(columns: &[ReadColumn]) -> Result<(SchemaRef, Vec<bool>), String> {
@@ -30,7 +31,7 @@ pub(crate) fn output_schema(columns: &[ReadColumn]) -> Result<(SchemaRef, Vec<bo
 /// A read batch in `schema`: records and lists of a `json` column as their JSON text, every other column cast to its type; a value that does not convert (such as a `NUMERIC` too wide for a pinned decimal) is an error, never NULL.
 pub(crate) fn convert_batch(
     batch: &RecordBatch,
-    (schema, json): (&SchemaRef, &[bool]),
+    (schema, json, nonfinite): (&SchemaRef, &[bool], NonFinite),
 ) -> Result<RecordBatch, String> {
     let nested =
         |array: &ArrayRef| matches!(array.data_type(), DataType::Struct(_) | DataType::List(_));
@@ -52,7 +53,7 @@ pub(crate) fn convert_batch(
         false => Some(
             RecordBatch::try_from_iter(texts)
                 .map_err(|error| error.to_string())
-                .and_then(|nested| normalise_batch(&nested, &[]))?,
+                .and_then(|nested| normalise_batch(&nested, (&[], nonfinite, 0)))?,
         ),
     };
     let columns: Vec<ArrayRef> = schema

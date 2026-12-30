@@ -17,7 +17,7 @@ use crate::row_batches::constants::{
 };
 use crate::row_batches::main::columns_batch::columns_batch;
 use crate::row_batches::main::json_rows::json_rows;
-use crate::row_batches::models::{Flatten, FlattenObjects, JsonLayout, JsonRead};
+use crate::row_batches::models::{Flatten, FlattenObjects, JsonLayout, JsonRead, NonFinite};
 use crate::row_batches::types::FlattenedColumns;
 
 /// `columns` as a batch of `rows` rows whose schema lists `flattened`, the columns flattening made.
@@ -179,7 +179,7 @@ fn is_json(field: &Field) -> bool {
         .is_some_and(|kind| *kind == ColumnType::Json.to_string())
 }
 
-/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference; nothing for a column of NULLs; an error naming the row of a value that is not an object.
+/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference (a map's read from its JSON text, a NaN or infinite float in it as `null`, as a standard JSON parser takes no NaN token); nothing for a column of NULLs; an error naming the row of a value that is not an object.
 pub(crate) fn key_columns(
     field: &Field,
     array: &ArrayRef,
@@ -190,7 +190,8 @@ pub(crate) fn key_columns(
         (DataType::Struct(_), _) => struct_children(array),
         (DataType::Utf8, true) => json_keys(field, array, as_text),
         (DataType::Map(..), _) => {
-            let (json_field, json_array) = normalise_column(field.name(), array)?;
+            let (json_field, json_array) =
+                normalise_column(field.name(), array, (NonFinite::Null, 0))?;
             json_keys(&json_field, &json_array, as_text)
         }
         (DataType::Utf8, false) => {

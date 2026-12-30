@@ -7,6 +7,7 @@ use crate::databricks_source::main::read_columns::read_columns;
 use crate::databricks_source::models::DatabricksReadRequest;
 use crate::databricks_source::tests::test_types::SessionSelectTestCase;
 use crate::postgres_source::models::SourceTable;
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_then_the_query_selects_it_as_a_databricks_source_does_or_an_interval_as_a_number_it_converts_back_from()
@@ -112,6 +113,7 @@ fn given_a_column_a_connector_could_give_another_way_when_a_session_reads_it_the
             sql: None,
             columns: &columns,
             filter: Some("`v` IS NOT NULL"),
+            nonfinite: NonFinite::Refuse,
         };
         assert_eq!(
             session_select_query("main", &request),

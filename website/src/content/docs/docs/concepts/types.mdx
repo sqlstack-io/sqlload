@@ -106,7 +106,7 @@ columns = { tags = "array(text)", prices = "array(decimal(10,2))" }
 Postgres arrays, Parquet lists, JSON arrays (in JSON files or CSV fields) and Python lists can all
 be pinned as arrays. Each element converts as a pinned column of `T` would: one that doesn't fit
 exactly, such as `"abc"` or `1.5` in an `array(int)`, fails the load, naming it, and so does a
-value that isn't a list. For NaN and infinities from Python, see
+value that isn't a list. For NaN and infinities, see
 [NaN and infinities](/docs/sources/python/#nan-and-infinities). Partition, path and constant
 columns, and Postgres change capture, don't take arrays.
 

@@ -6,9 +6,13 @@ use arrow_schema::{DataType, SchemaRef};
 
 use crate::column_types::main::binary_text::binary_columns_as_text;
 use crate::row_batches::_helpers::arrow_json::normalise_column;
+use crate::row_batches::models::NonFinite;
 
-/// `batch` with `schema`'s columns in its order: missing columns are NULL, a list becomes its JSON text where the schema has none, binary becomes base64 text where the schema has text, and other differing types are cast; a column `schema` lacks is an error.
-pub fn conform_batch(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBatch, String> {
+/// `batch` with `schema`'s columns in its order: missing columns are NULL, a list becomes its JSON text where the schema has none (a NaN or infinite float in it as `nonfinite` says), binary becomes base64 text where the schema has text, and other differing types are cast; a column `schema` lacks is an error.
+pub fn conform_batch(
+    batch: &RecordBatch,
+    (schema, nonfinite): (&SchemaRef, NonFinite),
+) -> Result<RecordBatch, String> {
     let batch = &binary_columns_as_text(batch, schema)?;
     for field in batch.schema().fields() {
         if schema.column_with_name(field.name()).is_none() {
@@ -27,7 +31,7 @@ pub fn conform_batch(batch: &RecordBatch, schema: &SchemaRef) -> Result<RecordBa
                 if matches!(column.data_type(), DataType::List(_))
                     && !matches!(field.data_type(), DataType::List(_)) =>
             {
-                let (_, text) = normalise_column(field.name(), column)?;
+                let (_, text) = normalise_column(field.name(), column, (nonfinite, 0))?;
                 cast(&text, field.data_type())
                     .map_err(|error| format!("column {}: {error}", field.name()))
             }

@@ -23,7 +23,7 @@ pub async fn read_rows(
         let bridge = open_bridge(reader).await?;
         let converted = async |batch: RecordBatch| {
             let batch = loaded_batch(&batch, request.table)
-                .and_then(|batch| convert_batch(&batch, (&shape.0, &shape.1)))?;
+                .and_then(|batch| convert_batch(&batch, (&shape.0, &shape.1, request.nonfinite)))?;
             on_batch(batch).await
         };
         return stream_rows(&bridge, select_query(request), batch_rows, converted)
@@ -65,7 +65,7 @@ pub async fn read_rows(
     let mut rows: u64 = 0;
     while let Some(batch) = receiver.recv().await {
         let batch = loaded_batch(&batch?, request.table)
-            .and_then(|batch| convert_batch(&batch, (&shape.0, &shape.1)))
+            .and_then(|batch| convert_batch(&batch, (&shape.0, &shape.1, request.nonfinite)))
             .map_err(DuckDbSourceError::Invalid)?;
         rows += batch.num_rows() as u64;
         on_batch(batch).await.map_err(DuckDbSourceError::Consumer)?;

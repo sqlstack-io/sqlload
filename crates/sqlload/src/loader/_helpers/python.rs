@@ -640,7 +640,7 @@ pub(crate) fn typed_batch(
     (rows_before, seen): (u64, OutsideRows),
 ) -> Result<WindowRows, LoaderError> {
     let read = read_schema(table);
-    let conformed = conform_batch(batch, merged)
+    let conformed = conform_batch(batch, (merged, table.spec.flatten.nonfinite))
         .and_then(|conformed| binary_columns_as_text(&conformed, &read))
         .map_err(LoaderError::Invalid)?;
     let typed = read_types(&conformed, &read, rows_before).map_err(LoaderError::Invalid)?;

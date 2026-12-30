@@ -1,6 +1,6 @@
 use arrow_array::RecordBatch;
 
-use crate::row_batches::models::JsonLayout;
+use crate::row_batches::models::{JsonLayout, NonFinite};
 
 pub(crate) struct JsonRowsTestCase {
     pub(crate) description: &'static str,
@@ -24,6 +24,14 @@ pub(crate) struct NormaliseBatchTestCase {
     pub(crate) description: &'static str,
     pub(crate) batch: fn() -> RecordBatch,
     pub(crate) expected_batch: &'static str,
+}
+
+pub(crate) struct NonFiniteJsonTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) batch: fn() -> RecordBatch,
+    pub(crate) nonfinite: NonFinite,
+    /// The normalised batch rendered as `schema / rows`, or the error text.
+    pub(crate) expected_batch: Result<&'static str, &'static str>,
 }
 
 pub(crate) struct TextRowsTestCase {

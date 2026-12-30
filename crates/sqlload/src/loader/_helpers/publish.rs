@@ -1983,6 +1983,7 @@ fn selected_query(
                 columns: &table.read_columns,
                 filter: filter.as_deref(),
                 filtered: table.spec.row_filter.is_some(),
+                nonfinite: table.spec.flatten.nonfinite,
             },
         )),
         _ => select_query(&unload_request(table, filter.as_deref()))
