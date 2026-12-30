@@ -17,7 +17,8 @@ from typing import Any
 
 from sqlload_api._context import Context, offset_text
 from sqlload_api._data import checkpoint
-from sqlload_api._transform import TRANSFORMS, TransformContext, returned_items
+from sqlload_api._http import Job
+from sqlload_api._transform import TRANSFORMS, TransformContext, _arrow, returned_items
 
 #: What `page_items` yields after each page's items.
 PAGE_END = checkpoint(None)
@@ -75,6 +76,15 @@ def call_transform(name: str, table: Any, context: str) -> tuple[Any, str | None
 	modified_at = fields.get("modified_at")
 	ctx = TransformContext(**{**fields, "modified_at": datetime.fromisoformat(offset_text(modified_at)) if modified_at else None})
 	return returned_items(TRANSFORMS.shown(name), function(table, ctx))
+
+
+def table_items(returned: Any) -> Iterator[Any]:
+	"""The items of what a table function returned: an `sl.http` job or Arrow data (a pyarrow table or batch, a polars or
+	pandas DataFrame) as its one item, as if yielded, rather than iterated, which would read a frame's columns; anything
+	else iterated."""
+	if isinstance(returned, Job) or _arrow(returned):
+		return iter([returned])
+	return iter(returned)
 
 
 def page_items(next_page: Callable[[], Any]) -> Iterator[Any]:

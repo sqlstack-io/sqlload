@@ -17,7 +17,6 @@ from typing import Any
 from sqlload._declare import Context, Source, Table
 from sqlload._rename import RENAMES, Column, RenameContext, renamed
 from sqlload_api import _host
-from sqlload_api._http import Job
 from sqlload_api._http_paths import literal_paths
 
 #: Folders under `python_paths` never imported: virtual environments, build output and caches.
@@ -90,7 +89,7 @@ def start_table(request: str) -> Iterator[Any]:
 	yielded = table.function(ctx)
 	if yielded is None:
 		return iter(())
-	return iter([yielded]) if isinstance(yielded, Job) else iter(yielded)
+	return _host.table_items(yielded)
 
 
 def current_state(table: str) -> str | None:
