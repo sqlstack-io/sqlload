@@ -4,6 +4,7 @@ use serde_json::value::RawValue;
 
 use crate::column_parse::models::BadValue;
 use crate::row_batches::_helpers::cells::number_cell;
+use crate::row_batches::_helpers::nonfinite_tokens::token_value;
 use crate::row_batches::_helpers::parsed::{parsed, shown};
 use crate::row_batches::_helpers::projection_seed::projected_values;
 use crate::row_batches::models::{Cell, Projection, RowColumns};
@@ -199,9 +200,10 @@ impl<'de> Visitor<'de> for KeyVisitor {
     }
 }
 
-/// The cell for one raw JSON value; objects and lists become compact JSON text, keys in source order.
+/// The cell for one raw JSON value; objects and lists become compact JSON text, keys in source order, and Snowflake's `NaN`, `Infinity` and `-Infinity` tokens (which only text SQLLoad wrote itself holds, masked for parsing) floats.
 pub(crate) fn raw_cell(text: &str) -> Result<Cell, serde_json::Error> {
     match text.as_bytes().first() {
+        Some(b'N' | b'I' | b'-') if let Some(value) = token_value(text) => Ok(Cell::Float(value)),
         Some(b'n') => Ok(Cell::Null),
         Some(b't') => Ok(Cell::Bool(true)),
         Some(b'f') => Ok(Cell::Bool(false)),

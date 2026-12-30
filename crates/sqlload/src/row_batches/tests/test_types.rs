@@ -26,6 +26,14 @@ pub(crate) struct NormaliseBatchTestCase {
     pub(crate) expected_batch: &'static str,
 }
 
+pub(crate) struct NonFiniteTokensTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) text: &'static str,
+    pub(crate) expected_masked: &'static str,
+    /// The first token's value, as `NaN`, `inf` or `-inf`.
+    pub(crate) expected_first: Option<&'static str>,
+}
+
 pub(crate) struct NonFiniteJsonTestCase {
     pub(crate) description: &'static str,
     pub(crate) batch: fn() -> RecordBatch,
