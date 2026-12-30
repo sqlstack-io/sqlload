@@ -2,10 +2,11 @@
 
 use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
+use crate::adapters::snowflake::_helpers::dialect::values::parsed_json;
 use crate::adapters::snowflake::constants::{COPY_FILE_FORMAT, MAX_COPY_FILES};
 use crate::adapters::snowflake::models::CopyStaged;
 use crate::adapters::snowflake::models::SnowflakeSql;
-use crate::column_types::models::{ColumnType, Warehouse};
+use crate::column_types::models::Warehouse;
 use crate::schema_plan::models::DesiredColumn;
 
 /// `COPY` statements loading the files, at most 1,000 each; always `FORCE = TRUE` (SQLLoad never relies on Snowflake's load history) and stopping at the first bad value.
@@ -47,21 +48,19 @@ pub(in crate::adapters) fn copy_staged(request: &CopyStaged<'_>) -> Vec<String> 
         .collect()
 }
 
-/// A column read from a staged file: JSON and arrays, which the files hold as JSON text, parsed; anything else cast to its type.
+/// A column read from a staged file: JSON, arrays and native `ARRAY` and `OBJECT` columns, which the files hold as JSON text, parsed; anything else cast to its type.
 fn staged_value(column: &DesiredColumn) -> String {
     let snowflake = Warehouse::Snowflake;
     let field = format!(
         "GET($1, {})",
         sql_adapter(snowflake).render_loader_value_literal(&column.name)
     );
-    match column.column_type {
-        ColumnType::Json => format!("PARSE_JSON(CAST({field} AS VARCHAR))"),
-        ColumnType::Array(_) => format!("CAST(PARSE_JSON(CAST({field} AS VARCHAR)) AS ARRAY)"),
-        _ => format!(
+    parsed_json(&format!("CAST({field} AS VARCHAR)"), &column.column_type).unwrap_or_else(|| {
+        format!(
             "CAST({field} AS {})",
             sql_adapter(snowflake)
                 .render_loader_logical_type(&column.column_type)
                 .sql
-        ),
-    }
+        )
+    })
 }

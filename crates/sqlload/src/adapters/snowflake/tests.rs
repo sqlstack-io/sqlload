@@ -14,6 +14,8 @@ mod helpers;
 mod list_failure;
 #[path = "tests/test_lists_as_json.rs"]
 mod lists_as_json;
+#[path = "tests/test_native_json.rs"]
+mod native_json;
 #[path = "tests/test_stage_problem.rs"]
 mod stage_problem;
 #[path = "tests/test_stage_statements.rs"]
