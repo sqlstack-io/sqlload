@@ -1928,3 +1928,20 @@ def test_given_a_frame_with_an_all_null_column_when_loading_then_the_column_take
 	load(project)
 	assert query(project, "SELECT data_type FROM information_schema.columns WHERE table_name = 'shop__frames' AND column_name = 'empty'") == [(expected_type,)]
 	assert query(project, 'SELECT id, empty FROM "RAW"."shop__frames" ORDER BY id') == expected_rows
+
+
+@pytest.mark.parametrize(
+	"data",
+	[
+		"__import__('pyarrow').table({'id': [1, 2]})",
+		"__import__('pyarrow').record_batch({'id': [1, 2]})",
+		"__import__('polars').DataFrame({'id': [1, 2]})",
+		"__import__('pandas').DataFrame({'id': [1, 2]})",
+	],
+	ids=["pyarrow-table", "pyarrow-batch", "polars", "pandas"],
+)
+def test_given_a_table_function_returning_arrow_data_when_loading_then_its_rows_load_as_if_yielded(tmp_path: Path, data: str) -> None:
+	module = f"import sqlload as sl\nshop = sl.source('shop', write_strategy='replace')\nshop.table(description='Test table.', name='t')(lambda ctx: {data})\n"
+	project = make_project(tmp_path, DUCKDB_PROJECT, "", module=module)
+	load(project)
+	assert query(project, 'SELECT id FROM "RAW".shop__t ORDER BY id') == [(1,), (2,)]

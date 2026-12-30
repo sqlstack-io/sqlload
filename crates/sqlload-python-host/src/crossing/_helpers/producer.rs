@@ -59,7 +59,7 @@ pub(crate) fn produce(
         let mut iterator = None;
         let read = catch_unwind(AssertUnwindSafe(|| {
             producer.dumps = orjson_dumps(py, options.dict_crossing)?;
-            let items = source.bind(py).try_iter()?.into_any();
+            let items = items(source.bind(py))?;
             iterator = Some(items.clone());
             producer.run(&items)
         }));
@@ -75,6 +75,16 @@ pub(crate) fn produce(
             py.detach(|| fallback.send(Crossed::Failed(error), None));
         }
     });
+}
+
+/// The items of `source`, what a table function returned: Arrow data (a pyarrow table or batch, a polars or pandas DataFrame) as its one item, as if yielded, rather than iterated, which would read its columns; anything else iterated.
+fn items<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let arrow = source.hasattr("__arrow_c_stream__")? || source.hasattr("__arrow_c_array__")?;
+    let items = match arrow {
+        true => PyList::new(source.py(), [source])?.try_iter()?,
+        false => source.try_iter()?,
+    };
+    Ok(items.into_any())
 }
 
 /// Close a generator the read has stopped iterating, so its `finally` blocks run now.
