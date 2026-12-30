@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.124.0](https://github.com/sqlstack-io/sqlload/compare/v0.123.5...v0.124.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* a load whose nested values hold NaN or infinities, which used to pass with nulls, now fails outside Snowflake. Set on_nonfinite = "null" to keep the old result, or pin the column as array(float) to keep the values.
+* a load whose nested values hold NaN or infinities, which used to pass with nulls, now fails outside Snowflake. Set on_nonfinite = "null" to keep the old result, or pin the column as array(float) to keep the values.
+
+### Bug Fixes
+
+* load Arrow data a table function returns ([#554](https://github.com/sqlstack-io/sqlload/issues/554)) ([1725538](https://github.com/sqlstack-io/sqlload/commit/1725538cf1166b75c49c2f7761135a6458f2633b))
+* load NaN and infinities through unnesting and map flattening ([#553](https://github.com/sqlstack-io/sqlload/issues/553)) ([cfab153](https://github.com/sqlstack-io/sqlload/commit/cfab1534cb6cdd850dd631734e43485ea0762a19))
+* refuse NaN and infinities inside json values instead of loading them as null ([#550](https://github.com/sqlstack-io/sqlload/issues/550)) ([16ea7c6](https://github.com/sqlstack-io/sqlload/commit/16ea7c672c763e506276c721038ad683311d024d))
+
 ## [0.123.5](https://github.com/sqlstack-io/sqlload/compare/v0.123.4...v0.123.5) (2026-12-30)
 
 
