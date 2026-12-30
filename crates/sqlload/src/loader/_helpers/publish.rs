@@ -751,6 +751,7 @@ impl Publisher {
                         live: &children.live,
                         ids: given,
                         roots: rooted.then_some(given),
+                        nonfinite: spec.flatten.json_nonfinite(spec.warehouse),
                     },
                     &mut children.choices,
                 )

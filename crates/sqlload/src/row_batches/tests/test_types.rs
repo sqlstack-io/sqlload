@@ -26,6 +26,26 @@ pub(crate) struct NormaliseBatchTestCase {
     pub(crate) expected_batch: &'static str,
 }
 
+pub(crate) struct TokenSplitTestCase {
+    pub(crate) description: &'static str,
+    /// Each row's `items`, a `json` column holding SQLLoad's own text, unnested to `max_depth`.
+    pub(crate) items: &'static [&'static str],
+    /// Each row's `notes`, a `json` column the parent keeps.
+    pub(crate) notes: &'static [&'static str],
+    pub(crate) max_depth: u32,
+    pub(crate) nonfinite: NonFinite,
+    /// The parent rendered, then each child as `table = rendered`, or the error text.
+    pub(crate) expected_batches: Result<&'static [&'static str], &'static str>,
+}
+
+pub(crate) struct NonFiniteTokensTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) text: &'static str,
+    pub(crate) expected_masked: &'static str,
+    /// The first token's value, as `NaN`, `inf` or `-inf`.
+    pub(crate) expected_first: Option<&'static str>,
+}
+
 pub(crate) struct NonFiniteJsonTestCase {
     pub(crate) description: &'static str,
     pub(crate) batch: fn() -> RecordBatch,
@@ -104,4 +124,22 @@ pub(crate) struct UnnestBatchTestCase {
     pub(crate) flatten: fn() -> crate::row_batches::models::FlattenObjects,
     /// The parent rendered as `schema / rows`, then each child as `table = schema / rows`, then the choices made (`chosen: path=true,...`) under `"all"`, or the error text.
     pub(crate) expected_batches: Result<&'static [&'static str], &'static str>,
+}
+
+pub(crate) struct RawCellTestCase {
+    pub(crate) description: &'static str,
+    /// One raw JSON value.
+    pub(crate) text: &'static str,
+    /// The cell's debug text.
+    pub(crate) expected_cell: &'static str,
+}
+
+pub(crate) struct FlattenMapTestCase {
+    pub(crate) description: &'static str,
+    /// The map: `m` (text to doubles), `s` (text to lists of doubles), `n` (text to maps of text to doubles) or `d` (text to dictionary-encoded doubles).
+    pub(crate) column: &'static str,
+    /// The paths flattened.
+    pub(crate) flatten: &'static [&'static str],
+    pub(crate) nonfinite: crate::row_batches::models::NonFinite,
+    pub(crate) expected_batch: Result<&'static str, &'static str>,
 }

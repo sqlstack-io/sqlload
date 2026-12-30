@@ -1,6 +1,7 @@
 use crate::row_batches::models::FlattenObjects;
-use crate::row_batches::tests::helpers::{flattened, paths};
-use crate::row_batches::tests::test_types::FlattenBatchTestCase;
+use crate::row_batches::models::NonFinite;
+use crate::row_batches::tests::helpers::{flattened, flattened_maps, paths};
+use crate::row_batches::tests::test_types::{FlattenBatchTestCase, FlattenMapTestCase};
 
 #[test]
 fn given_listed_top_level_objects_when_flattening_then_one_level_becomes_typed_columns_and_the_rest_stays_json()
@@ -238,6 +239,94 @@ fn given_dotted_paths_or_all_when_flattening_then_objects_flatten_at_every_level
     ];
     for test_case in test_cases {
         let result = flattened(&test_case);
+        assert_eq!(
+            result
+                .as_ref()
+                .map(String::as_str)
+                .map_err(|error| error.split(';').next().unwrap_or_default()),
+            test_case.expected_batch,
+            "{}: {result:?}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_map_holding_nan_or_infinities_when_flattening_then_float_values_keep_them_and_nested_ones_follow_on_nonfinite()
+ {
+    let test_cases = [
+        FlattenMapTestCase {
+            description: "a float value keeps NaN and infinities by default, a NULL map is a row of NULLs",
+            column: "m",
+            flatten: &["m"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok(
+                "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
+            ),
+        },
+        FlattenMapTestCase {
+            description: "where json keeps them a float value is the same",
+            column: "m",
+            flatten: &["m"],
+            nonfinite: NonFinite::Keep,
+            expected_batch: Ok(
+                "m__a:Float64,m__b:Float64,m__c:Float64 / 1.5|NaN|NULL; NULL|NULL|NULL; inf|NULL|-inf",
+            ),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads a float value as NULL (a key with no other value has no type yet, as a column of NULLs)",
+            column: "m",
+            flatten: &["m"],
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok(
+                "m__a:Float64,m__b:Null,m__c:Null / 1.5|NULL|NULL; NULL|NULL|NULL; NULL|NULL|NULL",
+            ),
+        },
+        FlattenMapTestCase {
+            description: "a map of lists flattens to Arrow lists, which keep the NaN for a pin or json to decide",
+            column: "s",
+            flatten: &["s"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok("s__v:List(Float64) / [1.0, NaN]; NULL; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "flattening a map of maps reaches the inner map's float values, NaN kept, even where json keeps tokens",
+            column: "n",
+            flatten: &["n", "n.k"],
+            nonfinite: NonFinite::Keep,
+            expected_batch: Ok("n__k__x:Float64 / NaN; 2.0; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "flattening a map of maps by default keeps the NaN in its float column instead of refusing it",
+            column: "n",
+            flatten: &["n", "n.k"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok("n__k__x:Float64 / NaN; 2.0; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads the inner map's NaN as NULL",
+            column: "n",
+            flatten: &["n", "n.k"],
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok("n__k__x:Float64 / NULL; 2.0; NULL"),
+        },
+        FlattenMapTestCase {
+            description: "a dictionary-encoded float value keeps NaN by default",
+            column: "d",
+            flatten: &["d"],
+            nonfinite: NonFinite::Refuse,
+            expected_batch: Ok("d__x:Float64 / NaN; 2.0"),
+        },
+        FlattenMapTestCase {
+            description: "on_nonfinite = null loads a dictionary-encoded NaN as NULL",
+            column: "d",
+            flatten: &["d"],
+            nonfinite: NonFinite::Null,
+            expected_batch: Ok("d__x:Float64 / NULL; 2.0"),
+        },
+    ];
+    for test_case in test_cases {
+        let result = flattened_maps(test_case.column, test_case.flatten, test_case.nonfinite);
         assert_eq!(
             result
                 .as_ref()

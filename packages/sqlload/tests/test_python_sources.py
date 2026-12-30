@@ -1492,6 +1492,67 @@ def test_given_flatten_when_a_key_collides_with_a_field_then_the_load_fails(tmp_
 
 
 
+@pytest.mark.parametrize(
+	("settings", "expected"),
+	[pytest.param("", [("1.5",), ("nan",), ("-inf",)], id="kept"), pytest.param("on_nonfinite='null'", [("1.5",), (None,), (None,)], id="null")],
+)
+def test_given_nan_and_infinities_in_an_unnested_dict_row_list_when_loading_then_the_child_floats_keep_them_unless_on_nonfinite_is_null(
+	tmp_path: Path, settings: str, expected: list[tuple[str | None]]
+) -> None:
+	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', unnest=['scores'], {settings})(rows)\n")
+	give(project, "rows", NONFINITE_ROWS)
+	load(project)
+	assert (
+		query(
+			project,
+			'SELECT CAST(c.value AS VARCHAR) FROM "RAW".shop__rows__scores c JOIN "RAW".shop__rows p ON c._sqlload_parent_id = p._sqlload_row_id ORDER BY p.id, c._sqlload_list_idx',
+		)
+		== expected
+	)
+
+
+@pytest.mark.parametrize(
+	("settings", "expected"),
+	[pytest.param("", [("1.5", "nan", "inf")], id="kept"), pytest.param(", on_nonfinite='null'", [("1.5", None, None)], id="null")],
+)
+def test_given_nan_and_infinities_in_a_flattened_arrow_map_when_loading_then_its_float_columns_keep_them_unless_on_nonfinite_is_null(
+	tmp_path: Path, settings: str, expected: list[tuple[str | None, ...]]
+) -> None:
+	data = "__import__('pyarrow').table({'id': [1], 'm': __import__('pyarrow').array([[('a', 1.5), ('b', float('nan')), ('c', float('inf'))]], __import__('pyarrow').map_(__import__('pyarrow').string(), __import__('pyarrow').float64()))})"
+	module = f"import sqlload as sl\nshop = sl.source('shop', write_strategy='replace')\nshop.table(description='Test table.', name='t', flatten=['m']{settings})(lambda ctx: [{data}])\n"
+	project = make_project(tmp_path, DUCKDB_PROJECT, "", module=module)
+	load(project)
+	assert query(project, 'SELECT CAST(m__a AS VARCHAR), CAST(m__b AS VARCHAR), CAST(m__c AS VARCHAR) FROM "RAW".shop__t') == expected
+
+
+NESTED_NAN_MAPS = {
+	"lists": "__import__('pyarrow').table({'id': [1], 'm': __import__('pyarrow').array([[('v', [1.5, float('nan')])]], __import__('pyarrow').map_(__import__('pyarrow').string(), __import__('pyarrow').list_(__import__('pyarrow').float64())))})",
+	"maps": "__import__('pyarrow').table({'id': [1], 'm': __import__('pyarrow').array([[('k', [('x', float('nan'))])]], __import__('pyarrow').map_(__import__('pyarrow').string(), __import__('pyarrow').map_(__import__('pyarrow').string(), __import__('pyarrow').float64())))})",
+}
+
+
+@pytest.mark.parametrize(
+	("data", "settings", "query_sql", "expected"),
+	[
+		pytest.param("lists", ", columns={'m__v': 'array(float)'}", "SELECT CAST(m__v AS VARCHAR) FROM \"RAW\".shop__t", [("[1.5, nan]",)], id="pinned-list"),
+		pytest.param("lists", "", "", "column m__v: row 1 of a batch holds NaN inside a nested value, which json can't hold; pin m__v as array(float)", id="json-list"),
+		pytest.param("maps", ", flatten=['m', 'm.k']", "SELECT CAST(m__k__x AS VARCHAR) FROM \"RAW\".shop__t", [("nan",)], id="map-of-maps"),
+	],
+)
+def test_given_nan_in_a_flattened_arrow_map_of_nested_values_when_loading_then_a_pin_or_deeper_flattening_keeps_it_and_json_refuses_it(
+	tmp_path: Path, data: str, settings: str, query_sql: str, expected: Any
+) -> None:
+	flatten = "" if "flatten=" in settings else ", flatten=['m']"
+	module = f"import sqlload as sl\nshop = sl.source('shop', write_strategy='replace')\nshop.table(description='Test table.', name='t'{flatten}{settings})(lambda ctx: [{NESTED_NAN_MAPS[data]}])\n"
+	project = make_project(tmp_path, DUCKDB_PROJECT, "", module=module)
+	if isinstance(expected, str):
+		failed = sqlload(project, "load")
+		assert failed.returncode != 0 and expected in failed.stdout + failed.stderr, failed.stdout + failed.stderr
+		return
+	load(project)
+	assert query(project, query_sql) == expected
+
+
 TYPED_FLATTEN = {
 	"dicts": "[{'id': 1, 'totals': {'net': __import__('decimal').Decimal('12.50'), 'day': __import__('datetime').date(2024, 1, 2), 'at': __import__('datetime').datetime(2024, 1, 2, 3, 4, 5)}}]",
 	"arrow": "__import__('pyarrow').table({'id': [1], 'totals': __import__('pyarrow').array([{'net': __import__('decimal').Decimal('12.50'), 'day': __import__('datetime').date(2024, 1, 2), 'at': __import__('datetime').datetime(2024, 1, 2, 3, 4, 5)}], __import__('pyarrow').struct([('net', __import__('pyarrow').decimal128(4, 2)), ('day', __import__('pyarrow').date32()), ('at', __import__('pyarrow').timestamp('us'))]))})",

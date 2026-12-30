@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::builder::{Float64Builder, Int32Builder, ListBuilder};
 use arrow_array::{
-    ArrayRef, Float32Array, Int8Array, LargeStringArray, RecordBatch, StructArray,
+    ArrayRef, Float32Array, Int8Array, LargeStringArray, RecordBatch, StringArray, StructArray,
     TimestampNanosecondArray, UInt64Array, new_null_array,
 };
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
@@ -225,6 +225,87 @@ pub(crate) fn flattened(test_case: &FlattenBatchTestCase) -> Result<String, Stri
     flatten_batch(batch, &rule).map(|batch| render(&batch))
 }
 
+/// The map `column` names, flattened at `flatten` with NaN and infinities as `nonfinite` says: `m`, text to doubles, `{a: 1.5, b: NaN}`, NULL, `{a: inf, c: -inf}`; `s`, text to lists of doubles, `{v: [1, NaN]}`, NULL, `{}`; `n`, text to maps of text to doubles, `{k: {x: NaN}}`, `{k: {x: 2}}`, NULL; or `d`, text to dictionary-encoded doubles, `{x: NaN}`, `{x: 2}`; the rendered batch, or the error.
+pub(crate) fn flattened_maps(
+    column: &str,
+    flatten: &[&str],
+    nonfinite: NonFinite,
+) -> Result<String, String> {
+    use arrow_array::builder::{MapBuilder, StringBuilder};
+    let mut floats = MapBuilder::new(None, StringBuilder::new(), Float64Builder::new());
+    for (key, value) in [("a", 1.5), ("b", f64::NAN)] {
+        floats.keys().append_value(key);
+        floats.values().append_value(value);
+    }
+    floats.append(true).map_err(|error| error.to_string())?;
+    floats.append(false).map_err(|error| error.to_string())?;
+    for (key, value) in [("a", f64::INFINITY), ("c", f64::NEG_INFINITY)] {
+        floats.keys().append_value(key);
+        floats.values().append_value(value);
+    }
+    floats.append(true).map_err(|error| error.to_string())?;
+    let mut lists = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        ListBuilder::new(Float64Builder::new()),
+    );
+    lists.keys().append_value("v");
+    lists.values().values().append_value(1.0);
+    lists.values().values().append_value(f64::NAN);
+    lists.values().append(true);
+    lists.append(true).map_err(|error| error.to_string())?;
+    lists.append(false).map_err(|error| error.to_string())?;
+    lists.append(true).map_err(|error| error.to_string())?;
+    let mut maps = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        MapBuilder::new(None, StringBuilder::new(), Float64Builder::new()),
+    );
+    for value in [f64::NAN, 2.0] {
+        maps.keys().append_value("k");
+        maps.values().keys().append_value("x");
+        maps.values().values().append_value(value);
+        maps.values()
+            .append(true)
+            .map_err(|error| error.to_string())?;
+        maps.append(true).map_err(|error| error.to_string())?;
+    }
+    maps.append(false).map_err(|error| error.to_string())?;
+    let mut encoded = MapBuilder::new(
+        None,
+        StringBuilder::new(),
+        arrow_array::builder::PrimitiveDictionaryBuilder::<
+            arrow_array::types::Int32Type,
+            arrow_array::types::Float64Type,
+        >::new(),
+    );
+    for value in [f64::NAN, 2.0] {
+        encoded.keys().append_value("x");
+        encoded.values().append_value(value);
+        encoded.append(true).map_err(|error| error.to_string())?;
+    }
+    let all: [(&str, ArrayRef); 4] = [
+        ("m", Arc::new(floats.finish())),
+        ("s", Arc::new(lists.finish())),
+        ("n", Arc::new(maps.finish())),
+        ("d", Arc::new(encoded.finish())),
+    ];
+    let columns: Vec<(&str, ArrayRef)> = all
+        .into_iter()
+        .filter(|(name, _)| *name == column)
+        .collect();
+    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
+    let rule = crate::row_batches::models::Flatten {
+        nonfinite,
+        ..flatten_rule(
+            paths(flatten),
+            (&[], &[]),
+            (1000, crate::load_naming::models::Naming::SnakeCase),
+        )
+    };
+    flatten_batch(&batch, &rule).map(|batch| render(&batch))
+}
+
 /// The flatten rule flattening `objects`, keeping `keep` whole and refusing to flatten `pinned`, down to `max_depth`, matching names as `naming` does.
 pub(crate) fn flatten_rule(
     objects: crate::row_batches::models::FlattenObjects,
@@ -317,6 +398,7 @@ pub(crate) fn unnested(
         live: &[],
         ids: &ids,
         roots: roots.as_deref(),
+        nonfinite: crate::row_batches::models::NonFinite::Refuse,
     };
     let mut choices: crate::row_batches::types::ListChoices = test_case
         .chosen
@@ -360,4 +442,56 @@ pub(crate) fn every_list() -> crate::row_batches::models::Unnest {
 /// `unnest` naming `tags` alone.
 pub(crate) fn tags_only() -> crate::row_batches::models::Unnest {
     crate::row_batches::models::Unnest::Paths(vec!["tags".to_owned()])
+}
+
+/// `test_case`'s `items` and `notes`, `json` columns holding Snowflake's tokens as SQLLoad writes them when a table unnests, split with `items` unnested; the parent rendered, then each child as `table = rendered`.
+pub(crate) fn token_split(
+    test_case: &crate::row_batches::tests::test_types::TokenSplitTestCase,
+) -> Result<Vec<String>, String> {
+    let json = |name: &str| {
+        Field::new(name, DataType::Utf8, true).with_metadata(std::collections::HashMap::from([(
+            ARROW_TYPE_METADATA_KEY.to_owned(),
+            crate::column_types::models::ColumnType::Json.to_string(),
+        )]))
+    };
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(StringArray::from(test_case.items.to_vec())),
+        Arc::new(StringArray::from(test_case.notes.to_vec())),
+    ];
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(vec![json("items"), json("notes")])),
+        columns,
+    )
+    .map_err(|error| error.to_string())?;
+    let ids: Vec<String> = (1..=batch.num_rows())
+        .map(|row| format!("P{row}"))
+        .collect();
+    let unnest = crate::row_batches::models::Unnest::Paths(vec!["items".to_owned()]);
+    let flatten = crate::row_batches::models::Flatten::default();
+    let request = crate::row_batches::models::UnnestRequest {
+        table: "orders",
+        unnest: &unnest,
+        max_depth: test_case.max_depth,
+        naming: crate::load_naming::models::Naming::Source,
+        compat: crate::load_naming::models::Compat::Sqlload,
+        name_limit: None,
+        flatten: &flatten,
+        live: &[],
+        ids: &ids,
+        roots: None,
+        nonfinite: test_case.nonfinite,
+    };
+    let split = crate::row_batches::main::unnest_batch::unnest_batch(
+        &batch,
+        &request,
+        &mut crate::row_batches::types::ListChoices::default(),
+    )?;
+    let mut shown = vec![render(&split.parent)];
+    shown.extend(
+        split
+            .children
+            .iter()
+            .map(|child| format!("{} = {}", child.table, render(&child.batch))),
+    );
+    Ok(shown)
 }

@@ -423,17 +423,33 @@ impl ExcludePatterns {
     }
 }
 
+/// What keeps a NaN or infinite float that a column's `json` can't hold, besides `on_nonfinite = "null"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonFiniteFix {
+    /// Pin the column as `array(float)`: it is a list.
+    PinList,
+    /// Pin the column as `float`.
+    PinFloat,
+    /// Unnest or flatten the column, so its numbers load as float columns: it holds objects, or is a child table's column, which can't be pinned.
+    UnnestOrFlatten,
+}
+
 impl NonFinite {
-    /// The refusal for `value`, a NaN or infinite float inside a nested value of column `column` in row `row` (from 1) of a batch: pin the column as `array(float)` when it is a `list`, as `float` otherwise, or set `on_nonfinite = "null"`.
-    pub fn json_problem(column: &str, list: bool, row: usize, value: f64) -> String {
+    /// The refusal for `value`, a NaN or infinite float inside a nested value of column `column` in row `row` (from 1) of a batch, naming `fix` or `on_nonfinite = "null"`.
+    pub fn json_problem(column: &str, fix: NonFiniteFix, row: usize, value: f64) -> String {
         let named = match (value.is_nan(), value.is_sign_negative()) {
             (true, _) => "NaN",
             (false, false) => "inf",
             (false, true) => "-inf",
         };
-        let pin = match list {
-            true => format!("pin {column} as array(float) when it is a list of numbers"),
-            false => format!("pin {column} as float"),
+        let pin = match fix {
+            NonFiniteFix::PinList => {
+                format!("pin {column} as array(float) when it is a list of numbers")
+            }
+            NonFiniteFix::PinFloat => format!("pin {column} as float"),
+            NonFiniteFix::UnnestOrFlatten => format!(
+                "unnest or flatten {column} (raising max_depth when it is deeper) so its numbers load as float columns"
+            ),
         };
         format!(
             "column {column}: row {row} of a batch holds {named} inside a nested value, which json can't hold; {pin}, or set on_nonfinite = \"null\" to load NaN and infinities as NULL"
@@ -442,15 +458,23 @@ impl NonFinite {
 }
 
 impl Flatten {
-    /// The same, keeping NaN and infinities inside nested values where `warehouse`'s `json` holds them ([`SqlAdapter::json_keeps_nonfinite`](crate::adapters::contract::types::SqlAdapter::json_keeps_nonfinite)), unless the table `unnests`, whose child rows read the nested values again as standard JSON; `on_nonfinite = "null"` still loads them as NULL.
+    /// The same, keeping NaN and infinities inside nested values where `warehouse`'s `json` holds them ([`SqlAdapter::json_keeps_nonfinite`](crate::adapters::contract::types::SqlAdapter::json_keeps_nonfinite)), and as tokens wherever the table `unnests`, whose split reads them and keeps those that land in a float column ([`Self::json_nonfinite`] decides the rest); `on_nonfinite = "null"` still loads them as NULL.
     pub fn on_target(mut self, warehouse: Warehouse, unnests: bool) -> Self {
         if self.nonfinite == NonFinite::Refuse
-            && sql_adapter(warehouse).json_keeps_nonfinite()
-            && !unnests
+            && (sql_adapter(warehouse).json_keeps_nonfinite() || unnests)
         {
             self.nonfinite = NonFinite::Keep;
         }
         self
+    }
+
+    /// What a NaN or infinite float left inside a `json` value after a split becomes in `warehouse`: NULL under `on_nonfinite = "null"`, kept where its `json` holds them, else refused.
+    pub fn json_nonfinite(&self, warehouse: Warehouse) -> NonFinite {
+        match self.nonfinite {
+            NonFinite::Null => NonFinite::Null,
+            _ if sql_adapter(warehouse).json_keeps_nonfinite() => NonFinite::Keep,
+            _ => NonFinite::Refuse,
+        }
     }
 
     /// Whether no object flattens.
@@ -564,6 +588,8 @@ pub struct UnnestRequest<'a> {
     pub ids: &'a [String],
     /// Each row's root row's id, which child rows carry under a merge; `None` otherwise.
     pub roots: Option<&'a [String]>,
+    /// What a NaN or infinite float left inside a `json` value of the parent or a child row becomes (see [`Flatten::json_nonfinite`]); one landing in a float column loads as itself.
+    pub nonfinite: NonFinite,
 }
 
 /// A batch split by `unnest`: the parent's rows without their unnested list fields, and every child table's rows, parents before their children.

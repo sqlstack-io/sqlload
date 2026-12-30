@@ -1,8 +1,9 @@
 use crate::row_batches::models::FlattenObjects;
+use crate::row_batches::models::NonFinite;
 use crate::row_batches::tests::helpers::{
-    every_list, items_parts_tags, paths, tags_only, unnested,
+    every_list, items_parts_tags, paths, tags_only, token_split, unnested,
 };
-use crate::row_batches::tests::test_types::UnnestBatchTestCase;
+use crate::row_batches::tests::test_types::{TokenSplitTestCase, UnnestBatchTestCase};
 
 // Child ids are base64(shake_128("<parent id>_<child table>_<position>").digest(10)) without padding, computed with Python's hashlib: dlt 1.32.0's get_nested_row_hash.
 
@@ -203,6 +204,77 @@ fn given_list_fields_when_unnesting_then_their_items_become_linked_child_rows_as
             test_case
                 .expected_batches
                 .map(|shown| shown.iter().map(|line| (*line).to_owned()).collect())
+                .map_err(str::to_owned),
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_nan_and_infinities_written_as_tokens_when_unnesting_then_float_columns_keep_them_and_json_left_holding_one_follows_the_destination()
+ {
+    let test_cases = [
+        TokenSplitTestCase {
+            description: "a list mixing ints and NaN loads as a float column holding NaN",
+            items: &["[1,NaN,2]"],
+            notes: &["{}"],
+            max_depth: 1000,
+            nonfinite: NonFinite::Refuse,
+            expected_batches: Ok(&[
+                "notes:Utf8(json) / {}",
+                "orders__items = value:Float64,_sqlload_parent_id:Utf8,_sqlload_list_idx:Int64,_sqlload_row_id:Utf8 / 1.0|P1|0|kSG+OAUJsLWF8Q; NaN|P1|1|mPLBfITNXt50Yg; 2.0|P1|2|9lKhBG98kwTmJA",
+            ]),
+        },
+        TokenSplitTestCase {
+            description: "a token inside a string stays text, a bare one beside it is a float",
+            items: &[r#"[{"s":"NaN","x":Infinity}]"#],
+            notes: &["{}"],
+            max_depth: 1000,
+            nonfinite: NonFinite::Refuse,
+            expected_batches: Ok(&[
+                "notes:Utf8(json) / {}",
+                "orders__items = s:Utf8,x:Float64,_sqlload_parent_id:Utf8,_sqlload_list_idx:Int64,_sqlload_row_id:Utf8 / NaN|inf|P1|0|kSG+OAUJsLWF8Q",
+            ]),
+        },
+        TokenSplitTestCase {
+            description: "a list past max_depth stays json in its child row, which fails naming it, the row and the fixes, where json can't hold the token",
+            items: &["[]", r#"[{"v":[-Infinity]}]"#],
+            notes: &["{}", "{}"],
+            max_depth: 1,
+            nonfinite: NonFinite::Refuse,
+            expected_batches: Err(
+                "column items.v: row 2 of a batch holds -inf inside a nested value, which json can't hold; unnest or flatten items.v (raising max_depth when it is deeper) so its numbers load as float columns, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
+            ),
+        },
+        TokenSplitTestCase {
+            description: "where json holds them, the child row keeps the token",
+            items: &[r#"[{"v":[-Infinity]}]"#],
+            notes: &["{}"],
+            max_depth: 1,
+            nonfinite: NonFinite::Keep,
+            expected_batches: Ok(&[
+                "notes:Utf8(json) / {}",
+                "orders__items = v:Utf8(json),_sqlload_parent_id:Utf8,_sqlload_list_idx:Int64,_sqlload_row_id:Utf8 / [-Infinity]|P1|0|kSG+OAUJsLWF8Q",
+            ]),
+        },
+        TokenSplitTestCase {
+            description: "a json column the parent keeps fails on a token, naming its row",
+            items: &["[1]", "[2]"],
+            notes: &["{}", r#"{"k":NaN}"#],
+            max_depth: 1000,
+            nonfinite: NonFinite::Refuse,
+            expected_batches: Err(
+                "column notes: row 2 of a batch holds NaN inside a nested value, which json can't hold; unnest or flatten notes (raising max_depth when it is deeper) so its numbers load as float columns, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
+            ),
+        },
+    ];
+    for test_case in test_cases {
+        assert_eq!(
+            token_split(&test_case),
+            test_case
+                .expected_batches
+                .map(|batches| batches.iter().map(|batch| (*batch).to_owned()).collect())
                 .map_err(str::to_owned),
             "{}",
             test_case.description

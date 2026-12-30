@@ -8,6 +8,8 @@ mod json_lists;
 mod json_rows;
 #[path = "tests/test_merge_schema.rs"]
 mod merge_schema;
+#[path = "tests/test_nonfinite_tokens.rs"]
+mod nonfinite_tokens;
 #[path = "tests/test_normalise_batch.rs"]
 mod normalise_batch;
 #[path = "tests/test_projection.rs"]

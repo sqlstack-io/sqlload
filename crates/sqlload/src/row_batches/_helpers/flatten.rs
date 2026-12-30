@@ -11,7 +11,7 @@ use crate::column_types::constants::ARROW_TYPE_METADATA_KEY;
 use crate::column_types::models::ColumnType;
 use crate::load_naming::main::loaded_name::loaded_name;
 use crate::load_naming::models::Naming;
-use crate::row_batches::_helpers::arrow_json::normalise_column;
+use crate::row_batches::_helpers::arrow_json::map_rows;
 use crate::row_batches::constants::{
     DATA_KEYS_SHARE, FLATTEN_SEPARATOR, FLATTENED_METADATA_KEY, FLATTENED_SEPARATOR, MANY_KEYS,
 };
@@ -144,7 +144,7 @@ fn expand(
         return Ok(false);
     }
     let parent = path.join(FLATTEN_SEPARATOR);
-    for (key, values) in key_columns(field, array, flatten.as_text)? {
+    for (key, values) in key_columns(field, array, (flatten.as_text, flatten.nonfinite))? {
         let name = names.claim(&parent, key.name())?;
         let below: Vec<&str> = path.iter().copied().chain([key.name().as_str()]).collect();
         let named = Arc::new(key.as_ref().clone().with_name(name));
@@ -179,20 +179,26 @@ fn is_json(field: &Field) -> bool {
         .is_some_and(|kind| *kind == ColumnType::Json.to_string())
 }
 
-/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference (a map's read from its JSON text, a NaN or infinite float in it as `null`, as a standard JSON parser takes no NaN token); nothing for a column of NULLs; an error naming the row of a value that is not an object.
+/// The column's objects as one column per key, each named by its key: a struct's children as they are, JSON objects typed by inference (a map of scalars typed from its entries as [`map_rows`] says under `nonfinite`, a map of nested values taken from them as they are); nothing for a column of NULLs; an error naming the row of a value that is not an object.
 pub(crate) fn key_columns(
     field: &Field,
     array: &ArrayRef,
-    as_text: bool,
+    (as_text, nonfinite): (bool, NonFinite),
 ) -> Result<Vec<(Arc<Field>, ArrayRef)>, String> {
     match (array.data_type(), is_json(field)) {
         _ if array.logical_null_count() == array.len() => Ok(Vec::new()),
         (DataType::Struct(_), _) => struct_children(array),
         (DataType::Utf8, true) => json_keys(field, array, as_text),
+        (DataType::Map(entries, _), _) if is_nested(entries) => map_children(array),
         (DataType::Map(..), _) => {
-            let (json_field, json_array) =
-                normalise_column(field.name(), array, (NonFinite::Null, 0))?;
-            json_keys(&json_field, &json_array, as_text)
+            let batch = columns_batch(map_rows(array, nonfinite)?, as_text)?;
+            let schema = batch.schema();
+            Ok(schema
+                .fields()
+                .iter()
+                .cloned()
+                .zip(batch.columns().iter().cloned())
+                .collect())
         }
         (DataType::Utf8, false) => {
             let (row, shape) = text_shape(array);
@@ -222,6 +228,60 @@ fn struct_children(array: &ArrayRef) -> Result<Vec<(Arc<Field>, ArrayRef)>, Stri
                 Arc::new(child_field.as_ref().clone().with_nullable(true)),
                 child,
             ))
+        })
+        .collect()
+}
+
+/// Whether a map's entries hold nested values: lists, structs or maps.
+fn is_nested(entries: &Field) -> bool {
+    let DataType::Struct(fields) = entries.data_type() else {
+        return false;
+    };
+    fields
+        .get(1)
+        .is_some_and(|value| value.data_type().is_nested())
+}
+
+/// A map column of nested values as one column per key, taken from its entries as they are (a key's last entry in a row, NULL where a row lacks the key), so flattening them further, a pin, or writing them as `json` sees Arrow values, as a struct's children are.
+fn map_children(array: &ArrayRef) -> Result<Vec<(Arc<Field>, ArrayRef)>, String> {
+    let maps = array.as_map();
+    let keys =
+        arrow_cast::cast::cast(maps.keys(), &DataType::Utf8).map_err(|error| error.to_string())?;
+    let keys = keys.as_string::<i32>();
+    let offsets = maps.value_offsets();
+    let mut names: Vec<String> = Vec::new();
+    let mut positions: HashMap<String, usize> = HashMap::new();
+    let mut picks: Vec<Vec<Option<u64>>> = Vec::new();
+    for row in (0..maps.len()).filter(|row| maps.is_valid(*row)) {
+        for entry in offsets[row] as usize..offsets[row + 1] as usize {
+            let key = keys.value(entry);
+            let position = *positions.entry(key.to_owned()).or_insert_with(|| {
+                names.push(key.to_owned());
+                picks.push(Vec::new());
+                names.len() - 1
+            });
+            let picked = &mut picks[position];
+            picked.resize(row + 1, None);
+            picked[row] = Some(entry as u64);
+        }
+    }
+    let Some(value_field) = maps.entries().fields().get(1).cloned() else {
+        return Ok(Vec::new());
+    };
+    names
+        .into_iter()
+        .zip(picks)
+        .map(|(name, mut picked)| {
+            picked.resize(maps.len(), None);
+            let indices = arrow_array::UInt64Array::from(picked);
+            let values = arrow_select::take::take(maps.values(), &indices, None)
+                .map_err(|error| error.to_string())?;
+            let field = value_field
+                .as_ref()
+                .clone()
+                .with_name(name)
+                .with_nullable(true);
+            Ok((Arc::new(field), values))
         })
         .collect()
 }

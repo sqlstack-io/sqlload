@@ -18,10 +18,11 @@ use crate::load_naming::main::metadata_name::metadata_name;
 use crate::load_naming::models::{Compat, MetadataRole, Naming};
 use crate::row_batches::_helpers::arrow_json::normalise_column;
 use crate::row_batches::_helpers::json_seed::raw_cell;
+use crate::row_batches::_helpers::nonfinite_tokens::{first_nonfinite, masked};
 use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::main::columns_batch::columns_batch;
 use crate::row_batches::models::{
-    ChildBatch, Flatten, NonFinite, RowColumns, Unnest, UnnestRequest,
+    Cell, ChildBatch, Flatten, NonFinite, NonFiniteFix, RowColumns, Unnest, UnnestRequest,
 };
 use crate::row_batches::types::ListChoices;
 use crate::row_ids::main::child_row_id::child_row_id;
@@ -52,6 +53,8 @@ pub(crate) struct Split<'a> {
     pub(crate) name_limit: Option<usize>,
     /// Which objects inside an item flatten into `<key>__<inner>` fields, by their path from the table's row.
     pub(crate) flatten: &'a Flatten,
+    /// What a NaN or infinite float left inside a child row's `json` value becomes (see [`UnnestRequest::nonfinite`]).
+    pub(crate) nonfinite: NonFinite,
     /// Under `"all"`, the child tables the destination already has, whose fields are list fields.
     pub(crate) live: &'a [String],
     /// The paths [`Self::choose_live`] has looked up in `live`.
@@ -80,9 +83,9 @@ struct ListPlace<'a> {
 }
 
 /// An object's keys and raw values in the order the JSON writes them.
-struct OrderedObject(Vec<(String, Box<RawValue>)>);
+struct OrderedObject<'a>(Vec<(String, &'a RawValue)>);
 
-impl<'de> Deserialize<'de> for OrderedObject {
+impl<'de> Deserialize<'de> for OrderedObject<'de> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_map(OrderedVisitor)
     }
@@ -92,15 +95,15 @@ impl<'de> Deserialize<'de> for OrderedObject {
 struct OrderedVisitor;
 
 impl<'de> Visitor<'de> for OrderedVisitor {
-    type Value = OrderedObject;
+    type Value = OrderedObject<'de>;
 
     fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("a JSON object")
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<OrderedObject, A::Error> {
-        let mut entries: Vec<(String, Box<RawValue>)> = Vec::new();
-        while let Some(entry) = map.next_entry::<String, Box<RawValue>>()? {
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<OrderedObject<'de>, A::Error> {
+        let mut entries: Vec<(String, &'de RawValue)> = Vec::new();
+        while let Some(entry) = map.next_entry::<String, &'de RawValue>()? {
             entries.push(entry);
         }
         Ok(OrderedObject(entries))
@@ -150,7 +153,7 @@ impl Split<'_> {
         &mut self,
         (field, column): (&Field, &ArrayRef),
     ) -> Result<Option<Vec<Option<String>>>, String> {
-        let texts = json_texts(field, column)?;
+        let texts = json_texts(field, column, self.nonfinite)?;
         let seen = texts
             .iter()
             .flatten()
@@ -211,18 +214,13 @@ impl Split<'_> {
 
     /// Add the items of `text`, the JSON value of a list field (a value that is not a list is a list of itself), as rows of the child table at `place`.
     fn add_list(&mut self, text: &str, place: &ListPlace<'_>) -> Result<(), String> {
-        let items: Vec<Box<RawValue>> = match text.trim_start().as_bytes().first() {
+        let items: Vec<&str> = match text.trim_start().as_bytes().first() {
             Some(b'n') => return Ok(()),
-            Some(b'[') => {
-                serde_json::from_str(text).map_err(|error| format!("{}: {error}", place.path))?
-            }
-            _ => vec![
-                RawValue::from_string(text.to_owned())
-                    .map_err(|error| format!("{}: {error}", place.path))?,
-            ],
+            Some(b'[') => list_items(text).map_err(|error| format!("{}: {error}", place.path))?,
+            _ => vec![checked(text, place.path)?],
         };
-        for (position, item) in items.iter().enumerate() {
-            self.add_item(item.get(), place, position)?;
+        for (position, item) in items.into_iter().enumerate() {
+            self.add_item(item, place, position)?;
         }
         Ok(())
     }
@@ -235,11 +233,10 @@ impl Split<'_> {
         position: usize,
     ) -> Result<(), String> {
         let id = child_row_id(place.parent, place.table, position);
-        let entries: Vec<(String, Box<RawValue>)> = match item.trim_start().as_bytes().first() {
+        let entries: Vec<(String, &str)> = match item.trim_start().as_bytes().first() {
             Some(b'{') => {
-                let object = serde_json::from_str::<OrderedObject>(item)
-                    .map_err(|error| format!("{}: {error}", place.path))?
-                    .0;
+                let object =
+                    object_entries(item).map_err(|error| format!("{}: {error}", place.path))?;
                 let entries = match self.flatten.is_none() {
                     true => object,
                     false => {
@@ -249,11 +246,11 @@ impl Split<'_> {
                 };
                 self.loaded_keys(entries, place.path)?
             }
-            Some(b'[') => vec![(NESTED_LIST_KEY.to_owned(), raw(item, place.path)?)],
-            _ => vec![(VALUE_COLUMN.to_owned(), raw(item, place.path)?)],
+            Some(b'[') => vec![(NESTED_LIST_KEY.to_owned(), checked(item, place.path)?)],
+            _ => vec![(VALUE_COLUMN.to_owned(), checked(item, place.path)?)],
         };
-        let mut lists: Vec<(String, Box<RawValue>)> = Vec::new();
-        let mut cells: Vec<(String, Box<RawValue>)> = Vec::new();
+        let mut lists: Vec<(String, &str)> = Vec::new();
+        let mut cells: Vec<(String, &str)> = Vec::new();
         for (key, value) in entries {
             let nested = format!("{}.{key}", place.path);
             let unnests = self.unnests(&nested, place.depth + 1);
@@ -261,18 +258,28 @@ impl Split<'_> {
                 let rule = (self.naming, self.name_limit);
                 self.choose_live(&nested, || child_table_name(rule, place.table, &key));
             }
-            let taken = unnests && self.chooses(&nested, &Seen::default().and(value.get()))?;
+            let taken = unnests && self.chooses(&nested, &Seen::default().and(value))?;
             match taken {
                 true => lists.push((key, value)),
                 false => cells.push((key, value)),
             }
         }
+        let nonfinite = self.nonfinite;
         let level = self.level(place);
         for (key, value) in &cells {
-            level.rows.push(
-                key,
-                raw_cell(value.get()).map_err(|error| format!("{}.{key}: {error}", place.path))?,
-            );
+            let cell = raw_cell(value).map_err(|error| format!("{}.{key}: {error}", place.path))?;
+            if let Cell::Json(json) = &cell
+                && nonfinite == NonFinite::Refuse
+                && let Some(found) = first_nonfinite(json)
+            {
+                return Err(NonFinite::json_problem(
+                    &format!("{}.{key}", place.path),
+                    NonFiniteFix::UnnestOrFlatten,
+                    place.root_row + 1,
+                    found,
+                ));
+            }
+            level.rows.push(key, cell);
         }
         level.rows.end_row();
         level.parents.push(place.parent.to_owned());
@@ -293,18 +300,18 @@ impl Split<'_> {
                 root: place.root,
                 root_row: place.root_row,
             };
-            self.add_list(value.get(), &below)?;
+            self.add_list(value, &below)?;
         }
         Ok(())
     }
 
     /// An item's `entries` with each key as it loads under the split's naming (snake_case normalises it); two keys of one item at `path` loading as one name (under `source`, a key spelt as a flattened object's `<object>__<key>`) is an error naming both.
-    fn loaded_keys(
+    fn loaded_keys<'v>(
         &self,
-        entries: Vec<(String, Box<RawValue>)>,
+        entries: Vec<(String, &'v str)>,
         path: &str,
-    ) -> Result<Vec<(String, Box<RawValue>)>, String> {
-        let mut loaded: Vec<(String, Box<RawValue>)> = Vec::with_capacity(entries.len());
+    ) -> Result<Vec<(String, &'v str)>, String> {
+        let mut loaded: Vec<(String, &'v str)> = Vec::with_capacity(entries.len());
         let mut spelled: Vec<String> = Vec::with_capacity(entries.len());
         for (key, value) in entries {
             let name = loaded_name(self.naming, &key, self.name_limit);
@@ -347,13 +354,13 @@ impl Split<'_> {
 }
 
 /// `entries`, at `parts` below the table's row (an item of the list at `parts`, then each object holding them), with each object `flatten` flattens replaced by its keys as `<key>__<inner>`, recursively (an empty object, or a NULL inside a flattened object, leaves nothing); an error names the item's `path`.
-fn flatten_entries(
-    entries: Vec<(String, Box<RawValue>)>,
+fn flatten_entries<'v>(
+    entries: Vec<(String, &'v str)>,
     (parts, path): (&[&str], &str),
     flatten: &Flatten,
-) -> Result<Vec<(String, Box<RawValue>)>, String> {
+) -> Result<Vec<(String, &'v str)>, String> {
     let prefix = &parts[path.split('.').count()..];
-    let mut flat: Vec<(String, Box<RawValue>)> = Vec::with_capacity(entries.len());
+    let mut flat: Vec<(String, &'v str)> = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         let here: Vec<&str> = parts.iter().copied().chain([key.as_str()]).collect();
         let name = prefix
@@ -362,11 +369,11 @@ fn flatten_entries(
             .chain([key.as_str()])
             .collect::<Vec<&str>>()
             .join(FLATTEN_SEPARATOR);
-        match value.get().trim_start().as_bytes().first() {
+        match value.trim_start().as_bytes().first() {
             Some(b'{') if flatten.flattens(&here)? => {
-                let object = serde_json::from_str::<OrderedObject>(value.get())
-                    .map_err(|error| format!("{path}.{name}: {error}"))?;
-                flat.extend(flatten_entries(object.0, (&here, path), flatten)?);
+                let object =
+                    object_entries(value).map_err(|error| format!("{path}.{name}: {error}"))?;
+                flat.extend(flatten_entries(object, (&here, path), flatten)?);
             }
             Some(b'n') if !prefix.is_empty() => {}
             _ => flat.push((name, value)),
@@ -375,9 +382,37 @@ fn flatten_entries(
     Ok(flat)
 }
 
-/// `text` as a raw JSON value, an error naming `path` when it is not one.
-fn raw(text: &str, path: &str) -> Result<Box<RawValue>, String> {
-    RawValue::from_string(text.to_owned()).map_err(|error| format!("{path}: {error}"))
+/// `text` when it is one JSON value (Snowflake's tokens in it read as values, see [`masked`]), an error naming `path` when it is not.
+fn checked<'v>(text: &'v str, path: &str) -> Result<&'v str, String> {
+    serde_json::from_str::<&RawValue>(&masked(text)).map_err(|error| format!("{path}: {error}"))?;
+    Ok(text)
+}
+
+/// The items of `text`, a JSON list, each as its slice of `text`; Snowflake's tokens in it read as values (see [`masked`]).
+fn list_items(text: &str) -> Result<Vec<&str>, serde_json::Error> {
+    let masked = masked(text);
+    let items: Vec<&RawValue> = serde_json::from_str(&masked)?;
+    Ok(items
+        .iter()
+        .map(|item| unmasked(text, &masked, item.get()))
+        .collect())
+}
+
+/// The entries of `text`, a JSON object, in the order it writes them, each value as its slice of `text`; Snowflake's tokens in it read as values (see [`masked`]).
+fn object_entries(text: &str) -> Result<Vec<(String, &str)>, serde_json::Error> {
+    let masked = masked(text);
+    let object: OrderedObject<'_> = serde_json::from_str(&masked)?;
+    Ok(object
+        .0
+        .into_iter()
+        .map(|(key, value)| (key, unmasked(text, &masked, value.get())))
+        .collect())
+}
+
+/// The slice of `text` that `value`, a slice of `masked` (the same length as `text`), stands at.
+fn unmasked<'v>(text: &'v str, masked: &str, value: &str) -> &'v str {
+    let start = value.as_ptr() as usize - masked.as_ptr() as usize;
+    &text[start..start + value.len()]
 }
 
 /// `level`'s rows as a batch: the items' data columns, then, in dlt's order, the root's id when it has them, the parent's id, the position and the row's own id, named under `compat`; a data column taking one of those names is an error.
@@ -423,15 +458,23 @@ fn level_batch(level: Level, compat: Compat) -> Result<ChildBatch, String> {
     })
 }
 
-/// Column `field` of a batch as each row's JSON text (`None` for NULL): JSON text as it is, a list as its JSON, text as a JSON string, and numbers and booleans as written; a NaN or infinite float inside a list as `null`, as child rows read this text again with a standard JSON parser, which takes no NaN token.
-fn json_texts(field: &Field, array: &ArrayRef) -> Result<Vec<Option<String>>, String> {
+/// Column `field` of a batch as each row's JSON text (`None` for NULL): JSON text as it is, a list as its JSON, text as a JSON string, and numbers and booleans as written; a NaN or infinite float inside a list as Snowflake's token, which the split reads, or `null` under `on_nonfinite = "null"` (`nonfinite`).
+fn json_texts(
+    field: &Field,
+    array: &ArrayRef,
+    nonfinite: NonFinite,
+) -> Result<Vec<Option<String>>, String> {
     let marked = |field: &Field| {
         field
             .metadata()
             .get(ARROW_TYPE_METADATA_KEY)
             .is_some_and(|kind| *kind == ColumnType::Json.to_string())
     };
-    let (normal_field, normal) = normalise_column(field.name(), array, (NonFinite::Null, 0))?;
+    let written = match nonfinite {
+        NonFinite::Null => NonFinite::Null,
+        NonFinite::Refuse | NonFinite::Keep => NonFinite::Keep,
+    };
+    let (normal_field, normal) = normalise_column(field.name(), array, (written, 0))?;
     let is_json = marked(field) || marked(&normal_field);
     match (is_json, normal.data_type()) {
         (_, DataType::Utf8) => {
