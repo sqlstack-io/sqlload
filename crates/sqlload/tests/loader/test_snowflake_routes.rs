@@ -946,6 +946,17 @@ fn given_a_file_stage_beside_an_internal_load_method_when_loading_then_covered_f
             ..base
         },
         RouteTestCase {
+            description: "the same file under on_nonfinite = \"null\" fails the plan, naming the setting, rather than the COPY keeping the NaN and infinities it would load as NULL",
+            settings: "write_strategy = \"append\"\n[sources.orders.tables.orders]\non_nonfinite = \"null\"",
+            file_set: float_lists_parquet,
+            expected_error: "cannot load these files exactly by reading them itself",
+            expected_plan: &[
+                "on_nonfinite = \"null\" loads NaN and infinities inside nested values as NULL, which the direct COPY keeps as doubles; remove on_nonfinite to keep them",
+            ],
+            expected_unsent: &["COPY INTO"],
+            ..base
+        },
+        RouteTestCase {
             description: "the same file's rows loaded whole: Snowflake builds each row from its columns itself, floats included",
             settings: "write_strategy = \"append\"\nshape = \"record\"",
             file_set: float_lists_parquet,

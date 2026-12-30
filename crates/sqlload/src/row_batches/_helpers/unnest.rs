@@ -431,7 +431,7 @@ fn json_texts(field: &Field, array: &ArrayRef) -> Result<Vec<Option<String>>, St
             .get(ARROW_TYPE_METADATA_KEY)
             .is_some_and(|kind| *kind == ColumnType::Json.to_string())
     };
-    let (normal_field, normal) = normalise_column(field.name(), array, NonFinite::Null)?;
+    let (normal_field, normal) = normalise_column(field.name(), array, (NonFinite::Null, 0))?;
     let is_json = marked(field) || marked(&normal_field);
     match (is_json, normal.data_type()) {
         (_, DataType::Utf8) => {

@@ -209,8 +209,11 @@ fn json_text(name: &str, column: &ArrayRef, nonfinite: NonFinite) -> Result<Arra
         let rows = NESTED_JSON_SLICE_ROWS.min(column.len() - start);
         let batch = RecordBatch::try_from_iter([(name, column.slice(start, rows))])
             .map_err(|error| failed(error.to_string()))?;
-        let text = normalise_batch(&batch, (&[], nonfinite))
-            .map_err(failed)?
+        let text = normalise_batch(&batch, (&[], nonfinite, start))
+            .map_err(|reason| ShapeError {
+                row: Some(start),
+                reason,
+            })?
             .column(0)
             .clone();
         bytes += text.as_string::<i32>().values().len();

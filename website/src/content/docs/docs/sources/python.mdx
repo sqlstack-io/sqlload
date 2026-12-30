@@ -109,7 +109,8 @@ or a nested value loading as `json`, from dicts and Arrow data alike, and from P
 DuckDB, BigQuery and Databricks sources too. On Snowflake, whose `VARIANT`, `ARRAY` and `OBJECT`
 hold them as doubles, a nested value keeps them as `NaN`, `Infinity` and `-Infinity`, unless the
 table unnests. `on_nonfinite="null"` loads them as NULL, nested ones too, and `plan` says so on
-the `schema` lines. Arrow float columns and `array(float)` lists keep them either way.
+the `schema` lines, except for Parquet files Snowflake loads in place, whose `COPY` keeps them, so
+the setting fails `plan` there. Arrow float columns and `array(float)` lists keep them either way.
 
 ### Fields
 

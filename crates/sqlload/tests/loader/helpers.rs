@@ -755,15 +755,28 @@ pub(crate) fn int96_newest() -> Result<Vec<(String, bytes::Bytes)>, String> {
 
 /// One Parquet file whose `scores`, a list of doubles, holds `[1.5, NaN]` in its one row.
 pub(crate) fn nan_in_a_list() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    nan_at_row(1, 1)
+}
+
+/// One Parquet file of 1100 rows whose `scores` holds `[1.5, NaN]` in row 1050, past the first 1024-row slice, and `[1.5]` in the others.
+pub(crate) fn nan_after_a_slice() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    nan_at_row(1100, 1050)
+}
+
+/// One Parquet file of `rows` rows of `id` and `scores`, a list of doubles: `[1.5, NaN]` in row `row` (from 1), `[1.5]` in the others.
+fn nan_at_row(rows: usize, row: usize) -> Result<Vec<(String, bytes::Bytes)>, String> {
     let mut list =
         arrow_array::builder::ListBuilder::new(arrow_array::builder::Float64Builder::new());
-    list.values().append_value(1.5);
-    list.values().append_value(f64::NAN);
-    list.append(true);
+    for index in 1..=rows {
+        list.values().append_value(1.5);
+        list.values()
+            .extend((index == row).then_some(Some(f64::NAN)));
+        list.append(true);
+    }
     let columns: Vec<(&str, arrow_array::ArrayRef)> = vec![
         (
             "id",
-            std::sync::Arc::new(arrow_array::Int64Array::from(vec![1])),
+            std::sync::Arc::new(arrow_array::Int64Array::from_iter_values(1..=rows as i64)),
         ),
         ("scores", std::sync::Arc::new(list.finish())),
     ];

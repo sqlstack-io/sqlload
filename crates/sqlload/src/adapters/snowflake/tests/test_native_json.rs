@@ -117,6 +117,14 @@ fn given_text_that_is_not_json_in_a_native_array_or_object_column_when_writing_t
             ),
         },
         NonJsonTextTestCase {
+            description: "a token where no value starts stays, so the text is still no JSON",
+            column_type: ColumnType::Native("ARRAY".to_owned()),
+            texts: vec![Some("[1NaN]")],
+            expected_problem: Some(
+                "column scores: row 1 of a batch holds \"[1NaN]\", which isn't JSON (expected `,` or `]` at line 1 column 3), and a native(\"ARRAY\") column reads each value as a JSON array; pin scores as json, or as the type its values have",
+            ),
+        },
+        NonJsonTextTestCase {
             description: "escaped quotes and backslashes inside strings don't hide a token after them",
             column_type: ColumnType::Native("OBJECT".to_owned()),
             texts: vec![Some(r#"{"a\"NaN":NaN}"#), Some(r#"{"x\\":-Infinity}"#)],

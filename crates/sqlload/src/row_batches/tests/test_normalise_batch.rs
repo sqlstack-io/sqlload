@@ -26,7 +26,7 @@ fn given_arrow_batches_when_normalising_then_types_match_inferred_rows_and_neste
     ];
     for test_case in test_cases {
         assert_eq!(
-            normalise_batch(&(test_case.batch)(), (&[], NonFinite::Refuse))
+            normalise_batch(&(test_case.batch)(), (&[], NonFinite::Refuse, 0))
                 .map(|batch| render(&batch)),
             Ok(test_case.expected_batch.to_owned()),
             "{}",
@@ -70,7 +70,7 @@ fn given_nan_or_infinity_inside_a_nested_value_when_normalising_then_on_nonfinit
     ];
     for test_case in test_cases {
         assert_eq!(
-            normalise_batch(&(test_case.batch)(), (&[], test_case.nonfinite))
+            normalise_batch(&(test_case.batch)(), (&[], test_case.nonfinite, 0))
                 .map(|batch| render(&batch)),
             test_case
                 .expected_batch

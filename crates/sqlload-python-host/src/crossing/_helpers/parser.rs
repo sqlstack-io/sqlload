@@ -292,7 +292,7 @@ impl Output {
                     .contains(&loaded_name(naming, name, limit))
             })
             .collect();
-        normalise_batch(&flattened, (&arrays, self.context.flatten.nonfinite))
+        normalise_batch(&flattened, (&arrays, self.context.flatten.nonfinite, 0))
             .map_err(CrossError::Data)
     }
 

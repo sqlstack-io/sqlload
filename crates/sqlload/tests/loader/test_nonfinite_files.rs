@@ -1,4 +1,4 @@
-use crate::helpers::{nan_in_a_list, run_async, run_file_set};
+use crate::helpers::{nan_after_a_slice, nan_in_a_list, run_async, run_file_set};
 use crate::test_types::FileSetTestCase;
 
 #[test]
@@ -10,6 +10,14 @@ fn given_nan_in_a_parquet_list_when_loading_it_as_json_into_duckdb_then_it_fails
             settings: "write_strategy = \"replace\"\n",
             file_set: nan_in_a_list,
             expected_error: "column scores: row 1 of a batch holds NaN inside a nested value, which json can't hold; pin scores as array(float) when it is a list of numbers, or set on_nonfinite = \"null\" to load NaN and infinities as NULL",
+            check_query: "SELECT CAST(count(*) AS VARCHAR) FROM raw.scores",
+            expected_result: "0",
+        },
+        FileSetTestCase {
+            description: "the refusal names the NaN's row in its batch, past the slices nested values are written in",
+            settings: "write_strategy = \"replace\"\n",
+            file_set: nan_after_a_slice,
+            expected_error: "column scores: row 1050 of a batch holds NaN inside a nested value",
             check_query: "SELECT CAST(count(*) AS VARCHAR) FROM raw.scores",
             expected_result: "0",
         },

@@ -27,7 +27,7 @@ pub(crate) fn parquet_rows_batch(
 ) -> Result<RecordBatch, String> {
     let rows: ArrayRef = Arc::new(arrow_array::StructArray::from(batch.clone()));
     let rows = RecordBatch::try_from_iter([(column, rows)]).map_err(|error| error.to_string())?;
-    normalise_batch(&rows, (&[], nonfinite))
+    normalise_batch(&rows, (&[], nonfinite, 0))
 }
 
 /// `batch`'s rows, CSV fields as text columns, as one text column `column`: each line a JSON array of its fields, a NULL field as `null`.

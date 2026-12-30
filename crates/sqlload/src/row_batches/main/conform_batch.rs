@@ -31,7 +31,7 @@ pub fn conform_batch(
                 if matches!(column.data_type(), DataType::List(_))
                     && !matches!(field.data_type(), DataType::List(_)) =>
             {
-                let (_, text) = normalise_column(field.name(), column, nonfinite)?;
+                let (_, text) = normalise_column(field.name(), column, (nonfinite, 0))?;
                 cast(&text, field.data_type())
                     .map_err(|error| format!("column {}: {error}", field.name()))
             }

@@ -63,7 +63,7 @@ pub(crate) fn convert_batch(
         false => Some(
             RecordBatch::try_from_iter(texts)
                 .map_err(|error| error.to_string())
-                .and_then(|nested| normalise_batch(&nested, (&[], nonfinite)))?,
+                .and_then(|nested| normalise_batch(&nested, (&[], nonfinite, 0)))?,
         ),
     };
     let columns: Vec<ArrayRef> = schema

@@ -964,7 +964,7 @@ pub(crate) async fn discover_files_table(
                 naming: (naming, sql_adapter(warehouse).max_identifier_length()),
                 flatten: table_flatten((source, overrides), (compat, naming, true))
                     .0
-                    .on_target(warehouse, false),
+                    .on_target(warehouse, source.unnests(source_name, compat)),
             };
             let (table, input) = input
                 .sampled((&folder, host, call), &encoding, table)

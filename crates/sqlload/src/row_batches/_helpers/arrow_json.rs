@@ -26,11 +26,11 @@ enum Normal {
     Json,
 }
 
-/// Column `name` in the types the loader carries: 64-bit ints and floats, UTC microsecond timestamps, and JSON text for nested values, a NaN or infinite float inside one as `nonfinite` says.
+/// Column `name` in the types the loader carries: 64-bit ints and floats, UTC microsecond timestamps, and JSON text for nested values, a NaN or infinite float inside one as `nonfinite` says, its refusal naming the row after `rows_before` (a slice's first row in its batch).
 pub(crate) fn normalise_column(
     name: &str,
     array: &ArrayRef,
-    nonfinite: NonFinite,
+    (nonfinite, rows_before): (NonFinite, usize),
 ) -> Result<(Field, ArrayRef), String> {
     let plain = |data_type: DataType| Field::new(name, data_type, true);
     match normal_form(array.data_type()) {
@@ -50,7 +50,7 @@ pub(crate) fn normalise_column(
                 return cast_column(array, plain(DataType::Utf8));
             };
             let values = cast(array, value_type).map_err(|error| error.to_string())?;
-            normalise_column(name, &values, nonfinite)
+            normalise_column(name, &values, (nonfinite, rows_before))
         }
         Normal::Cast(data_type) => cast_column(array, plain(data_type)),
         Normal::Json => {
@@ -73,7 +73,12 @@ pub(crate) fn normalise_column(
                             | DataType::ListView(_)
                             | DataType::LargeListView(_)
                     );
-                    return Err(NonFinite::json_problem(name, list, row + 1, value));
+                    return Err(NonFinite::json_problem(
+                        name,
+                        list,
+                        rows_before + row + 1,
+                        value,
+                    ));
                 }
             }
             let field =
@@ -114,7 +119,7 @@ fn scalar_list(name: &str, array: &ArrayRef) -> Result<Option<(Field, ArrayRef)>
 pub(crate) fn list_or_normal(
     name: &str,
     array: &ArrayRef,
-    (lists, nonfinite): (&[String], NonFinite),
+    (lists, nonfinite, rows_before): (&[String], NonFinite, usize),
 ) -> Result<(Field, ArrayRef), String> {
     let list = match lists.iter().any(|list| list == name) {
         true => scalar_list(name, array)?,
@@ -122,7 +127,7 @@ pub(crate) fn list_or_normal(
     };
     match list {
         Some(list) => Ok(list),
-        None => normalise_column(name, array, nonfinite),
+        None => normalise_column(name, array, (nonfinite, rows_before)),
     }
 }
 

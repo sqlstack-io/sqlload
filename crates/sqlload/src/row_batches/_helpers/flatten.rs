@@ -190,7 +190,8 @@ pub(crate) fn key_columns(
         (DataType::Struct(_), _) => struct_children(array),
         (DataType::Utf8, true) => json_keys(field, array, as_text),
         (DataType::Map(..), _) => {
-            let (json_field, json_array) = normalise_column(field.name(), array, NonFinite::Null)?;
+            let (json_field, json_array) =
+                normalise_column(field.name(), array, (NonFinite::Null, 0))?;
             json_keys(&json_field, &json_array, as_text)
         }
         (DataType::Utf8, false) => {
