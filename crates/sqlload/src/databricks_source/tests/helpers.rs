@@ -20,6 +20,7 @@ use crate::databricks_source::_helpers::type_map::source_column;
 use crate::databricks_source::main::read_columns::read_columns;
 use crate::postgres_source::models::SourceTable;
 use crate::row_batches::main::loaded_batch::loaded_batch;
+use crate::row_batches::models::NonFinite;
 
 /// Builds an interval column from its values in the interval's lower unit, microseconds or months.
 pub(crate) type IntervalArray = fn(&[Option<i64>]) -> Result<ArrayRef, String>;
@@ -117,9 +118,10 @@ fn session_and_native_texts(
             .collect();
         Ok(text)
     };
-    let through_session = convert_session_batch(&read(session)?, &table, &schema)?;
-    let native =
-        loaded_batch(&read(native)?, &table).and_then(|batch| convert_batch(&batch, &schema))?;
+    let through_session =
+        convert_session_batch(&read(session)?, &table, (&schema, NonFinite::Refuse))?;
+    let native = loaded_batch(&read(native)?, &table)
+        .and_then(|batch| convert_batch(&batch, (&schema, NonFinite::Refuse)))?;
     Ok((texts(through_session)?, texts(native)?))
 }
 

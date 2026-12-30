@@ -17,6 +17,7 @@ use crate::files_source::errors::ShapeError;
 use crate::files_source::models::DataFile;
 use crate::row_batches::main::json_lists::json_lists;
 use crate::row_batches::main::normalise_batch::normalise_batch;
+use crate::row_batches::models::NonFinite;
 use crate::schema_plan::models::DesiredColumn;
 
 /// The Arrow schema of the batches handed on: one field per output column, at nanoseconds for the `nanos` columns.
@@ -50,7 +51,7 @@ pub(crate) fn shape_batch(
     batch: &RecordBatch,
     file: &DataFile,
     (file_name, rows_before): (&str, u64),
-    schema: &SchemaRef,
+    (schema, nonfinite): (&SchemaRef, NonFinite),
 ) -> Result<RecordBatch, ShapeError> {
     let mut constants: Vec<(&str, &str)> = file
         .partitions
@@ -68,7 +69,7 @@ pub(crate) fn shape_batch(
             _ if file.nulls.contains(field.name()) => {
                 Ok(new_null_array(field.data_type(), batch.num_rows()))
             }
-            _ => shape_column(batch, &constants, field),
+            _ => shape_column(batch, &constants, field, nonfinite),
         })
         .collect::<Result<_, ShapeError>>()?;
     let schema = Arc::new(schema.as_ref().clone().with_metadata(read_metadata(
@@ -128,13 +129,14 @@ fn shape_column(
     batch: &RecordBatch,
     constants: &[(&str, &str)],
     field: &Field,
+    nonfinite: NonFinite,
 ) -> Result<ArrayRef, ShapeError> {
     let rows = batch.num_rows();
     let constant = constants.iter().find(|(key, _)| key == field.name());
     let source: ArrayRef = match (constant, batch.column_by_name(field.name())) {
         (Some((_, value)), _) => Arc::new(StringArray::from(vec![*value; rows])),
         (None, Some(column)) if nested(column.data_type()) && !is_list(field) => {
-            json_text(field.name(), column)?
+            json_text(field.name(), column, nonfinite)?
         }
         (None, Some(column)) => column.clone(),
         (None, None) => return Ok(new_null_array(field.data_type(), rows)),
@@ -195,7 +197,7 @@ fn nested(data_type: &DataType) -> bool {
 }
 
 /// Nested column `name` as JSON text: a list as an array, a struct as an object with its fields in order, a map as an object keyed by each key's text. Written a slice of rows at a time, so a batch whose text would pass the 2 GiB one text array holds fails by name instead of overflowing.
-fn json_text(name: &str, column: &ArrayRef) -> Result<ArrayRef, ShapeError> {
+fn json_text(name: &str, column: &ArrayRef, nonfinite: NonFinite) -> Result<ArrayRef, ShapeError> {
     let failed = |reason: String| ShapeError {
         row: None,
         reason: format!("{name}: cannot convert to JSON: {reason}"),
@@ -207,8 +209,11 @@ fn json_text(name: &str, column: &ArrayRef) -> Result<ArrayRef, ShapeError> {
         let rows = NESTED_JSON_SLICE_ROWS.min(column.len() - start);
         let batch = RecordBatch::try_from_iter([(name, column.slice(start, rows))])
             .map_err(|error| failed(error.to_string()))?;
-        let text = normalise_batch(&batch, &[])
-            .map_err(failed)?
+        let text = normalise_batch(&batch, (&[], nonfinite, start))
+            .map_err(|reason| ShapeError {
+                row: Some(start),
+                reason,
+            })?
             .column(0)
             .clone();
         bytes += text.as_string::<i32>().values().len();

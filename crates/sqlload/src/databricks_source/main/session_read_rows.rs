@@ -18,6 +18,8 @@ pub async fn session_read_rows(
 ) -> Result<u64, LoaderError> {
     let schema = output_schema(request.columns).map_err(DatabricksSourceError::Invalid)?;
     let query = session_select_query(&session_catalog_name(session).await?, request);
-    let convert = |batch: &RecordBatch| convert_session_batch(batch, request.table, &schema);
+    let convert = |batch: &RecordBatch| {
+        convert_session_batch(batch, request.table, (&schema, request.nonfinite))
+    };
     arrow_rows(session, query, convert, on_batch).await
 }

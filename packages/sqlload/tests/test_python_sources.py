@@ -660,7 +660,7 @@ def test_given_nan_and_infinities_in_dict_rows_when_loading_then_they_keep_their
 	project = make_project(tmp_path, DUCKDB_PROJECT, f"shop.table(description='Test table.', {settings})(rows)\n")
 	give(project, "rows", NONFINITE_ROWS)
 	planned = sqlload(project, "plan")
-	assert ('NaN and infinite floats of dict rows load as NULL (on_nonfinite = "null")' in planned.stdout) == plan_line, planned.stdout + planned.stderr
+	assert ('NaN and infinite floats in json values and dict rows load as NULL (on_nonfinite = "null")' in planned.stdout) == plan_line, planned.stdout + planned.stderr
 	if isinstance(expected, str):
 		failed = sqlload(project, "load")
 		assert failed.returncode != 0 and expected in failed.stdout + failed.stderr, failed.stdout + failed.stderr
@@ -1591,7 +1591,6 @@ def test_given_flatten_all_when_a_later_load_adds_an_object_field_then_it_become
 	("setting", "problem"),
 	[
 		('flatten = ["customer"]', "flatten applies to Python tables, JSON and NDJSON files, and tables with a transform; nested values from this source stay JSON"),
-		('on_nonfinite = "null"', "on_nonfinite applies to the dict rows of Python tables and transforms; this source's floats load as they are read, so remove it"),
 	],
 )
 def test_given_a_dict_rows_setting_on_a_csv_files_source_when_planning_then_it_is_refused(tmp_path: Path, setting: str, problem: str) -> None:
@@ -1633,16 +1632,24 @@ def test_given_append_with_an_undeclared_date_cursor_when_loading_then_it_is_ref
 	],
 	ids=["pyarrow", "polars"],
 )
-def test_given_non_finite_floats_in_an_arrow_list_when_loading_then_a_pinned_array_keeps_them_and_json_is_unchanged(tmp_path: Path, data: str) -> None:
+def test_given_non_finite_floats_in_an_arrow_list_when_loading_then_a_pinned_array_keeps_them_and_json_fails_unless_on_nonfinite_is_null(
+	tmp_path: Path, data: str
+) -> None:
 	module = (
 		"import sqlload as sl\nshop = sl.source('shop', write_strategy='replace')\n"
 		f"shop.table(description='Test table.', name='pinned', columns={{'xs': 'array(float)'}})(lambda ctx: [{data}])\n"
-		f"shop.table(description='Test table.', name='inferred')(lambda ctx: [{data}])\n"
+		f"shop.table(description='Test table.', name='nulled', on_nonfinite='null')(lambda ctx: [{data}])\n"
 	)
-	project = make_project(tmp_path, DUCKDB_PROJECT, "", module=module)
+	(tmp_path / "kept").mkdir()
+	(tmp_path / "refused").mkdir()
+	project = make_project(tmp_path / "kept", DUCKDB_PROJECT, "", module=module)
 	load(project)
 	assert query(project, 'SELECT id, xs::VARCHAR FROM "RAW".shop__pinned ORDER BY id') == [(1, "[nan, inf, -inf, 1.5]"), (2, None), (3, "[NULL]")]
-	assert query(project, 'SELECT id, xs::VARCHAR FROM "RAW".shop__inferred ORDER BY id') == [(1, "[null,null,null,1.5]"), (2, None), (3, "[null]")]
+	assert query(project, 'SELECT id, xs::VARCHAR FROM "RAW".shop__nulled ORDER BY id') == [(1, "[null,null,null,1.5]"), (2, None), (3, "[null]")]
+	module = f"import sqlload as sl\nshop = sl.source('shop', write_strategy='replace')\nshop.table(description='Test table.', name='inferred')(lambda ctx: [{data}])\n"
+	refused = sqlload(make_project(tmp_path / "refused", DUCKDB_PROJECT, "", module=module), "load")
+	output = refused.stdout + refused.stderr
+	assert refused.returncode != 0 and "column xs: row 1 of a batch holds NaN inside a nested value, which json can't hold; pin xs as array(float)" in output, output
 
 
 def test_given_an_int_array_pinned_over_arrow_float_lists_of_whole_numbers_when_loading_then_they_load_without_a_note(tmp_path: Path) -> None:

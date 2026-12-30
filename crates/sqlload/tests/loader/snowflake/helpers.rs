@@ -267,3 +267,39 @@ pub(crate) fn float_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, Strin
         bytes::Bytes::from(body),
     )])
 }
+
+/// One Parquet file with a list of 32-bit floats (0.1, the largest one, NaN and a NULL list) and a 32-bit float column.
+pub(crate) fn float32_lists_parquet() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    use arrow_array::builder::{Float32Builder, ListBuilder};
+    use arrow_array::{ArrayRef, Float32Array, Int64Array, RecordBatch};
+    let mut scores = ListBuilder::new(Float32Builder::new());
+    for row in [
+        Some(vec![Some(0.1_f32), Some(f32::MAX)]),
+        Some(vec![None, Some(f32::NAN)]),
+        None,
+    ] {
+        scores.append_option(row);
+    }
+    let batch = RecordBatch::try_from_iter([
+        (
+            "id",
+            std::sync::Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef,
+        ),
+        ("scores", std::sync::Arc::new(scores.finish()) as ArrayRef),
+        (
+            "ratio",
+            std::sync::Arc::new(Float32Array::from(vec![Some(0.1), None, Some(f32::MIN)]))
+                as ArrayRef,
+        ),
+    ])
+    .map_err(|error| error.to_string())?;
+    let mut body: Vec<u8> = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut body, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    Ok(vec![(
+        "day=2026-11-01/part-0.parquet".to_owned(),
+        bytes::Bytes::from(body),
+    )])
+}

@@ -38,6 +38,8 @@ pub struct DuckDbReadRequest<'a> {
     pub columns: &'a [ReadColumn],
     /// A DuckDB condition on the read columns, already rendered.
     pub filter: Option<&'a str>,
+    /// What a NaN or infinite float inside a nested value that loads as `json` becomes.
+    pub nonfinite: crate::row_batches::models::NonFinite,
 }
 
 /// A read-only connection to a source's database file, on the one DuckDB instance this process holds on the file while any read of it is open.

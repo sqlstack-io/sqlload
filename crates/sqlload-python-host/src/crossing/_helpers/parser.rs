@@ -292,7 +292,8 @@ impl Output {
                     .contains(&loaded_name(naming, name, limit))
             })
             .collect();
-        normalise_batch(&flattened, &arrays).map_err(CrossError::Data)
+        normalise_batch(&flattened, (&arrays, self.context.flatten.nonfinite, 0))
+            .map_err(CrossError::Data)
     }
 
     /// Run an `sl.http` job, parsing each page into batches as it arrives, through the job's `transform` when it has one; `Ok(false)` once the consumer has gone, which cancels the requests in flight.

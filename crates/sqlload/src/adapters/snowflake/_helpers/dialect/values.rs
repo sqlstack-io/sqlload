@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use arrow_array::cast::AsArray;
 use arrow_array::{Array, ArrayRef, RecordBatch, StringArray};
 use arrow_cast::display::{ArrayFormatter, FormatOptions};
@@ -80,7 +82,10 @@ pub(crate) fn non_json_text(batch: &RecordBatch, columns: &[DesiredColumn]) -> O
             let Some(text) = text else {
                 continue;
             };
-            let problem = match (serde_json::from_str::<serde_json::Value>(text), kind) {
+            let problem = match (
+                serde_json::from_str::<serde_json::Value>(&finite_json(text)),
+                kind,
+            ) {
                 (Ok(serde_json::Value::Null), _)
                 | (Ok(serde_json::Value::Array(_)), "array")
                 | (Ok(serde_json::Value::Object(_)), "object") => continue,
@@ -100,6 +105,41 @@ pub(crate) fn non_json_text(batch: &RecordBatch, columns: &[DesiredColumn]) -> O
         }
     }
     None
+}
+
+/// `text` with each `NaN`, `Infinity` and `-Infinity` where a value starts (first, or after `[`, `,` or `:`) read as `0`: Snowflake's JSON holds them as doubles, which serde's JSON refuses; anywhere else, such as `1NaN`, they stay and fail as JSON.
+fn finite_json(text: &str) -> Cow<'_, str> {
+    if !text.contains("NaN") && !text.contains("Infinity") {
+        return Cow::Borrowed(text);
+    }
+    let mut read = String::with_capacity(text.len());
+    let (mut quoted, mut escaped) = (false, false);
+    let mut starts_value = true;
+    let mut rest = text;
+    while let Some(character) = rest.chars().next() {
+        if !quoted
+            && starts_value
+            && let Some(token) = ["-Infinity", "Infinity", "NaN"]
+                .into_iter()
+                .find(|token| rest.starts_with(token))
+        {
+            read.push('0');
+            rest = &rest[token.len()..];
+            continue;
+        }
+        match (quoted, escaped, character) {
+            (true, true, _) => escaped = false,
+            (true, false, '\\') => escaped = true,
+            (_, false, '"') => quoted = !quoted,
+            _ => {}
+        }
+        if !quoted && !character.is_whitespace() {
+            starts_value = matches!(character, '[' | ',' | ':');
+        }
+        read.push(character);
+        rest = &rest[character.len_utf8()..];
+    }
+    Cow::Owned(read)
 }
 
 /// Whether a stage path can name `key` exactly.

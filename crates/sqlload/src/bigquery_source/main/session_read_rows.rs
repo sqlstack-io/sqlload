@@ -20,7 +20,8 @@ pub async fn session_read_rows(
     let (schema, json) = output_schema(request.columns).map_err(BigQuerySourceError::Invalid)?;
     let query = session_select_query(&session_project(session).await?, request);
     let convert = |batch: &RecordBatch| {
-        loaded_batch(batch, request.table).and_then(|batch| convert_batch(&batch, (&schema, &json)))
+        loaded_batch(batch, request.table)
+            .and_then(|batch| convert_batch(&batch, (&schema, &json, request.nonfinite)))
     };
     arrow_rows(session, query, convert, on_batch).await
 }

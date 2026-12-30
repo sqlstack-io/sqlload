@@ -114,7 +114,8 @@ which bills the bytes it scans.
 
 Pin a type to load a column another way, such as `columns = { total = "decimal(18,2)" }`; a value
 that doesn't fit fails the read, naming the column. NaN and infinities inside a repeated `FLOAT64`
-load as `null` in its JSON. See [Types](/docs/concepts/types/).
+fail the read too, unless it is pinned as `array(float)`; see
+[NaN and infinities](/docs/sources/python/#nan-and-infinities) and [Types](/docs/concepts/types/).
 
 ## Cost
 

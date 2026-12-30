@@ -16,6 +16,7 @@ use crate::files_source::tests::test_types::{
     ConstantColumnsTestCase, CursorProblemTestCase, PathColumnsTestCase, PathTemplateErrorTestCase,
     RelativePathTestCase, UnmatchedNullTestCase,
 };
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_path_template_when_listing_keys_then_captures_become_typed_values() -> Result<(), String>
@@ -317,8 +318,13 @@ fn given_unmatched_paths_null_when_a_file_holds_a_captured_column_then_the_path_
         let (Some(data), None) = data_file(file, &values) else {
             return Err(format!("{}: the file should load", test_case.description));
         };
-        let shaped = shape_batch(&batch, &data, (test_case.key, 0), &schema)
-            .map_err(|error| format!("{}: {}", test_case.description, error.reason))?;
+        let shaped = shape_batch(
+            &batch,
+            &data,
+            (test_case.key, 0),
+            (&schema, NonFinite::Refuse),
+        )
+        .map_err(|error| format!("{}: {}", test_case.description, error.reason))?;
         let column = shaped.column(0).as_string::<i32>();
         let found: Vec<&str> = column.iter().map(|value| value.unwrap_or("NULL")).collect();
         assert_eq!(

@@ -20,7 +20,9 @@ use crate::row_batches::_helpers::arrow_json::normalise_column;
 use crate::row_batches::_helpers::json_seed::raw_cell;
 use crate::row_batches::constants::FLATTEN_SEPARATOR;
 use crate::row_batches::main::columns_batch::columns_batch;
-use crate::row_batches::models::{ChildBatch, Flatten, RowColumns, Unnest, UnnestRequest};
+use crate::row_batches::models::{
+    ChildBatch, Flatten, NonFinite, RowColumns, Unnest, UnnestRequest,
+};
 use crate::row_batches::types::ListChoices;
 use crate::row_ids::main::child_row_id::child_row_id;
 
@@ -421,7 +423,7 @@ fn level_batch(level: Level, compat: Compat) -> Result<ChildBatch, String> {
     })
 }
 
-/// Column `field` of a batch as each row's JSON text (`None` for NULL): JSON text as it is, a list as its JSON, text as a JSON string, and numbers and booleans as written.
+/// Column `field` of a batch as each row's JSON text (`None` for NULL): JSON text as it is, a list as its JSON, text as a JSON string, and numbers and booleans as written; a NaN or infinite float inside a list as `null`, as child rows read this text again with a standard JSON parser, which takes no NaN token.
 fn json_texts(field: &Field, array: &ArrayRef) -> Result<Vec<Option<String>>, String> {
     let marked = |field: &Field| {
         field
@@ -429,7 +431,7 @@ fn json_texts(field: &Field, array: &ArrayRef) -> Result<Vec<Option<String>>, St
             .get(ARROW_TYPE_METADATA_KEY)
             .is_some_and(|kind| *kind == ColumnType::Json.to_string())
     };
-    let (normal_field, normal) = normalise_column(field.name(), array)?;
+    let (normal_field, normal) = normalise_column(field.name(), array, (NonFinite::Null, 0))?;
     let is_json = marked(field) || marked(&normal_field);
     match (is_json, normal.data_type()) {
         (_, DataType::Utf8) => {

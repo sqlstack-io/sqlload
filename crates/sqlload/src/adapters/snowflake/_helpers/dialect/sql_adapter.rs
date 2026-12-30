@@ -36,6 +36,11 @@ impl SqlAdapter for SnowflakeSql {
         true
     }
 
+    /// Checked live: `PARSE_JSON` of `[1.5,NaN,Infinity,-Infinity]` holds each as a `DOUBLE`, in `VARIANT` and in `ARRAY`.
+    fn json_keeps_nonfinite(&self) -> bool {
+        true
+    }
+
     /// The mark statements of `deletes` and `deletes_from` ran on a Snowflake warehouse through every step of the container tests' key scans and tombstones, soft and hard.
     fn marks_deleted_rows(&self) -> bool {
         true

@@ -197,12 +197,13 @@ SQLLoad's own reader.
 - A column the direct `COPY` can't load exactly, such as `Float16`, a decimal over 38 digits or a
   struct, fails `plan`, or the load for a later batch, naming the column.
 - A Parquet list, or a whole row (`shape = "record"`), loads as a `VARIANT` when it holds only
-  text, integers, booleans, dates and 64-bit floats. A float keeps its value, written as Snowflake
+  text, integers, booleans, dates and floats. A float keeps its value, written as Snowflake
   writes a double, such as `1.000000000000000e+00`; NaN and infinities stay `NaN` and `Infinity`,
-  never NULL, which isn't standard JSON. `plan` fails, naming the column, on 32-bit floats, which
-  Snowflake widens (`0.1` becomes `0.10000000149011612`), on decimals, times, timestamps and
-  binary, which it writes in other text, on a struct, whose NULL fields it leaves out, and on a
-  map, which it reads as key and value pairs.
+  never NULL, which isn't standard JSON. A 32-bit float becomes the double Snowflake widens it to,
+  as in a float column: `0.1` reads back as `0.10000000149011612`, as SQLLoad's own reader writes
+  it in a list; in a whole row, the reader writes `0.1`. `plan` fails, naming the column, on
+  decimals, times, timestamps and binary, which Snowflake writes in other text, on a struct, whose
+  NULL fields it leaves out, and on a map, which it reads as key and value pairs.
 - A CSV column loads as its pinned type, converted as SQLLoad's reader converts it; a value that
   doesn't convert fails the load, naming the file, line, column and value. A `timestamp_tz` takes
   an offset as `Z`, `+05:30`, `+0530` or `+05`, and one without an offset is UTC. Some forms the

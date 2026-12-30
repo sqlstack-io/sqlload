@@ -19,6 +19,7 @@ use crate::duckdb_source::tests::test_types::{
     LockedFileTestCase, PrimaryKeyTestCase, ReadCatalogTestCase, ReadRowsTestCase,
     RefusedReaderTestCase, SharedLimitTestCase,
 };
+use crate::row_batches::models::NonFinite;
 
 #[test]
 fn given_a_duckdb_file_when_listing_its_catalog_then_include_and_exclude_pick_tables_and_views_before_query_tables()
@@ -194,6 +195,7 @@ fn given_a_duckdb_file_when_reading_a_table_or_query_then_rows_load_typed_and_th
                 .and_then(|table| table.sql.as_deref()),
             columns: &columns,
             filter: test_case.filter,
+            nonfinite: NonFinite::Refuse,
         };
         runtime
             .block_on(read_rows(

@@ -95,6 +95,8 @@ mod test_memory_budget;
 mod test_merge_dedupe;
 #[path = "loader/test_mixed_cursors.rs"]
 mod test_mixed_cursors;
+#[path = "loader/test_nonfinite_files.rs"]
+mod test_nonfinite_files;
 #[path = "loader/test_null_cursors.rs"]
 mod test_null_cursors;
 #[cfg(feature = "odbc")]

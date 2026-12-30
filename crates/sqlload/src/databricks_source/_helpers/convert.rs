@@ -17,6 +17,7 @@ use crate::databricks_source::constants::{INTERVAL, INTERVAL_SECONDS_SCALE};
 use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::row_batches::main::loaded_batch::loaded_batch;
 use crate::row_batches::main::normalise_batch::normalise_batch;
+use crate::row_batches::models::NonFinite;
 
 /// The Arrow schema the read columns are handed on in.
 pub(crate) fn output_schema(columns: &[ReadColumn]) -> Result<SchemaRef, String> {
@@ -41,7 +42,7 @@ fn nested(array: &ArrayRef) -> bool {
 /// A result batch in `schema`: a nested column as its JSON text, every other column cast to its type; a value that does not convert (such as a decimal too wide for a pinned one) is an error, never NULL.
 pub(crate) fn convert_batch(
     batch: &RecordBatch,
-    schema: &SchemaRef,
+    (schema, nonfinite): (&SchemaRef, NonFinite),
 ) -> Result<RecordBatch, String> {
     let nested_columns: Vec<(&str, ArrayRef)> = schema
         .fields()
@@ -59,7 +60,7 @@ pub(crate) fn convert_batch(
         false => Some(
             RecordBatch::try_from_iter(nested_columns)
                 .map_err(|error| error.to_string())
-                .and_then(|nested| normalise_batch(&nested, &[]))?,
+                .and_then(|nested| normalise_batch(&nested, (&[], nonfinite, 0)))?,
         ),
     };
     let columns: Vec<ArrayRef> = schema
@@ -82,10 +83,10 @@ pub(crate) fn convert_batch(
 pub(crate) fn convert_session_batch(
     batch: &RecordBatch,
     table: &SourceTable,
-    schema: &SchemaRef,
+    (schema, nonfinite): (&SchemaRef, NonFinite),
 ) -> Result<RecordBatch, String> {
     let batch = loaded_batch(batch, table)?;
-    convert_batch(&session_intervals(&batch, table)?, schema)
+    convert_batch(&session_intervals(&batch, table)?, (schema, nonfinite))
 }
 
 /// `batch`, read through a caller's session under the names `table`'s columns load as, with each interval column the session selected as a number (see [`session_select_query`](crate::databricks_source::_helpers::caller::session_select_query)) as the Statement Execution API's Arrow results send it: a day-time one's total seconds, a decimal, as `duration[us]`, and a year-month one's total months as `interval_months`. A day-time interval past `duration[us]`'s range is an error; every other column is as it is.

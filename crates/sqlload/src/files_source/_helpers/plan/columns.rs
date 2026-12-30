@@ -308,7 +308,7 @@ pub(crate) fn direct_refusal(data_type: &DataType) -> Option<String> {
     }
 }
 
-/// What keeps Snowflake's own read of a Parquet column of `data_type` (`USE_LOGICAL_TYPE`) from loading the values SQLLoad's reader loads: as [`direct_refusal`], except that it reads a column of only NULLs, and a list (of lists too) whose items are text, signed integers, booleans, dates or 64-bit floats, exactly (each float as the same double, written as Snowflake writes one, NaN and infinities kept as Snowflake's `NaN` and `Infinity`); for any other nested value, why it reads it differently (live, 2026-12-28).
+/// What keeps Snowflake's own read of a Parquet column of `data_type` (`USE_LOGICAL_TYPE`) from loading the values SQLLoad's reader loads: as [`direct_refusal`], except that it reads a column of only NULLs, and a list (of lists too) whose items are text, signed integers, booleans, dates or floats, exactly (each float as the same double, a 32-bit one widened as Snowflake widens a float column, written as Snowflake writes one, NaN and infinities kept as Snowflake's `NaN` and `Infinity`); for any other nested value, why it reads it differently (live, 2026-12-28).
 pub(crate) fn snowflake_refusal(data_type: &DataType) -> Option<String> {
     match data_type {
         DataType::Null => None,
@@ -348,12 +348,12 @@ fn field_refusal(field: &arrow_schema::Field) -> Option<String> {
     ))
 }
 
-/// Whether `data_type` is a list (of lists too) of 64-bit floats.
+/// Whether `data_type` is a list (of lists too) of 32- or 64-bit floats.
 fn holds_doubles(data_type: &DataType) -> bool {
     match data_type {
         DataType::List(item) | DataType::LargeList(item) => holds_doubles(item.data_type()),
         DataType::Dictionary(_, value) => holds_doubles(value),
-        DataType::Float64 => true,
+        DataType::Float32 | DataType::Float64 => true,
         _ => false,
     }
 }
@@ -372,6 +372,7 @@ fn nested_difference(data_type: &DataType) -> Option<&'static str> {
         | DataType::Int32
         | DataType::Int64
         | DataType::Date32
+        | DataType::Float32
         | DataType::Float64 => None,
         DataType::Struct(_) => Some("a struct, whose NULL fields Snowflake leaves out"),
         DataType::Map(..) => Some("a map, which Snowflake reads as key and value pairs"),
@@ -379,9 +380,6 @@ fn nested_difference(data_type: &DataType) -> Option<&'static str> {
         DataType::Float16 => {
             Some("half-precision floats, which make Snowflake refuse the whole file")
         }
-        DataType::Float32 => Some(
-            "32-bit floats, which Snowflake widens to longer doubles than the shortest ones SQLLoad writes, such as 0.10000000149011612 for 0.1",
-        ),
         DataType::Decimal32(..)
         | DataType::Decimal64(..)
         | DataType::Decimal128(..)

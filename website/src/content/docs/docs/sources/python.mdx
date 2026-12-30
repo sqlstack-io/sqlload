@@ -106,10 +106,12 @@ Dicts, `sl.json` and Arrow structs flatten alike. See
 
 NaN, `inf` and `-inf` load as themselves in a `float` column or an `array(float)` list. Where the
 column can't hold them, the table fails, naming the column and the row: a decimal or integer pin,
-or a nested value loading as `json`. `on_nonfinite="null"` loads them as NULL, nested ones too,
-and `plan` says so on the `schema` lines. `on_nonfinite` doesn't apply to
-Arrow data: its float columns and `array(float)` lists keep NaN and infinities, and in nested
-values that load as `json` or into a Snowflake `native("ARRAY")` column they load as NULL.
+or a nested value loading as `json`, from dicts and Arrow data alike, and from Parquet files and
+DuckDB, BigQuery and Databricks sources too. On Snowflake, whose `VARIANT`, `ARRAY` and `OBJECT`
+hold them as doubles, a nested value keeps them as `NaN`, `Infinity` and `-Infinity`, unless the
+table unnests. `on_nonfinite="null"` loads them as NULL, nested ones too, and `plan` says so on
+the `schema` lines, except for Parquet files Snowflake loads in place, whose `COPY` keeps them, so
+the setting fails `plan` there. Arrow float columns and `array(float)` lists keep them either way.
 
 ### Fields
 

@@ -32,6 +32,7 @@ pub async fn session_rows(
                 columns,
                 filter,
                 filtered: table.spec.row_filter.is_some(),
+                nonfinite: table.spec.flatten.nonfinite,
             };
             crate::bigquery_source::main::session_read_rows::session_read_rows(
                 session, &request, on_batch,
@@ -44,6 +45,7 @@ pub async fn session_rows(
                 sql,
                 columns,
                 filter,
+                nonfinite: table.spec.flatten.nonfinite,
             };
             crate::databricks_source::main::session_read_rows::session_read_rows(
                 session, &request, on_batch,
