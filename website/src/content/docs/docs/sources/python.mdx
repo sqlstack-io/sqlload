@@ -108,7 +108,7 @@ column can't hold them, the table fails, naming the column and the row: a decima
 or a nested value loading as `json`. `on_nonfinite="null"` loads them as NULL, nested ones too,
 and `plan` says so on the `schema` lines. `on_nonfinite` doesn't apply to
 Arrow data: its float columns and `array(float)` lists keep NaN and infinities, and in nested
-values that load as `json` they load as NULL.
+values that load as `json` or into a Snowflake `native("ARRAY")` column they load as NULL.
 
 ### Fields
 

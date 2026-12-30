@@ -5,6 +5,7 @@ use arrow_array::RecordBatch;
 use crate::adapters::contract::constants::{BEGIN_STATEMENT, COMMIT_STATEMENT};
 use crate::adapters::contract::models::WriteTarget;
 use crate::adapters::contract::types::TableWriter;
+use crate::adapters::snowflake::_helpers::dialect::values::{non_json_text, parsed_json};
 use crate::adapters::snowflake::_helpers::write::row_stream::settle_stream;
 use crate::adapters::snowflake::constants::{
     CONCURRENT_UPLOADS, EXTERNAL_STAGE_FOLDER, STAGE_FOLDER,
@@ -38,6 +39,9 @@ impl TableWriter for SnowflakeWriter {
         target: &WriteTarget<'_>,
         batch: RecordBatch,
     ) -> Result<(), LoaderError> {
+        if let Some(problem) = non_json_text(&batch, target.columns) {
+            return Err(LoaderError::Invalid(problem));
+        }
         let batch = lists_as_json(batch).map_err(LoaderError::Invalid)?;
         if sends_rows(self.route.as_ref()) {
             return self.send_rows(target, &batch).await;
@@ -209,9 +213,10 @@ impl SnowflakeWriter {
         let stage = stage_reference(self, target)?;
         let folder = batch_folder(self, target);
         let holds_json = (target.direct || target.builds)
-            && target.columns.iter().any(|column| {
-                matches!(column.column_type, ColumnType::Json | ColumnType::Array(_))
-            });
+            && target
+                .columns
+                .iter()
+                .any(|column| parsed_json("", &column.column_type).is_some());
         let copies = copy_staged(&CopyStaged {
             table: target.staging.unwrap_or(target.table),
             stage: &stage,

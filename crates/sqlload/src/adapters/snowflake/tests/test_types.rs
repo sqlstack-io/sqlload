@@ -191,3 +191,17 @@ pub(crate) struct FailedRowTestCase {
     pub(crate) message: &'static str,
     pub(crate) expected_row: Option<(&'static str, u64, u64)>,
 }
+
+pub(crate) struct NativeJsonStagingTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) column_type: ColumnType,
+    /// The staging table's type, and how its rows are read into the table.
+    pub(crate) expected_staging: (&'static str, &'static str),
+}
+
+pub(crate) struct NonJsonTextTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) column_type: ColumnType,
+    pub(crate) texts: Vec<Option<&'static str>>,
+    pub(crate) expected_problem: Option<&'static str>,
+}

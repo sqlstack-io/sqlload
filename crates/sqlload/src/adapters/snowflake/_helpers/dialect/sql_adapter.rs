@@ -8,6 +8,7 @@ use crate::adapters::contract::types::SqlAdapter;
 use crate::adapters::snowflake::_helpers::dialect::type_names::{
     logical_type, portable_type, widens_in_place,
 };
+use crate::adapters::snowflake::_helpers::dialect::values::{json_native, parsed_json};
 use crate::adapters::snowflake::constants::{
     MERGE_KEYWORD, RUN_LOG_FALLBACK_RETENTION_DAYS, RUN_LOG_RETENTION_DAYS,
 };
@@ -121,10 +122,13 @@ impl SqlAdapter for SnowflakeSql {
         format!("{}.{}", table.schema, table.table).to_ascii_uppercase()
     }
 
-    /// JSON and arrays are staged as their JSON text, UUIDs as text.
+    /// JSON, arrays and native `ARRAY` and `OBJECT` columns are staged as their JSON text, UUIDs as text.
     fn render_staging_type(&self, column_type: &ColumnType) -> String {
         match column_type {
             ColumnType::Json | ColumnType::Uuid | ColumnType::Array(_) => {
+                self.render_loader_logical_type(&ColumnType::Text).sql
+            }
+            ColumnType::Native(name) if json_native(name) => {
                 self.render_loader_logical_type(&ColumnType::Text).sql
             }
             other => self.render_loader_logical_type(other).sql,
@@ -134,13 +138,11 @@ impl SqlAdapter for SnowflakeSql {
     fn render_source_expression_cast(&self, name: &str, column_type: &ColumnType) -> String {
         let column = self.render_identifier(name);
         match column_type {
-            ColumnType::Json => format!("PARSE_JSON({column})"),
-            ColumnType::Array(_) => format!("CAST(PARSE_JSON({column}) AS ARRAY)"),
             ColumnType::Uuid => format!(
                 "CAST({column} AS {})",
                 self.render_loader_logical_type(column_type).sql
             ),
-            _ => column,
+            _ => parsed_json(&column, column_type).unwrap_or(column),
         }
     }
 

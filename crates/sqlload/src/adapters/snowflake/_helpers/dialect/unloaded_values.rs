@@ -2,6 +2,7 @@
 
 use crate::adapters::contract::constants::{UNLOADED_BATCH_ROWS, UNLOADED_FILE_ROWS};
 use crate::adapters::contract::types::SqlAdapter;
+use crate::adapters::snowflake::_helpers::dialect::values::parsed_json;
 use crate::adapters::snowflake::models::{SnowflakeSql, UnloadedFrom, UnloadedLoad, UnloadedRows};
 use crate::column_types::models::ColumnType;
 use crate::load_naming::main::metadata_role::metadata_role;
@@ -93,14 +94,14 @@ fn unloaded_value(column: &DesiredColumn, read: &ColumnType, field: &str) -> Str
     cast(column, &value)
 }
 
-/// `value` as `column` holds it: JSON and arrays parsed from their text, anything else cast to its type.
+/// `value` as `column` holds it: JSON, arrays and native `ARRAY` and `OBJECT` columns parsed from their text, anything else cast to its type.
 fn cast(column: &DesiredColumn, value: &str) -> String {
-    match &column.column_type {
-        ColumnType::Json => format!("PARSE_JSON(CAST({value} AS VARCHAR))"),
-        ColumnType::Array(_) => format!("CAST(PARSE_JSON(CAST({value} AS VARCHAR)) AS ARRAY)"),
-        column_type => format!(
+    parsed_json(&format!("CAST({value} AS VARCHAR)"), &column.column_type).unwrap_or_else(|| {
+        format!(
             "CAST({value} AS {})",
-            SnowflakeSql.render_loader_logical_type(column_type).sql
-        ),
-    }
+            SnowflakeSql
+                .render_loader_logical_type(&column.column_type)
+                .sql
+        )
+    })
 }

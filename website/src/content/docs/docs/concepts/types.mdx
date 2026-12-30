@@ -50,7 +50,10 @@ created as `NUMERIC(p+1,p)`, as `NUMERIC` keeps a digit before the point, and re
 Every ClickHouse column is `Nullable`, such as `Nullable(Int64)`.
 
 `native("GEOGRAPHY")` passes a warehouse type through unchanged; SQLLoad doesn't widen or convert
-it. `plan` refuses a native type for a files target, for any source's `constant_columns`, and for a
+it. On Snowflake, `native("ARRAY")` and `native("OBJECT")` read each value as JSON: a list or record
+loads as its elements, and `null` as NULL; any other text, including JSON of the other kind, fails
+the table, naming the column.
+`native("VARIANT")` takes values as they are. `plan` refuses a native type for a files target, for any source's `constant_columns`, and for a
 files source's `partition_columns` and `path_columns`.
 
 ## 32-bit integers
