@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.125.0](https://github.com/sqlstack-io/sqlload/compare/v0.124.0...v0.125.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* **snowflake:** TYPEOF of an array(float) element on Snowflake is now DOUBLE on every route, where SQLLoad's own routes gave INTEGER or DECIMAL for whole and short values, and TO_JSON of such a column now writes Snowflake's double text, such as 1.000000000000000e+00, instead of 1.
+
+### Bug Fixes
+
+* **snowflake:** load every float array element as a double ([#555](https://github.com/sqlstack-io/sqlload/issues/555)) ([600d4da](https://github.com/sqlstack-io/sqlload/commit/600d4da39272c4d80cf3d536c01dd5a470dabcdb))
+
 ## [0.124.0](https://github.com/sqlstack-io/sqlload/compare/v0.123.5...v0.124.0) (2026-12-30)
 
 
