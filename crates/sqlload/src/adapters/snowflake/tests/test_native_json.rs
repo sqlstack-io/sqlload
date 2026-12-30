@@ -66,7 +66,7 @@ fn given_text_that_is_not_json_in_a_native_array_or_object_column_when_writing_t
             column_type: ColumnType::Native("ARRAY".to_owned()),
             texts: vec![Some("[1]"), None, Some("abc"), Some("{")],
             expected_problem: Some(
-                "column scores: row 3 of a batch holds \"abc\", which isn't JSON (expected value at line 1 column 1), and a native(\"ARRAY\") column reads each value as JSON; pin scores as json, or as the type its values have",
+                "column scores: row 3 of a batch holds \"abc\", which isn't JSON (expected value at line 1 column 1), and a native(\"ARRAY\") column reads each value as a JSON array; pin scores as json, or as the type its values have",
             ),
         },
         NonJsonTextTestCase {
@@ -74,7 +74,29 @@ fn given_text_that_is_not_json_in_a_native_array_or_object_column_when_writing_t
             column_type: ColumnType::Native("OBJECT".to_owned()),
             texts: vec![Some("not json")],
             expected_problem: Some(
-                "column scores: row 1 of a batch holds \"not json\", which isn't JSON (expected ident at line 1 column 2), and a native(\"OBJECT\") column reads each value as JSON; pin scores as json, or as the type its values have",
+                "column scores: row 1 of a batch holds \"not json\", which isn't JSON (expected ident at line 1 column 2), and a native(\"OBJECT\") column reads each value as a JSON object; pin scores as json, or as the type its values have",
+            ),
+        },
+        NonJsonTextTestCase {
+            description: "JSON null and records write into an OBJECT, structured or not",
+            column_type: ColumnType::Native("OBJECT(a INT)".to_owned()),
+            texts: vec![Some("null"), Some("{\"a\":1}"), Some("{}")],
+            expected_problem: None,
+        },
+        NonJsonTextTestCase {
+            description: "a JSON value that isn't a list fails an ARRAY column, which Snowflake would wrap as one element",
+            column_type: ColumnType::Native("array(float)".to_owned()),
+            texts: vec![Some("[1.5]"), Some("1.5")],
+            expected_problem: Some(
+                "column scores: row 2 of a batch holds \"1.5\", which is JSON but not an array, and a native(\"array(float)\") column reads each value as a JSON array; pin scores as json, or as the type its values have",
+            ),
+        },
+        NonJsonTextTestCase {
+            description: "a list fails an OBJECT column",
+            column_type: ColumnType::Native("OBJECT".to_owned()),
+            texts: vec![Some("[1]")],
+            expected_problem: Some(
+                "column scores: row 1 of a batch holds \"[1]\", which is JSON but not an object, and a native(\"OBJECT\") column reads each value as a JSON object; pin scores as json, or as the type its values have",
             ),
         },
         NonJsonTextTestCase {
