@@ -101,7 +101,7 @@ columns = { tags = "array(text)", prices = "array(decimal(10,2))" }
 | Parquet | `List(T)` | Nothing. |
 | ClickHouse | `Array(Nullable(T))` | NULL arrays: they load empty. |
 | BigQuery | `ARRAY<T>` | NULLs: a NULL array loads empty; a NULL element fails the load. `array(timestamp_tz)` is refused; use `array(timestamp_ntz)`. |
-| Snowflake | `ARRAY` | Typed elements: each is a JSON value, so decimals, dates, timestamps and uuids are strings, such as `"1.50"`. NaN and infinities stay `NaN` and `Infinity`, never NULL. |
+| Snowflake | `ARRAY` | Typed elements: each is a JSON value, so decimals, dates, timestamps and uuids are strings, such as `"1.50"`. An `array(float)` element is a `DOUBLE`, as an in-place Parquet list's is: `1.0` stays a double, not an integer, `-0.0` keeps its sign, and NaN and infinities stay `NaN` and `Infinity`, never NULL. |
 
 Postgres arrays, Parquet lists, JSON arrays (in JSON files or CSV fields) and Python lists can all
 be pinned as arrays. Each element converts as a pinned column of `T` would: one that doesn't fit
