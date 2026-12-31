@@ -60,3 +60,31 @@ pub(crate) const TABLE_FUNCTION_NODE: &str = "TABLE_FUNCTION";
 
 /// The `error_type` `json_serialize_sql` gives a syntax error.
 pub(crate) const PARSER_ERROR: &str = "parser";
+
+/// The functions DuckDB has loaded, lower-cased; listing them loads nothing.
+pub(crate) const LOADED_FUNCTIONS: &str =
+    "SELECT DISTINCT lower(function_name) FROM duckdb_functions()";
+
+/// The tables and views in every attached database, lower-cased, which a name with a dot or slash may be rather than a file.
+pub(crate) const KNOWN_RELATIONS: &str = "SELECT lower(table_name) FROM duckdb_tables() \
+     UNION SELECT lower(view_name) FROM duckdb_views()";
+
+/// The kind `json_serialize_sql` gives a function call.
+pub(crate) const FUNCTION_CLASS: &str = "FUNCTION";
+
+/// The kind `json_serialize_sql` gives a table or file named in `FROM`.
+pub(crate) const BASE_TABLE_NODE: &str = "BASE_TABLE";
+
+/// What a URL holds after its scheme.
+pub(crate) const URL_SCHEME: &str = "://";
+
+/// The URL scheme of a local file.
+pub(crate) const FILE_URL: &str = "file://";
+
+/// File suffixes DuckDB reads without an extension.
+pub(crate) const DUCKDB_FILE_FORMATS: &[&str] = &[
+    ".csv", ".tsv", ".txt", ".json", ".jsonl", ".ndjson", ".parquet",
+];
+
+/// Compression suffixes DuckDB reads such files through without an extension.
+pub(crate) const DUCKDB_COMPRESSIONS: &[&str] = &[".gz", ".zst"];
