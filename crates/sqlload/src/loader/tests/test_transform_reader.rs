@@ -290,7 +290,7 @@ fn given_a_file_column_differing_only_in_case_from_a_partition_column_when_makin
             ],
         },
         CaseReplacedTestCase {
-            description: "a kept column whose files disagree on its type fails the plan as any such column does, even when pinned",
+            description: "a kept column whose files disagree on its type fails the table as any such column does",
             numbered: &[("order_date", "ORDER_DATE"), ("order_date_1", "order_date")],
             replaced_type: Err(CONFLICT),
             expected_error: Some(CONFLICT),

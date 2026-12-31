@@ -1583,9 +1583,10 @@ pub(crate) struct ArchivedReloadTestCase {
     pub(crate) expected_rows: &'static str,
 }
 
-/// One run of a [`ColumnNamesTestCase`]: a file written under `drop/`, then `plan` and `load`.
+/// One run of a [`ColumnNamesTestCase`]: a file written under `drop/`, then `plan` and `load`, with `settings` from this run on in place of the test case's when set.
 pub(crate) struct NamesRun {
     pub(crate) file: &'static str,
+    pub(crate) settings: Option<&'static str>,
     pub(crate) contents: &'static str,
     /// The file's bytes from `contents`: the text itself, or a workbook of rows by line and cells by `|`.
     pub(crate) encode: fn(&str) -> Result<Vec<u8>, String>,
