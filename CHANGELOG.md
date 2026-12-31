@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.0](https://github.com/sqlstack-io/sqlload/compare/v0.125.1...v0.126.0) (2026-12-31)
+
+
+### Features
+
+* **clickhouse:** load into existing Date and DateTime64(3) columns, and drop removed columns on a full replace ([#559](https://github.com/sqlstack-io/sqlload/issues/559)) ([e86e934](https://github.com/sqlstack-io/sqlload/commit/e86e93480e87691b4e8dac758b63ee7bc81dcf31))
+
 ## [0.125.1](https://github.com/sqlstack-io/sqlload/compare/v0.125.0...v0.125.1) (2026-12-31)
 
 
