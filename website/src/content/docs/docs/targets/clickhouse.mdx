@@ -188,8 +188,49 @@ load.
 Pin `native("JSON")` or `native("LowCardinality(String)")` on a text column in `columns` to use
 those types, exactly as written.
 
-`plan` reports an existing table's narrower types (`UInt16`, `UInt32`, `Float32`, `Date`,
-`DateTime`, `DateTime64(3)`) as incompatible, since they would wrap or cut wider values silently.
+### Tables another tool made
+
+A load keeps an existing table's column types, keys and projections. Two narrower types load with
+a check, which fails the load naming the column and a value before anything publishes:
+
+| Column | Loads | Fails on |
+|--------|-------|----------|
+| `Date` | `date` | a date outside 1970-01-01 to 2149-06-06 |
+| `DateTime64(3)` | `timestamp_ntz`, with no pin | digits finer than a millisecond |
+| `DateTime64(3, 'zone')` | `timestamp_tz`, with no pin | digits finer than a millisecond |
+
+Set `on_sub_millisecond = "truncate"` to cut the finer digits instead, so `10:00:00.123456` loads
+as `10:00:00.123`. An `append` or `delete_insert` whose `cursor_column` is such a column can't
+truncate, as the next run would read again rows it already loaded; `plan` refuses it. `plan`
+refuses the other narrower types (`UInt16`, `UInt32`, `Float32`,
+`DateTime`), since they would wrap or cut wider values silently.
+
+### Columns a model drops
+
+A [session](/docs/guides/caller-connections/) table's `replace`, such as a model's sink, builds
+its new table without the columns the model no longer has. `plan` and the load show it once, on
+the run that drops them:
+
+```text
+drop index  idx_note  (on note)
+drop projection  by_note  (sorted by note)
+rebuild projection  by_c  (without note)
+drop column  note
+```
+
+It keeps `DEFAULT`, `MATERIALIZED` and `ALIAS` columns and SQLLoad's `_sqlload_*` columns. A skip
+index on a dropped column goes, as does a projection sorted or grouped first by it or using it in
+an expression; a projection that only lists it is built again without it. When the sort, primary
+or partition key uses the column, `plan` stops and the table stays as it was:
+
+```text
+cannot drop column note: the sort key (note, k) uses it; set order_by on the sink without it
+```
+
+Setting `order_by` or `partition_by` without the column builds the new table with that key.
+`append`, `merge` and `delete_insert` keep the column, as its old rows hold values, and so do
+other loads. So do `on_schema_change = "ignore"` and `"fail"`, which leave the table's columns as
+they are, and an enforced contract keeps a column the model still has but doesn't declare.
 
 ## Limitations
 

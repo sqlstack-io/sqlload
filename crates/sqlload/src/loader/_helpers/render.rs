@@ -259,6 +259,7 @@ fn change_note(table: &TablePlan, change: &ColumnChange) -> String {
     let column_type = match change {
         ColumnChange::Add { column, .. } => &column.column_type,
         ColumnChange::Widen { to, .. } | ColumnChange::Rebuild { to, .. } => to,
+        ColumnChange::Remove(_) | ColumnChange::Rekey { .. } => return String::new(),
     };
     let rendered = sql_adapter(table.spec.warehouse).render_loader_logical_type(column_type);
     let losses: Vec<&str> = rendered.lossy.as_deref().into_iter().collect();

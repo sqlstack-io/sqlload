@@ -129,3 +129,24 @@ pub const FORM_BOUNDARY: &str = "sqlload-form-7c1e0b2f9a4d";
 
 /// How `JSONCompactStrings` writes a NULL.
 pub const NULL_TEXT: &str = "ᴺᵁᴸᴸ";
+
+/// How `system.columns` reports a flag that is set, such as `is_in_sorting_key`.
+pub const CLICKHOUSE_TRUE: &str = "1";
+
+/// The clause a projection's query starts with, its list of columns.
+pub const SELECT_CLAUSE: &str = "SELECT";
+
+/// The word after the first word of a projection's `GROUP BY` or `ORDER BY`.
+pub const CLAUSE_BY: &str = "BY";
+
+/// The projection clauses SQLLoad rewrites after `SELECT`, by the word starting them.
+pub const PROJECTION_CLAUSES: [(&str, &str); 2] = [("GROUP", "GROUP BY"), ("ORDER", "ORDER BY")];
+
+/// Words starting a projection clause SQLLoad doesn't rewrite, so a projection holding one that uses a removed column is dropped.
+pub const UNREAD_CLAUSES: [&str; 4] = ["WHERE", "HAVING", "LIMIT", "WITH"];
+
+/// ClickHouse's `Date` type, of 16-bit days since 1970-01-01, once unwrapped from `Nullable` and `LowCardinality`.
+pub const NARROW_DATE_TYPE: &str = "Date";
+
+/// The digits after the second of a `DateTime64` column that holds milliseconds.
+pub const MILLISECOND_SCALE: &str = "3";

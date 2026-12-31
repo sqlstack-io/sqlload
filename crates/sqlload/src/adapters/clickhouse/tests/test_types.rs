@@ -119,3 +119,24 @@ pub(crate) struct ReloadKeyTestCase {
     /// Text of the refusal, or `None` when the table can be rebuilt.
     pub(crate) expected_problem: Option<&'static str>,
 }
+
+/// A full `replace` leaving `removed` columns out of a table whose objects are `rows`, as the objects query returns them, under the sink's `layout`.
+pub(crate) struct RemovalsTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) rows: &'static [[&'static str; 8]],
+    pub(crate) removed: &'static [&'static str],
+    pub(crate) layout: crate::loader::models::TableLayout,
+    /// Each planned change's line, or the problems joined with `; `.
+    pub(crate) expected: Result<&'static [&'static str], &'static str>,
+    /// The statements the changes run on the build table `b`.
+    pub(crate) expected_statements: &'static [&'static str],
+}
+
+/// A build table's keys given to a table's `SHOW CREATE TABLE`.
+pub(crate) struct RekeyedDefinitionTestCase {
+    pub(crate) description: &'static str,
+    /// Each new key and its expression.
+    pub(crate) rekeys: &'static [(crate::schema_plan::models::TableKey, &'static str)],
+    /// The definition's key lines after.
+    pub(crate) expected_keys: &'static str,
+}

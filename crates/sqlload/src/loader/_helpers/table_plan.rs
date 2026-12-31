@@ -28,6 +28,7 @@ use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::main::session::layout_drift::layout_drift;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
 use crate::adapters::dispatch::main::session::single_text::single_text;
+use crate::adapters::dispatch::main::session::with_removals::with_removals;
 use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
@@ -63,11 +64,9 @@ use crate::loader::_helpers::destination::{
     checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage, not_in_place,
     unroutable,
 };
-use crate::loader::_helpers::python::list_choices;
-use crate::loader::_helpers::python::live_child_tables;
-use crate::loader::_helpers::python::python_problems;
-use crate::loader::_helpers::python::with_live_children;
-use crate::loader::_helpers::python::with_live_columns;
+use crate::loader::_helpers::python::{
+    list_choices, live_child_tables, python_problems, with_live_children, with_live_columns,
+};
 use crate::loader::_helpers::render::up_to_date;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::resolve::ranged_table;
@@ -326,7 +325,7 @@ fn unwritten_column(
         .replace_key
         .iter()
         .filter(|_| spec.python.is_none())
-        .find(|key| !writes(schema, key))
+        .find(|key| !schema.writes(key))
     {
         return Some(format!(
             "replace_key column {key} is not a column of the table (not in the source, excluded, not in the enforced contract, or ignored by on_schema_change). Fix: name a column the table loads in replace_key, such as the version column every row holds"
@@ -339,7 +338,7 @@ fn unwritten_column(
         .next()
 }
 
-/// A table's columns and schema plan once more during its load, when its source shows new columns; nothing else about its plan is read or checked again. `known` is the live columns when they are known to be current (a Python table's first batch, just after plan); otherwise one read of them, except that a files target has no SQL to read them with and keeps `stale`, what plan saw.
+/// A table's columns and schema plan once more during its load, when its source shows new columns, refused when its cursor's values are cut (see [`TableSpec::truncated_cursor`]); nothing else about its plan is read or checked again. `known` is the live columns when they are known to be current (a Python table's first batch, just after plan); otherwise one read of them, except that a files target has no SQL to read them with and keeps `stale`, what plan saw.
 pub(crate) async fn replan_columns(
     spec: &TableSpec,
     (destination, stale): (&Destination, Option<&[LiveColumn]>),
@@ -372,6 +371,10 @@ pub(crate) async fn replan_columns(
         }
     };
     let schema = owner_checked(&spec, (destination, live.as_deref()), schema).await?;
+    let schema = match spec.truncated_cursor(&schema) {
+        Some(problem) => blocked_plan(vec![problem]),
+        None => schema,
+    };
     if let Some(blocked) = &schema.blocked {
         let what = match spec.python {
             Some(_) => "the yielded data does",
@@ -541,22 +544,16 @@ fn checked_cursor(
         .cursor
         .iter()
         .flat_map(CursorSpec::columns)
-        .find(|name| !unseen && !writes(&schema, name));
-    if let Some(problem) = unwritten_column(spec, &schema, unwritten) {
+        .find(|name| !unseen && !schema.writes(name));
+    if let Some(problem) =
+        unwritten_column(spec, &schema, unwritten).or_else(|| spec.truncated_cursor(&schema))
+    {
         return blocked_plan(vec![problem]);
     }
     match coalesce_problem(spec, desired).filter(|_| schema.blocked.is_none()) {
         Some(problem) => blocked_plan(vec![problem]),
         None => schema,
     }
-}
-
-/// Whether `schema` writes column `name`, ignoring case.
-fn writes(schema: &SchemaPlan, name: &str) -> bool {
-    schema
-        .write_columns
-        .iter()
-        .any(|column| column.name.eq_ignore_ascii_case(name))
 }
 
 /// Whether the live table has every column of `spec`'s cursor, ignoring case; false without a cursor or a table.
@@ -637,14 +634,15 @@ fn checked_columns(spec: &TableSpec, schema: SchemaPlan) -> SchemaPlan {
     }
 }
 
-/// `schema` (unless already blocked) with what stops or endangers writing `mode` into the table (`live` its columns, `None` when it doesn't exist): blocked by its problems, with its warnings added; and the table's layout, marked `relayout` where the live table is laid out otherwise, which only a `reload` may change (it rebuilds the table).
+/// `schema` (unless already blocked) with what stops or endangers writing `mode` into the table (`live` its columns, `None` when it doesn't exist; `desired` the source's): blocked by its problems, with its warnings added; and the table's layout, marked `relayout` where the live table is laid out otherwise, which only a `reload` may change (it rebuilds the table).
 async fn checked_writes(
     destination: &Destination,
     spec: &TableSpec,
     (mode, live, reload): (&WriteMode, Option<&[LiveColumn]>, bool),
-    mut schema: SchemaPlan,
+    (desired, mut schema): (&[DesiredColumn], SchemaPlan),
 ) -> Result<(SchemaPlan, TableLayout), LoaderError> {
     schema = owner_checked(spec, (destination, live), schema).await?;
+    schema = with_removals(destination, spec, (mode, live, desired), schema).await?;
     if schema.blocked.is_some() {
         return Ok((schema, spec.layout.clone()));
     }
@@ -847,7 +845,7 @@ async fn plan_table_once(
         destination,
         spec,
         (&mode, live.as_deref(), options.reload),
-        schema,
+        (&desired, schema),
     )
     .await?;
     let chosen = match &schema.blocked {

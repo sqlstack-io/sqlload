@@ -45,6 +45,15 @@ pub(crate) fn partition_key_query(database: &str, table: &str) -> String {
     )
 }
 
+/// The query answering `table`'s sort key in `database`, as `system.tables` shows it.
+pub(crate) fn sorting_key_query(database: &str, table: &str) -> String {
+    format!(
+        "SELECT sorting_key FROM system.tables WHERE database = {} AND name = {}",
+        ClickHouseSql.render_loader_value_literal(database),
+        ClickHouseSql.render_loader_value_literal(table)
+    )
+}
+
 /// The query answering `table`'s storage in `database` as a `CREATE TABLE` takes it after `ENGINE =`: its engine, keys and settings.
 pub(crate) fn engine_query(database: &str, table: &str) -> String {
     format!(

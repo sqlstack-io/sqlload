@@ -101,8 +101,9 @@ pub(crate) fn existing_column(
         (ColumnType::Json, live) if is_variant(live)
     );
     let widenable = column.origin != ColumnOrigin::Pinned;
-    let checked_into_narrower =
-        checked_integer(column, live) && !(widenable && rules.auto_widen && adapter.runs_sql());
+    let checked_into_narrower = (checked_integer(column, live)
+        && !(widenable && rules.auto_widen && adapter.runs_sql()))
+        || checked_time(column, live, rules.warehouse);
     let fit = match adapter.type_fit(&column.column_type, &live.column_type) {
         _ if checked_into_narrower => TypeFit::Fits,
         TypeFit::Incompatible if json_switch => {
@@ -223,7 +224,7 @@ pub(crate) fn existing_column(
     }
     match (fit, adapter.runs_sql()) {
         (TypeFit::Fits, true) if checked_into_narrower => ColumnDecision {
-            narrowed: Some((live.clone(), widenable)),
+            narrowed: Some((live.clone(), widenable && checked_integer(column, live))),
             ..written
         },
         (TypeFit::Fits, _) => written,
@@ -251,7 +252,7 @@ pub(crate) fn existing_column(
     }
 }
 
-/// Whether `column`'s 64-bit integers load into its narrower live integer column as they are, a value the column can't hold failing the load at insert (see [`narrow_integer_problem`](crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem)): integers inferred from sampled values, which have no declared width, into a `smallint` or `int32` column, and an `int` pin into an `int32` column, which a 32-bit column read as `int` before SQLLoad read 32-bit integers apart.
+/// Whether `column`'s 64-bit integers load into its narrower live integer column as they are, a value the column can't hold failing the load at insert (see [`narrow_value_problem`](crate::schema_plan::main::narrow_value_problem::narrow_value_problem)): integers inferred from sampled values, which have no declared width, into a `smallint` or `int32` column, and an `int` pin into an `int32` column, which a 32-bit column read as `int` before SQLLoad read 32-bit integers apart.
 pub(crate) fn checked_integer(column: &DesiredColumn, live: &LiveColumn) -> bool {
     column.column_type == ColumnType::Int
         && match column.origin {
@@ -261,6 +262,15 @@ pub(crate) fn checked_integer(column: &DesiredColumn, live: &LiveColumn) -> bool
             ColumnOrigin::Pinned => live.column_type == ColumnType::Int32,
             _ => false,
         }
+}
+
+/// Whether `column`'s dates or timestamps load into its live column, which holds fewer of them on `warehouse` (ClickHouse's `Date` and `DateTime64(3)`), a value it can't hold failing the load before any row is written (or, under `on_sub_millisecond = "truncate"`, a timestamp's finer digits cut).
+pub(crate) fn checked_time(
+    column: &DesiredColumn,
+    live: &LiveColumn,
+    warehouse: Warehouse,
+) -> bool {
+    sql_adapter(warehouse).checks_values_into(&column.column_type, &live.column_type)
 }
 
 fn rebuild(
@@ -345,7 +355,7 @@ pub(crate) fn column_decision(
 fn existing_as_is(column: &DesiredColumn, live: &LiveColumn, rules: SchemaRules) -> ColumnDecision {
     let adapter = sql_adapter(rules.warehouse);
     let stored = adapter.stored_name(&column.name);
-    let checked = checked_integer(column, live);
+    let checked = checked_integer(column, live) || checked_time(column, live, rules.warehouse);
     let problem = match (
         live.name == stored,
         checked || adapter.assigns_exactly(&column.column_type, &live.column_type),

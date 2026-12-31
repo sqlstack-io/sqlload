@@ -95,3 +95,42 @@ pub enum PublishStep {
         swap: String,
     },
 }
+
+/// What a table's columns may be used by, read when a full `replace` leaves a column the model no longer has out of the table it builds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct TableObjects {
+    pub(crate) columns: Vec<ObjectFacts>,
+    /// Each skip index's name and expression.
+    pub(crate) indexes: Vec<(String, String)>,
+    /// Each projection's name, query, and first sort or group column.
+    pub(crate) projections: Vec<(String, String, String)>,
+    pub(crate) sort_key: String,
+    pub(crate) primary_key: String,
+    pub(crate) partition_key: String,
+    pub(crate) sampling_key: String,
+}
+
+impl TableObjects {
+    /// `key`'s expressions, as `system.tables` writes them.
+    pub(crate) fn key_text(&self, key: crate::schema_plan::models::TableKey) -> &str {
+        match key {
+            crate::schema_plan::models::TableKey::Sort => &self.sort_key,
+            crate::schema_plan::models::TableKey::Primary => &self.primary_key,
+            crate::schema_plan::models::TableKey::Partition => &self.partition_key,
+        }
+    }
+}
+
+/// One column, as a removal reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ObjectFacts {
+    pub(crate) name: String,
+    /// How ClickHouse computes it (`DEFAULT`, `MATERIALIZED`, `ALIAS`, `EPHEMERAL`), empty for a column loaded as it is.
+    pub(crate) computed: String,
+    /// The expression it is computed by.
+    pub(crate) expression: String,
+    /// The table's keys that use it.
+    pub(crate) keys: Vec<crate::schema_plan::models::TableKey>,
+    /// The sampling key uses it.
+    pub(crate) sampled: bool,
+}

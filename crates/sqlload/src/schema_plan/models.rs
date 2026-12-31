@@ -82,6 +82,102 @@ pub enum ColumnChange {
         to: ColumnType,
         sql_type: String,
     },
+    /// Leave a table object out of the table a full `replace` builds, as the model no longer has a column.
+    Remove(Removal),
+    /// Build the table a full `replace` builds with the sink's own `key` (`order_by`, `partition_by` or `primary_key`), `to`, instead of the table's `from`, which uses a column the model no longer has.
+    Rekey {
+        key: TableKey,
+        from: String,
+        to: String,
+    },
+}
+
+impl ColumnChange {
+    /// The table object the change leaves out of a full `replace`'s build table, for a [`Remove`](Self::Remove).
+    pub fn removal(&self) -> Option<&Removal> {
+        match self {
+            Self::Remove(removal) => Some(removal),
+            _ => None,
+        }
+    }
+}
+
+/// A table object a full `replace` leaves out of the table it builds, or builds anew without a column the model no longer has (`column`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Removal {
+    Column(String),
+    /// A skip index whose expression uses `column`.
+    Index {
+        name: String,
+        column: String,
+    },
+    /// A projection sorted or grouped first by `column`, or whose `expression` uses it in a way SQLLoad doesn't rewrite.
+    Projection {
+        name: String,
+        column: String,
+        expression: bool,
+    },
+    /// A projection that only lists `column`, built anew as `query`.
+    RebuiltProjection {
+        name: String,
+        column: String,
+        query: String,
+    },
+}
+
+/// One of a table's keys a sink can set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableKey {
+    Sort,
+    Partition,
+    Primary,
+}
+
+impl TableKey {
+    /// The key as a refusal names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sort => "sort key",
+            Self::Partition => "partition key",
+            Self::Primary => "primary key",
+        }
+    }
+
+    /// The sink setting that sets it.
+    pub fn setting(self) -> &'static str {
+        match self {
+            Self::Sort => "order_by",
+            Self::Partition => "partition_by",
+            Self::Primary => "primary_key",
+        }
+    }
+}
+
+impl std::fmt::Display for Removal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Column(column) => write!(formatter, "drop column  {column}"),
+            Self::Index { name, column } => {
+                write!(formatter, "drop index  {name}  (on {column})")
+            }
+            Self::Projection {
+                name,
+                column,
+                expression: false,
+            } => write!(formatter, "drop projection  {name}  (sorted by {column})"),
+            Self::Projection {
+                name,
+                column,
+                expression: true,
+            } => write!(
+                formatter,
+                "drop projection  {name}  (its query uses {column} in an expression SQLLoad doesn't rewrite)"
+            ),
+            Self::RebuiltProjection { name, column, .. } => {
+                write!(formatter, "rebuild projection  {name}  (without {column})")
+            }
+        }
+    }
 }
 
 impl std::fmt::Display for ColumnChange {
@@ -107,6 +203,10 @@ impl std::fmt::Display for ColumnChange {
                 to,
                 sql_type,
             } => write!(formatter, "rebuild  {column} {from} -> {to} ({sql_type})"),
+            Self::Remove(removal) => write!(formatter, "{removal}"),
+            Self::Rekey { key, from, to } => {
+                write!(formatter, "new {}  {to}  (was {from})", key.label())
+            }
         }
     }
 }
@@ -139,6 +239,15 @@ pub struct Blocked {
     pub reasons: Vec<String>,
     /// A command-line flag that unblocks it, when one exists.
     pub fix_flag: Option<&'static str>,
+}
+
+impl SchemaPlan {
+    /// Whether the plan writes column `name`, ignoring case.
+    pub fn writes(&self, name: &str) -> bool {
+        self.write_columns
+            .iter()
+            .any(|column| column.name.eq_ignore_ascii_case(name))
+    }
 }
 
 impl Blocked {

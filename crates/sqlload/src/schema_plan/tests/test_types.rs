@@ -1,4 +1,5 @@
 use crate::column_types::models::{ColumnType, Warehouse};
+use crate::project::models::{OnSubMillisecond, WriteStrategy};
 use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaRules};
 
 pub(crate) struct PlanSchemaTestCase {
@@ -33,4 +34,43 @@ pub(crate) struct NarrowedTestCase {
     /// `column:live type:widenable` for each checked column, `widenable` when `auto_widen` would widen it instead.
     pub(crate) expected_narrowed: &'static [&'static str],
     pub(crate) expected_written: &'static [&'static str],
+}
+
+/// One batch of `day` dates checked against a live ClickHouse `Date` column.
+pub(crate) struct NarrowDateTestCase {
+    pub(crate) description: &'static str,
+    /// Days since 1970-01-01, `None` for NULL.
+    pub(crate) days: &'static [Option<i32>],
+    /// Text the problem must include; empty when every date fits.
+    pub(crate) expected_problem: &'static str,
+}
+
+/// One batch of `at` microsecond timestamps checked against a live ClickHouse `DateTime64(3)` column.
+pub(crate) struct NarrowTimestampTestCase {
+    pub(crate) description: &'static str,
+    /// Microseconds since 1970-01-01, `None` for NULL.
+    pub(crate) micros: &'static [Option<i64>],
+    pub(crate) on_sub_millisecond: OnSubMillisecond,
+    /// Text the problem must include; empty when the batch loads.
+    pub(crate) expected_problem: &'static str,
+    /// The microseconds the batch loads, when it loads.
+    pub(crate) expected_micros: &'static [Option<i64>],
+}
+
+/// An incremental table's cursor columns against the narrowed columns a plan checks.
+pub(crate) struct TruncatedCursorTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) cursor: &'static [&'static str],
+    pub(crate) strategy: WriteStrategy,
+    pub(crate) on_sub_millisecond: OnSubMillisecond,
+    /// Text the problem must include; empty when the cursor may be read.
+    pub(crate) expected_problem: &'static str,
+}
+
+/// A batch of `at` integers checked against a narrowed live column of `live_type`.
+pub(crate) struct NarrowReadTypeTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) live_type: ColumnType,
+    /// The problem, exactly; empty when the batch loads.
+    pub(crate) expected_problem: &'static str,
 }

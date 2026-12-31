@@ -7,7 +7,7 @@ use crate::adapters::contract::models::TableName;
 use crate::adapters::contract::types::SqlAdapter;
 use crate::column_types::models::ColumnType;
 use crate::loader::models::TableLayout;
-use crate::schema_plan::models::{ColumnChange, DesiredColumn, LiveColumn};
+use crate::schema_plan::models::{ColumnChange, DesiredColumn, LiveColumn, Removal};
 
 /// `CREATE SCHEMA IF NOT EXISTS` for `table`'s schema.
 pub(crate) fn create_schema<A: SqlAdapter + ?Sized>(adapter: &A, table: &TableName) -> String {
@@ -133,6 +133,7 @@ pub(crate) fn alter_statements<A: SqlAdapter + ?Sized>(
             ColumnChange::Rebuild {
                 column, sql_type, ..
             } => rebuilt.push((column, sql_type)),
+            ColumnChange::Remove(_) | ColumnChange::Rekey { .. } => {}
         }
     }
     if !rebuilt.is_empty() {
@@ -141,6 +142,8 @@ pub(crate) fn alter_statements<A: SqlAdapter + ?Sized>(
             rebuild_statement(adapter, &target, (live, &rebuilt), layout),
         );
     }
+    let removals: Vec<&Removal> = changes.iter().filter_map(ColumnChange::removal).collect();
+    statements.extend(adapter.render_removals(&target, &removals));
     statements
 }
 

@@ -6,7 +6,8 @@ use crate::column_parse::models::ColumnParse;
 use crate::load_events::models::PhaseTiming;
 use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming, NumberedName};
 use crate::row_batches::models::{Flatten, Unnest};
-use crate::schema_plan::main::narrow_integer_problem::narrow_integer_problem;
+use crate::schema_plan::main::narrow_values::narrow_values;
+use crate::schema_plan::main::truncated_cursor_problem::truncated_cursor_problem;
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -38,7 +39,7 @@ use crate::postgres_source::models::{ReadColumn, SourceTable};
 use crate::project::models::{
     BatchStep, Contract, Deletes, NewTables, NullCursor, NullKeys, OnChangedFiles,
     OnCursorOutOfRange, OnDuplicateKeys, OnMissingPartitions, OnOverlappingFiles, OnSchemaChange,
-    OutputEncoding, Policy, ProjectConfig, SendMode, TableChecks, WriteStrategy,
+    OnSubMillisecond, OutputEncoding, Policy, ProjectConfig, SendMode, TableChecks, WriteStrategy,
 };
 use crate::python_sources::models::TransformCall;
 use crate::python_sources::types::PythonHost;
@@ -187,6 +188,8 @@ pub struct TableSpec {
     pub on_schema_change: OnSchemaChange,
     /// `auto_widen = true`: an inferred column whose values outgrow it widens along the ladder instead of failing.
     pub auto_widen: bool,
+    /// What timestamps finer than a millisecond do in an existing ClickHouse `DateTime64(3)` column: fail the load (default), or have those digits cut.
+    pub on_sub_millisecond: OnSubMillisecond,
     /// `infer_types = false`: columns a files, Sheets or Python dict source would type by inference load as `text` instead.
     pub infer_types: bool,
     /// The target's `json_type = "variant"`: `json` columns are created as DuckDB `VARIANT` and load their values parsed.
@@ -268,6 +271,16 @@ pub struct TableSpec {
 }
 
 impl TableSpec {
+    /// Why the table's incremental strategy can't read by its cursor once `schema` cuts a cursor column's values (see [`truncated_cursor_problem`]).
+    pub(crate) fn truncated_cursor(&self, schema: &SchemaPlan) -> Option<String> {
+        let cursor = self.cursor.iter().flat_map(CursorSpec::columns);
+        truncated_cursor_problem(
+            &schema.narrowed,
+            cursor,
+            (self.strategy, self.on_sub_millisecond),
+        )
+    }
+
     /// The table's source table and files again with the files' own columns that `kept`, the names earlier loads' numbering gave, holds beside the one the path or load fills that they differ from only in case, as those loads loaded them; `None` when it holds none.
     pub(crate) fn case_kept_parts(
         &self,
@@ -1004,18 +1017,19 @@ impl ProjectPlan {
 }
 
 impl TablePlan {
-    /// `Err` naming the table and the first value of an integer column inferred from sampled values that the narrower live column the plan lets it load into as it is can't hold, which the destination would fail on or wrap.
-    pub(crate) fn checked_integers(
+    /// `batch` as it loads into the narrower live columns the plan lets its columns load into as they are, its timestamps cut to milliseconds under `on_sub_millisecond = "truncate"`; `Err` naming the table and the first value such a column can't hold, which the destination would fail on, wrap or cut.
+    pub(crate) fn narrowed_values(
         &self,
-        batch: &arrow_array::RecordBatch,
-    ) -> Result<(), crate::loader::errors::LoaderError> {
-        match narrow_integer_problem(batch, &self.schema.narrowed) {
-            Some(problem) => Err(crate::loader::errors::LoaderError::Invalid(format!(
-                "{}: {problem}",
-                self.spec.destination.table
-            ))),
-            None => Ok(()),
-        }
+        batch: arrow_array::RecordBatch,
+    ) -> Result<arrow_array::RecordBatch, crate::loader::errors::LoaderError> {
+        narrow_values(batch, &self.schema.narrowed, self.spec.on_sub_millisecond).map_err(
+            |problem| {
+                crate::loader::errors::LoaderError::Invalid(format!(
+                    "{}: {problem}",
+                    self.spec.destination.table
+                ))
+            },
+        )
     }
 
     /// Where the table comes from and goes, and how it is written, for its outcome.
