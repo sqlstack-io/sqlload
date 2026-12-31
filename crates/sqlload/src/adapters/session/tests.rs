@@ -2,6 +2,12 @@
 pub(crate) mod arrow_helpers;
 #[path = "tests/test_arrow_session_sources.rs"]
 mod arrow_session_sources;
+#[cfg(feature = "container-tests")]
+#[path = "tests/clickhouse_sinks/helpers.rs"]
+pub(crate) mod clickhouse_sink_helpers;
+#[cfg(feature = "container-tests")]
+#[path = "tests/test_clickhouse_sinks.rs"]
+mod clickhouse_sinks;
 #[path = "tests/helpers.rs"]
 pub(crate) mod helpers;
 #[path = "tests/test_session_calls.rs"]

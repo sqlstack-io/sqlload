@@ -421,6 +421,7 @@ connecting; see [Settings that don't combine](/docs/cli/plan/#settings-that-dont
 | [`infer_types`](/docs/concepts/types/#loading-every-column-as-text) | `true` | `false` loads inferred columns as `text`; pinned `columns` keep their types. |
 | `type_change_rebuild` | `require_confirmation` | `allow`, `require_confirmation` or `deny`. |
 | [`on_nonfinite`](/docs/sources/python/#nan-and-infinities) | `keep` | `null` loads NaN and infinities as NULL in dict rows, in nested values loading as `json`, and in unnested lists' and flattened maps' values; `keep` fails the table where the column can't hold them. |
+| [`on_sub_millisecond`](/docs/targets/clickhouse/#tables-another-tool-made) | `fail` | `truncate` cuts digits finer than a millisecond from timestamps loading into an existing ClickHouse `DateTime64(3)` column; `fail` fails the load naming the column and a value. |
 | `allow_empty` | `false` | Python and [session](/docs/guides/caller-connections/) tables: `true` lets an empty result empty the table, where `replace` (or, for session tables, `--reload`, a cursor `delete_insert` or `--sync-deletes`) would otherwise fail. |
 | [`state`](/docs/concepts/cursors/#logged-state) | `stateless` | Python tables: `logged` keeps the position in the run log. |
 | [`checks`](/docs/concepts/checks/) | none | `{ unique, not_null, min_rows, max_row_drop, warn }`, run before publishing. |

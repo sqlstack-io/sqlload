@@ -7,6 +7,9 @@ pub const MERGE_ROW_COLUMN: &str = "_sqlload_row";
 /// A child row's root row's ordinal under a merge that keeps one row per key, so only the kept root's child rows load; staging only, never the table.
 pub const ROOT_ROW_COLUMN: &str = "_sqlload_root_row";
 
+/// The days since 1970-01-01 a ClickHouse `Date` column holds, 16 bits unsigned: 1970-01-01 to 2149-06-06.
+pub const NARROW_DATE_DAYS: std::ops::RangeInclusive<i32> = 0..=65_535;
+
 /// The command-line flag that allows table rebuilds for one run.
 pub const ALLOW_REBUILD_FLAG: &str = "--allow-type-change-rebuild";
 

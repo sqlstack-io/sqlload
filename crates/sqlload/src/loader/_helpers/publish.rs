@@ -595,7 +595,7 @@ impl Publisher {
                     .filter(|_| table.mode == WriteMode::Recreate);
                 let adapter = sql_adapter(table.spec.warehouse);
                 let build = adapter.staging_relation_name(&table.spec.destination, &id);
-                let rebuilt = rebuild_definition(&destination, &table.spec, differing).await?;
+                let rebuilt = rebuild_definition(&destination, &table, differing).await?;
                 let definition = shape
                     .as_ref()
                     .map(|shape| shape.definition.as_str())
@@ -794,7 +794,7 @@ impl Publisher {
             Some(roots) => with_root_rows(batch, roots)?,
             None => batch,
         };
-        self.table.checked_integers(&batch)?;
+        let batch = self.table.narrowed_values(batch)?;
         let adopted = adopts(&self.table.spec, self.table.live.as_deref());
         let batch = match (self.builds, adopted, self.direct) {
             (true, _, _) | (false, true, true) => {

@@ -562,15 +562,24 @@ fn given_source_columns_widened_when_loading_into_clickhouse_then_columns_a_key_
 }
 
 #[test]
-fn given_a_clickhouse_column_migrated_to_a_native_date_when_loading_a_postgres_date_then_the_refusal_names_a_type_to_migrate_to_that_then_loads()
+fn given_a_clickhouse_column_migrated_to_a_native_type_when_loading_a_postgres_date_then_a_date_loads_and_a_datetime_is_refused_naming_a_type()
 -> Result<(), String> {
-    let test_cases = [NativeColumnTestCase {
-        description: "a Postgres source can't read a date as native(\"Date\"), so the refusal names Nullable(Date32), which then loads",
-        migrated_to: "Date DEFAULT toDate('1970-01-01')",
-        expected_refusal: "day is native(\"Date\") in the table but date in the source; this source can't read a column as native(\"Date\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day",
-        fix: "Nullable(Date32)",
-        expected_days: "2026-01-02, 2026-03-04",
-    }];
+    let test_cases = [
+        NativeColumnTestCase {
+            description: "a Postgres source can't read a date as native(\"DateTime\"), so the refusal names Nullable(Date32), which then loads",
+            migrated_to: "DateTime DEFAULT toDateTime('1970-01-01 00:00:00')",
+            expected_refusal: "day is native(\"DateTime\") in the table but date in the source; this source can't read a column as native(\"DateTime\"), so migrate the column to a type that holds date, for example Nullable(Date32), or exclude day",
+            fix: "Nullable(Date32)",
+            expected_days: "2026-01-02, 2026-03-04",
+        },
+        NativeColumnTestCase {
+            description: "a date loads into a Date column as it is, checked against its range",
+            migrated_to: "Date DEFAULT toDate('1970-01-01')",
+            expected_refusal: "",
+            fix: "Date DEFAULT toDate('1970-01-01')",
+            expected_days: "2026-01-02, 2026-03-04",
+        },
+    ];
     run_async(|| async move {
         let postgres = start_postgres().await?;
         let clickhouse = start_clickhouse().await?;

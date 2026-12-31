@@ -28,6 +28,7 @@ use crate::adapters::dispatch::main::route::writer_accepts::writer_accepts;
 use crate::adapters::dispatch::main::session::layout_drift::layout_drift;
 use crate::adapters::dispatch::main::session::live_columns::live_columns;
 use crate::adapters::dispatch::main::session::single_text::single_text;
+use crate::adapters::dispatch::main::session::with_removals::with_removals;
 use crate::adapters::dispatch::main::session::write_problems::write_problems;
 use crate::adapters::dispatch::models::Destination;
 use crate::adapters::files::main::output_problems::output_problems;
@@ -63,11 +64,9 @@ use crate::loader::_helpers::destination::{
     checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage, not_in_place,
     unroutable,
 };
-use crate::loader::_helpers::python::list_choices;
-use crate::loader::_helpers::python::live_child_tables;
-use crate::loader::_helpers::python::python_problems;
-use crate::loader::_helpers::python::with_live_children;
-use crate::loader::_helpers::python::with_live_columns;
+use crate::loader::_helpers::python::{
+    list_choices, live_child_tables, python_problems, with_live_children, with_live_columns,
+};
 use crate::loader::_helpers::render::up_to_date;
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::_helpers::resolve::ranged_table;
@@ -645,6 +644,7 @@ async fn checked_writes(
     mut schema: SchemaPlan,
 ) -> Result<(SchemaPlan, TableLayout), LoaderError> {
     schema = owner_checked(spec, (destination, live), schema).await?;
+    schema = with_removals(destination, spec, (mode, live), schema).await?;
     if schema.blocked.is_some() {
         return Ok((schema, spec.layout.clone()));
     }

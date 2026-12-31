@@ -16,6 +16,7 @@ pub const TABLE_SETTING_KEYS: &[&str] = &[
     "auto_widen",
     "infer_types",
     "on_nonfinite",
+    "on_sub_millisecond",
     "type_change_rebuild",
     "batch_size",
     "batch_concurrency",

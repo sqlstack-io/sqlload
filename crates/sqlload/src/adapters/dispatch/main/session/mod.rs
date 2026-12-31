@@ -33,4 +33,5 @@ pub mod table_shape;
 pub mod text_values;
 pub mod unload_parquet;
 pub mod with_memory_share;
+pub mod with_removals;
 pub mod write_problems;

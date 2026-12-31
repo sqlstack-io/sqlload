@@ -173,6 +173,7 @@ pub(crate) fn change_statements<A: SqlAdapter + ?Sized>(
             ColumnChange::Rebuild {
                 column, sql_type, ..
             } => rebuilt.push((column, sql_type)),
+            ColumnChange::Remove(_) | ColumnChange::Rekey { .. } => {}
         }
     }
     let mut statements: Vec<String> = Vec::new();

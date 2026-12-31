@@ -535,3 +535,44 @@ pub(crate) struct SinkPlanTestCase {
     /// Text the plan holds.
     pub(crate) expected_note: &'static str,
 }
+
+/// One run of a ClickHouse sink: SQL run on the source first, then the sink's query and settings.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ClickHouseSinkRun {
+    pub(crate) change: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) settings: &'static str,
+}
+
+/// A `replace` sink into a ClickHouse table another tool made, run after a first run that loads.
+pub(crate) struct ClickHouseSinkTestCase {
+    pub(crate) description: &'static str,
+    /// The statements making `serving.orders`, before any run.
+    pub(crate) setup: &'static [&'static str],
+    pub(crate) runs: &'static [ClickHouseSinkRun],
+    /// Text the last run's plan holds, each piece in turn; and text it must not hold.
+    pub(crate) expected_plan: (&'static [&'static str], &'static [&'static str]),
+    /// Text the last run's failure holds; empty when it loads.
+    pub(crate) expected_failure: &'static str,
+    /// The table's rows after the last run, by the case's query.
+    pub(crate) expected_rows: &'static str,
+    /// The table's layout after the last run ([`SHAPE`](crate::adapters::session::tests::clickhouse_sink_helpers::SHAPE)); empty when it must be the one the table was made with.
+    pub(crate) expected_shape: &'static str,
+}
+
+/// A ClickHouse server for a test, with the runtime its container is stopped on when this is dropped.
+pub(crate) struct SinkServer {
+    pub(crate) clickhouse: Option<sqlload_testkit::clickhouse::models::ClickHouse>,
+    pub(crate) runtime: tokio::runtime::Runtime,
+}
+
+/// What a [`ClickHouseSinkTestCase`]'s last run left.
+#[derive(Debug)]
+pub(crate) struct SinkOutcome {
+    pub(crate) plan: String,
+    pub(crate) failure: String,
+    pub(crate) rows: String,
+    pub(crate) shape: String,
+    /// The case's expected shape, else the one the table was made with.
+    pub(crate) expected_shape: String,
+}

@@ -7,7 +7,7 @@ use crate::loader::models::FoundSources;
 use crate::memory_budget::main::memory_problem::memory_problem;
 use crate::project::models::{FilesFormat, OutputEncoding};
 use crate::row_batches::models::Unnest;
-use crate::schema_plan::models::TableAction;
+use crate::schema_plan::models::{ColumnChange, TableAction};
 use arrow_array::RecordBatch;
 use arrow_schema::{DataType, Schema};
 
@@ -497,6 +497,9 @@ pub(crate) fn build_spec(
             .unwrap_or_default(),
         auto_widen: layered(&settings.auto_widen, &defaults.auto_widen)
             .is_some_and(|(value, _)| value),
+        on_sub_millisecond: layered(&settings.on_sub_millisecond, &defaults.on_sub_millisecond)
+            .map(|(value, _)| value)
+            .unwrap_or_default(),
         infer_types: layered(&settings.infer_types, &defaults.infer_types)
             .is_none_or(|(value, _)| value),
         type_change_rebuild: layered(&settings.type_change_rebuild, &defaults.type_change_rebuild)
@@ -1663,7 +1666,7 @@ pub(crate) fn changed_at_commit(table: &TablePlan) -> bool {
     created_at_commit(table) || altered_at_commit(table) || session_created_at_commit(table)
 }
 
-/// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
+/// Whether `table`'s schema changes wait for its first commit: a `session` table whose write removes rows its read doesn't drive, on a table that exists and doesn't set `allow_empty`, so an empty read that [`refuse_empty_session_read`] stops leaves the table as it was, its columns too; under `allow_empty` too when a full `replace` leaves a column or key out of the table it builds, which only that table may lose. Rows written straight into the table need the columns first, so the publisher applies them on opening then.
 pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
     let removes = matches!(
         table.mode,
@@ -1675,10 +1678,11 @@ pub(crate) fn altered_at_commit(table: &TablePlan) -> bool {
                 ..
             }
     );
+    let leaves_out = matches!(&table.schema.action, TableAction::Alter(changes) if changes.iter().any(|change| matches!(change, ColumnChange::Remove(_) | ColumnChange::Rekey { .. })));
     removes
         && table.exists
         && table.spec.session_source()
-        && !table.spec.allow_empty
+        && (!table.spec.allow_empty || leaves_out)
         && table.output.is_none()
         && matches!(table.schema.action, TableAction::Alter(_))
 }

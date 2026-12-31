@@ -1255,7 +1255,7 @@ pub(crate) async fn merge_rebuild(
         chrono::Utc::now().naive_utc(),
     );
     let build = adapter.staging_relation_name(&spec.destination, &id);
-    let definition = rebuild_definition(destination, spec, table.live.as_deref()).await?;
+    let definition = rebuild_definition(destination, table, table.live.as_deref()).await?;
     let create = adapter.render_create_build_table(
         &build,
         &spec.destination,

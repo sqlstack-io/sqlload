@@ -3,6 +3,9 @@
 use crate::adapters::clickhouse::_helpers::dialect::layout::{
     layout_clauses, layout_problems, retyped_definition,
 };
+use crate::adapters::clickhouse::_helpers::dialect::removals::{
+    rekeyed_definition, removal_statements,
+};
 use crate::adapters::clickhouse::_helpers::dialect::type_names::{
     logical_type, portable_type, unwrapped,
 };
@@ -11,7 +14,8 @@ use crate::adapters::clickhouse::_helpers::dialect::write::{
 };
 use crate::adapters::clickhouse::_helpers::session::steps::publish_step;
 use crate::adapters::clickhouse::constants::{
-    EMPTY_SORTING_KEY, HELD_BY_INDEX, HELD_BY_KEY, HELD_BY_PROJECTION, UNKEYABLE_TYPES,
+    EMPTY_SORTING_KEY, HELD_BY_INDEX, HELD_BY_KEY, HELD_BY_PROJECTION, MILLISECOND_SCALE,
+    NARROW_DATE_TYPE, UNKEYABLE_TYPES,
 };
 use crate::adapters::clickhouse::models::{ClickHouseSql, PublishStep};
 use crate::adapters::contract::models::{
@@ -21,7 +25,7 @@ use crate::adapters::contract::types::SqlAdapter;
 use crate::column_types::models::{ColumnType, LiveColumnType, Warehouse, WarehouseType};
 use crate::loader::models::{TableLayout, TableSpec};
 use crate::schema_plan::constants::KEY_HOLDER;
-use crate::schema_plan::models::{DesiredColumn, LiveColumn};
+use crate::schema_plan::models::{ColumnChange, DesiredColumn, LiveColumn, Removal};
 
 impl ClickHouseSql {
     /// `name type, ...` for `columns`, each typed by `sql_type`.
@@ -96,6 +100,26 @@ impl SqlAdapter for ClickHouseSql {
 
     fn builds_from_live(&self) -> bool {
         true
+    }
+
+    /// A `Date` column, of days since 1970-01-01 as 16 bits, holds dates from 1970-01-01 to 2149-06-06, and a `DateTime64(3)` column milliseconds, a wall-clock timestamp without a time zone argument and a zoned one with one; ClickHouse would wrap a date outside them, or cut the finer digits.
+    fn checks_values_into(&self, desired: &ColumnType, live: &ColumnType) -> bool {
+        let ColumnType::Native(name) = live else {
+            return false;
+        };
+        let text = unwrapped(name);
+        let zoned = text
+            .strip_prefix("DateTime64(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .map(|arguments| {
+                let mut arguments = arguments.split(',').map(str::trim);
+                (arguments.next() == Some(MILLISECOND_SCALE)).then(|| arguments.next().is_some())
+            });
+        match (desired, zoned.flatten()) {
+            (ColumnType::Date, _) => text == NARROW_DATE_TYPE,
+            (ColumnType::TimestampNtz, Some(false)) | (ColumnType::TimestampTz, Some(true)) => true,
+            _ => false,
+        }
     }
 
     fn render_loader_logical_type(&self, column_type: &ColumnType) -> WarehouseType {
@@ -232,7 +256,7 @@ impl SqlAdapter for ClickHouseSql {
             }
         }
         let (create, unmatched) = match (differing, definition) {
-            (Some(_), Some(definition)) => retyped_definition(&name, definition, &retypes),
+            (_, Some(definition)) => retyped_definition(&name, definition, &retypes),
             _ => (
                 format!(
                     "CREATE TABLE {name} AS {}",
@@ -275,6 +299,14 @@ impl SqlAdapter for ClickHouseSql {
             }
         }
         statements
+    }
+
+    fn render_rekeyed_definition(&self, definition: &str, changes: &[ColumnChange]) -> String {
+        rekeyed_definition(definition, changes)
+    }
+
+    fn render_removals(&self, target: &str, removals: &[&Removal]) -> Vec<String> {
+        removal_statements(target, removals)
     }
 
     fn render_alter_column_type(&self, target: &str, column: &str, sql_type: &str) -> String {
