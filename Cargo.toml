@@ -40,7 +40,7 @@ calamine = { version = "0.38", default-features = false, features = ["chrono"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = { version = "0.10", default-features = false }
 databricks-zerobus-ingest-sdk = "3.2"
-duckdb = { version = "1.20000", features = ["bundled", "appender-arrow", "parquet"] }
+duckdb = { version = "1.20001", features = ["bundled", "appender-arrow", "parquet"] }
 encoding_rs = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 csv-core = "0.1"
