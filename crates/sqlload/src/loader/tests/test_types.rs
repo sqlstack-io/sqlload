@@ -542,6 +542,10 @@ pub(crate) struct CaseReplacedTestCase {
     pub(crate) description: &'static str,
     /// The names earlier loads' numbering gave, as `(column, source)`.
     pub(crate) numbered: &'static [(&'static str, &'static str)],
+    /// The files' `ORDER_DATE` type: text, or the problem of files that disagree on it.
+    pub(crate) replaced_type: Result<(), &'static str>,
+    /// The plan's error, when it fails.
+    pub(crate) expected_error: Option<&'static str>,
     /// The table's columns, without SQLLoad's own.
     pub(crate) expected_columns: &'static [&'static str],
     /// The file columns the reads keep beside a path column.

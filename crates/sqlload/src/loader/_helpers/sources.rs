@@ -1027,6 +1027,9 @@ pub(crate) fn files_source_parts(
         .chain([SOURCE_FILE_COLUMN, SOURCE_VERSION_COLUMN, SOURCE_ROW_COLUMN])
         .collect();
     let (table, case) = table.case_columns((&added, numbered));
+    if let Some(problem) = table.problems.first() {
+        return Err(LoaderError::Invalid(problem.clone()));
+    }
     let overrides = source.tables.get(source_name);
     let rule = (naming, sql_adapter(warehouse).max_identifier_length());
     let pinned_only = pinned_unsampled(overrides, (&table, &added, rule))?;

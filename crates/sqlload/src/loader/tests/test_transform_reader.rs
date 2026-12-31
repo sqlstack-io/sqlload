@@ -266,11 +266,14 @@ fn given_a_files_column_of_only_nulls_when_snowflake_copies_the_files_then_its_p
 
 #[test]
 fn given_a_file_column_differing_only_in_case_from_a_partition_column_when_making_the_table_then_the_path_replaces_it_unless_earlier_loads_named_both()
--> Result<(), String> {
+ {
+    const CONFLICT: &str = "column ORDER_DATE is date in newer files but timestamp in a.parquet, and its pinned type int does not hold both; pin a type that holds both";
     let test_cases = [
         CaseReplacedTestCase {
             description: "a new table has one order_date, from the path",
             numbered: &[],
+            replaced_type: Ok(()),
+            expected_error: None,
             expected_columns: &["ORDER_ID", "order_date"],
             expected_kept: &[],
             expected_notes: &["ORDER_DATE in the files is replaced by this load's order_date"],
@@ -278,20 +281,43 @@ fn given_a_file_column_differing_only_in_case_from_a_partition_column_when_makin
         CaseReplacedTestCase {
             description: "a table earlier loads numbered keeps the files' column beside the path's",
             numbered: &[("order_date", "ORDER_DATE"), ("order_date_1", "order_date")],
+            replaced_type: Ok(()),
+            expected_error: None,
             expected_columns: &["ORDER_ID", "ORDER_DATE", "order_date"],
             expected_kept: &["ORDER_DATE"],
             expected_notes: &[
                 "keeps ORDER_DATE from the files beside this load's order_date, as earlier loads named both; --reload loads only this load's",
             ],
         },
+        CaseReplacedTestCase {
+            description: "a kept column whose files disagree on its type fails the plan as any such column does, even when pinned",
+            numbered: &[("order_date", "ORDER_DATE"), ("order_date_1", "order_date")],
+            replaced_type: Err(CONFLICT),
+            expected_error: Some(CONFLICT),
+            expected_columns: &[],
+            expected_kept: &[],
+            expected_notes: &[],
+        },
+        CaseReplacedTestCase {
+            description: "a replaced column whose files disagree on its type loads, as the path fills it",
+            numbered: &[],
+            replaced_type: Err(CONFLICT),
+            expected_error: None,
+            expected_columns: &["ORDER_ID", "order_date"],
+            expected_kept: &[],
+            expected_notes: &["ORDER_DATE in the files is replaced by this load's order_date"],
+        },
     ];
     for test_case in test_cases {
         let owned = |names: &[&str]| -> Vec<String> {
             names.iter().map(|name| (*name).to_owned()).collect()
         };
+        let parts = case_replaced_parts(&test_case);
+        let (columns, case) = parts.clone().unwrap_or_default();
         assert_eq!(
-            case_replaced_parts(&test_case)?,
+            (parts.err().as_deref(), columns, case),
             (
+                test_case.expected_error,
                 owned(test_case.expected_columns),
                 CaseColumns {
                     kept: owned(test_case.expected_kept),
@@ -302,5 +328,4 @@ fn given_a_file_column_differing_only_in_case_from_a_partition_column_when_makin
             test_case.description
         );
     }
-    Ok(())
 }

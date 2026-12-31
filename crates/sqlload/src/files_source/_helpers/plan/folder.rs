@@ -114,7 +114,7 @@ pub(crate) async fn listed_table(
     })
 }
 
-/// `columns`, the files' columns differing only in case from one the path or load fills, joined with `found`'s; one whose type differs from an earlier file's takes the problem as its type, so the table fails if it is kept beside the path's column, as any such column fails.
+/// `columns`, the files' columns differing only in case from one the path or load fills, joined with `found`'s; one whose type differs from an earlier file's takes the problem as its type, for [`FilesTable::case_columns`] to fail the table with if it is kept beside the path's column, as any such column fails.
 fn merge_case_only(
     mut columns: Vec<SampledColumn>,
     found: Vec<SampledColumn>,

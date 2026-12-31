@@ -167,7 +167,7 @@ pub struct FilesTable {
 }
 
 impl FilesTable {
-    /// The table with each of its `replaced` columns that `numbered`, the names earlier loads' numbering gave, holds as a source column back among its columns, to load beside the one of `added` (the columns the path or load fills) it differs from only in case; and the columns so kept, with a note for each such column, replaced or kept.
+    /// The table with each of its `replaced` columns that `numbered`, the names earlier loads' numbering gave, holds as a source column back among its columns, to load beside the one of `added` (the columns the path or load fills) it differs from only in case, each kept one whose files disagree on its type adding that problem to `problems`; and the columns so kept, with a note for each such column, replaced or kept.
     pub fn case_columns(
         mut self,
         (added, numbered): (&[&str], &[crate::load_naming::models::NumberedName]),
@@ -176,6 +176,10 @@ impl FilesTable {
             std::mem::take(&mut self.replaced)
                 .into_iter()
                 .partition(|column| numbered_source(numbered, &column.name));
+        self.problems.extend(
+            kept.iter()
+                .filter_map(|column| column.column_type.as_ref().err().cloned()),
+        );
         self.columns.extend(kept);
         self.replaced = replaced;
         let kept: Vec<String> = self
