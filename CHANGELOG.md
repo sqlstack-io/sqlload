@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.125.1](https://github.com/sqlstack-io/sqlload/compare/v0.125.0...v0.125.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* fail plan when a kept case twin's files disagree on its type ([#557](https://github.com/sqlstack-io/sqlload/issues/557)) ([2f2f913](https://github.com/sqlstack-io/sqlload/commit/2f2f91318ba96642277cdc52234e22a6d871fe92))
+
 ## [0.125.0](https://github.com/sqlstack-io/sqlload/compare/v0.124.0...v0.125.0) (2026-12-30)
 
 
