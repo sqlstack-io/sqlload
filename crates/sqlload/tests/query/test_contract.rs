@@ -641,9 +641,7 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "CREATE TABLE shop.written (i INTEGER)",
                     "INSERT INTO shop.customers VALUES (9, 'west')",
                 ],
-                several: &[
-                    "SELECT 1 AS v; INSERT INTO shop.customers VALUES (9, 'west')",
-                ],
+                several: &["SELECT 1 AS v; INSERT INTO shop.customers VALUES (9, 'west')"],
                 expected_count: "3",
                 expected_absent: &[],
             },
@@ -657,7 +655,9 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "ATTACH '/tmp/sqlload-query-written.duckdb' AS written (READ_WRITE)",
                     "SET GLOBAL threads = 1",
                     "INSTALL json",
-                    "/* a comment first */ ( COPY (SELECT 1) TO '/tmp/sqlload-query-written.csv')",
+                    "SELECT * FROM enable_logging(storage := 'file', storage_path := '/tmp/sqlload-query-written.log')",
+                    "WITH p AS (SELECT * FROM enable_profiling(format := 'json', save_location := '/tmp/sqlload-query-written.json')) SELECT * FROM p",
+                    "SELECT * FROM range(1), LATERAL (SELECT * FROM checkpoint())",
                 ],
                 several: &[
                     "SELECT CASE WHEN false THEN 'a' ELSE'\\' END; COPY (SELECT 42) TO '/tmp/sqlload-query-written.csv'; SELECT 1 --'",
@@ -667,6 +667,8 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                 expected_absent: &[
                     "/tmp/sqlload-query-written.csv",
                     "/tmp/sqlload-query-written.duckdb",
+                    "/tmp/sqlload-query-written.log",
+                    "/tmp/sqlload-query-written.json",
                 ],
             },
         ];

@@ -53,7 +53,10 @@ while let Some(batch) = rows.next().await {
   marks it text (`sqlload.as_text = "true"`).
 - Statements run read-only: in a read-only transaction on Postgres, and on DuckDB only a
   statement DuckDB's own parser reads as one `SELECT` (with `WITH`, `FROM`, `VALUES`, `SHOW`,
-  `DESCRIBE` and `SUMMARIZE` queries), on a file opened read-only. A write is refused.
+  `DESCRIBE` and `SUMMARIZE` queries), on a file opened read-only. Its table functions are
+  those that read or generate rows (`read_*`, `*_scan`, `duckdb_*`, `pragma_*`, `parquet_*`,
+  `range`, `generate_series`, `unnest`, `glob`, `json_each`, `json_tree`); others, such as
+  `enable_logging`, are refused. A write is refused.
 - `list_schemas`, `list_tables` and `describe_table` give the same column types `query` does.
 - Build a connection from a project file, so libpq's service file and `PG*` environment
   defaults apply as they do for loads. `ConnectionConfig` is the project file's type and is not

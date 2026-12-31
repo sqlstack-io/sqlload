@@ -35,3 +35,28 @@ pub(crate) const MOTHERDUCK_TOKEN_OPTION: &str = "motherduck_token=";
 
 /// The alias DuckDB gives its JSON type.
 pub(crate) const JSON_ALIAS: &str = "JSON";
+
+/// Table functions a DuckDB query may call by name: generators and readers. Others, such as `enable_logging`, `enable_profiling` and `checkpoint`, write files or change the shared instance even on a read-only database.
+pub(crate) const DUCKDB_READING_FUNCTIONS: &[&str] = &[
+    "range",
+    "generate_series",
+    "unnest",
+    "glob",
+    "json_each",
+    "json_tree",
+    "sniff_csv",
+    "repeat",
+    "repeat_row",
+];
+
+/// Prefixes of the table functions that read files, the catalog or settings, such as `read_parquet`, `duckdb_tables` and `pragma_table_info`.
+pub(crate) const DUCKDB_READING_PREFIXES: &[&str] = &["read_", "duckdb_", "pragma_", "parquet_"];
+
+/// The suffix of the table functions that scan a file or table format, such as `parquet_scan` and `iceberg_scan`.
+pub(crate) const DUCKDB_SCAN_SUFFIX: &str = "_scan";
+
+/// The kind `json_serialize_sql` gives a table function reference.
+pub(crate) const TABLE_FUNCTION_NODE: &str = "TABLE_FUNCTION";
+
+/// The `error_type` `json_serialize_sql` gives a syntax error.
+pub(crate) const PARSER_ERROR: &str = "parser";

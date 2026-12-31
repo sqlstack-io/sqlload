@@ -10,7 +10,10 @@ use crate::query::_helpers::duckdb::convert::{
     Conversion, conversions, convert, converted_schema, text_cast,
 };
 use crate::query::_helpers::duckdb::session::{DuckDbQuery, values};
-use crate::query::constants::BATCHES_AHEAD;
+use crate::query::constants::{
+    BATCHES_AHEAD, DUCKDB_READING_FUNCTIONS, DUCKDB_READING_PREFIXES, DUCKDB_SCAN_SUFFIX,
+    PARSER_ERROR, TABLE_FUNCTION_NODE,
+};
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
 
@@ -179,9 +182,16 @@ fn reads_only(connection: &duckdb::Connection, sql: &str) -> Result<(), QueryErr
         serde_json::from_str(&serialized).map_err(|error| QueryError::Decode(error.to_string()))?;
     let statements = parsed["statements"].as_array().map_or(0, Vec::len);
     match (parsed["error"].as_bool(), statements) {
-        (Some(false), 1) => Ok(()),
+        (Some(false), 1) => reads_through(&parsed),
         (Some(false), _) => Err(QueryError::Sql {
             message: "a query runs one statement, and this SQL holds more than one".to_owned(),
+            code: None,
+        }),
+        (Some(true), _) if parsed["error_type"] == PARSER_ERROR => Err(QueryError::Sql {
+            message: parsed["error_message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
             code: None,
         }),
         _ => Err(QueryError::ReadOnly(format!(
@@ -189,6 +199,44 @@ fn reads_only(connection: &duckdb::Connection, sql: &str) -> Result<(), QueryErr
             parsed["error_message"].as_str().unwrap_or_default()
         ))),
     }
+}
+
+/// Refuses a parsed `SELECT` calling a table function outside those that only read: some, such as `enable_logging` and `enable_profiling`, write files or change the instance a load shares even on a read-only database.
+fn reads_through(parsed: &serde_json::Value) -> Result<(), QueryError> {
+    match table_functions(parsed)
+        .into_iter()
+        .find(|name| !reads(name))
+    {
+        None => Ok(()),
+        Some(name) => Err(QueryError::ReadOnly(format!(
+            "a DuckDB query only reads, and table function {name} may write or change settings"
+        ))),
+    }
+}
+
+/// Every table function `node` calls, at any depth.
+fn table_functions(node: &serde_json::Value) -> Vec<&str> {
+    let own = (node["type"] == TABLE_FUNCTION_NODE)
+        .then(|| node["function"]["function_name"].as_str())
+        .flatten();
+    let children: Vec<&serde_json::Value> = match node {
+        serde_json::Value::Object(fields) => fields.values().collect(),
+        serde_json::Value::Array(items) => items.iter().collect(),
+        _ => Vec::new(),
+    };
+    own.into_iter()
+        .chain(children.into_iter().flat_map(table_functions))
+        .collect()
+}
+
+/// Whether table function `name` only reads: a file, catalog or settings reader, or a generator.
+fn reads(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    DUCKDB_READING_FUNCTIONS.contains(&name.as_str())
+        || DUCKDB_READING_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        || name.ends_with(DUCKDB_SCAN_SUFFIX)
 }
 
 /// The SQL to stream for `sql` and each column's conversion: `sql` itself, or, where a column must be read as text, `sql` inside a query that casts it, its column names taken from an empty run of `sql`.
