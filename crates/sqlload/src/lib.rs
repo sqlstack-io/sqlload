@@ -56,6 +56,7 @@ pub mod postgres_source;
 pub mod project;
 pub mod publish_checks;
 pub mod python_sources;
+pub mod query;
 pub mod routing;
 pub mod row_batches;
 pub mod row_deletes;

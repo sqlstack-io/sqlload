@@ -16,7 +16,7 @@ use crate::postgres_source::_helpers::server_reason::{attempt_reason, server_rea
 use crate::postgres_source::_helpers::tcp::{
     by_tunnel_deadline, open_tunnel, within_connect_timeout,
 };
-use crate::postgres_source::constants::SESSION_OPTIONS;
+use crate::postgres_source::constants::{QUERY_SESSION_OPTIONS, SESSION_OPTIONS};
 use crate::postgres_source::errors::PostgresError;
 use crate::postgres_source::models::{PostgresAddress, SessionCancel};
 use crate::project::main::postgres_password::postgres_password;
@@ -179,7 +179,11 @@ fn client_settings(address: &PostgresAddress<'_>, mode: ClientSslMode) -> Config
         .user(address.user)
         .dbname(address.database)
         .application_name(session.application_name())
-        .options(session.options_before(SESSION_OPTIONS))
+        .options(session.options_before(if session.keeps_time_zone {
+            QUERY_SESSION_OPTIONS
+        } else {
+            SESSION_OPTIONS
+        }))
         .ssl_mode(mode)
         .keepalives(session.keepalives != Some(0));
     if let Some(limit) = session.connect_timeout() {

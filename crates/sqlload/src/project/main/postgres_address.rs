@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::postgres_source::models::{
-    PostgresAddress, PostgresPort, PostgresServer, PostgresSession,
+    PostgresAddress, PostgresPort, PostgresServer, PostgresSession, ServerPins,
 };
 use crate::project::constants::{DEFAULT_POSTGRES_PORT, PG_DEFAULT_HOST};
 use crate::project::models::{ConnectionConfig, ProjectConfig};
@@ -15,6 +15,19 @@ use sqlload_auth::postgres_tls::models::{PostgresTls, SslMode};
 pub fn postgres_address<'a>(
     project: &'a ProjectConfig,
     name: &'a str,
+) -> Result<PostgresAddress<'a>, String> {
+    connection_address(
+        name,
+        project.connections.get(name),
+        Some((&project.postgres_servers, name)),
+    )
+}
+
+/// Postgres connection `name`'s address from its settings alone, with the run's `pins` when a load keeps its sessions on one server.
+pub(crate) fn connection_address<'a>(
+    name: &str,
+    connection: Option<&'a ConnectionConfig>,
+    pins: Option<(&'a ServerPins, &'a str)>,
 ) -> Result<PostgresAddress<'a>, String> {
     let Some(ConnectionConfig::Postgres {
         host,
@@ -41,7 +54,7 @@ pub fn postgres_address<'a>(
         tcp_user_timeout,
         passfile,
         ..
-    }) = project.connections.get(name)
+    }) = connection
     else {
         return Err(format!("connection {name:?} is not a Postgres connection"));
     };
@@ -68,7 +81,7 @@ pub fn postgres_address<'a>(
         servers,
         target_session_attrs: *target_session_attrs,
         load_balance_hosts: *load_balance_hosts,
-        pins: Some((&project.postgres_servers, name)),
+        pins,
         user,
         password: password.as_ref().map(|secret| secret.expose()),
         passfile: passfile.as_deref(),
@@ -94,6 +107,7 @@ pub fn postgres_address<'a>(
             keepalives_interval: *keepalives_interval,
             keepalives_count: *keepalives_count,
             tcp_user_timeout: *tcp_user_timeout,
+            keeps_time_zone: false,
         },
     })
 }

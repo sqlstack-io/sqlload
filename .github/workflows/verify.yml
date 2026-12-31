@@ -217,7 +217,7 @@ jobs:
         run: .github/scripts/install_odbc_drivers.sh --with-dev
       # Compiles first, so the test step's timeout measures the tests alone.
       - name: Build container tests
-        run: cargo test -p sqlload --features container-tests,odbc --test exporter --test loader --no-run --quiet
+        run: cargo test -p sqlload --features container-tests,odbc --test exporter --test loader --test query --no-run --quiet
       - name: Install gdb for stall dumps
         continue-on-error: true
         run: command -v gdb || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb)
@@ -431,10 +431,37 @@ jobs:
           name: perf-counts-${{ github.sha }}
           path: perf-head.jsonl
 
+  # The stable sqlload::query API, against the merge base: a change that breaks it fails here.
+  api:
+    name: Stable query API
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    # Builds rustdoc for the head and the merge base; a cold cache compiles DuckDB from source twice.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: api
+      - run: make clean-partial-duckdb-sources
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-semver-checks
+      - name: Check the stable query API against the merge base
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/scripts/check_query_api.py "$(git merge-base "${BASE_REF}" HEAD)"
+
   verify:
     name: Verify
     if: always()
-    needs: [changes, checks, containers, perf, windows]
+    needs: [changes, checks, containers, perf, windows, api]
     runs-on: ubuntu-24.04
     steps:
       - name: Confirm every required job passed or was skipped for a docs-only change
@@ -444,12 +471,13 @@ jobs:
           CONTAINERS_RESULT: ${{ needs.containers.result }}
           PERF_RESULT: ${{ needs.perf.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
+          API_RESULT: ${{ needs.api.result }}
         run: |
           if [[ "${CHANGES_RESULT}" != "success" ]]; then
             echo "Scope classification: ${CHANGES_RESULT}" >&2
             exit 1
           fi
-          for result in "${CHECKS_RESULT}" "${CONTAINERS_RESULT}" "${PERF_RESULT}" "${WINDOWS_RESULT}"; do
+          for result in "${CHECKS_RESULT}" "${CONTAINERS_RESULT}" "${PERF_RESULT}" "${WINDOWS_RESULT}" "${API_RESULT}"; do
             case "${result}" in
               success|skipped) ;;
               *)

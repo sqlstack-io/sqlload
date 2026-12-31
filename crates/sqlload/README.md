@@ -3,7 +3,8 @@
 SQL data loading tooling.
 
 > Commands, configuration, the library API and behaviour can change without notice between
-> releases, and there is no support or stability guarantee.
+> releases, and there is no support or stability guarantee, except for the `sqlload::query`
+> module below.
 
 ```sh
 cargo install sqlload
@@ -19,3 +20,37 @@ out the command-line dependencies.
 | `kafka` | yes | Exporter configurations, which read Kafka topics, through a bundled librdkafka. Without it nothing links librdkafka, and an exporter configuration fails to parse, saying so. |
 | `ssl`, `ssl-vendored`, `sasl` | no | TLS (with system or built-in OpenSSL) and SASL in librdkafka, when `kafka` is on. |
 | `odbc` | no | ODBC sources, through the system driver manager. |
+
+## Stable: `sqlload::query`
+
+`sqlload::query` runs read-only queries and lists the catalog on a warehouse connection, keeping
+the warehouse's own types as Arrow. Its public names and behaviour are stable: a release that
+breaks them says so in its notes, and CI checks the module's API against the previous commit.
+SQLLoad is before 1.0, so each release is a minor one (0.y to 0.y+1); pin `sqlload` to the minor
+version you build against. The module returns `arrow` types, so an `arrow` major upgrade in
+SQLLoad also changes it.
+
+```rust,ignore
+use futures_util::StreamExt;
+use sqlload::query::main::{open_connection::open_connection, query::query};
+use sqlload::query::models::{Param, QueryOptions};
+
+let connection = open_connection(&config).await?; // a ConnectionConfig from the project file
+let mut rows = query(&connection, "SELECT * FROM shop.orders WHERE id = $1", &[Param::Int64(7)], QueryOptions::default()).await?;
+while let Some(batch) = rows.next().await {
+    let batch = batch?; // an arrow RecordBatch
+}
+```
+
+- Postgres and DuckDB database files connect; other kinds are refused with the reason.
+- Parameters are `$1`, `$2` and so on. A wrong count fails before the statement runs.
+- `QueryOptions` takes a deadline and a `CancelHandle`. Either stops the statement on the
+  warehouse; dropping the stream does too.
+- Each column keeps its exact Arrow type. A type Arrow has none for comes back as the
+  warehouse's exact text, and its field's metadata names the type (`sqlload.source_type`) and
+  marks it text (`sqlload.as_text = "true"`).
+- Statements run read-only: in a read-only transaction on Postgres, on a file opened read-only
+  on DuckDB. A write is refused.
+- `list_schemas`, `list_tables` and `describe_table` give the same column types `query` does.
+- Build a Postgres connection from a project file, so libpq's service file and `PG*`
+  environment defaults apply as they do for loads.
