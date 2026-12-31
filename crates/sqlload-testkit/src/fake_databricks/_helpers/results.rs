@@ -17,7 +17,7 @@ const ALL_COLUMNS: &str = "*";
 pub(crate) const RESULTS: &str = "/results/";
 
 /// A finished statement returning `rows` of text under `columns`.
-fn succeeded(columns: &[&str], rows: Vec<Vec<Value>>) -> Value {
+pub(crate) fn succeeded(columns: &[&str], rows: Vec<Vec<Value>>) -> Value {
     let described: Vec<Value> = columns.iter().map(|name| json!({ "name": name })).collect();
     json!({
         "status": { "state": "SUCCEEDED" },
@@ -27,7 +27,7 @@ fn succeeded(columns: &[&str], rows: Vec<Vec<Value>>) -> Value {
 }
 
 /// A statement that failed with `message`.
-fn failed(message: &str) -> Value {
+pub(crate) fn failed(message: &str) -> Value {
     json!({
         "status": { "state": "FAILED", "error": { "error_code": "BAD_REQUEST", "message": message } },
     })
