@@ -1,6 +1,6 @@
 //! Run one read-only statement.
 
-use crate::query::_helpers::statement::params::{check_count, one_statement};
+use crate::query::_helpers::statement::params::{Lexing, check_count, one_statement};
 use crate::query::errors::QueryError;
 use crate::query::models::{Connection, Param, QueryOptions, QueryStream, Stops};
 use crate::query::types::Session;
@@ -12,8 +12,13 @@ pub async fn query(
     params: &[Param],
     options: QueryOptions,
 ) -> Result<QueryStream, QueryError> {
-    let sql = one_statement(sql)?;
-    check_count(sql, params.len())?;
+    let lexing = match connection.session.as_ref() {
+        Session::Postgres(_) => Lexing::Postgres,
+        #[cfg(feature = "duckdb")]
+        Session::DuckDb(_) => Lexing::Postgres,
+    };
+    let sql = one_statement(sql, lexing)?;
+    check_count(sql, params.len(), lexing)?;
     let cancel = options
         .cancel
         .map(|handle| handle.token.child_token())

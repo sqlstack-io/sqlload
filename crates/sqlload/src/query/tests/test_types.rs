@@ -22,3 +22,18 @@ pub(crate) struct NativeOpenTestCase {
     /// Words the message must never hold: the token, and any Python bridge.
     pub(crate) expected_absent: &'static [&'static str],
 }
+
+/// The highest `$n` placeholder one SQL text uses, under each warehouse's quoting.
+pub(crate) struct PlaceholderTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) expected: [(crate::query::_helpers::statement::params::Lexing, usize); 3],
+}
+
+/// The one statement a SQL text holds, or `None` when it holds more.
+pub(crate) struct OneStatementTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) lexing: crate::query::_helpers::statement::params::Lexing,
+    pub(crate) expected: Option<&'static str>,
+}
