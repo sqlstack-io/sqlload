@@ -323,26 +323,27 @@ pub(crate) fn text_bytes(text: &str) -> Result<Vec<u8>, String> {
     Ok(text.as_bytes().to_vec())
 }
 
-/// Plan and load `test_case`'s runs with the executable into a DuckDB file, each run adding its file: whether each run planned and loaded and its plan held the expected text, then the table's columns and what the check query returned, with every run's output.
+/// Plan and load `test_case`'s runs with the executable into a DuckDB file, each run adding its file and, when it has them, setting the source's settings: whether each run planned and loaded and its plan held the expected text, then the table's columns and what the check query returned, with every run's output.
 pub(crate) fn names_case_outcome(test_case: &ColumnNamesTestCase) -> Result<NamesOutcome, String> {
     let root = tempfile::tempdir().map_err(|error| error.to_string())?;
     std::fs::create_dir_all(root.path().join("drop")).map_err(|error| error.to_string())?;
     let database = root.path().join("out.duckdb");
     let config = root.path().join("sqlload.toml");
-    let text = format!(
-        "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[sources.ShopOrders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"drop/\"\n{}",
-        database.display(),
-        root.path().display(),
-        test_case.settings
-    );
-    std::fs::write(&config, text).map_err(|error| error.to_string())?;
+    let mut settings = test_case.settings;
     let mut outcome = NamesOutcome::default();
     for run in test_case.runs {
-        std::fs::write(
-            root.path().join("drop").join(run.file),
-            (run.encode)(run.contents)?,
-        )
-        .map_err(|error| error.to_string())?;
+        settings = run.settings.unwrap_or(settings);
+        let text = format!(
+            "[connections.wh]\nkind = \"duckdb\"\ndatabase = \"{}\"\n\n[targets.dev]\nconnection = \"wh\"\nloader_schema = \"raw\"\n\n[connections.files]\nkind = \"filesystem\"\nroot = \"{}\"\n\n[sources.ShopOrders]\nkind = \"files\"\ndescription = \"Test table.\"\nconnection = \"files\"\npath = \"drop/\"\n{}",
+            database.display(),
+            root.path().display(),
+            settings
+        );
+        std::fs::write(&config, text).map_err(|error| error.to_string())?;
+        let file = root.path().join("drop").join(run.file);
+        std::fs::create_dir_all(file.parent().unwrap_or(root.path()))
+            .map_err(|error| error.to_string())?;
+        std::fs::write(&file, (run.encode)(run.contents)?).map_err(|error| error.to_string())?;
         let (planned, plan) = run_sqlload(&config, &["plan", "-v"], ("", ""))?;
         let (loaded, load) = run_sqlload(&config, &["load"], ("", ""))?;
         let shown = words(&plan).contains(&words(run.expected_plan));

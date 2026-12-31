@@ -1687,7 +1687,10 @@ pub(crate) async fn with_kept_names(
     let Some(listed) = spec.listed.as_deref() else {
         return Ok(plan);
     };
-    let case_kept = spec.case_kept_parts(project, &kept)?;
+    let case_kept = match spec.case_kept_parts(project, &kept) {
+        Err(LoaderError::Invalid(problem)) => return Ok(blocked_table(&spec, vec![problem])),
+        parts => parts?,
+    };
     let listed = case_kept.as_ref().map_or(listed, |(table, _)| table);
     let known = KnownNames {
         numbered: kept,

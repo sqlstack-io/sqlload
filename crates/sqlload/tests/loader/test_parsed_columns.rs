@@ -18,6 +18,7 @@ fn given_a_csv_column_of_mixed_formats_in_paris_when_loading_with_parse_then_eac
             runs: &[NamesRun {
                 file: "a.csv",
                 contents: PARIS_TIMES,
+                settings: None,
                 encode: text_bytes,
                 expected_ok: true,
                 expected_plan: "├── parse   updated_at  timestamp_tz from iso, \"%m/%d/%Y %H:%M:%S\", \"%m/%d/%Y %H:%M\", \"%m/%d/%Y\"; times without an offset in Europe/Paris (the source's timezone)",
@@ -34,6 +35,7 @@ fn given_a_csv_column_of_mixed_formats_in_paris_when_loading_with_parse_then_eac
             runs: &[NamesRun {
                 file: "a.csv",
                 contents: PARIS_TIMES,
+                settings: None,
                 encode: text_bytes,
                 expected_ok: true,
                 expected_plan: "times without an offset in Europe/Paris (its tz)",
@@ -50,6 +52,7 @@ fn given_a_csv_column_of_mixed_formats_in_paris_when_loading_with_parse_then_eac
             runs: &[NamesRun {
                 file: "a.csv",
                 contents: PARIS_TIMES,
+                settings: None,
                 encode: text_bytes,
                 expected_ok: true,
                 expected_plan: "times without an offset in UTC (the default, as neither tz nor timezone is set)",

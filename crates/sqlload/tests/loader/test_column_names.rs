@@ -7,6 +7,7 @@ const CSV: &str = "format = \"csv\"\nwrite_strategy = \"append\"\n";
 /// A run that plans and loads.
 const LOADS: NamesRun = NamesRun {
     file: "a.csv",
+    settings: None,
     contents: "",
     encode: text_bytes,
     expected_ok: true,
@@ -135,6 +136,30 @@ fn given_files_whose_names_need_naming_when_loading_then_columns_take_snake_case
                 "SELECT string_agg(order_id || ':' || order_id_1, ',') FROM raw.shop_orders",
                 "2:1",
             ),
+        },
+        ColumnNamesTestCase {
+            description: "a file column kept beside a partition column it differs from only in case, whose files disagree on its type, blocks its table at plan, and the other sources still load",
+            settings: CSV,
+            runs: &[
+                NamesRun {
+                    file: "order_date=2026-01-01/a.csv",
+                    contents: "id,ORDER_DATE,order_date\n1,20260101,2026-01-01\n",
+                    expected_plan: "(numbered)",
+                    ..LOADS
+                },
+                NamesRun {
+                    file: "order_date=2026-01-02/b.csv",
+                    settings: Some(
+                        "format = \"csv\"\nwrite_strategy = \"append\"\npartition_columns = { order_date = \"text\" }\n[sources.Other]\nkind = \"files\"\ndescription = \"Another table.\"\nconnection = \"files\"\npath = \"drop/order_date=2026-01-01/\"\nformat = \"csv\"\nwrite_strategy = \"append\"\n",
+                    ),
+                    contents: "id,ORDER_DATE\n2,late\n",
+                    expected_ok: false,
+                    expected_plan: "column ORDER_DATE is text in newer files but int in order_date=2026-01-01/a.csv; pin a type that holds both",
+                    ..LOADS
+                },
+            ],
+            expected_columns: ("shop_orders", "id,order_date,order_date_1"),
+            check: ("SELECT count(*)::VARCHAR FROM raw.other", "1"),
         },
     ];
     for test_case in &test_cases {

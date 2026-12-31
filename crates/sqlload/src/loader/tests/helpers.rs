@@ -762,7 +762,13 @@ pub(crate) fn case_replaced_parts(
         skipped: 0,
         unmatched: 0,
         dropped: Vec::new(),
-        replaced: vec![column("ORDER_DATE", ColumnType::Text)],
+        replaced: vec![FileColumn {
+            column_type: test_case
+                .replaced_type
+                .map(|()| ColumnType::Text)
+                .map_err(str::to_owned),
+            ..column("ORDER_DATE", ColumnType::Text)
+        }],
         objects: Vec::new(),
     };
     let location = Location {
