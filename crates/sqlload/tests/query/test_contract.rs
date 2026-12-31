@@ -641,6 +641,9 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "CREATE TABLE shop.written (i INTEGER)",
                     "INSERT INTO shop.customers VALUES (9, 'west')",
                 ],
+                several: &[
+                    "SELECT 1 AS v; INSERT INTO shop.customers VALUES (9, 'west')",
+                ],
                 expected_count: "3",
                 expected_absent: &[],
             },
@@ -655,6 +658,10 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "SET GLOBAL threads = 1",
                     "INSTALL json",
                     "/* a comment first */ ( COPY (SELECT 1) TO '/tmp/sqlload-query-written.csv')",
+                ],
+                several: &[
+                    "SELECT CASE WHEN false THEN 'a' ELSE'\\' END; COPY (SELECT 42) TO '/tmp/sqlload-query-written.csv'; SELECT 1 --'",
+                    "SELECT 1 AS x$a$; COPY (SELECT 42) TO '/tmp/sqlload-query-written.csv'; SELECT 2 AS y$a$",
                 ],
                 expected_count: "3",
                 expected_absent: &[
@@ -673,6 +680,19 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                 assert!(
                     matches!(outcome, Err(QueryError::ReadOnly(_))),
                     "{}: {sql}: {outcome:?}",
+                    test_case.description
+                );
+            }
+            for sql in test_case.several {
+                let outcome = run(&warehouse, sql, &[], QueryOptions::default()).await;
+                assert_eq!(
+                    outcome.err(),
+                    Some(QueryError::Sql {
+                        message: "a query runs one statement, and this SQL holds more than one"
+                            .to_owned(),
+                        code: None,
+                    }),
+                    "{}: {sql}",
                     test_case.description
                 );
             }
@@ -719,6 +739,13 @@ fn given_a_column_read_as_text_when_the_statement_ends_in_a_comment_then_it_read
                 open: duckdb,
                 sql: "SELECT 12::HUGEINT AS h; -- done",
                 expected_value: "12",
+                expected_as_text: false,
+            },
+            TextCastTestCase {
+                description: "DuckDB: a user type keeps its own type's Arrow type",
+                open: duckdb,
+                sql: "SELECT 'happy'::shop.mood AS m",
+                expected_value: "happy",
                 expected_as_text: false,
             },
             TextCastTestCase {

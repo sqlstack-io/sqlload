@@ -71,8 +71,10 @@ pub(crate) struct CatalogTestCase {
 pub(crate) struct WriteTestCase {
     pub(crate) description: &'static str,
     pub(crate) open: Open,
-    /// Statements that write, each refused.
+    /// Statements that write, each refused as read-only.
     pub(crate) statements: &'static [&'static str],
+    /// SQL hiding a write after a first statement, each refused as more than one statement before any runs.
+    pub(crate) several: &'static [&'static str],
     /// Rows `shop.customers` still has afterwards.
     pub(crate) expected_count: &'static str,
     /// Files none of the statements may have written.

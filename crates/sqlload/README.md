@@ -51,9 +51,9 @@ while let Some(batch) = rows.next().await {
 - Each column keeps its exact Arrow type. A type Arrow has none for comes back as the
   warehouse's exact text, and its field's metadata names the type (`sqlload.source_type`) and
   marks it text (`sqlload.as_text = "true"`).
-- Statements run read-only: in a read-only transaction on Postgres, and on DuckDB only
-  statements that read (`SELECT`, `WITH`, `FROM`, `VALUES`, `TABLE`, `SHOW`, `DESCRIBE`,
-  `SUMMARIZE`, `PIVOT`, `UNPIVOT`) on a file opened read-only. A write is refused.
+- Statements run read-only: in a read-only transaction on Postgres, and on DuckDB only a
+  statement DuckDB's own parser reads as one `SELECT` (with `WITH`, `FROM`, `VALUES`, `SHOW`,
+  `DESCRIBE` and `SUMMARIZE` queries), on a file opened read-only. A write is refused.
 - `list_schemas`, `list_tables` and `describe_table` give the same column types `query` does.
 - Build a connection from a project file, so libpq's service file and `PG*` environment
   defaults apply as they do for loads. `ConnectionConfig` is the project file's type and is not

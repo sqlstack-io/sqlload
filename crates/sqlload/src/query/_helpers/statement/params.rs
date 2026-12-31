@@ -46,26 +46,6 @@ pub(crate) fn one_statement(sql: &str) -> Result<&str, QueryError> {
     Ok(sql)
 }
 
-/// The first word of `sql` outside its comments and opening parentheses, in capitals; empty for none.
-pub(crate) fn first_keyword(sql: &str) -> String {
-    let bytes = sql.as_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
-            b'-' | b'/' if skipped_end(bytes, at).is_some() => {
-                at = skipped_end(bytes, at).unwrap_or(bytes.len());
-            }
-            byte if byte.is_ascii_whitespace() || byte == b'(' => at += 1,
-            _ => break,
-        }
-    }
-    bytes[at..]
-        .iter()
-        .take_while(|byte| byte.is_ascii_alphabetic())
-        .map(|byte| char::from(byte.to_ascii_uppercase()))
-        .collect()
-}
-
 /// Whether only whitespace, comments and further `;` follow `start`.
 fn only_comments_after(bytes: &[u8], start: usize) -> bool {
     let mut at = start;
@@ -88,6 +68,7 @@ fn skipped_end(bytes: &[u8], at: usize) -> Option<usize> {
         b'"' => Some(quoted_end(bytes, at, b'"')),
         b'-' if bytes.get(at + 1) == Some(&b'-') => Some(line_end(bytes, at)),
         b'/' if bytes.get(at + 1) == Some(&b'*') => Some(comment_end(bytes, at)),
+        b'$' if at > 0 && is_word(bytes[at - 1]) => None,
         b'$' if placeholder_digits(bytes, at) == 0 => dollar_quoted_end(bytes, at),
         _ => None,
     }
@@ -120,7 +101,10 @@ fn is_word(byte: u8) -> bool {
 
 /// Just past the quote closing the one at `start`, a doubled quote standing for itself.
 fn quoted_end(bytes: &[u8], start: usize, quote: u8) -> usize {
-    let escapes = quote == b'\'' && start > 0 && matches!(bytes[start - 1], b'e' | b'E');
+    let escapes = quote == b'\''
+        && start > 0
+        && matches!(bytes[start - 1], b'e' | b'E')
+        && (start == 1 || !is_word(bytes[start - 2]));
     let mut at = start + 1;
     while at < bytes.len() {
         match bytes[at] {

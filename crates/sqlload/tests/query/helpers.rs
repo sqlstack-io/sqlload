@@ -53,6 +53,7 @@ INSERT INTO shop.kinds VALUES (
 
 const DUCKDB_TYPES: &str = "
 SET TimeZone = 'Europe/Paris';
+CREATE TYPE shop.mood AS ENUM ('happy', 'sad');
 CREATE TABLE shop.kinds (
   d DATE, t TIME, ts TIMESTAMP, tz TIMESTAMPTZ,
   n18 DECIMAL(18, 2), n38 DECIMAL(38, 10), h HUGEINT, uh UHUGEINT, ub UBIGINT,

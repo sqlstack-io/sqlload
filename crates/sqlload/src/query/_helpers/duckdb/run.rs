@@ -10,8 +10,7 @@ use crate::query::_helpers::duckdb::convert::{
     Conversion, conversions, convert, converted_schema, text_cast,
 };
 use crate::query::_helpers::duckdb::session::{DuckDbQuery, values};
-use crate::query::_helpers::statement::params::first_keyword;
-use crate::query::constants::{BATCHES_AHEAD, DUCKDB_READING_STATEMENTS};
+use crate::query::constants::BATCHES_AHEAD;
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
 
@@ -67,13 +66,6 @@ pub(crate) async fn run(
     if cancel.is_cancelled() {
         return Err(QueryError::Cancelled);
     }
-    let keyword = first_keyword(sql);
-    if !DUCKDB_READING_STATEMENTS.contains(&keyword.as_str()) {
-        return Err(QueryError::ReadOnly(format!(
-            "a DuckDB query only reads: it starts with one of {}, not {keyword:?}",
-            DUCKDB_READING_STATEMENTS.join(", ")
-        )));
-    }
     let stop: State = Arc::new(Mutex::new(WAITING));
     let done = CancellationToken::new();
     let watcher = tokio::spawn(watch(session.clone(), stops, done.clone(), stop.clone()));
@@ -98,6 +90,10 @@ pub(crate) async fn run(
             _ => session.error(error),
         };
         let connection = database.connection();
+        if let Err(error) = reads_only(connection, &sql) {
+            let _ = schema_sender.send(Err(error));
+            return;
+        }
         let values = values(&params);
         let (sql, conversions) = match planned(connection, &sql, &values) {
             Ok(planned) => planned,
@@ -139,7 +135,13 @@ pub(crate) async fn run(
             _ => {}
         }
     });
-    let schema = match schema.await {
+    let waited = tokio::select! {
+        biased;
+        waited = schema => waited,
+        () = cancel.cancelled() => return Err(QueryError::Cancelled),
+        () = until(deadline) => return Err(QueryError::DeadlineExceeded),
+    };
+    let schema = match waited {
         Ok(Ok(schema)) => schema,
         Ok(Err(error)) => {
             watcher.abort();
@@ -155,6 +157,38 @@ pub(crate) async fn run(
         batches,
         _cancel_on_drop: cancel.drop_guard(),
     })
+}
+
+/// Ends at `deadline`, or never without one.
+async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Refuses `sql` unless DuckDB's own parser reads it as one `SELECT`. DuckDB's read-only mode refuses writes to the database file but not `COPY … TO`, a writable `ATTACH`, `INSTALL` or `SET`, and duckdb-rs runs every statement before a multi-statement string's last one as it prepares it, so nothing is prepared before this check; `json_serialize_sql` serializes only a single `SELECT` (with `SHOW`, `DESCRIBE`, `SUMMARIZE`, `FROM` and `VALUES` queries, which DuckDB reads as one).
+fn reads_only(connection: &duckdb::Connection, sql: &str) -> Result<(), QueryError> {
+    let serialized: String = connection
+        .query_row("SELECT json_serialize_sql($1)", [sql], |row| row.get(0))
+        .map_err(|error| QueryError::Sql {
+            message: error.to_string(),
+            code: None,
+        })?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(&serialized).map_err(|error| QueryError::Decode(error.to_string()))?;
+    let statements = parsed["statements"].as_array().map_or(0, Vec::len);
+    match (parsed["error"].as_bool(), statements) {
+        (Some(false), 1) => Ok(()),
+        (Some(false), _) => Err(QueryError::Sql {
+            message: "a query runs one statement, and this SQL holds more than one".to_owned(),
+            code: None,
+        }),
+        _ => Err(QueryError::ReadOnly(format!(
+            "a DuckDB query only reads, and DuckDB does not read this as one SELECT: {}",
+            parsed["error_message"].as_str().unwrap_or_default()
+        ))),
+    }
 }
 
 /// The SQL to stream for `sql` and each column's conversion: `sql` itself, or, where a column must be read as text, `sql` inside a query that casts it, its column names taken from an empty run of `sql`.

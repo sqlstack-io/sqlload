@@ -10,7 +10,7 @@ use arrow_buffer::i256;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use duckdb::core::{LogicalTypeHandle, LogicalTypeId};
 
-use crate::query::constants::{AS_TEXT_KEY, EXTENSION_NAME_KEY, SOURCE_TYPE_KEY};
+use crate::query::constants::{AS_TEXT_KEY, EXTENSION_NAME_KEY, JSON_ALIAS, SOURCE_TYPE_KEY};
 use crate::query::errors::QueryError;
 
 /// How one exported column becomes the module's.
@@ -46,7 +46,7 @@ fn conversion(logical: &LogicalTypeHandle) -> Conversion {
         LogicalTypeId::Hugeint => Conversion::Wide("HUGEINT"),
         LogicalTypeId::UHugeint => Conversion::Wide("UHUGEINT"),
         LogicalTypeId::Uuid => Conversion::Uuid,
-        LogicalTypeId::Varchar if logical.get_alias().as_deref() == Some("JSON") => {
+        LogicalTypeId::Varchar if logical.get_alias().as_deref() == Some(JSON_ALIAS) => {
             Conversion::Json
         }
         _ if exact(logical) => Conversion::Keep,
@@ -54,10 +54,10 @@ fn conversion(logical: &LogicalTypeHandle) -> Conversion {
     }
 }
 
-/// Whether DuckDB exports `logical` as an Arrow type that holds its values exactly; a nested type only when every child is. A bare parameter's column has no type until bound (`Invalid` or `Any`), and a bound value is one of the exact types. UUID and JSON are exact only at the top, where the query converts them; nested, they read as text.
+/// Whether DuckDB exports `logical` as an Arrow type that holds its values exactly; a nested type only when every child is. A bare parameter's column has no type until bound (`Invalid` or `Any`), and a bound value is one of the exact types. UUID and JSON are exact only at the top, where the query converts them; nested, they read as text. A user type keeps its name as its alias and is exact as its own type is.
 fn exact(logical: &LogicalTypeHandle) -> bool {
     use LogicalTypeId as Id;
-    if logical.get_alias().is_some() {
+    if logical.get_alias().as_deref() == Some(JSON_ALIAS) {
         return false;
     }
     match logical.id() {
