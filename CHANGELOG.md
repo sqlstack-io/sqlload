@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.1](https://github.com/sqlstack-io/sqlload/compare/v0.126.0...v0.126.1) (2026-12-31)
+
+
+### Maintenance
+
+* **deps:** build on DuckDB 2.0.1 ([#561](https://github.com/sqlstack-io/sqlload/issues/561)) ([78ca278](https://github.com/sqlstack-io/sqlload/commit/78ca27817b6af5373a47d72bc415e3b5268d6cfa))
+
 ## [0.126.0](https://github.com/sqlstack-io/sqlload/compare/v0.125.1...v0.126.0) (2026-12-31)
 
 
