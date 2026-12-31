@@ -1,6 +1,6 @@
 //! Run one read-only statement.
 
-use crate::query::_helpers::statement::params::check_count;
+use crate::query::_helpers::statement::params::{check_count, one_statement};
 use crate::query::errors::QueryError;
 use crate::query::models::{Connection, Param, QueryOptions, QueryStream, Stops};
 use crate::query::types::Session;
@@ -12,6 +12,7 @@ pub async fn query(
     params: &[Param],
     options: QueryOptions,
 ) -> Result<QueryStream, QueryError> {
+    let sql = one_statement(sql)?;
     check_count(sql, params.len())?;
     let cancel = options
         .cancel

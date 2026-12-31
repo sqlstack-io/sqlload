@@ -9,6 +9,7 @@ use arrow_array::types::{
 };
 use arrow_schema::{DataType, Field, IntervalUnit};
 use futures_util::StreamExt;
+use sqlload::query::constants::AS_TEXT_KEY;
 use sqlload::query::errors::QueryError;
 use sqlload::query::main::describe_table::describe_table;
 use sqlload::query::main::list_schemas::list_schemas;
@@ -22,8 +23,8 @@ use crate::helpers::{
     text, without_numbers,
 };
 use crate::test_types::{
-    AnswerTestCase, CatalogTestCase, Open, ParameterTestCase, StatementTestCase, TypesTestCase,
-    WriteTestCase,
+    AnswerTestCase, CatalogTestCase, Open, ParameterTestCase, StatementTestCase, TextCastTestCase,
+    TypesTestCase, WriteTestCase,
 };
 
 /// Each warehouse the contract runs on, and how to set it up.
@@ -504,6 +505,22 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                 expected_outcome: Ok(Some("$1")),
             },
             ParameterTestCase {
+                description: "a statement ending in a semicolon and a comment",
+                sql: "SELECT $1 AS v; -- done",
+                params: vec![Param::Int64(7)],
+                expected_outcome: Ok(Some("7")),
+            },
+            ParameterTestCase {
+                description: "two statements are refused before either runs",
+                sql: "SELECT $1 AS v; SELECT 2",
+                params: vec![Param::Int64(1)],
+                expected_outcome: Err(QueryError::Sql {
+                    message: "a query runs one statement, and this SQL holds more than one"
+                        .to_owned(),
+                    code: None,
+                }),
+            },
+            ParameterTestCase {
                 description: "fewer parameters than placeholders",
                 sql: "SELECT $1 AS a, $2 AS b",
                 params: vec![Param::Int64(1)],
@@ -616,25 +633,40 @@ fn given_the_catalog_when_described_then_it_matches_the_query_types() -> Result<
 #[test]
 fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), String> {
     run_async(async {
-        let statements = &[
-            "CREATE TABLE shop.written (i INTEGER)",
-            "INSERT INTO shop.customers VALUES (9, 'west')",
-        ];
         let test_cases = [
             WriteTestCase {
                 description: "Postgres 17 in a container",
                 open: postgres,
-                statements,
+                statements: &[
+                    "CREATE TABLE shop.written (i INTEGER)",
+                    "INSERT INTO shop.customers VALUES (9, 'west')",
+                ],
                 expected_count: "3",
+                expected_absent: &[],
             },
             WriteTestCase {
-                description: "a DuckDB file",
+                description: "a DuckDB file, whose read-only mode alone lets files, attachments and settings be written",
                 open: duckdb,
-                statements,
+                statements: &[
+                    "CREATE TABLE shop.written (i INTEGER)",
+                    "INSERT INTO shop.customers VALUES (9, 'west')",
+                    "COPY (SELECT 1) TO '/tmp/sqlload-query-written.csv'",
+                    "ATTACH '/tmp/sqlload-query-written.duckdb' AS written (READ_WRITE)",
+                    "SET GLOBAL threads = 1",
+                    "INSTALL json",
+                    "/* a comment first */ ( COPY (SELECT 1) TO '/tmp/sqlload-query-written.csv')",
+                ],
                 expected_count: "3",
+                expected_absent: &[
+                    "/tmp/sqlload-query-written.csv",
+                    "/tmp/sqlload-query-written.duckdb",
+                ],
             },
         ];
         for test_case in &test_cases {
+            for path in test_case.expected_absent {
+                let _ = std::fs::remove_file(path);
+            }
             let warehouse = (test_case.open)().await?;
             for sql in test_case.statements {
                 let outcome = run(&warehouse, sql, &[], QueryOptions::default()).await;
@@ -655,6 +687,62 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
             assert_eq!(
                 rows(&batches)[0][0],
                 test_case.expected_count,
+                "{}",
+                test_case.description
+            );
+            for path in test_case.expected_absent {
+                assert!(
+                    !std::path::Path::new(path).exists(),
+                    "{}: {path} was written",
+                    test_case.description
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_column_read_as_text_when_the_statement_ends_in_a_comment_then_it_reads_back()
+-> Result<(), String> {
+    run_async(async {
+        let test_cases = [
+            TextCastTestCase {
+                description: "Postgres: a row of NULLs is a row, not NULL",
+                open: postgres,
+                sql: "SELECT ROW(NULL, NULL) AS r; -- done",
+                expected_value: "(,)",
+                expected_as_text: true,
+            },
+            TextCastTestCase {
+                description: "DuckDB: a HUGEINT widens past the comment",
+                open: duckdb,
+                sql: "SELECT 12::HUGEINT AS h; -- done",
+                expected_value: "12",
+                expected_as_text: false,
+            },
+            TextCastTestCase {
+                description: "DuckDB: a list of UUIDs reads as text",
+                open: duckdb,
+                sql: "SELECT [UUID 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'] AS u;",
+                expected_value: "[a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11]",
+                expected_as_text: true,
+            },
+        ];
+        for test_case in &test_cases {
+            let warehouse = (test_case.open)().await?;
+            let (schema, batches) = run(&warehouse, test_case.sql, &[], QueryOptions::default())
+                .await
+                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            assert_eq!(
+                rows(&batches)[0][0],
+                test_case.expected_value,
+                "{}",
+                test_case.description
+            );
+            assert_eq!(
+                schema.field(0).metadata().get(AS_TEXT_KEY).is_some(),
+                test_case.expected_as_text,
                 "{}",
                 test_case.description
             );

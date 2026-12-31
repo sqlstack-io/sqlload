@@ -3,6 +3,7 @@
 use crate::adapters::duckdb::constants::MOTHERDUCK_TOKEN_VARIABLES;
 use crate::project::constants::MOTHERDUCK_PREFIX;
 use crate::project::main::motherduck_path::motherduck_path;
+use crate::query::constants::MOTHERDUCK_TOKEN_OPTION;
 use crate::query::errors::QueryError;
 use sqlload_auth::auth::models::Secret;
 
@@ -34,7 +35,7 @@ pub(crate) fn connection_string(
         .filter(|option| !option.is_empty())
         .map(str::to_owned)
         .collect();
-    options.push(format!("motherduck_token={}", encoded(&token)));
+    options.push(format!("{MOTHERDUCK_TOKEN_OPTION}{}", encoded(&token)));
     Ok((format!("{shown}?{}", options.join("&")), shown))
 }
 

@@ -29,3 +29,20 @@ pub(crate) const NUMERIC_TYPMOD_HEADER: i32 = 4;
 
 /// The 11-bit scale in a `numeric` type modifier at and above which it is negative, in two's complement.
 pub(crate) const NUMERIC_NEGATIVE_SCALE: i16 = 1024;
+
+/// The statements a DuckDB query may start with: those that only read. DuckDB's read-only mode refuses writes to the database file but not `COPY … TO`, `ATTACH`, `INSTALL` or `SET`, which would write files or change the instance a load shares; `EXPLAIN` is left out as `EXPLAIN ANALYZE` runs its statement.
+pub(crate) const DUCKDB_READING_STATEMENTS: &[&str] = &[
+    "SELECT",
+    "WITH",
+    "FROM",
+    "VALUES",
+    "TABLE",
+    "SHOW",
+    "DESCRIBE",
+    "SUMMARIZE",
+    "PIVOT",
+    "UNPIVOT",
+];
+
+/// The option a MotherDuck connection string signs in with, up to its value.
+pub(crate) const MOTHERDUCK_TOKEN_OPTION: &str = "motherduck_token=";

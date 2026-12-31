@@ -1,4 +1,4 @@
-//! The `$1`, `$2` placeholders a statement uses.
+//! The `$1`, `$2` placeholders a statement uses, and the one statement a query runs.
 
 use crate::query::errors::QueryError;
 
@@ -8,29 +8,100 @@ pub(crate) fn highest_placeholder(sql: &str) -> usize {
     let mut highest = 0;
     let mut at = 0;
     while at < bytes.len() {
-        at = match bytes[at] {
-            b'\'' => quoted_end(bytes, at, b'\''),
-            b'"' => quoted_end(bytes, at, b'"'),
-            b'-' if bytes.get(at + 1) == Some(&b'-') => line_end(bytes, at),
-            b'/' if bytes.get(at + 1) == Some(&b'*') => comment_end(bytes, at),
-            b'$' => {
-                let digits = bytes[at + 1..]
-                    .iter()
-                    .take_while(|byte| byte.is_ascii_digit())
-                    .count();
-                let follows_word = at > 0 && is_word(bytes[at - 1]);
-                if digits > 0 && !follows_word {
-                    let number = &sql[at + 1..at + 1 + digits];
-                    highest = highest.max(number.parse().unwrap_or(usize::MAX));
-                    at + 1 + digits
-                } else {
-                    dollar_quoted_end(bytes, at).unwrap_or(at + 1)
-                }
-            }
-            _ => at + 1,
-        };
+        if let Some(end) = skipped_end(bytes, at) {
+            at = end;
+            continue;
+        }
+        let digits = placeholder_digits(bytes, at);
+        if digits > 0 {
+            let number = &sql[at + 1..at + 1 + digits];
+            highest = highest.max(number.parse().unwrap_or(usize::MAX));
+        }
+        at += 1 + digits;
     }
     highest
+}
+
+/// `sql` as the one statement it holds, without the `;` that may end it; refused when another statement follows that `;`.
+pub(crate) fn one_statement(sql: &str) -> Result<&str, QueryError> {
+    let bytes = sql.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if let Some(end) = skipped_end(bytes, at) {
+            at = end;
+            continue;
+        }
+        if bytes[at] == b';' {
+            return match only_comments_after(bytes, at + 1) {
+                true => Ok(&sql[..at]),
+                false => Err(QueryError::Sql {
+                    message: "a query runs one statement, and this SQL holds more than one"
+                        .to_owned(),
+                    code: None,
+                }),
+            };
+        }
+        at += 1;
+    }
+    Ok(sql)
+}
+
+/// The first word of `sql` outside its comments and opening parentheses, in capitals; empty for none.
+pub(crate) fn first_keyword(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'-' | b'/' if skipped_end(bytes, at).is_some() => {
+                at = skipped_end(bytes, at).unwrap_or(bytes.len());
+            }
+            byte if byte.is_ascii_whitespace() || byte == b'(' => at += 1,
+            _ => break,
+        }
+    }
+    bytes[at..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphabetic())
+        .map(|byte| char::from(byte.to_ascii_uppercase()))
+        .collect()
+}
+
+/// Whether only whitespace, comments and further `;` follow `start`.
+fn only_comments_after(bytes: &[u8], start: usize) -> bool {
+    let mut at = start;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'-' | b'/' if skipped_end(bytes, at).is_some() => {
+                at = skipped_end(bytes, at).unwrap_or(bytes.len());
+            }
+            byte if byte.is_ascii_whitespace() || byte == b';' => at += 1,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Just past the string, quoted name, comment or dollar-quoted body starting at `at`; `None` when none starts there.
+fn skipped_end(bytes: &[u8], at: usize) -> Option<usize> {
+    match bytes[at] {
+        b'\'' => Some(quoted_end(bytes, at, b'\'')),
+        b'"' => Some(quoted_end(bytes, at, b'"')),
+        b'-' if bytes.get(at + 1) == Some(&b'-') => Some(line_end(bytes, at)),
+        b'/' if bytes.get(at + 1) == Some(&b'*') => Some(comment_end(bytes, at)),
+        b'$' if placeholder_digits(bytes, at) == 0 => dollar_quoted_end(bytes, at),
+        _ => None,
+    }
+}
+
+/// The digits of the `$n` placeholder at `at`; 0 when none starts there.
+fn placeholder_digits(bytes: &[u8], at: usize) -> usize {
+    if bytes[at] != b'$' || (at > 0 && is_word(bytes[at - 1])) {
+        return 0;
+    }
+    bytes[at + 1..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count()
 }
 
 /// An error unless `sql` uses exactly `given` placeholders, numbered from `$1`.

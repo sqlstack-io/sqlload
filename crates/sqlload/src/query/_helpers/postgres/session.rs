@@ -174,16 +174,15 @@ fn text_cast(sql: &str, statement: &Statement, as_text: &[bool]) -> String {
         .map(|(index, column)| {
             let value = format!("q.c{}", index + 1);
             let value = if as_text[index] {
-                format!("CASE WHEN {value} IS NULL THEN NULL ELSE concat({value}) END")
+                format!("CASE WHEN num_nulls({value}) = 1 THEN NULL ELSE concat({value}) END")
             } else {
                 value
             };
             format!("{value} AS {}", quoted(column.name()))
         })
         .collect();
-    let body = sql.trim_end().trim_end_matches(';');
     format!(
-        "SELECT {} FROM (\n{body}\n) AS q({})",
+        "SELECT {} FROM (\n{sql}\n) AS q({})",
         selected.join(", "),
         aliases.join(", ")
     )

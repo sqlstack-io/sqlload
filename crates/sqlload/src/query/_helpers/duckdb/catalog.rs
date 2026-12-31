@@ -3,7 +3,7 @@
 use std::sync::{Arc, PoisonError};
 
 use crate::query::_helpers::duckdb::run::run;
-use crate::query::_helpers::duckdb::session::{DuckDbQuery, duckdb_error, values};
+use crate::query::_helpers::duckdb::session::{DuckDbQuery, values};
 use crate::query::constants::VIEW_KIND;
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, SchemaInfo, Stops, TableDescription, TableInfo, TableKind};
@@ -95,17 +95,17 @@ async fn text_rows(
         let mut statement = database
             .connection()
             .prepare(sql)
-            .map_err(|e| duckdb_error(&e))?;
+            .map_err(|e| session.error(&e))?;
         let bound: Vec<Param> = params.into_iter().map(Param::Text).collect();
         let mut rows = statement
             .query(duckdb::params_from_iter(values(&bound)))
-            .map_err(|e| duckdb_error(&e))?;
+            .map_err(|e| session.error(&e))?;
         let mut out: Vec<Vec<String>> = Vec::new();
-        while let Some(row) = rows.next().map_err(|e| duckdb_error(&e))? {
+        while let Some(row) = rows.next().map_err(|e| session.error(&e))? {
             let columns = row.as_ref().column_count();
             let mut values = Vec::with_capacity(columns);
             for index in 0..columns {
-                values.push(row.get::<_, String>(index).map_err(|e| duckdb_error(&e))?);
+                values.push(row.get::<_, String>(index).map_err(|e| session.error(&e))?);
             }
             out.push(values);
         }

@@ -75,6 +75,19 @@ pub(crate) struct WriteTestCase {
     pub(crate) statements: &'static [&'static str],
     /// Rows `shop.customers` still has afterwards.
     pub(crate) expected_count: &'static str,
+    /// Files none of the statements may have written.
+    pub(crate) expected_absent: &'static [&'static str],
+}
+
+/// A column the query reads as text, from a statement ending in `;` and a comment.
+pub(crate) struct TextCastTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) open: Open,
+    pub(crate) sql: &'static str,
+    /// The value as Arrow displays it.
+    pub(crate) expected_value: &'static str,
+    /// Whether the column is marked as the warehouse's text.
+    pub(crate) expected_as_text: bool,
 }
 
 pub(crate) struct StatementTestCase {

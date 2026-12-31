@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use crate::duckdb_source::constants::MEMORY_DATABASE;
 use crate::duckdb_source::main::open_database_file::open_database_file;
 use crate::duckdb_source::models::ReadOnlyFile;
+use crate::query::constants::MOTHERDUCK_TOKEN_OPTION;
 use crate::query::errors::QueryError;
 use crate::query::models::Param;
 
@@ -12,6 +13,31 @@ use crate::query::models::Param;
 pub(crate) struct DuckDbQuery {
     pub(crate) database: Mutex<Opened>,
     pub(crate) interrupt: Arc<duckdb::InterruptHandle>,
+    /// The MotherDuck token as its connection string holds it, kept out of every error.
+    secret: Option<String>,
+}
+
+impl DuckDbQuery {
+    /// A DuckDB error on this database as a query error, its token redacted.
+    pub(crate) fn error(&self, error: &duckdb::Error) -> QueryError {
+        let error = duckdb_error(error);
+        let Some(secret) = &self.secret else {
+            return error;
+        };
+        match error {
+            QueryError::ReadOnly(message) => QueryError::ReadOnly(redacted(&message, secret)),
+            QueryError::Sql { message, code } => QueryError::Sql {
+                message: redacted(&message, secret),
+                code,
+            },
+            other => other,
+        }
+    }
+}
+
+/// `message` with `secret` replaced.
+fn redacted(message: &str, secret: &str) -> String {
+    message.replace(secret, "<redacted>")
 }
 
 /// The database it reads; duckdb's interrupt handle shows nothing.
@@ -24,18 +50,32 @@ impl std::fmt::Debug for DuckDbQuery {
     }
 }
 
-/// The database a DuckDB query connection reads.
-#[derive(Debug)]
+/// The database a DuckDB query connection reads; a MotherDuck one with the path its messages show, as its connection's own path holds the token.
 pub(crate) enum Opened {
     File(ReadOnlyFile),
-    MotherDuck(duckdb::Connection),
+    MotherDuck {
+        connection: duckdb::Connection,
+        shown: String,
+    },
+}
+
+/// A file by its connection, a MotherDuck database by its shown path alone.
+impl std::fmt::Debug for Opened {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(file) => formatter.debug_tuple("File").field(file).finish(),
+            Self::MotherDuck { shown, .. } => {
+                formatter.debug_tuple("MotherDuck").field(shown).finish()
+            }
+        }
+    }
 }
 
 impl Opened {
     pub(crate) fn connection(&self) -> &duckdb::Connection {
         match self {
             Self::File(file) => &file.connection,
-            Self::MotherDuck(connection) => connection,
+            Self::MotherDuck { connection, .. } => connection,
         }
     }
 }
@@ -56,6 +96,7 @@ pub(crate) async fn open(database: &str) -> Result<DuckDbQuery, QueryError> {
     Ok(DuckDbQuery {
         database: Mutex::new(Opened::File(file)),
         interrupt,
+        secret: None,
     })
 }
 
@@ -66,17 +107,22 @@ pub(crate) async fn open_motherduck(
 ) -> Result<DuckDbQuery, QueryError> {
     let (path, shown) =
         crate::query::_helpers::duckdb::motherduck::connection_string(database, token, variable)?;
+    let secret = path
+        .rsplit_once(MOTHERDUCK_TOKEN_OPTION)
+        .map(|(_, token)| token.to_owned());
+    let opened = shown.clone();
     let connection = tokio::task::spawn_blocking(move || {
         let config = duckdb::Config::default().access_mode(duckdb::AccessMode::ReadOnly)?;
-        Ok(connect_motherduck(&path, &shown, config))
+        Ok(connect_motherduck(&path, &opened, config))
     })
     .await
     .map_err(|error| QueryError::Connect(error.to_string()))?
     .map_err(|error: duckdb::Error| QueryError::Connect(error.to_string()))??;
     let interrupt = connection.interrupt_handle();
     Ok(DuckDbQuery {
-        database: Mutex::new(Opened::MotherDuck(connection)),
+        database: Mutex::new(Opened::MotherDuck { connection, shown }),
         interrupt,
+        secret,
     })
 }
 
@@ -101,16 +147,11 @@ pub(crate) fn connect_motherduck(
     shown: &str,
     config: duckdb::Config,
 ) -> Result<duckdb::Connection, QueryError> {
-    let secret = path.to_owned();
     duckdb::Connection::open_with_flags(path, config).map_err(|error| {
-        let token = secret
-            .rsplit_once("motherduck_token=")
-            .map_or("", |(_, token)| token);
         let message = error.to_string();
-        let message = if token.is_empty() {
-            message
-        } else {
-            message.replace(token, "<redacted>")
+        let message = match path.rsplit_once(MOTHERDUCK_TOKEN_OPTION) {
+            Some((_, token)) => redacted(&message, token),
+            None => message,
         };
         QueryError::Connect(format!("cannot open {shown}: {message}"))
     })
@@ -157,7 +198,7 @@ pub(crate) fn values(params: &[Param]) -> Vec<duckdb::types::Value> {
 }
 
 /// A DuckDB error as a query error: a refused write reads as read-only.
-pub(crate) fn duckdb_error(error: &duckdb::Error) -> QueryError {
+fn duckdb_error(error: &duckdb::Error) -> QueryError {
     let message = error.to_string();
     if message.contains("read-only mode") || message.contains("read only mode") {
         QueryError::ReadOnly(message)

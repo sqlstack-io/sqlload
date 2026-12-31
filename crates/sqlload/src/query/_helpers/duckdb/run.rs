@@ -7,19 +7,21 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::query::_helpers::duckdb::convert::{
-    Conversion, body, conversions, convert, converted_schema, text_cast,
+    Conversion, conversions, convert, converted_schema, text_cast,
 };
-use crate::query::_helpers::duckdb::session::{DuckDbQuery, duckdb_error, values};
-use crate::query::constants::BATCHES_AHEAD;
+use crate::query::_helpers::duckdb::session::{DuckDbQuery, values};
+use crate::query::_helpers::statement::params::first_keyword;
+use crate::query::constants::{BATCHES_AHEAD, DUCKDB_READING_STATEMENTS};
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
 
-const RUNNING: u8 = 0;
-const DEADLINE: u8 = 1;
-const CANCELLED: u8 = 2;
-const FINISHED: u8 = 3;
+const WAITING: u8 = 0;
+const RUNNING: u8 = 1;
+const DEADLINE: u8 = 2;
+const CANCELLED: u8 = 3;
+const FINISHED: u8 = 4;
 
-/// A query's state, which the watcher reads before it interrupts: the connection is interrupted only while this query still holds it, never once it has finished and another query may be running on it.
+/// A query's state, which the watcher reads before it interrupts: the connection is interrupted only while this query holds it, never while it still waits for another query to let go of it or once it has finished.
 type State = Arc<Mutex<u8>>;
 
 fn read(state: &State) -> u8 {
@@ -32,8 +34,21 @@ struct Finished(State);
 impl Drop for Finished {
     fn drop(&mut self) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if *state == RUNNING {
+        if matches!(*state, WAITING | RUNNING) {
             *state = FINISHED;
+        }
+    }
+}
+
+/// Marks a query that now holds the connection running, or the reason it was stopped while it waited.
+fn start(state: &State) -> Option<QueryError> {
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    match *state {
+        DEADLINE => Some(QueryError::DeadlineExceeded),
+        CANCELLED => Some(QueryError::Cancelled),
+        _ => {
+            *state = RUNNING;
+            None
         }
     }
 }
@@ -52,7 +67,14 @@ pub(crate) async fn run(
     if cancel.is_cancelled() {
         return Err(QueryError::Cancelled);
     }
-    let stop: State = Arc::new(Mutex::new(RUNNING));
+    let keyword = first_keyword(sql);
+    if !DUCKDB_READING_STATEMENTS.contains(&keyword.as_str()) {
+        return Err(QueryError::ReadOnly(format!(
+            "a DuckDB query only reads: it starts with one of {}, not {keyword:?}",
+            DUCKDB_READING_STATEMENTS.join(", ")
+        )));
+    }
+    let stop: State = Arc::new(Mutex::new(WAITING));
     let done = CancellationToken::new();
     let watcher = tokio::spawn(watch(session.clone(), stops, done.clone(), stop.clone()));
     let (schema_sender, schema) = oneshot::channel();
@@ -66,10 +88,14 @@ pub(crate) async fn run(
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let _finished = Finished(reason.clone());
+        if let Some(error) = start(&reason) {
+            let _ = schema_sender.send(Err(error));
+            return;
+        }
         let stopped = |error: &duckdb::Error| match read(&reason) {
             DEADLINE => QueryError::DeadlineExceeded,
             CANCELLED => QueryError::Cancelled,
-            _ => duckdb_error(error),
+            _ => session.error(error),
         };
         let connection = database.connection();
         let values = values(&params);
@@ -141,7 +167,7 @@ fn planned(
     if !conversions.iter().any(Conversion::casts) {
         return Ok((sql.to_owned(), conversions));
     }
-    let mut empty = connection.prepare(&format!("SELECT * FROM (\n{}\n) LIMIT 0", body(sql)))?;
+    let mut empty = connection.prepare(&format!("SELECT * FROM (\n{sql}\n) LIMIT 0"))?;
     let names: Vec<String> = empty
         .query_arrow(duckdb::params_from_iter(values))?
         .get_schema()
@@ -168,8 +194,12 @@ async fn watch(session: Arc<DuckDbQuery>, stops: Stops, done: CancellationToken,
         () = sleep => DEADLINE,
     };
     let mut state = stop.lock().unwrap_or_else(PoisonError::into_inner);
-    if *state == RUNNING {
-        *state = reason;
-        session.interrupt.interrupt();
+    match *state {
+        WAITING => *state = reason,
+        RUNNING => {
+            *state = reason;
+            session.interrupt.interrupt();
+        }
+        _ => {}
     }
 }

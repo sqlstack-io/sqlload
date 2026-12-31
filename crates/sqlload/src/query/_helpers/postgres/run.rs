@@ -31,7 +31,12 @@ pub(crate) async fn run(
     stops: Stops,
 ) -> Result<QueryStream, QueryError> {
     let deadline = stops.deadline;
-    let busy = session.busy.clone().lock_owned().await;
+    let busy = tokio::select! {
+        biased;
+        () = stops.cancel.cancelled() => return Err(QueryError::Cancelled),
+        () = until(deadline) => return Err(QueryError::DeadlineExceeded),
+        busy = session.busy.clone().lock_owned() => busy,
+    };
     let remaining = |deadline: Instant| deadline.saturating_duration_since(Instant::now());
     if deadline.is_some_and(|deadline| remaining(deadline).is_zero()) {
         return Err(QueryError::DeadlineExceeded);
@@ -108,12 +113,7 @@ async fn stream_rows(
         .collect();
     let mut buffered = 0;
     let mut stopped: Option<Stop> = None;
-    let sleep = async {
-        match deadline {
-            Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
-            None => std::future::pending().await,
-        }
-    };
+    let sleep = until(deadline);
     futures_util::pin_mut!(sleep);
     loop {
         let next = tokio::select! {
@@ -167,6 +167,14 @@ async fn stream_rows(
         let _ = sender.send(Ok(batch)).await;
     }
     Ok(())
+}
+
+/// Ends at `deadline`, or never without one.
+async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
+        None => std::future::pending().await,
+    }
 }
 
 fn batch(prepared: &Prepared, columns: &mut [Column]) -> Result<RecordBatch, QueryError> {

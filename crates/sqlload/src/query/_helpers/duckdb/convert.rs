@@ -54,9 +54,12 @@ fn conversion(logical: &LogicalTypeHandle) -> Conversion {
     }
 }
 
-/// Whether DuckDB exports `logical` as an Arrow type that holds its values exactly; a nested type only when every child is. A bare parameter's column has no type until bound (`Invalid` or `Any`), and a bound value is one of the exact types.
+/// Whether DuckDB exports `logical` as an Arrow type that holds its values exactly; a nested type only when every child is. A bare parameter's column has no type until bound (`Invalid` or `Any`), and a bound value is one of the exact types. UUID and JSON are exact only at the top, where the query converts them; nested, they read as text.
 fn exact(logical: &LogicalTypeHandle) -> bool {
     use LogicalTypeId as Id;
+    if logical.get_alias().is_some() {
+        return false;
+    }
     match logical.id() {
         Id::Boolean
         | Id::Tinyint
@@ -81,7 +84,6 @@ fn exact(logical: &LogicalTypeHandle) -> bool {
         | Id::Blob
         | Id::Decimal
         | Id::Enum
-        | Id::Uuid
         | Id::SqlNull
         | Id::Invalid
         | Id::Any => true,
@@ -245,12 +247,7 @@ pub(crate) fn text_cast(sql: &str, names: &[String], conversions: &[Conversion])
     format!(
         "SELECT {} FROM (\n{}\n) AS q({})",
         selected.join(", "),
-        body(sql),
+        sql,
         aliases.join(", ")
     )
-}
-
-/// `sql` without the trailing semicolon a subquery cannot hold.
-pub(crate) fn body(sql: &str) -> &str {
-    sql.trim_end().trim_end_matches(';')
 }
