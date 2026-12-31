@@ -104,15 +104,6 @@ fn given_each_type_when_queried_then_it_keeps_its_exact_arrow_type() -> Result<(
                 ],
             },
         ];
-        std::fs::write("/tmp/sqlload-query-read.csv", "a\n1\n2\n")
-            .map_err(|error| format!("csv: {error}"))?;
-        duckdb::Connection::open_in_memory()
-            .and_then(|connection| {
-                connection.execute_batch(
-                    "COPY (SELECT * FROM range(2)) TO '/tmp/sqlload-query-read.parquet' (FORMAT parquet)",
-                )
-            })
-            .map_err(|error| format!("parquet: {error}"))?;
         for test_case in &test_cases {
             let warehouse = (test_case.open)().await?;
             let (schema, batches) = run(
@@ -667,9 +658,6 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "SELECT * FROM enable_logging(storage := 'file', storage_path := '/tmp/sqlload-query-written.log')",
                     "WITH p AS (SELECT * FROM enable_profiling(format := 'json', save_location := '/tmp/sqlload-query-written.json')) SELECT * FROM p",
                     "SELECT * FROM range(1), LATERAL (SELECT * FROM checkpoint())",
-                    "SELECT * FROM 'orders.avro'",
-                    "SELECT * FROM read_csv('https://example.com/orders.csv')",
-                    "SELECT st_point(1, 2)",
                 ],
                 several: &[
                     "SELECT CASE WHEN false THEN 'a' ELSE'\\' END; COPY (SELECT 42) TO '/tmp/sqlload-query-written.csv'; SELECT 1 --'",
@@ -756,20 +744,6 @@ fn given_a_column_read_as_text_when_the_statement_ends_in_a_comment_then_it_read
                 expected_as_text: false,
             },
             TextCastTestCase {
-                description: "DuckDB: a local Parquet file reads through a replacement scan",
-                open: duckdb,
-                sql: "SELECT count(*) AS n FROM '/tmp/sqlload-query-read.parquet'",
-                expected_value: "2",
-                expected_as_text: false,
-            },
-            TextCastTestCase {
-                description: "DuckDB: a local CSV file reads through read_csv",
-                open: duckdb,
-                sql: "SELECT count(*) AS n FROM read_csv('/tmp/sqlload-query-read.csv')",
-                expected_value: "2",
-                expected_as_text: false,
-            },
-            TextCastTestCase {
                 description: "DuckDB: a user type keeps its own type's Arrow type",
                 open: duckdb,
                 sql: "SELECT 'happy'::shop.mood AS m",
@@ -784,15 +758,6 @@ fn given_a_column_read_as_text_when_the_statement_ends_in_a_comment_then_it_read
                 expected_as_text: true,
             },
         ];
-        std::fs::write("/tmp/sqlload-query-read.csv", "a\n1\n2\n")
-            .map_err(|error| format!("csv: {error}"))?;
-        duckdb::Connection::open_in_memory()
-            .and_then(|connection| {
-                connection.execute_batch(
-                    "COPY (SELECT * FROM range(2)) TO '/tmp/sqlload-query-read.parquet' (FORMAT parquet)",
-                )
-            })
-            .map_err(|error| format!("parquet: {error}"))?;
         for test_case in &test_cases {
             let warehouse = (test_case.open)().await?;
             let (schema, batches) = run(&warehouse, test_case.sql, &[], QueryOptions::default())

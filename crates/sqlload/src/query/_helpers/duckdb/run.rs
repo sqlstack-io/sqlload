@@ -11,10 +11,8 @@ use crate::query::_helpers::duckdb::convert::{
 };
 use crate::query::_helpers::duckdb::session::{DuckDbQuery, values};
 use crate::query::constants::{
-    BASE_TABLE_NODE, BATCHES_AHEAD, DUCKDB_COMPRESSIONS, DUCKDB_FILE_FORMATS,
-    DUCKDB_READING_FUNCTIONS, DUCKDB_READING_PREFIXES, DUCKDB_SCAN_SUFFIX, FILE_URL,
-    FUNCTION_CLASS, KNOWN_RELATIONS, LOADED_FUNCTIONS, PARSER_ERROR, TABLE_FUNCTION_NODE,
-    URL_SCHEME,
+    BATCHES_AHEAD, DUCKDB_READING_FUNCTIONS, DUCKDB_READING_PREFIXES, DUCKDB_SCAN_SUFFIX,
+    PARSER_ERROR, TABLE_FUNCTION_NODE,
 };
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
@@ -184,9 +182,7 @@ fn reads_only(connection: &duckdb::Connection, sql: &str) -> Result<(), QueryErr
         serde_json::from_str(&serialized).map_err(|error| QueryError::Decode(error.to_string()))?;
     let statements = parsed["statements"].as_array().map_or(0, Vec::len);
     match (parsed["error"].as_bool(), statements) {
-        (Some(false), 1) => {
-            reads_through(&parsed).and_then(|()| loads_nothing(connection, &parsed))
-        }
+        (Some(false), 1) => reads_through(&parsed),
         (Some(false), _) => Err(QueryError::Sql {
             message: "a query runs one statement, and this SQL holds more than one".to_owned(),
             code: None,
@@ -218,95 +214,19 @@ fn reads_through(parsed: &serde_json::Value) -> Result<(), QueryError> {
     }
 }
 
-/// Every object in `node`, itself first, at any depth.
-fn objects(node: &serde_json::Value) -> Vec<&serde_json::Value> {
+/// Every table function `node` calls, at any depth.
+fn table_functions(node: &serde_json::Value) -> Vec<&str> {
+    let own = (node["type"] == TABLE_FUNCTION_NODE)
+        .then(|| node["function"]["function_name"].as_str())
+        .flatten();
     let children: Vec<&serde_json::Value> = match node {
         serde_json::Value::Object(fields) => fields.values().collect(),
         serde_json::Value::Array(items) => items.iter().collect(),
         _ => Vec::new(),
     };
-    let own = node.is_object().then_some(node);
     own.into_iter()
-        .chain(children.into_iter().flat_map(objects))
+        .chain(children.into_iter().flat_map(table_functions))
         .collect()
-}
-
-/// Every table function `node` calls, at any depth.
-fn table_functions(node: &serde_json::Value) -> Vec<&str> {
-    objects(node)
-        .into_iter()
-        .filter(|object| object["type"] == TABLE_FUNCTION_NODE)
-        .filter_map(|object| object["function"]["function_name"].as_str())
-        .collect()
-}
-
-/// Refuses a parsed `SELECT` that would make DuckDB install or load an extension, which writes to its extension folder and changes the instance a load shares: a function DuckDB has not loaded, a URL a table function reads, or a file whose format an extension reads.
-fn loads_nothing(
-    connection: &duckdb::Connection,
-    parsed: &serde_json::Value,
-) -> Result<(), QueryError> {
-    let known = |sql: &str| -> Result<std::collections::BTreeSet<String>, QueryError> {
-        let mut statement = connection.prepare(sql).map_err(|error| QueryError::Sql {
-            message: error.to_string(),
-            code: None,
-        })?;
-        let names = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .and_then(|rows| rows.collect::<Result<_, _>>())
-            .map_err(|error| QueryError::Sql {
-                message: error.to_string(),
-                code: None,
-            })?;
-        Ok(names)
-    };
-    let functions = known(LOADED_FUNCTIONS)?;
-    let relations = known(KNOWN_RELATIONS)?;
-    let found = objects(parsed);
-    let unloaded = found
-        .iter()
-        .filter(|object| object["class"] == FUNCTION_CLASS)
-        .filter_map(|object| object["function_name"].as_str())
-        .find(|name| !functions.contains(&name.to_ascii_lowercase()));
-    if let Some(name) = unloaded {
-        return Err(QueryError::ReadOnly(format!(
-            "a DuckDB query uses only what DuckDB has loaded, and {name} would load an extension"
-        )));
-    }
-    let remote = found
-        .iter()
-        .filter(|object| object["type"] == TABLE_FUNCTION_NODE)
-        .flat_map(|object| objects(object))
-        .filter_map(|object| object["literal"]["text"].as_str())
-        .find(|text| text.contains(URL_SCHEME) && !text.starts_with(FILE_URL));
-    if let Some(url) = remote {
-        return Err(QueryError::ReadOnly(format!(
-            "a DuckDB query reads local files only, as {url} would load an extension"
-        )));
-    }
-    let file = found
-        .iter()
-        .filter(|object| object["type"] == BASE_TABLE_NODE)
-        .filter_map(|object| object["table_name"].as_str())
-        .filter(|name| name.contains(['.', '/']) && !relations.contains(&name.to_ascii_lowercase()))
-        .find(|name| !built_in_format(name));
-    match file {
-        None => Ok(()),
-        Some(name) => Err(QueryError::ReadOnly(format!(
-            "a DuckDB query reads CSV, JSON and Parquet files itself, and {name} would load an extension"
-        ))),
-    }
-}
-
-/// Whether file `name` is one DuckDB reads without an extension, compressed or not.
-fn built_in_format(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    let name = DUCKDB_COMPRESSIONS
-        .iter()
-        .find_map(|suffix| name.strip_suffix(suffix))
-        .unwrap_or(&name);
-    DUCKDB_FILE_FORMATS
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
 }
 
 /// Whether table function `name` only reads: a file, catalog or settings reader, or a generator.
