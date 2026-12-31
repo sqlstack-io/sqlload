@@ -41,7 +41,15 @@ impl TableWriter for ClickHouseWriter {
             && target.staging.is_some()
             && self.staged_build.as_ref() != Some(&qualified)
         {
-            stage_build(&self.destination, (&into.schema, &into.table), &fields).await?;
+            stage_build(
+                &self.destination,
+                (
+                    (&into.schema, &into.table),
+                    (&target.table.schema, &target.table.table),
+                ),
+                &fields,
+            )
+            .await?;
             self.staged_build = Some(qualified);
         }
         let names: Vec<String> = fields

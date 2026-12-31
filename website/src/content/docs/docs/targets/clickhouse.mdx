@@ -200,7 +200,9 @@ a check, which fails the load naming the column and a value before anything publ
 | `DateTime64(3, 'zone')` | `timestamp_tz`, with no pin | digits finer than a millisecond |
 
 Set `on_sub_millisecond = "truncate"` to cut the finer digits instead, so `10:00:00.123456` loads
-as `10:00:00.123`. `plan` refuses the other narrower types (`UInt16`, `UInt32`, `Float32`,
+as `10:00:00.123`. An `append` or `delete_insert` whose `cursor_column` is such a column can't
+truncate, as the next run would read again rows it already loaded; `plan` refuses it. `plan`
+refuses the other narrower types (`UInt16`, `UInt32`, `Float32`,
 `DateTime`), since they would wrap or cut wider values silently.
 
 ### Columns a model drops
@@ -227,7 +229,8 @@ cannot drop column note: the sort key (note, k) uses it; set order_by on the sin
 
 Setting `order_by` or `partition_by` without the column builds the new table with that key.
 `append`, `merge` and `delete_insert` keep the column, as its old rows hold values, and so do
-other loads.
+other loads. So do `on_schema_change = "ignore"` and `"fail"`, which leave the table's columns as
+they are, and an enforced contract keeps a column the model still has but doesn't declare.
 
 ## Limitations
 

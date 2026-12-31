@@ -121,10 +121,10 @@ async fn insert_sorted<R: StepRunner>(
     }
 }
 
-/// Before `build`'s first rows (a database and a table): when it is partitioned by columns all among `inserted`, put in its place an unpartitioned table with its columns (`PARTITION BY tuple()`, as `CREATE TABLE ... AS` keeps a partition key the new engine clause does not set), sorted by that partition key (inside `tuple()`, as ClickHouse refuses some single keys bare, such as `substring(code, 1, 1)`, and a key of several expressions needs it), so each insert writes one part rather than one for every partition it fills (unless its storage cannot be stood in for, see [`stageable_query`]), which a large first load into fine partitions would make hundreds of thousands of; [`fill_build`] partitions the rows at the commit.
+/// Before `build`'s first rows (a database and a table): when it is partitioned by columns all among `inserted`, put in its place an unpartitioned table with its columns (`PARTITION BY tuple()`, as `CREATE TABLE ... AS` keeps a partition key the new engine clause does not set), sorted by that partition key (inside `tuple()`, as ClickHouse refuses some single keys bare, such as `substring(code, 1, 1)`, and a key of several expressions needs it), so each insert writes one part rather than one for every partition it fills (unless its storage cannot be stood in for, see [`stageable_query`], or `target` exists with another engine, as when a full replace changes the sort or partition key, since [`fill_build`] builds again with `target`'s), which a large first load into fine partitions would make hundreds of thousands of; [`fill_build`] partitions the rows at the commit.
 pub(crate) async fn stage_build<R: StepRunner>(
     destination: &R,
-    (database, build): (&str, &str),
+    ((database, build), (target_database, target)): ((&str, &str), (&str, &str)),
     inserted: &[String],
 ) -> Result<(), R::Error> {
     let (key, key_columns) = partition_key(destination, (database, build)).await?;
@@ -134,6 +134,10 @@ pub(crate) async fn stage_build<R: StepRunner>(
             .await?
             .is_empty()
     {
+        return Ok(());
+    }
+    let live = first_values(destination, engine_query(target_database, target)).await?;
+    if !live.is_empty() && first_values(destination, engine_query(database, build)).await? != live {
         return Ok(());
     }
     let _held = destination.ddl().lock().await;

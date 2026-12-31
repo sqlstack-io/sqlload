@@ -241,6 +241,15 @@ pub struct Blocked {
     pub fix_flag: Option<&'static str>,
 }
 
+impl SchemaPlan {
+    /// Whether the plan writes column `name`, ignoring case.
+    pub fn writes(&self, name: &str) -> bool {
+        self.write_columns
+            .iter()
+            .any(|column| column.name.eq_ignore_ascii_case(name))
+    }
+}
+
 impl Blocked {
     /// The reasons as one error, naming the flag that allows the table rebuild where one does.
     pub fn message(&self) -> String {

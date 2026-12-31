@@ -49,7 +49,8 @@ Each change line ends with the SQL that makes the change. Rebuilt columns that s
 of the table each name it. Databricks runs a table's added columns as one statement, and turns
 type widening on once.
 
-SQLLoad never drops columns from a destination table.
+SQLLoad never drops columns from a destination table, except the columns a model no longer has
+when its sink's full `replace` rebuilds a [ClickHouse table](/docs/targets/clickhouse/#columns-a-model-drops).
 
 ### Declared columns the data lacks
 

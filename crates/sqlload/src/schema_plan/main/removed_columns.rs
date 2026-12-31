@@ -6,22 +6,22 @@ use crate::load_naming::models::Compat;
 use crate::schema_plan::_helpers::changes::live_column;
 use crate::schema_plan::models::{DesiredColumn, LiveColumn};
 
-/// The names of `live`'s columns that none of `written` loads into on `warehouse`, other than the load's own under `compat` and the source's `excluded` ones (each with the rule that dropped it).
+/// The names of `live`'s columns that none of `desired`, the source's columns (written or not, as an enforced contract leaves undeclared ones unwritten), matches on `warehouse`, other than the load's own under `compat` and the source's `excluded` ones (each with the rule that dropped it), matched as a source column matches its live one.
 pub fn removed_columns(
     live: &[LiveColumn],
-    written: &[DesiredColumn],
+    desired: &[DesiredColumn],
     (warehouse, compat, excluded): (Warehouse, Compat, &[(String, String)]),
 ) -> Vec<String> {
-    let loaded: Vec<&str> = written
+    let kept: Vec<&str> = desired
         .iter()
-        .filter_map(|column| live_column(live, &column.name, warehouse))
+        .map(|column| column.name.as_str())
+        .chain(excluded.iter().map(|(name, _)| name.as_str()))
+        .filter_map(|name| live_column(live, name, warehouse))
         .map(|matched| matched.name.as_str())
         .collect();
-    let excluded: Vec<&str> = excluded.iter().map(|(name, _)| name.as_str()).collect();
     live.iter()
         .filter(|known| !is_load_column(compat, &known.name))
-        .filter(|known| !loaded.contains(&known.name.as_str()))
-        .filter(|known| !excluded.contains(&known.name.as_str()))
+        .filter(|known| !kept.contains(&known.name.as_str()))
         .map(|known| known.name.clone())
         .collect()
 }

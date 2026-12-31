@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::temporal_conversions::{date32_to_datetime, timestamp_us_to_datetime};
 use arrow_array::{Array, ArrayRef, Date32Array, Int64Array};
-use arrow_schema::{DataType, TimeUnit};
+use arrow_schema::{ArrowError, DataType, TimeUnit};
 
 use crate::column_types::models::ColumnType;
 use crate::schema_plan::constants::NARROW_DATE_DAYS;
@@ -99,7 +99,16 @@ pub(crate) fn millisecond_values(
             existing.name, existing.column_type
         )
     });
-    let cut: Int64Array = ticks.unary(|tick| tick - tick.rem_euclid(per_millisecond));
+    let cut: Int64Array = ticks
+        .try_unary(|tick| {
+            tick.checked_sub(tick.rem_euclid(per_millisecond))
+                .ok_or_else(|| {
+                    ArrowError::ComputeError(format!(
+                        "{tick} is too early a timestamp to cut to milliseconds"
+                    ))
+                })
+        })
+        .map_err(|error| format!("{name}: {error}"))?;
     let cut =
         arrow_cast::cast(&cut, values.data_type()).map_err(|error| format!("{name}: {error}"))?;
     Ok((Arc::new(cut) as ArrayRef, problem))

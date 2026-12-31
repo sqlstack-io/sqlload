@@ -3,6 +3,7 @@
 use arrow_array::{ArrayRef, RecordBatch};
 use arrow_schema::DataType;
 
+use crate::column_types::models::ColumnType;
 use crate::project::models::OnSubMillisecond;
 use crate::schema_plan::_helpers::narrow::{date_problem, integer_problem, millisecond_values};
 use crate::schema_plan::models::LiveColumn;
@@ -19,9 +20,14 @@ pub fn narrow_values(
             continue;
         };
         let values = &columns[index];
-        let problem = match values.data_type() {
-            DataType::Date32 | DataType::Date64 => date_problem(name, values, existing),
-            DataType::Timestamp(unit, _) => {
+        let problem = match (&existing.column_type, values.data_type()) {
+            (ColumnType::SmallInt | ColumnType::Int32, _) => {
+                integer_problem(name, values, (existing, *widenable))
+            }
+            (ColumnType::Native(_), DataType::Date32 | DataType::Date64) => {
+                date_problem(name, values, existing)
+            }
+            (ColumnType::Native(_), DataType::Timestamp(unit, _)) => {
                 let (cut, problem) = millisecond_values(name, values, (*unit, existing))?;
                 match on_sub_millisecond {
                     OnSubMillisecond::Truncate => {
@@ -31,7 +37,10 @@ pub fn narrow_values(
                     OnSubMillisecond::Fail => problem,
                 }
             }
-            _ => integer_problem(name, values, (existing, *widenable)),
+            (live, read) => Some(format!(
+                "{name} is read as {read}, which SQLLoad can't check against the table's {live} column {}",
+                existing.name
+            )),
         };
         if let Some(problem) = problem {
             return Err(problem);

@@ -35,6 +35,11 @@ const NOTE_KEYED_TABLE: &[&str] = &[
     "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String)) ENGINE = MergeTree ORDER BY (note, k) SETTINGS allow_nullable_key = 1",
 ];
 
+/// The table sorted by `(note, k)` and partitioned by `k`, which stages a build table's rows unpartitioned.
+const NOTE_KEYED_PARTITIONED_TABLE: &[&str] = &[
+    "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String)) ENGINE = MergeTree PARTITION BY k ORDER BY (note, k) SETTINGS allow_nullable_key = 1",
+];
+
 /// The same table with a column computed from `note`.
 const NOTE_COMPUTED_TABLE: &[&str] = &[
     "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String), size UInt64 MATERIALIZED length(ifNull(note, ''))) ENGINE = MergeTree ORDER BY k",
@@ -129,6 +134,27 @@ fn given_a_clickhouse_table_with_date_and_millisecond_columns_when_a_sink_replac
             expected_rows: TIMES_ROWS,
             expected_shape: "",
         },
+        ClickHouseSinkTestCase {
+            description: "an append by a cursor whose finer digits truncate would cut is refused at plan, and the old rows stay",
+            setup: TIMES_TABLE,
+            runs: &[
+                TIMES_LOADED,
+                ClickHouseSinkRun {
+                    change: "UPDATE orders SET id = 2, seen_at = TIMESTAMP '2026-01-02 10:00:00.123456'",
+                    settings: "write_strategy = \"append\"\ncursor_column = \"seen_at\"\non_sub_millisecond = \"truncate\"",
+                    ..TIMES_LOADED
+                },
+            ],
+            expected_plan: (
+                &[
+                    "cursor_column seen_at loads into the table's native(\"Nullable(DateTime64(3))\") column seen_at, and on_sub_millisecond = \"truncate\" cuts its values, so each append would read again rows it already loaded",
+                ],
+                &[],
+            ),
+            expected_failure: "cursor_column seen_at loads into the table's",
+            expected_rows: TIMES_ROWS,
+            expected_shape: "",
+        },
     ];
     for test_case in test_cases {
         let outcome = sink_outcome(&server, &test_case, TIMES_QUERY)
@@ -203,6 +229,36 @@ fn given_a_full_replace_sink_whose_model_drops_a_column_when_it_runs_then_the_ta
             expected_shape: "",
         },
         ClickHouseSinkTestCase {
+            description: "on_schema_change = \"ignore\" keeps the column, as it leaves the table's columns as they are",
+            setup: NOTES_TABLE,
+            runs: &[
+                WITH_NOTE,
+                ClickHouseSinkRun {
+                    settings: "write_strategy = \"replace\"\non_schema_change = \"ignore\"",
+                    ..WITHOUT_NOTE
+                },
+            ],
+            expected_plan: (&[], &["drop"]),
+            expected_failure: "",
+            expected_rows: "1:-:x,2:-:y",
+            expected_shape: "",
+        },
+        ClickHouseSinkTestCase {
+            description: "an enforced contract keeps a column the model still has but doesn't declare",
+            setup: NOTES_TABLE,
+            runs: &[
+                WITH_NOTE,
+                ClickHouseSinkRun {
+                    settings: "write_strategy = \"replace\"\ncontract = \"enforced\"\ncolumns = { k = \"int\", c = \"text\" }",
+                    ..WITH_NOTE
+                },
+            ],
+            expected_plan: (&[], &["drop"]),
+            expected_failure: "",
+            expected_rows: "1:-:x,2:-:y",
+            expected_shape: "",
+        },
+        ClickHouseSinkTestCase {
             description: "a sort key using the column stops the plan naming it, and the table stays as it was",
             setup: NOTE_KEYED_TABLE,
             runs: &[WITH_NOTE, WITHOUT_NOTE],
@@ -233,6 +289,24 @@ fn given_a_full_replace_sink_whose_model_drops_a_column_when_it_runs_then_the_ta
             expected_failure: "",
             expected_rows: "1:x,2:y",
             expected_shape: "MergeTree sorted by k | k Int64, c Nullable(String) |  |",
+        },
+        ClickHouseSinkTestCase {
+            description: "a partitioned table re-sorted without the column keeps its partitions",
+            setup: NOTE_KEYED_PARTITIONED_TABLE,
+            runs: &[
+                WITH_NOTE,
+                ClickHouseSinkRun {
+                    settings: "write_strategy = \"replace\"\norder_by = [\"k\"]",
+                    ..WITHOUT_NOTE
+                },
+            ],
+            expected_plan: (
+                &["new sort key  k  (was (note, k))", "drop column  note"],
+                &[],
+            ),
+            expected_failure: "",
+            expected_rows: "1:x,2:y",
+            expected_shape: "MergeTree sorted by k partitioned by k | k Int64, c Nullable(String) |  |",
         },
         ClickHouseSinkTestCase {
             description: "a column ClickHouse computes from the column stops the plan naming it",
