@@ -14,3 +14,18 @@ pub const BATCH_ROWS: usize = 8192;
 
 /// Batches a query may have read ahead of its consumer.
 pub(crate) const BATCHES_AHEAD: usize = 2;
+
+/// The kind the DuckDB catalog query names a view by.
+pub(crate) const VIEW_KIND: &str = "view";
+
+/// Postgres's SQLSTATE for a cancelled statement, by a cancel request or `statement_timeout`.
+pub(crate) const QUERY_CANCELED: &str = "57014";
+
+/// Postgres's SQLSTATE for a write in a read-only transaction.
+pub(crate) const READ_ONLY_SQL_TRANSACTION: &str = "25006";
+
+/// The header Postgres adds to a `numeric(p, s)` type modifier; a smaller one means no precision.
+pub(crate) const NUMERIC_TYPMOD_HEADER: i32 = 4;
+
+/// The 11-bit scale in a `numeric` type modifier at and above which it is negative, in two's complement.
+pub(crate) const NUMERIC_NEGATIVE_SCALE: i16 = 1024;

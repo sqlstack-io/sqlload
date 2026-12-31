@@ -7,15 +7,14 @@ use arrow_array::RecordBatch;
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio_postgres::types::{FromSql, Type};
-use tokio_util::sync::CancellationToken;
 
 use crate::postgres_source::main::cancel_session::cancel_session;
-use crate::project::main::postgres_address::connection_address;
+use crate::postgres_source::main::connection_address::connection_address;
 use crate::query::_helpers::postgres::decode::Column;
 use crate::query::_helpers::postgres::session::{PostgresQuery, Prepared, prepare, sql_error};
-use crate::query::constants::{BATCH_ROWS, BATCHES_AHEAD};
+use crate::query::constants::{BATCH_ROWS, BATCHES_AHEAD, QUERY_CANCELED};
 use crate::query::errors::QueryError;
-use crate::query::models::{Param, QueryStream};
+use crate::query::models::{Param, QueryStream, Stops};
 
 /// Why the query was told to stop, so the server's "canceling statement" error reads as that.
 #[derive(Debug, Clone, Copy)]
@@ -24,20 +23,20 @@ enum Stop {
     Cancel,
 }
 
-/// Runs `sql` on `session`, its stream ending at `deadline` or when `cancel` (a token only this query holds) is cancelled.
+/// Runs `sql` on `session`, its stream ending early at `stops`.
 pub(crate) async fn run(
     session: Arc<PostgresQuery>,
     sql: &str,
     params: &[Param],
-    deadline: Option<Instant>,
-    cancel: CancellationToken,
+    stops: Stops,
 ) -> Result<QueryStream, QueryError> {
+    let deadline = stops.deadline;
     let busy = session.busy.clone().lock_owned().await;
     let remaining = |deadline: Instant| deadline.saturating_duration_since(Instant::now());
     if deadline.is_some_and(|deadline| remaining(deadline).is_zero()) {
         return Err(QueryError::DeadlineExceeded);
     }
-    if cancel.is_cancelled() {
+    if stops.cancel.is_cancelled() {
         return Err(QueryError::Cancelled);
     }
     let client = &session.client;
@@ -64,12 +63,14 @@ pub(crate) async fn run(
     };
     let schema = prepared.schema.clone();
     let (sender, batches) = mpsc::channel(BATCHES_AHEAD);
-    let params = params.to_vec();
-    let token = cancel.clone();
+    let cancel = stops.cancel.clone();
     tokio::spawn(async move {
         let _busy = busy;
-        let outcome = stream_rows(&session, &prepared, &params, deadline, &token, &sender).await;
-        let finish = if outcome.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        let outcome = stream_rows(&session, &prepared, &stops, &sender).await;
+        let finish = match &outcome {
+            Ok(()) => "COMMIT",
+            Err(_) => "ROLLBACK",
+        };
         if session.client.batch_execute(finish).await.is_err() {
             let _ = session.client.batch_execute("ROLLBACK").await;
         }
@@ -88,14 +89,13 @@ pub(crate) async fn run(
 async fn stream_rows(
     session: &PostgresQuery,
     prepared: &Prepared,
-    params: &[Param],
-    deadline: Option<Instant>,
-    token: &CancellationToken,
+    stops: &Stops,
     sender: &mpsc::Sender<Result<RecordBatch, QueryError>>,
 ) -> Result<(), QueryError> {
+    let (deadline, token) = (stops.deadline, &stops.cancel);
     let rows = session
         .client
-        .query_raw(&prepared.statement, params.iter())
+        .query_raw(&prepared.statement, prepared.params.iter())
         .await;
     let rows = rows.map_err(|error| sql_error(&error))?;
     futures_util::pin_mut!(rows);
@@ -179,22 +179,23 @@ fn batch(prepared: &Prepared, columns: &mut [Column]) -> Result<RecordBatch, Que
 
 /// The error a stopped or failed statement ends with: the stop's own reason for a cancelled statement.
 fn stopped_error(error: &tokio_postgres::Error, stopped: Option<Stop>) -> QueryError {
-    let cancelled = error
+    let Some(db) = error
         .as_db_error()
-        .is_some_and(|db| db.code().code() == "57014");
-    match (cancelled, stopped) {
-        (true, Some(Stop::Cancel)) => QueryError::Cancelled,
-        (true, Some(Stop::Deadline)) => QueryError::DeadlineExceeded,
-        (true, None) if error.to_string().contains("statement timeout") => {
-            QueryError::DeadlineExceeded
-        }
-        _ => sql_error(error),
+        .filter(|db| db.code().code() == QUERY_CANCELED)
+    else {
+        return sql_error(error);
+    };
+    match stopped {
+        Some(Stop::Cancel) => QueryError::Cancelled,
+        Some(Stop::Deadline) => QueryError::DeadlineExceeded,
+        None if db.message().contains("statement timeout") => QueryError::DeadlineExceeded,
+        None => sql_error(error),
     }
 }
 
 /// Asks the server to cancel the statement the session runs now.
 async fn cancel_statement(session: &PostgresQuery) {
-    let Ok(address) = connection_address("connection", Some(&session.connection), None) else {
+    let Ok(address) = connection_address("connection", Some(&session.connection)) else {
         return;
     };
     if let Err(error) = cancel_session(address, &session.cancel).await {

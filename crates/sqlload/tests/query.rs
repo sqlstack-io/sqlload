@@ -4,3 +4,5 @@
 mod helpers;
 #[path = "query/test_contract.rs"]
 mod test_contract;
+#[path = "query/test_types.rs"]
+mod test_types;

@@ -7,11 +7,12 @@ use bytes::BytesMut;
 use tokio_postgres::types::{Format, IsNull, Kind, ToSql, Type, to_sql_checked};
 use tokio_postgres::{Client, Statement};
 
+use crate::postgres_source::main::connection_address::connection_address;
 use crate::postgres_source::main::open_postgres::open_postgres;
 use crate::postgres_source::models::SessionCancel;
-use crate::project::main::postgres_address::connection_address;
 use crate::project::models::ConnectionConfig;
 use crate::query::_helpers::postgres::columns::{ColumnPlan, Decoder, plan_column, text_field};
+use crate::query::constants::READ_ONLY_SQL_TRANSACTION;
 use crate::query::errors::QueryError;
 use crate::query::models::Param;
 
@@ -28,9 +29,10 @@ pub(crate) struct PostgresQuery {
     pub(crate) busy: Arc<tokio::sync::Mutex<()>>,
 }
 
-/// A prepared statement, each of its columns' fields and decoders.
+/// A prepared statement with the parameters it runs with, and each of its columns' fields and decoders.
 pub(crate) struct Prepared {
     pub(crate) statement: Statement,
+    pub(crate) params: Vec<Param>,
     pub(crate) schema: Arc<Schema>,
     pub(crate) decoders: Vec<Decoder>,
 }
@@ -38,7 +40,7 @@ pub(crate) struct Prepared {
 /// Opens `connection` for queries: its own options first, then standard strings, and the server's time zone kept.
 pub(crate) async fn open(connection: &ConnectionConfig) -> Result<PostgresQuery, QueryError> {
     let mut address =
-        connection_address("connection", Some(connection), None).map_err(QueryError::Connect)?;
+        connection_address("connection", Some(connection)).map_err(QueryError::Connect)?;
     address.session.keeps_time_zone = true;
     let ((client, _), cancel) = open_postgres(address)
         .await
@@ -48,10 +50,12 @@ pub(crate) async fn open(connection: &ConnectionConfig) -> Result<PostgresQuery,
         .await
         .map_err(|error| sql_error(&error))?
         .get(0);
-    let zone = if zone.parse::<arrow_array::timezone::Tz>().is_ok() {
-        zone
-    } else {
-        "UTC".to_owned()
+    let zone = match zone.parse::<arrow_array::timezone::Tz>() {
+        Ok(_) => zone,
+        Err(error) => {
+            tracing::debug!(%error, "the server's TimeZone is not an IANA zone Arrow reads; query timestamps read in UTC");
+            "UTC".to_owned()
+        }
     };
     Ok(PostgresQuery {
         connection: connection.clone(),
@@ -97,13 +101,18 @@ pub(crate) async fn prepare(
         .iter()
         .map(|column| {
             matches!(
-                plan_column(column.name(), column.type_(), column.type_modifier(), &session.zone),
+                plan_column(
+                    column.name(),
+                    column.type_(),
+                    column.type_modifier(),
+                    &session.zone
+                ),
                 ColumnPlan::AsText
             )
         })
         .collect();
     if !as_text.contains(&true) {
-        return planned(statement, &session.zone, &[]);
+        return planned(statement, &session.zone, &[], params);
     }
     let sources: Vec<(usize, String)> = statement
         .columns()
@@ -117,17 +126,18 @@ pub(crate) async fn prepare(
         .prepare_typed(&cast, &types)
         .await
         .map_err(|error| sql_error(&error))?;
-    planned(statement, &session.zone, &sources)
+    planned(statement, &session.zone, &sources, params)
 }
 
-/// The fields and decoders of `statement`'s columns, those in `cast` (by position, with their source type) being text casts.
+/// `statement` run with `params`, and the fields and decoders of its columns, those in `cast` (by position, with their source type) being text casts.
 fn planned(
     statement: Statement,
     zone: &str,
     cast: &[(usize, String)],
+    params: &[Param],
 ) -> Result<Prepared, QueryError> {
-    let mut fields = Vec::new();
-    let mut decoders = Vec::new();
+    let mut fields: Vec<Field> = Vec::new();
+    let mut decoders: Vec<Decoder> = Vec::new();
     for (index, column) in statement.columns().iter().enumerate() {
         if let Some((_, source)) = cast.iter().find(|(position, _)| *position == index) {
             fields.push(text_field(column.name(), source));
@@ -148,12 +158,13 @@ fn planned(
     let fields: Vec<Field> = fields;
     Ok(Prepared {
         statement,
+        params: params.to_vec(),
         schema: Arc::new(Schema::new(fields)),
         decoders,
     })
 }
 
-/// `sql` with the columns marked in `as_text` cast to text, keeping every column's name and place.
+/// `sql` with the columns marked in `as_text` read as text through their type's output function (as `psql` shows them; a `::text` cast can differ, as for `inet`), keeping every column's name, place and NULLs.
 fn text_cast(sql: &str, statement: &Statement, as_text: &[bool]) -> String {
     let columns = statement.columns();
     let aliases: Vec<String> = (1..=columns.len()).map(|n| format!("c{n}")).collect();
@@ -161,8 +172,13 @@ fn text_cast(sql: &str, statement: &Statement, as_text: &[bool]) -> String {
         .iter()
         .enumerate()
         .map(|(index, column)| {
-            let cast = if as_text[index] { "::text" } else { "" };
-            format!("q.c{}{cast} AS {}", index + 1, quoted(column.name()))
+            let value = format!("q.c{}", index + 1);
+            let value = if as_text[index] {
+                format!("CASE WHEN {value} IS NULL THEN NULL ELSE concat({value}) END")
+            } else {
+                value
+            };
+            format!("{value} AS {}", quoted(column.name()))
         })
         .collect();
     let body = sql.trim_end().trim_end_matches(';');
@@ -207,7 +223,9 @@ fn param_type(param: &Param) -> Option<Type> {
 /// A failed statement as a query error.
 pub(crate) fn sql_error(error: &tokio_postgres::Error) -> QueryError {
     match error.as_db_error() {
-        Some(db) if db.code().code() == "25006" => QueryError::ReadOnly(db.message().to_owned()),
+        Some(db) if db.code().code() == READ_ONLY_SQL_TRANSACTION => {
+            QueryError::ReadOnly(db.message().to_owned())
+        }
         Some(db) => QueryError::Sql {
             message: db.message().to_owned(),
             code: Some(db.code().code().to_owned()),
@@ -232,7 +250,9 @@ impl ToSql for Param {
             Param::Int64(value) => value.to_string(),
             Param::UInt64(value) => value.to_string(),
             Param::Float64(value) if value.is_nan() => "NaN".to_owned(),
-            Param::Float64(value) if value.is_infinite() && *value > 0.0 => "Infinity".to_owned(),
+            Param::Float64(value) if value.is_infinite() && value.is_sign_positive() => {
+                "Infinity".to_owned()
+            }
             Param::Float64(value) if value.is_infinite() => "-Infinity".to_owned(),
             Param::Float64(value) => format!("{value:?}"),
             Param::Decimal(text) | Param::Text(text) => text.clone(),

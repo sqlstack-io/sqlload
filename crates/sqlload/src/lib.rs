@@ -1,7 +1,6 @@
 //! SQLLoad: the Kafka to Snowflake exporter and the loader engine. It denies `unsafe` rather than forbidding it so that one Windows-only and one macOS-only helper may allow it: reading the process's memory and the limits on it needs FFI calls no maintained crate wraps safely.
 
 #![deny(unsafe_code)]
-
 pub mod adapters;
 pub mod batch_plan;
 pub mod batching;

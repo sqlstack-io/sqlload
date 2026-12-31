@@ -70,9 +70,9 @@ impl Column {
             (Decoder::Date, _) => Self::Date(Date32Builder::new()),
             (Decoder::Time, _) => Self::Time(Time64MicrosecondBuilder::new()),
             (Decoder::Timestamp, _) => Self::Timestamp(TimestampMicrosecondBuilder::new()),
-            (Decoder::TimestampTz, DataType::Timestamp(_, zone)) => Self::Timestamp(
-                TimestampMicrosecondBuilder::new().with_timezone_opt(zone.clone()),
-            ),
+            (Decoder::TimestampTz, DataType::Timestamp(_, zone)) => {
+                Self::Timestamp(TimestampMicrosecondBuilder::new().with_timezone_opt(zone.clone()))
+            }
             (Decoder::TimestampTz, _) => Self::Timestamp(TimestampMicrosecondBuilder::new()),
             (Decoder::Interval, _) => Self::Interval(IntervalMonthDayNanoBuilder::new()),
             (Decoder::Decimal128 { scale }, data_type) => Self::Decimal128(
@@ -125,7 +125,7 @@ impl Column {
             Self::Interval(builder) => builder.append_value(interval(raw)?),
             Self::Decimal128(builder, scale) => {
                 let unscaled = unscaled(raw, *scale)?;
-                builder.append_value(i128::try_from(unscaled).map_err(|_| overflow())?);
+                builder.append_value(unscaled.to_i128().ok_or_else(overflow)?);
             }
             Self::Decimal256(builder, scale) => builder.append_value(unscaled(raw, *scale)?),
             Self::List {
@@ -289,7 +289,7 @@ struct Numeric {
 fn numeric(raw: &[u8]) -> Result<Numeric, String> {
     let short = |at: usize| -> Result<[u8; 2], String> {
         raw.get(at..at + 2)
-            .and_then(|bytes| bytes.try_into().ok())
+            .map(|bytes| [bytes[0], bytes[1]])
             .ok_or_else(|| "a truncated numeric value".to_owned())
     };
     let count = i16::from_be_bytes(short(0)?);
@@ -336,12 +336,19 @@ fn unscaled(raw: &[u8], scale: i8) -> Result<i256, String> {
         }
         value = quotient;
     }
-    Ok(if parts.negative { value.wrapping_neg() } else { value })
+    Ok(if parts.negative {
+        value.wrapping_neg()
+    } else {
+        value
+    })
 }
 
 /// A `numeric` as Postgres prints it, to its display scale.
 fn numeric_text(raw: &[u8]) -> Result<String, String> {
-    let short = |at: usize| raw.get(at..at + 2).map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
+    let short = |at: usize| {
+        raw.get(at..at + 2)
+            .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+    };
     match short(4) {
         Some(0xC000) => return Ok("NaN".to_owned()),
         Some(0xD000) => return Ok("Infinity".to_owned()),
@@ -350,9 +357,9 @@ fn numeric_text(raw: &[u8]) -> Result<String, String> {
     }
     let parts = numeric(raw)?;
     let mut whole = String::new();
-    for index in 0..=i32::from(parts.weight).max(-1) {
-        let digit = usize::try_from(index).ok().and_then(|index| parts.digits.get(index));
-        let digit = digit.copied().unwrap_or(0);
+    let whole_groups = usize::from(parts.weight.max(-1).saturating_add(1).unsigned_abs());
+    for index in 0..whole_groups {
+        let digit = parts.digits.get(index).copied().unwrap_or(0);
         if whole.is_empty() {
             whole = digit.to_string();
         } else {
@@ -365,15 +372,12 @@ fn numeric_text(raw: &[u8]) -> Result<String, String> {
     let mut fraction = String::new();
     let mut place = i32::from(parts.weight) + 1;
     while fraction.len() < usize::from(parts.scale) {
-        let digit = usize::try_from(place)
-            .ok()
-            .and_then(|place| parts.digits.get(place))
-            .copied()
-            .unwrap_or(0);
-        if place >= 0 {
-            fraction.push_str(&format!("{digit:04}"));
-        } else {
-            fraction.push_str("0000");
+        match usize::try_from(place) {
+            Ok(place) => {
+                let digit = parts.digits.get(place).copied().unwrap_or(0);
+                fraction.push_str(&format!("{digit:04}"));
+            }
+            Err(_) => fraction.push_str("0000"),
         }
         place += 1;
     }

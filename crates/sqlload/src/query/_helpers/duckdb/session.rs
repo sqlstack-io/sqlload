@@ -2,48 +2,126 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::duckdb_source::_helpers::connection::open_read_only;
-use crate::duckdb_source::models::{DuckDbReader, ReadOnlyFile};
+use crate::duckdb_source::constants::MEMORY_DATABASE;
+use crate::duckdb_source::main::open_database_file::open_database_file;
+use crate::duckdb_source::models::ReadOnlyFile;
 use crate::query::errors::QueryError;
 use crate::query::models::Param;
 
-/// An open DuckDB database file for queries; the connection is shared with any load reading the same file in this process, as DuckDB's file locks require.
-#[derive(Debug)]
+/// An open DuckDB database for queries: a file, its instance shared with any load reading it in this process as DuckDB's file locks require, or a MotherDuck database.
 pub(crate) struct DuckDbQuery {
-    pub(crate) file: Mutex<ReadOnlyFile>,
+    pub(crate) database: Mutex<Opened>,
     pub(crate) interrupt: Arc<duckdb::InterruptHandle>,
+}
+
+/// The database it reads; duckdb's interrupt handle shows nothing.
+impl std::fmt::Debug for DuckDbQuery {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DuckDbQuery")
+            .field("database", &self.database)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The database a DuckDB query connection reads.
+#[derive(Debug)]
+pub(crate) enum Opened {
+    File(ReadOnlyFile),
+    MotherDuck(duckdb::Connection),
+}
+
+impl Opened {
+    pub(crate) fn connection(&self) -> &duckdb::Connection {
+        match self {
+            Self::File(file) => &file.connection,
+            Self::MotherDuck(connection) => connection,
+        }
+    }
 }
 
 /// Opens the database file `database` read-only.
 pub(crate) async fn open(database: &str) -> Result<DuckDbQuery, QueryError> {
-    if database == ":memory:" {
+    if database == MEMORY_DATABASE {
         return Err(QueryError::Connect(
             "an in-memory DuckDB database is empty to a query; name a database file".to_owned(),
         ));
     }
-    let reader = DuckDbReader {
-        database: database.to_owned(),
-        memory_limit: None,
-        motherduck: None,
-        bridge: Arc::default(),
-        guard: None,
-    };
-    let file = tokio::task::spawn_blocking(move || open_read_only(&reader))
+    let database = database.to_owned();
+    let file = tokio::task::spawn_blocking(move || open_database_file(&database))
         .await
         .map_err(|error| QueryError::Connect(error.to_string()))?
         .map_err(|error| QueryError::Connect(error.to_string()))?;
     let interrupt = file.connection.interrupt_handle();
     Ok(DuckDbQuery {
-        file: Mutex::new(file),
+        database: Mutex::new(Opened::File(file)),
         interrupt,
     })
 }
 
-/// Binds `params` to `statement`'s `$1`, `$2` and so on.
-pub(crate) fn bind(statement: &mut duckdb::Statement<'_>, params: &[Param]) -> duckdb::Result<()> {
+/// Opens MotherDuck database `database` read-only through DuckDB's own `motherduck` extension, signed in with `token` or the `motherduck_token` variable.
+pub(crate) async fn open_motherduck(
+    database: Option<&str>,
+    token: Option<&sqlload_auth::auth::models::Secret>,
+) -> Result<DuckDbQuery, QueryError> {
+    let (path, shown) =
+        crate::query::_helpers::duckdb::motherduck::connection_string(database, token, variable)?;
+    let connection = tokio::task::spawn_blocking(move || {
+        let config = duckdb::Config::default().access_mode(duckdb::AccessMode::ReadOnly)?;
+        Ok(connect_motherduck(&path, &shown, config))
+    })
+    .await
+    .map_err(|error| QueryError::Connect(error.to_string()))?
+    .map_err(|error: duckdb::Error| QueryError::Connect(error.to_string()))??;
+    let interrupt = connection.interrupt_handle();
+    Ok(DuckDbQuery {
+        database: Mutex::new(Opened::MotherDuck(connection)),
+        interrupt,
+    })
+}
+
+/// Environment variable `name`, or `None` when it is unset or not Unicode.
+fn variable(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            tracing::warn!(
+                name,
+                "an environment variable is not Unicode, so it is ignored"
+            );
+            None
+        }
+    }
+}
+
+/// Opens connection string `path` (shown as `shown`) with DuckDB `config`, its `md:` path loading DuckDB's `motherduck` extension; the token never reaches the message.
+pub(crate) fn connect_motherduck(
+    path: &str,
+    shown: &str,
+    config: duckdb::Config,
+) -> Result<duckdb::Connection, QueryError> {
+    let secret = path.to_owned();
+    duckdb::Connection::open_with_flags(path, config).map_err(|error| {
+        let token = secret
+            .rsplit_once("motherduck_token=")
+            .map_or("", |(_, token)| token);
+        let message = error.to_string();
+        let message = if token.is_empty() {
+            message
+        } else {
+            message.replace(token, "<redacted>")
+        };
+        QueryError::Connect(format!("cannot open {shown}: {message}"))
+    })
+}
+
+/// `params` as the values DuckDB binds to `$1`, `$2` and so on.
+pub(crate) fn values(params: &[Param]) -> Vec<duckdb::types::Value> {
     use duckdb::types::{TimeUnit, Value};
-    for (index, param) in params.iter().enumerate() {
-        let value = match param {
+    params
+        .iter()
+        .map(|param| match param {
             Param::Null => Value::Null,
             Param::Bool(value) => Value::Boolean(*value),
             Param::Int64(value) => Value::BigInt(*value),
@@ -64,9 +142,7 @@ pub(crate) fn bind(statement: &mut duckdb::Statement<'_>, params: &[Param]) -> d
             Param::Timestamp(at) => {
                 Value::Timestamp(TimeUnit::Microsecond, at.and_utc().timestamp_micros())
             }
-            Param::TimestampTz(at) => {
-                Value::Text(at.format("%Y-%m-%d %H:%M:%S%.f+00").to_string())
-            }
+            Param::TimestampTz(at) => Value::Text(at.format("%Y-%m-%d %H:%M:%S%.f+00").to_string()),
             Param::Interval {
                 months,
                 days,
@@ -76,10 +152,8 @@ pub(crate) fn bind(statement: &mut duckdb::Statement<'_>, params: &[Param]) -> d
                 days: *days,
                 nanos: microseconds.saturating_mul(1000),
             },
-        };
-        statement.raw_bind_parameter(index + 1, value)?;
-    }
-    Ok(())
+        })
+        .collect()
 }
 
 /// A DuckDB error as a query error: a refused write reads as read-only.

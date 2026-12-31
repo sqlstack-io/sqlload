@@ -85,9 +85,7 @@ fn comment_end(bytes: &[u8], start: usize) -> usize {
 
 /// Just past the end of a `$tag$ … $tag$` body starting at `start`, or `None` when no tag starts there.
 fn dollar_quoted_end(bytes: &[u8], start: usize) -> Option<usize> {
-    let tag_length = bytes[start + 1..]
-        .iter()
-        .position(|byte| *byte == b'$')?;
+    let tag_length = bytes[start + 1..].iter().position(|byte| *byte == b'$')?;
     let tag = &bytes[start..start + tag_length + 2];
     if !tag[1..tag.len() - 1].iter().all(|byte| is_word(*byte))
         || tag.get(1).is_some_and(u8::is_ascii_digit)

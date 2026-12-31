@@ -6,7 +6,9 @@ use std::sync::Arc;
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit};
 use tokio_postgres::types::{Kind, Type};
 
-use crate::query::constants::{AS_TEXT_KEY, EXTENSION_NAME_KEY, SOURCE_TYPE_KEY};
+use crate::query::constants::{
+    AS_TEXT_KEY, EXTENSION_NAME_KEY, NUMERIC_NEGATIVE_SCALE, NUMERIC_TYPMOD_HEADER, SOURCE_TYPE_KEY,
+};
 
 /// How one column's binary values decode.
 #[derive(Debug, Clone)]
@@ -31,8 +33,12 @@ pub(crate) enum Decoder {
     Timestamp,
     TimestampTz,
     Interval,
-    Decimal128 { scale: i8 },
-    Decimal256 { scale: i8 },
+    Decimal128 {
+        scale: i8,
+    },
+    Decimal256 {
+        scale: i8,
+    },
     /// A `numeric` without a precision that fits Arrow, as exact text.
     NumericText,
     List(Box<Decoder>, Arc<Field>),
@@ -96,8 +102,16 @@ fn decoder(ty: &Type, typmod: i32, zone: &str) -> Option<Planned> {
         }
         Type::CHAR => (DataType::Utf8, Decoder::Char, source("\"char\"")),
         Type::XML => (DataType::Utf8, Decoder::Text, as_text("xml")),
-        Type::JSON => (DataType::Utf8, Decoder::Text, extension("arrow.json", "json")),
-        Type::JSONB => (DataType::Utf8, Decoder::Jsonb, extension("arrow.json", "jsonb")),
+        Type::JSON => (
+            DataType::Utf8,
+            Decoder::Text,
+            extension("arrow.json", "json"),
+        ),
+        Type::JSONB => (
+            DataType::Utf8,
+            Decoder::Jsonb,
+            extension("arrow.json", "jsonb"),
+        ),
         Type::BYTEA => (DataType::Binary, Decoder::Binary, none()),
         Type::UUID => (
             DataType::FixedSizeBinary(16),
@@ -105,7 +119,11 @@ fn decoder(ty: &Type, typmod: i32, zone: &str) -> Option<Planned> {
             extension("arrow.uuid", "uuid"),
         ),
         Type::DATE => (DataType::Date32, Decoder::Date, none()),
-        Type::TIME => (DataType::Time64(TimeUnit::Microsecond), Decoder::Time, none()),
+        Type::TIME => (
+            DataType::Time64(TimeUnit::Microsecond),
+            Decoder::Time,
+            none(),
+        ),
         Type::TIMESTAMP => (
             DataType::Timestamp(TimeUnit::Microsecond, None),
             Decoder::Timestamp,
@@ -145,7 +163,8 @@ fn decoder(ty: &Type, typmod: i32, zone: &str) -> Option<Planned> {
                     let field = Field::new(member.name(), data_type, true).with_metadata(metadata);
                     fields.push((Arc::new(field), decoder));
                 }
-                let struct_fields = fields.iter().map(|(field, _)| field.clone()).collect();
+                let struct_fields: arrow_schema::Fields =
+                    fields.iter().map(|(field, _)| field.clone()).collect();
                 (
                     DataType::Struct(struct_fields),
                     Decoder::Struct(fields),
@@ -159,12 +178,16 @@ fn decoder(ty: &Type, typmod: i32, zone: &str) -> Option<Planned> {
 
 /// `numeric(p, s)` as a decimal of that precision when Arrow holds it, else (no precision, or more than 76 digits) exact text.
 fn numeric(typmod: i32) -> Planned {
-    if typmod < 4 {
+    if typmod < NUMERIC_TYPMOD_HEADER {
         return (DataType::Utf8, Decoder::NumericText, as_text("numeric"));
     }
-    let precision = ((typmod - 4) >> 16) & 0xffff;
-    let scale = ((typmod - 4) & 0x7ff) as i16;
-    let scale = if scale > 1023 { scale - 2048 } else { scale };
+    let precision = ((typmod - NUMERIC_TYPMOD_HEADER) >> 16) & 0xffff;
+    let scale = ((typmod - NUMERIC_TYPMOD_HEADER) & 0x7ff) as i16;
+    let scale = if scale >= NUMERIC_NEGATIVE_SCALE {
+        scale - 2 * NUMERIC_NEGATIVE_SCALE
+    } else {
+        scale
+    };
     let named = format!("numeric({precision},{scale})");
     match (u8::try_from(precision), i8::try_from(scale)) {
         (Ok(precision), Ok(scale)) if i16::from(scale) > i16::from(precision) => {

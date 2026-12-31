@@ -133,3 +133,10 @@ pub struct TableDescription {
     pub kind: TableKind,
     pub columns: Vec<Field>,
 }
+
+/// When a running query stops early: at its deadline, or once its token, which only it holds, is cancelled by a cancel or a dropped stream.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Stops {
+    pub(crate) deadline: Option<Instant>,
+    pub(crate) cancel: CancellationToken,
+}

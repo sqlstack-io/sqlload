@@ -14,7 +14,9 @@ pub enum QueryError {
         code: Option<String>,
     },
     /// The statement uses a different number of parameters than the call passed.
-    #[error("the statement uses {expected} parameter(s) ($1 to ${expected}), but {given} were passed")]
+    #[error(
+        "the statement uses {expected} parameter(s) ($1 to ${expected}), but {given} were passed"
+    )]
     ParamCount { expected: usize, given: usize },
     /// The statement would write, and a query only reads.
     #[error("a query only reads, so the warehouse refused this statement: {0}")]
