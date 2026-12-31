@@ -40,6 +40,11 @@ const NOTE_KEYED_PARTITIONED_TABLE: &[&str] = &[
     "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String)) ENGINE = MergeTree PARTITION BY k ORDER BY (note, k) SETTINGS allow_nullable_key = 1",
 ];
 
+/// The table partitioned by `note`.
+const NOTE_PARTITIONED_TABLE: &[&str] = &[
+    "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String)) ENGINE = MergeTree PARTITION BY note ORDER BY k SETTINGS allow_nullable_key = 1",
+];
+
 /// The same table with a column computed from `note`.
 const NOTE_COMPUTED_TABLE: &[&str] = &[
     "CREATE TABLE serving.orders (k Int64, note Nullable(String), c Nullable(String), size UInt64 MATERIALIZED length(ifNull(note, ''))) ENGINE = MergeTree ORDER BY k",
@@ -307,6 +312,21 @@ fn given_a_full_replace_sink_whose_model_drops_a_column_when_it_runs_then_the_ta
             expected_failure: "",
             expected_rows: "1:x,2:y",
             expected_shape: "MergeTree sorted by k partitioned by k | k Int64, c Nullable(String) |  |",
+        },
+        ClickHouseSinkTestCase {
+            description: "a table partitioned by the column, given one partition by the sink, loses it",
+            setup: NOTE_PARTITIONED_TABLE,
+            runs: &[
+                WITH_NOTE,
+                ClickHouseSinkRun {
+                    settings: "write_strategy = \"replace\"\npartition_by = \"tuple()\"",
+                    ..WITHOUT_NOTE
+                },
+            ],
+            expected_plan: (&["drop column  note"], &[]),
+            expected_failure: "",
+            expected_rows: "1:x,2:y",
+            expected_shape: "MergeTree sorted by k partitioned by tuple() | k Int64, c Nullable(String) |  |",
         },
         ClickHouseSinkTestCase {
             description: "a column ClickHouse computes from the column stops the plan naming it",

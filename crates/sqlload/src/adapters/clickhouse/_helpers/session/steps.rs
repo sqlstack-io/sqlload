@@ -2,7 +2,7 @@
 
 use crate::adapters::clickhouse::_helpers::dialect::publish::{
     engine_query, partition_key_columns_query, partition_key_query, partition_rows_query,
-    replace_partition, sorted_insert, stageable_query,
+    replace_partition, sorted_insert, sorting_key_query, stageable_query,
 };
 use crate::adapters::clickhouse::constants::{
     ASIDE_SUFFIX, EMPTY_SORTING_KEY, EXCHANGE_UNSUPPORTED_CODES, LIGHTWEIGHT_DELETE_MODE,
@@ -157,15 +157,19 @@ pub(crate) async fn stage_build<R: StepRunner>(
     destination.run(&format!("DROP TABLE {swap}")).await
 }
 
-/// Run outside the destination's schema-change lock (see [`SqlAdapter::unguarded_statements`](crate::adapters::contract::types::SqlAdapter::unguarded_statements)), which it takes only for its `CREATE` and `EXCHANGE`, so the copy holds up no other table. When `build`'s rows wait unpartitioned (see [`stage_build`]: `build`'s partition key reads no column and `target`'s does), move them into `swap`, created with `build`'s columns and `target`'s engine, keys and settings, by one insert ordered by the partition key, and exchange the two, so `build` holds them laid out as `target`; nothing otherwise.
+/// Run outside the destination's schema-change lock (see [`SqlAdapter::unguarded_statements`](crate::adapters::contract::types::SqlAdapter::unguarded_statements)), which it takes only for its `CREATE` and `EXCHANGE`, so the copy holds up no other table. When `build`'s rows wait unpartitioned (see [`stage_build`]: `build`'s partition key reads no column, `target`'s does, and `build` is sorted by it, which a sink's own constant `partition_by` is not), move them into `swap`, created with `build`'s columns and `target`'s engine, keys and settings, by one insert ordered by the partition key, and exchange the two, so `build` holds them laid out as `target`; nothing otherwise.
 async fn fill_build<R: StepRunner>(
     destination: &R,
     ((target_database, target), (database, build)): (&(String, String), &(String, String)),
     swap: &str,
 ) -> Result<(), R::Error> {
     let (_, staged) = partition_key(destination, (database, build)).await?;
-    let (_, key) = partition_key(destination, (target_database, target)).await?;
+    let (target_key, key) = partition_key(destination, (target_database, target)).await?;
     if !staged.is_empty() || key.is_empty() {
+        return Ok(());
+    }
+    let sorted_by = first_values(destination, sorting_key_query(database, build)).await?;
+    if sorted_by.first().map(|sorted| sorted.trim()) != Some(target_key.trim()) {
         return Ok(());
     }
     let engine = first_values(destination, engine_query(target_database, target)).await?;

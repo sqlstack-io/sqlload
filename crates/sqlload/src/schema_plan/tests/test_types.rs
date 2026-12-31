@@ -1,5 +1,5 @@
 use crate::column_types::models::{ColumnType, Warehouse};
-use crate::project::models::OnSubMillisecond;
+use crate::project::models::{OnSubMillisecond, WriteStrategy};
 use crate::schema_plan::models::{DesiredColumn, LiveColumn, SchemaRules};
 
 pub(crate) struct PlanSchemaTestCase {
@@ -55,4 +55,22 @@ pub(crate) struct NarrowTimestampTestCase {
     pub(crate) expected_problem: &'static str,
     /// The microseconds the batch loads, when it loads.
     pub(crate) expected_micros: &'static [Option<i64>],
+}
+
+/// An incremental table's cursor columns against the narrowed columns a plan checks.
+pub(crate) struct TruncatedCursorTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) cursor: &'static [&'static str],
+    pub(crate) strategy: WriteStrategy,
+    pub(crate) on_sub_millisecond: OnSubMillisecond,
+    /// Text the problem must include; empty when the cursor may be read.
+    pub(crate) expected_problem: &'static str,
+}
+
+/// A batch of `at` integers checked against a narrowed live column of `live_type`.
+pub(crate) struct NarrowReadTypeTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) live_type: ColumnType,
+    /// The problem, exactly; empty when the batch loads.
+    pub(crate) expected_problem: &'static str,
 }

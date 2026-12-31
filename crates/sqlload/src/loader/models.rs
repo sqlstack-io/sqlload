@@ -7,6 +7,7 @@ use crate::load_events::models::PhaseTiming;
 use crate::load_naming::models::{Compat, LoadedNames, NameMemo, NameRules, Naming, NumberedName};
 use crate::row_batches::models::{Flatten, Unnest};
 use crate::schema_plan::main::narrow_values::narrow_values;
+use crate::schema_plan::main::truncated_cursor_problem::truncated_cursor_problem;
 use arrow_array::RecordBatch;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -270,6 +271,16 @@ pub struct TableSpec {
 }
 
 impl TableSpec {
+    /// Why the table's incremental strategy can't read by its cursor once `schema` cuts a cursor column's values (see [`truncated_cursor_problem`]).
+    pub(crate) fn truncated_cursor(&self, schema: &SchemaPlan) -> Option<String> {
+        let cursor = self.cursor.iter().flat_map(CursorSpec::columns);
+        truncated_cursor_problem(
+            &schema.narrowed,
+            cursor,
+            (self.strategy, self.on_sub_millisecond),
+        )
+    }
+
     /// The table's source table and files again with the files' own columns that `kept`, the names earlier loads' numbering gave, holds beside the one the path or load fills that they differ from only in case, as those loads loaded them; `None` when it holds none.
     pub(crate) fn case_kept_parts(
         &self,

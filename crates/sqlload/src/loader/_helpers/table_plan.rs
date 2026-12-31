@@ -110,7 +110,6 @@ use crate::schema_plan::main::missing_columns_warnings::missing_columns_warnings
 use crate::schema_plan::main::narrowed_route_problem::narrowed_route_problem;
 use crate::schema_plan::main::plan_schema::plan_schema;
 use crate::schema_plan::main::reload_key_problem::reload_key_problem;
-use crate::schema_plan::main::truncated_cursor_problem::truncated_cursor_problem;
 use crate::schema_plan::models::Blocked;
 use crate::schema_plan::models::ColumnChange;
 use crate::schema_plan::models::ColumnOrigin;
@@ -339,7 +338,7 @@ fn unwritten_column(
         .next()
 }
 
-/// A table's columns and schema plan once more during its load, when its source shows new columns; nothing else about its plan is read or checked again. `known` is the live columns when they are known to be current (a Python table's first batch, just after plan); otherwise one read of them, except that a files target has no SQL to read them with and keeps `stale`, what plan saw.
+/// A table's columns and schema plan once more during its load, when its source shows new columns, refused when its cursor's values are cut (see [`TableSpec::truncated_cursor`]); nothing else about its plan is read or checked again. `known` is the live columns when they are known to be current (a Python table's first batch, just after plan); otherwise one read of them, except that a files target has no SQL to read them with and keeps `stale`, what plan saw.
 pub(crate) async fn replan_columns(
     spec: &TableSpec,
     (destination, stale): (&Destination, Option<&[LiveColumn]>),
@@ -372,6 +371,10 @@ pub(crate) async fn replan_columns(
         }
     };
     let schema = owner_checked(&spec, (destination, live.as_deref()), schema).await?;
+    let schema = match spec.truncated_cursor(&schema) {
+        Some(problem) => blocked_plan(vec![problem]),
+        None => schema,
+    };
     if let Some(blocked) = &schema.blocked {
         let what = match spec.python {
             Some(_) => "the yielded data does",
@@ -542,10 +545,8 @@ fn checked_cursor(
         .iter()
         .flat_map(CursorSpec::columns)
         .find(|name| !unseen && !schema.writes(name));
-    let cursor = spec.cursor.iter().flat_map(CursorSpec::columns);
-    let truncated = (spec.strategy, spec.on_sub_millisecond);
-    if let Some(problem) = unwritten_column(spec, &schema, unwritten)
-        .or_else(|| truncated_cursor_problem(&schema.narrowed, cursor, truncated))
+    if let Some(problem) =
+        unwritten_column(spec, &schema, unwritten).or_else(|| spec.truncated_cursor(&schema))
     {
         return blocked_plan(vec![problem]);
     }
