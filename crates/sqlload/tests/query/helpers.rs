@@ -616,20 +616,39 @@ pub(crate) fn storage_read_kinds() -> Result<(serde_json::Value, RecordBatch, Re
     Ok((fields, sent, streamed))
 }
 
-/// A column the dry run calls `GRAPH_PATH`, which the Storage Read API sends as an integer.
-pub(crate) fn storage_read_unknown() -> Result<(serde_json::Value, RecordBatch), String> {
-    let schema = std::sync::Arc::new(arrow_schema::Schema::new(vec![Field::new(
+/// A column the dry run calls `GRAPH_PATH`, which the Storage Read API sends as an integer (1 and NULL), and the text column the query streams from it.
+pub(crate) fn storage_read_unknown() -> Result<(serde_json::Value, RecordBatch, RecordBatch), String>
+{
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let failed = |error: arrow_schema::ArrowError| error.to_string();
+    let sent_schema = Arc::new(arrow_schema::Schema::new(vec![Field::new(
         "x",
         DataType::Int64,
         true,
     )]));
-    let batch = RecordBatch::try_new(
-        schema,
-        vec![std::sync::Arc::new(arrow_array::Int64Array::from(vec![1]))],
+    let sent = RecordBatch::try_new(
+        sent_schema,
+        vec![Arc::new(arrow_array::Int64Array::from(vec![Some(1), None]))],
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(failed)?;
+    let text_schema = Arc::new(arrow_schema::Schema::new(vec![
+        Field::new("x", DataType::Utf8, true).with_metadata(HashMap::from([
+            (SOURCE_TYPE_KEY.to_owned(), "GRAPH_PATH".to_owned()),
+            (AS_TEXT_KEY.to_owned(), "true".to_owned()),
+        ])),
+    ]));
+    let streamed = RecordBatch::try_new(
+        text_schema,
+        vec![Arc::new(arrow_array::StringArray::from(vec![
+            Some("1"),
+            None,
+        ]))],
+    )
+    .map_err(failed)?;
     Ok((
         serde_json::json!([{ "name": "x", "type": "GRAPH_PATH" }]),
-        batch,
+        sent,
+        streamed,
     ))
 }

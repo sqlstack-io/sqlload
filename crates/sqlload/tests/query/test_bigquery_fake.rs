@@ -135,7 +135,7 @@ fn given_a_job_still_running_when_the_query_stops_then_it_ends_with_the_stops_er
 fn given_what_the_storage_read_api_sends_when_querying_bigquery_then_each_column_streams_as_its_planned_exact_type()
 -> Result<(), String> {
     let (fields, sent, streamed) = storage_read_kinds()?;
-    let (unknown_fields, unknown) = storage_read_unknown()?;
+    let (unknown_fields, unknown, unknown_text) = storage_read_unknown()?;
     let test_cases = [
         BigQueryTypesTestCase {
             description: "decimals stay, a geography's and an interval's text become the module's, a range and a list of intervals convert child by child",
@@ -144,12 +144,10 @@ fn given_what_the_storage_read_api_sends_when_querying_bigquery_then_each_column
             expected_batch: Ok(streamed),
         },
         BigQueryTypesTestCase {
-            description: "a type with no exact Arrow type sent as anything but text is refused, naming the type",
+            description: "a type with no exact Arrow type comes back as its display text, marked as text and named, even when sent as an integer",
             fields: unknown_fields,
             sent: unknown,
-            expected_batch: Err(QueryError::Decode(
-                "column \"x\": BigQuery's GRAPH_PATH has no exact Arrow type, and the Storage Read API sent it as Int64; cast it to STRING in the query".to_owned(),
-            )),
+            expected_batch: Ok(unknown_text),
         },
     ];
     for test_case in test_cases {

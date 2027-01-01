@@ -6,8 +6,9 @@ use std::sync::Arc;
 use arrow_array::cast::AsArray;
 use arrow_array::types::IntervalMonthDayNano;
 use arrow_array::{
-    Array, ArrayRef, IntervalMonthDayNanoArray, ListArray, RecordBatch, StructArray,
+    Array, ArrayRef, IntervalMonthDayNanoArray, ListArray, RecordBatch, StringArray, StructArray,
 };
+use arrow_cast::display::{ArrayFormatter, FormatOptions};
 use arrow_schema::{DataType, Field, Fields, IntervalUnit, Schema, SchemaRef, TimeUnit};
 use serde_json::Value;
 
@@ -160,10 +161,7 @@ fn converted(array: &ArrayRef, planned: &Field) -> Result<ArrayRef, String> {
     match planned.data_type() {
         DataType::Utf8 if planned.metadata().contains_key(AS_TEXT_KEY) => match sent {
             DataType::Utf8 | DataType::LargeUtf8 => exact_cast(array, &DataType::Utf8),
-            other => Err(format!(
-                "BigQuery's {} has no exact Arrow type, and the Storage Read API sent it as {other}; cast it to STRING in the query",
-                planned.metadata()[SOURCE_TYPE_KEY]
-            )),
+            _ => display_text(array),
         },
         DataType::Interval(IntervalUnit::MonthDayNano) => match sent {
             DataType::Utf8 => intervals(array),
@@ -205,6 +203,20 @@ fn converted(array: &ArrayRef, planned: &Field) -> Result<ArrayRef, String> {
         }
         to => exact_cast(array, to),
     }
+}
+
+/// Each value of `array` as Arrow displays it, NULLs kept: the text of a type the module has no exact Arrow type for, whatever Arrow type the Storage Read API sent it as.
+fn display_text(array: &ArrayRef) -> Result<ArrayRef, String> {
+    let formatter = ArrayFormatter::try_new(array.as_ref(), &FormatOptions::default())
+        .map_err(|error| error.to_string())?;
+    let texts: StringArray = (0..array.len())
+        .map(|row| {
+            array
+                .is_valid(row)
+                .then(|| formatter.value(row).to_string())
+        })
+        .collect();
+    Ok(Arc::new(texts))
 }
 
 /// Canonical interval texts (`Y-M D H:M:S[.F]`, each part with its own sign) as month-day-nano intervals.
