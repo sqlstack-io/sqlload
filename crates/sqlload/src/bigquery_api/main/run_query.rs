@@ -34,7 +34,7 @@ pub async fn run_query(client: &BigQueryClient, statement: &str) -> Result<SqlRo
     let location = job_location(client, &response);
     let location = location.as_deref();
     while matches!(job_state(&response), JobState::Running(_)) {
-        response = match query_results(client, (&job, location), None).await {
+        response = match query_results(client, (&job, location), None, (QUERY_WAIT_MS, None)).await {
             Ok(polled) => polled,
             Err(error) => {
                 cancel_job(client, (&job, location)).await;
@@ -48,7 +48,7 @@ pub async fn run_query(client: &BigQueryClient, statement: &str) -> Result<SqlRo
         rows: page_rows(&response),
     };
     while let JobState::Done(Some(token)) = job_state(&response) {
-        response = query_results(client, (&job, location), Some(&token)).await?;
+        response = query_results(client, (&job, location), Some(&token), (QUERY_WAIT_MS, None)).await?;
         job_error(&response)?;
         rows.rows.extend(page_rows(&response));
     }

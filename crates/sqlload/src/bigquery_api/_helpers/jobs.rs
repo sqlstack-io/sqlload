@@ -3,7 +3,6 @@
 use serde_json::Value;
 
 use crate::bigquery_api::_helpers::requests::{json_with_retries, send};
-use crate::bigquery_api::constants::QUERY_WAIT_MS;
 use crate::bigquery_api::models::BigQueryClient;
 use sqlload_auth::http::errors::ApiError;
 
@@ -99,20 +98,25 @@ pub(crate) fn location_query(location: Option<&str>) -> Vec<(&'static str, &str)
         .collect()
 }
 
-/// `jobs.getQueryResults` for `job`, which ran at `location`, waiting up to [`QUERY_WAIT_MS`] on the server, from `page` when given.
+/// `jobs.getQueryResults` for `job`, which ran at `location`, waiting up to `wait_ms` on the server (most calls pass [`QUERY_WAIT_MS`](crate::bigquery_api::constants::QUERY_WAIT_MS)), from `page` when given, with at most `rows` rows when given.
 pub(crate) async fn query_results(
     client: &BigQueryClient,
     (job, location): (&str, Option<&str>),
     page: Option<&str>,
+    (wait_ms, rows): (u64, Option<u64>),
 ) -> Result<Value, ApiError> {
     let url = format!(
         "{}/projects/{}/queries/{job}",
         client.base_url, client.project
     );
-    let wait = QUERY_WAIT_MS.to_string();
+    let wait = wait_ms.to_string();
+    let rows = rows.map(|rows| rows.to_string());
     json_with_retries(client, |http| {
         let mut query = location_query(location);
         query.push(("timeoutMs", &wait));
+        if let Some(rows) = &rows {
+            query.push(("maxResults", rows));
+        }
         if let Some(page) = page {
             query.push(("pageToken", page));
         }
@@ -130,5 +134,31 @@ pub(crate) async fn cancel_job(client: &BigQueryClient, (job, location): (&str, 
     let location = location_query(location);
     if let Err(error) = send(client, |http| http.post(&url).query(&location)).await {
         tracing::warn!(%error, job_id = job, "cannot cancel a BigQuery job no longer waited for");
+    }
+}
+
+/// The result table (`projects/p/datasets/d/tables/t`) of `job`, which ran at `location`, from `jobs.get`.
+pub(crate) async fn destination_table(
+    client: &BigQueryClient,
+    (job, location): (&str, Option<&str>),
+) -> Result<String, ApiError> {
+    let url = format!("{}/projects/{}/jobs/{job}", client.base_url, client.project);
+    let found = json_with_retries(client, |http| {
+        http.get(&url).query(&location_query(location))
+    })
+    .await?;
+    job_error(&found["status"])?;
+    let table = &found["configuration"]["query"]["destinationTable"];
+    match (
+        table["projectId"].as_str(),
+        table["datasetId"].as_str(),
+        table["tableId"].as_str(),
+    ) {
+        (Some(project), Some(dataset), Some(name)) => Ok(format!(
+            "projects/{project}/datasets/{dataset}/tables/{name}"
+        )),
+        _ => Err(ApiError::Protocol(format!(
+            "query job {job} reported no result table"
+        ))),
     }
 }

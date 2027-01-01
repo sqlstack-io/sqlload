@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::bigquery_api::_helpers::jobs::{
-    JobState, cancel_job, job_error, job_location, job_state, location_query,
+    JobState, cancel_job, destination_table, job_error, job_location, job_state, location_query,
 };
 use crate::bigquery_api::_helpers::requests::json_with_retries;
 use crate::bigquery_api::constants::QUERY_WAIT_MS;
@@ -53,23 +53,5 @@ pub async fn query_destination(
         };
         job_error(&response)?;
     }
-    let url = format!("{}/projects/{}/jobs/{job}", client.base_url, client.project);
-    let found = json_with_retries(client, |http| {
-        http.get(&url).query(&location_query(location))
-    })
-    .await?;
-    job_error(&found["status"])?;
-    let table = &found["configuration"]["query"]["destinationTable"];
-    match (
-        table["projectId"].as_str(),
-        table["datasetId"].as_str(),
-        table["tableId"].as_str(),
-    ) {
-        (Some(project), Some(dataset), Some(name)) => Ok(format!(
-            "projects/{project}/datasets/{dataset}/tables/{name}"
-        )),
-        _ => Err(ApiError::Protocol(format!(
-            "query job {job} reported no result table"
-        ))),
-    }
+    destination_table(client, (&job, location)).await
 }
