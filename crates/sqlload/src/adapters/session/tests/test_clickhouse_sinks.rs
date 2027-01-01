@@ -421,6 +421,22 @@ fn given_a_replace_sink_planned_from_its_model_column_names_when_the_table_has_o
             expected_plan: (&[], &["drop", "rebuild", "cannot"]),
         },
         NamedSinkPlanTestCase {
+            description: "a model name the load writes in snake_case keeps the column it loads as",
+            setup: &[
+                "CREATE TABLE serving.orders (k Int64, order_note Nullable(String)) ENGINE = MergeTree ORDER BY k",
+            ],
+            settings: replace,
+            names: &["k", "OrderNote"],
+            expected_plan: (&[], &["drop", "cannot"]),
+        },
+        NamedSinkPlanTestCase {
+            description: "a merge can't plan from names alone, and says so",
+            setup: NOTES_TABLE,
+            settings: "write_strategy = \"merge\"\nunique_key = [\"k\"]",
+            names: &["k", "c"],
+            expected_plan: (&["column names alone plan only a full replace"], &["drop"]),
+        },
+        NamedSinkPlanTestCase {
             description: "a table that doesn't exist yet drops nothing",
             setup: &[],
             settings: replace,
@@ -438,6 +454,11 @@ fn given_a_replace_sink_planned_from_its_model_column_names_when_the_table_has_o
     for test_case in test_cases {
         let plan = named_sink_plan(&server, &test_case)
             .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert!(
+            plan.contains("orders") && !plan.contains("opened the caller's session"),
+            "{}: {plan}",
+            test_case.description
+        );
         assert!(
             holds_in_order(&plan, test_case.expected_plan.0)
                 && !test_case

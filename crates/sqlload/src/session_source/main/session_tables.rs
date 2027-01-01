@@ -7,7 +7,7 @@ use crate::loader::errors::LoaderError;
 use crate::loader::models::PlanOptions;
 use crate::postgres_source::models::SourceTable;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
-use crate::session_source::main::_named_tables::named_tables;
+use crate::session_source::_helpers::named::named_tables;
 
 /// `source`'s tables, found as a source of its session's warehouse finds them; at `plan_only` with `session_columns`, each query table with those columns, untyped, opening no session.
 pub async fn session_tables(
