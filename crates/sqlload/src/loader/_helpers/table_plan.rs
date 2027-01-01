@@ -1,6 +1,3 @@
-use arrow_schema::{DataType, TimeUnit};
-use chrono::Timelike;
-
 use crate::adapters::contract::main::bound_parameter::bound_parameter;
 use crate::adapters::contract::main::cursor_bound::cursor_bound;
 use crate::adapters::contract::main::cursor_from_now::cursor_from_now;
@@ -58,11 +55,9 @@ use crate::kept_tables::main::briefly_locked::briefly_locked;
 use crate::kept_tables::main::owner_refusal::owner_checked;
 use crate::kept_tables::main::write_refusal::write_refusal;
 use crate::load_naming::main::is_load_column::is_load_column;
-use crate::loader::_helpers::destination::checked_encoding;
-use crate::loader::_helpers::destination::truncated_nanoseconds;
 use crate::loader::_helpers::destination::{
-    checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage, not_in_place,
-    unroutable,
+    checked_encoding, checks_candidate, copy_warning, hmac_warnings, in_place_refusal, load_stage,
+    not_in_place, truncated_nanoseconds, unroutable,
 };
 use crate::loader::_helpers::python::{
     list_choices, live_child_tables, python_problems, with_live_children, with_live_columns,
@@ -117,8 +112,11 @@ use crate::schema_plan::models::DesiredColumn;
 use crate::schema_plan::models::LiveColumn;
 use crate::schema_plan::models::SchemaPlan;
 use crate::schema_plan::models::TableAction;
+use crate::session_source::main::named_plan::named_plan;
 use crate::snowflake_source::main::read_columns::read_columns as unload_read_columns;
 use crate::store_paths::models::StoreKind;
+use arrow_schema::{DataType, TimeUnit};
+use chrono::Timelike;
 
 /// The source table without its excluded columns.
 pub(crate) fn selected_columns(spec: &TableSpec) -> SourceTable {
@@ -280,6 +278,9 @@ pub(crate) async fn plan_table(
     destination: &Destination,
     options: &PlanOptions,
 ) -> Result<TablePlan, LoaderError> {
+    if let Some(named) = named_plan(spec, destination, options).await? {
+        return Ok(named);
+    }
     let problems = python_problems(spec);
     if !problems.is_empty() {
         return Ok(blocked_table(spec, problems));

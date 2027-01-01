@@ -5,7 +5,7 @@ use crate::column_types::models::ColumnType;
 use crate::files_source::constants::{
     SOURCE_FILE_COLUMN, SOURCE_ROW_COLUMN, SOURCE_VERSION_COLUMN,
 };
-use crate::files_source::models::{FilesRead, SourceFormat, StoredRead};
+use crate::files_source::models::{FilesRead, InPlaceConversion, SourceFormat, StoredRead};
 use crate::loader::models::TableSpec;
 
 /// The columns a direct `COPY` of a files table fills, in the order the files source reads them, each under its name in the table, from the files (by their name for it), its path, or the file's name, version and row number.
@@ -25,6 +25,7 @@ pub(crate) fn copy_columns(spec: &TableSpec, read: &FilesRead) -> Vec<CopyColumn
                     file_type: file_type(spec, name),
                     stored: stored_read(spec, name),
                     short: false,
+                    conversion: conversion(spec, name, &column.column_type),
                 },
             },
         })
@@ -37,6 +38,23 @@ pub(crate) fn partition_column(spec: &TableSpec, name: &str) -> bool {
         .iter()
         .flat_map(|files| files.partition_types.iter())
         .any(|(partition, _)| partition == name)
+}
+
+/// How the known files' column `name` converts in place into a declared `column_type`, as SQLLoad's own reader converts it (see [`SourceFormat::in_place_conversion`]).
+fn conversion(spec: &TableSpec, name: &str, column_type: &ColumnType) -> Option<InPlaceConversion> {
+    let files = spec.files.as_ref()?;
+    let found = files
+        .table
+        .columns
+        .iter()
+        .find(|found| found.name == name && !found.only_nulls)?;
+    let Ok(file_type) = &found.column_type else {
+        return None;
+    };
+    files
+        .encoding
+        .format
+        .in_place_conversion(found, (file_type, column_type))
 }
 
 /// How a stage read returns column `name` of the known files.

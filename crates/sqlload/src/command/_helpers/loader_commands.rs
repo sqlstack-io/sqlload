@@ -138,6 +138,7 @@ pub(crate) fn options(args: LoaderArgs) -> Result<PlanOptions, String> {
         on_memory_wait: None,
         cancel: None,
         plan_only: false,
+        session_columns: None,
         batch_bytes: args
             .batch_bytes
             .map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX)),

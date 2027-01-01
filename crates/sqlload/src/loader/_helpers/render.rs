@@ -38,12 +38,13 @@ use crate::loader::constants::{
     PRIMARY_KEY_PLACEHOLDER, RESULT_SCHEMA_VERSION, SELECTED_ROUTE,
 };
 use crate::loader::models::{
-    CommitRule, FilesOutput, FilesSource, ObjectChange, PlanDetail, PlanItem, PlanView,
-    ProjectPlan, PythonTable, RunReport, RunResult, RunSummary, SourceEnd, TableOutcome, TablePlan,
-    TableResult, TableSpec, TallyLine, UnreadSource, WarehouseRoute, WarehouseSource, WholeReason,
+    CommitRule, FilesOutput, FilesSource, ObjectChange, ProjectPlan, PythonTable, RunReport,
+    RunResult, RunSummary, SourceEnd, TableOutcome, TablePlan, TableResult, TableSpec, TallyLine,
+    UnreadSource, WarehouseRoute, WarehouseSource, WholeReason,
 };
 use crate::number_text::main::thousands::thousands;
 use crate::plan_text::main::change_statement::change_statement;
+use crate::plan_text::models::{PlanDetail, PlanItem, PlanView};
 use crate::project::models::BatchStep;
 use crate::project::models::MaskMethod;
 use crate::project::models::{FilesFormat, OutputCompression};
@@ -643,7 +644,7 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
     details.extend(
         spec.files
             .iter()
-            .flat_map(|source| source.notes.iter())
+            .flat_map(|source| source.plan_notes())
             .map(|note| detail("note", note.as_str()))
             .chain(change_details(table)),
     );

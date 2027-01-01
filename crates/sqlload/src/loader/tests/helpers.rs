@@ -17,9 +17,7 @@ use crate::loader::_helpers::resolve::resolve_tables;
 use crate::loader::_helpers::specs::declared_fields;
 use crate::loader::_helpers::table_plan::reader_offer;
 use crate::loader::errors::LoaderError;
-use crate::loader::models::{
-    DestinationPlace, FilesSource, PlanDetail, PlanItem, TableSpec, TableTransform,
-};
+use crate::loader::models::{DestinationPlace, FilesSource, TableSpec, TableTransform};
 use crate::loader::tests::test_types::{
     BigQueryReaderTestCase, ChildPathsTestCase, CursorlessFixTestCase, DeclaredProblemsTestCase,
     GcsReaderTestCase, InferredTableTestCase, ItemSpec, OlderFilesTestCase, ReloadOrderTestCase,
@@ -32,6 +30,7 @@ use crate::loader::tests::test_types::{
     ExistingTableLoad, ExistingTableTestCase, MergeRebuildTestCase, NullCursorTestCase,
     ResolvedDestinationTestCase,
 };
+use crate::plan_text::models::{PlanDetail, PlanItem};
 use crate::postgres_source::models::{PgType, SourceColumn, SourceTable};
 use crate::project::main::parse_python_project::parse_python_project;
 use crate::python_sources::models::PythonSource;
@@ -668,6 +667,7 @@ pub(crate) fn bigquery_reader(
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
+                local_zone: false,
                 only_nulls: false,
             },
         )
@@ -712,6 +712,7 @@ pub(crate) fn snowflake_file_type(
             stored_read: crate::files_source::models::StoredRead::Plain,
             lists: None,
             repeat_of: None,
+            local_zone: false,
             only_nulls: test_case.only_nulls,
         }];
     spec.files
@@ -753,6 +754,7 @@ pub(crate) fn case_replaced_parts(
         stored_read: StoredRead::Plain,
         lists: None,
         repeat_of: None,
+        local_zone: false,
         only_nulls: false,
     };
     let table = FilesTable {

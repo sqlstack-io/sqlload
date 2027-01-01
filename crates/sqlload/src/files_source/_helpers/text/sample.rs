@@ -72,6 +72,7 @@ pub(crate) fn json_columns(records: &[JsonRecord]) -> Vec<SampledColumn> {
                     stored_read: StoredRead::Plain,
                     lists: None,
                     repeat_of: None,
+                    local_zone: false,
                 });
                 columns.len() - 1
             });
@@ -120,6 +121,7 @@ fn text_column(name: &str) -> SampledColumn {
         stored_read: StoredRead::Plain,
         lists: None,
         repeat_of: None,
+        local_zone: false,
     }
 }
 
@@ -154,6 +156,7 @@ pub(crate) fn csv_columns(names: &[String], batch: Option<&RecordBatch>) -> Vec<
             stored_read: StoredRead::Plain,
             lists: Some(false),
             repeat_of: None,
+            local_zone: false,
         });
     }
     columns

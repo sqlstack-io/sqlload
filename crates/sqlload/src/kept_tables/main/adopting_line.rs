@@ -2,7 +2,8 @@
 
 use crate::adapters::dispatch::main::dialect::sql_adapter::sql_adapter;
 use crate::kept_tables::main::adopts::adopts;
-use crate::loader::models::{PlanDetail, TablePlan};
+use crate::loader::models::TablePlan;
+use crate::plan_text::models::PlanDetail;
 
 /// The `table` line of a table the load adopts (see [`adopts`]), on every load, since SQLLoad keeps no mark on it; `None` for any other table.
 pub fn adopting_line(table: &TablePlan) -> Option<PlanDetail> {

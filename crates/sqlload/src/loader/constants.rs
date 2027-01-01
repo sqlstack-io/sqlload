@@ -253,3 +253,10 @@ pub const FILES_TARGET_IN_PLACE: &str = "in_place_only: the destination would no
 
 /// The plan detail listing every partition of a `delete_insert` range the table has rows of and the folder no files of, which only `plan -v` and `--json` show.
 pub const MISSING_LABEL: &str = "missing";
+
+/// Why a `session` query table's column has no type when its caller gave only its name (`PlanOptions::session_columns`).
+pub const UNTYPED_SESSION_COLUMN: &str =
+    "the caller gave only this column's name; its type is known once the query runs";
+
+/// Why a `session` query table planned from its columns' names alone (`PlanOptions::session_columns`) plans only a full `replace`.
+pub const NAMED_PLAN_REPLACES_ONLY: &str = "column names alone plan only a full replace without a cursor or --reload; its plan needs the columns' types";

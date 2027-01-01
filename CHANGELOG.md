@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.128.0](https://github.com/sqlstack-io/sqlload/compare/v0.127.0...v0.128.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* run read-only queries on BigQuery and Databricks ([#565](https://github.com/sqlstack-io/sqlload/issues/565))
+
+### Features
+
+* run read-only queries on BigQuery and Databricks ([#565](https://github.com/sqlstack-io/sqlload/issues/565)) ([c110da6](https://github.com/sqlstack-io/sqlload/commit/c110da647eb32f6f631343b774ec311950ef5d4b))
+
+
+### Bug Fixes
+
+* load Parquet timestamps into timestamp_ntz and date in place on Snowflake ([#567](https://github.com/sqlstack-io/sqlload/issues/567)) ([33c2180](https://github.com/sqlstack-io/sqlload/commit/33c21804266c49fd89897c97391844b128064cfe))
+
 ## [0.127.0](https://github.com/sqlstack-io/sqlload/compare/v0.126.1...v0.127.0) (2027-01-01)
 
 

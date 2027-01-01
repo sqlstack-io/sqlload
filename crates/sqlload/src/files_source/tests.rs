@@ -2,6 +2,8 @@
 mod after_load;
 #[path = "tests/test_batch_footers.rs"]
 mod batch_footers;
+#[path = "tests/test_conversion_notes.rs"]
+mod conversion_notes;
 #[path = "tests/test_direct_refusal.rs"]
 mod direct_refusal;
 #[path = "tests/test_discover_text_files.rs"]

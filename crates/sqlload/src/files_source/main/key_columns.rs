@@ -26,6 +26,7 @@ pub fn key_columns(
             stored_read: StoredRead::Plain,
             lists: None,
             repeat_of: None,
+            local_zone: false,
         });
     }
     Ok(columns)

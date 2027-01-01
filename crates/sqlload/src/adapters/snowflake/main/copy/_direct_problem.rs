@@ -95,6 +95,7 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
         }
         if let CopyValue::File {
             file_type: Some(file_type),
+            conversion: None,
             ..
         } = &column.value
             && !csv

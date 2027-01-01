@@ -1,4 +1,4 @@
-use crate::files_helpers::{names_case_outcome, text_bytes};
+use crate::files_helpers::{names_case_outcome, text_bytes, utc_marked_times, zoned_dates};
 use crate::helpers::{decimals_of_two_scales, run_async, run_file_set};
 use crate::test_types::{ColumnNamesTestCase, FileSetTestCase, NamesRun};
 
@@ -117,6 +117,49 @@ fn given_parquet_files_whose_decimal_types_differ_when_a_pin_holds_both_then_the
             expected_error: "column amount is decimal(14,4) in newer files but decimal(12,2) in a.parquet; pin a type that holds both",
             check_query: "SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name = 'scores'",
             expected_result: "0",
+        },
+    ];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            assert_eq!(
+                run_file_set(directory.path(), test_case).await?.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_parquet_timestamp_pinned_as_timestamp_ntz_or_date_when_loading_then_it_keeps_its_time_or_its_date_and_its_zone_without_a_pin()
+-> Result<(), String> {
+    let test_cases = [
+        FileSetTestCase {
+            description: "a pinned timestamp_ntz drops the UTC marker and keeps the time, before 1970 and to the microsecond",
+            settings: "write_strategy = \"replace\"\n[sources.scores.tables.scores]\ncolumns = { updated_at = \"timestamp_ntz\" }\n",
+            file_set: utc_marked_times,
+            expected_error: "",
+            check_query: "SELECT string_agg(id || '=' || coalesce(CAST(updated_at AS VARCHAR), 'NULL') || ':' || typeof(updated_at), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "1=2026-12-31 22:24:25.123456:TIMESTAMP,2=1969-07-20 20:17:40.000001:TIMESTAMP,3=NULL:TIMESTAMP",
+        },
+        FileSetTestCase {
+            description: "without a pin the column keeps its zone, as before",
+            settings: "write_strategy = \"replace\"\n",
+            file_set: utc_marked_times,
+            expected_error: "",
+            check_query: "SELECT typeof(updated_at) FROM raw.scores LIMIT 1",
+            expected_result: "TIMESTAMP WITH TIME ZONE",
+        },
+        FileSetTestCase {
+            description: "timestamps pinned as date load as their dates, the time dropped, a zoned one's in its zone",
+            settings: "write_strategy = \"replace\"\n[sources.scores.tables.scores]\ncolumns = { naive = \"date\", utc = \"date\", kolkata = \"date\" }\n",
+            file_set: zoned_dates,
+            expected_error: "",
+            check_query: "SELECT string_agg(id || '=' || coalesce(CAST(naive AS VARCHAR), 'NULL') || '/' || coalesce(CAST(utc AS VARCHAR), 'NULL') || '/' || coalesce(CAST(kolkata AS VARCHAR), 'NULL') || ':' || typeof(naive), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "1=1969-12-31/2026-12-31/2027-01-01:DATE,2=2026-12-31/1900-01-01/1970-01-01:DATE,3=NULL/NULL/NULL:DATE",
         },
     ];
     run_async(|| async move {

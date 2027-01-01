@@ -1,7 +1,7 @@
 //! Tree lines, as the plan draws them.
 
-use crate::loader::models::{PlanDetail, PlanItem};
 use crate::plan_text::constants::HINT_COLUMN;
+use crate::plan_text::models::{PlanDetail, PlanItem};
 
 /// The branch drawn before a node and the indent below it: the last of its siblings closes the tree.
 pub(crate) fn marks(last: bool) -> (&'static str, &'static str) {

@@ -576,3 +576,19 @@ pub(crate) struct SinkOutcome {
     /// The case's expected shape, else the one the table was made with.
     pub(crate) expected_shape: String,
 }
+
+/// A caller's connection whose sessions never open, so a plan using it proves it read nothing through the caller.
+#[derive(Debug)]
+pub(crate) struct UnopenedCaller;
+
+/// A plan of a sink into `serving.orders` from its model's column names alone (`PlanOptions::session_columns`).
+pub(crate) struct NamedSinkPlanTestCase {
+    pub(crate) description: &'static str,
+    /// The statements making `serving.orders`; none when it doesn't exist.
+    pub(crate) setup: &'static [&'static str],
+    pub(crate) settings: &'static str,
+    /// The model's column names.
+    pub(crate) names: &'static [&'static str],
+    /// Text the plan holds, each piece in turn; and text it must not hold.
+    pub(crate) expected_plan: (&'static [&'static str], &'static [&'static str]),
+}
