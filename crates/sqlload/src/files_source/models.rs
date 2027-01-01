@@ -197,6 +197,22 @@ impl FilesTable {
         (self, CaseColumns { kept, notes })
     }
 
+    /// What `plan` notes of each column whose UTC marker a `timestamp_ntz` the `encoding` pins drops, keeping its time (see [`SourceFormat::keeps_utc_time`]).
+    pub fn utc_notes(&self, encoding: &FilesEncoding) -> Vec<String> {
+        let (format, pinned) = (encoding.format, &encoding.pinned);
+        self.columns
+            .iter()
+            .filter(|column| {
+                column.column_type.as_ref().is_ok_and(|file_type| {
+                    pinned
+                        .get(&column.name)
+                        .is_some_and(|pinned| format.keeps_utc_time((file_type, pinned)))
+                })
+            })
+            .map(|column| format!("{}: UTC marker dropped, time kept", column.name))
+            .collect()
+    }
+
     /// The warning for the table's columns that load as `text` only because every sampled value was NULL and no `pinned` type gives them one: one line naming them all; `None` when there is none.
     pub fn null_warning(&self, pinned: &BTreeMap<String, ColumnType>) -> Option<String> {
         let names: Vec<&str> = self
@@ -394,6 +410,15 @@ pub enum SourceFormat {
     Xlsx,
     /// XML documents: each element at `xml.record_path` one row.
     Xml,
+}
+
+impl SourceFormat {
+    /// Whether a file column of `file_type` loads into a column of `column_type` by dropping its UTC marker and keeping its time in UTC: a Parquet timestamp marked as adjusted to UTC (as Snowflake unloads a `TIMESTAMP_NTZ`) into a declared `timestamp_ntz`. SQLLoad's reader loads it so, and a warehouse reading the files in place must too.
+    pub fn keeps_utc_time(self, (file_type, column_type): (&ColumnType, &ColumnType)) -> bool {
+        self == Self::Parquet
+            && *file_type == ColumnType::TimestampTz
+            && *column_type == ColumnType::TimestampNtz
+    }
 }
 
 impl std::fmt::Display for SourceFormat {

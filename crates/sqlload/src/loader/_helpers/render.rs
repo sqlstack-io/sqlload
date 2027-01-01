@@ -643,7 +643,7 @@ pub(crate) fn load_item(table: &TablePlan) -> PlanItem {
     details.extend(
         spec.files
             .iter()
-            .flat_map(|source| source.notes.iter())
+            .flat_map(|source| source.plan_notes())
             .map(|note| detail("note", note.as_str()))
             .chain(change_details(table)),
     );

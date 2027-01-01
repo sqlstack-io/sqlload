@@ -344,3 +344,12 @@ pub(crate) struct MergedReadTestCase {
     /// Snowflake's refusal of reading the merged column itself, or `None`.
     pub(crate) expected_refusal: Option<&'static str>,
 }
+
+/// A files table's columns as their files hold them, the pins and format it is read with, and the notes `plan` shows of the UTC markers the pins drop.
+pub(crate) struct UtcNotesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) format: crate::files_source::models::SourceFormat,
+    pub(crate) columns: Vec<(&'static str, crate::column_types::models::ColumnType)>,
+    pub(crate) pinned: Vec<(&'static str, crate::column_types::models::ColumnType)>,
+    pub(crate) expected_notes: Vec<&'static str>,
+}

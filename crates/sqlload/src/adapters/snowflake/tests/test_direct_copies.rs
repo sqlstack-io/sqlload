@@ -83,6 +83,46 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             )),
         },
         DirectCopiesTestCase {
+            description: "a UTC-marked timestamp pinned as timestamp_ntz is read as its time in UTC, whatever the session's TIMEZONE",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "updated_at",
+                ColumnType::TimestampNtz,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampTz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"UPDATED_AT\") FROM (SELECT CAST(CONVERT_TIMEZONE('UTC', GET($1, 'updated_at')::TIMESTAMP_LTZ(9)) AS TIMESTAMP_NTZ(9)) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a timestamp_ntz in the files is cast as it is",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "updated_at",
+                ColumnType::TimestampNtz,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampNtz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"UPDATED_AT\") FROM (SELECT CAST(GET($1, 'updated_at') AS TIMESTAMP_NTZ(9)) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
             description: "a timestamp partition is printed in full with its offset",
             files: vec![("hour=x/part-0.parquet".to_owned(), "2026-11-04T10:00:00Z")],
             columns: vec![column("day", ColumnType::TimestampTz, CopyValue::Partition)],

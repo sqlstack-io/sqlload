@@ -1,5 +1,5 @@
 use crate::files_helpers::{names_case_outcome, text_bytes};
-use crate::helpers::{decimals_of_two_scales, run_async, run_file_set};
+use crate::helpers::{decimals_of_two_scales, run_async, run_file_set, utc_marked_times};
 use crate::test_types::{ColumnNamesTestCase, FileSetTestCase, NamesRun};
 
 /// Times in Paris around the change to summer time on 29 March 2026 (02:00 CET becomes 03:00 CEST): ISO and three US formats, the last with its own offset; `test_python_sources.py` loads the same values from a dict and expects the same instants.
@@ -117,6 +117,41 @@ fn given_parquet_files_whose_decimal_types_differ_when_a_pin_holds_both_then_the
             expected_error: "column amount is decimal(14,4) in newer files but decimal(12,2) in a.parquet; pin a type that holds both",
             check_query: "SELECT CAST(count(*) AS VARCHAR) FROM information_schema.tables WHERE table_name = 'scores'",
             expected_result: "0",
+        },
+    ];
+    run_async(|| async move {
+        for test_case in &test_cases {
+            let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+            assert_eq!(
+                run_file_set(directory.path(), test_case).await?.as_deref(),
+                Some(test_case.expected_result),
+                "{}",
+                test_case.description
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_utc_marked_parquet_timestamp_pinned_as_timestamp_ntz_when_loading_then_it_keeps_its_utc_time_and_its_zone_without_a_pin()
+-> Result<(), String> {
+    let test_cases = [
+        FileSetTestCase {
+            description: "a pinned timestamp_ntz drops the UTC marker and keeps the time, before 1970 and to the microsecond",
+            settings: "write_strategy = \"replace\"\n[sources.scores.tables.scores]\ncolumns = { updated_at = \"timestamp_ntz\" }\n",
+            file_set: utc_marked_times,
+            expected_error: "",
+            check_query: "SELECT string_agg(id || '=' || coalesce(CAST(updated_at AS VARCHAR), 'NULL') || ':' || typeof(updated_at), ',' ORDER BY id) FROM raw.scores",
+            expected_result: "1=2026-12-31 22:24:25.123456:TIMESTAMP,2=1969-07-20 20:17:40.000001:TIMESTAMP,3=NULL:TIMESTAMP",
+        },
+        FileSetTestCase {
+            description: "without a pin the column keeps its zone, as before",
+            settings: "write_strategy = \"replace\"\n",
+            file_set: utc_marked_times,
+            expected_error: "",
+            check_query: "SELECT typeof(updated_at) FROM raw.scores LIMIT 1",
+            expected_result: "TIMESTAMP WITH TIME ZONE",
         },
     ];
     run_async(|| async move {

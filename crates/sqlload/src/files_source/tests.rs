@@ -34,3 +34,5 @@ mod select_files;
 mod split_records;
 #[path = "tests/test_types.rs"]
 mod test_types;
+#[path = "tests/test_utc_notes.rs"]
+mod utc_notes;

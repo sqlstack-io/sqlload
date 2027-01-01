@@ -517,6 +517,13 @@ pub struct FilesSource {
     pub archive: Option<Location>,
 }
 
+impl FilesSource {
+    /// What `plan` notes on the table: [`FilesSource::notes`], then each column whose UTC marker a pinned `timestamp_ntz` drops.
+    pub fn plan_notes(&self) -> Vec<String> {
+        [self.notes.clone(), self.table.utc_notes(&self.encoding)].concat()
+    }
+}
+
 /// How a files table with a `transform` reads each file before the function runs; its source table's columns are then what the function returned for `sample` at plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilesTransform {
