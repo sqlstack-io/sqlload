@@ -213,7 +213,8 @@ SQLLoad's own reader.
   column pinned `timestamp_ntz` with the time as written: `22:24:25` stays `22:24:25`, whatever the
   session's `TIMEZONE`, at the file's precision. SQLLoad's own reader loads it the same way, and
   `plan` notes `updated_at: UTC marker dropped, time kept`. Without the pin, the column is
-  `timestamp_tz`. Snowflake's own unload writes these timestamps at milliseconds.
+  `timestamp_tz`. A file whose schema names another zone also loads as its UTC time. Snowflake's
+  own unload writes these timestamps at milliseconds.
 - Paths may hold spaces. A path holding a character a stage path can't name exactly fails `plan`,
   showing the character.
 - Files no external stage covers fail `plan`, unless the source sets
