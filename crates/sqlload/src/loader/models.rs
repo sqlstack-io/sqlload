@@ -520,11 +520,9 @@ pub struct FilesSource {
 impl FilesSource {
     /// What `plan` notes on the table: [`FilesSource::notes`], then each column whose UTC marker a pinned `timestamp_ntz` drops.
     pub fn plan_notes(&self) -> Vec<String> {
-        [
-            self.notes.clone(),
-            self.table.conversion_notes(&self.encoding),
-        ]
-        .concat()
+        let mut notes = self.notes.clone();
+        notes.extend(self.table.conversion_notes(&self.encoding));
+        notes
     }
 }
 
