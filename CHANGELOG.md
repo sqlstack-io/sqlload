@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.129.0](https://github.com/sqlstack-io/sqlload/compare/v0.128.0...v0.129.0) (2027-01-01)
+
+
+### Features
+
+* plan a session query table from its columns' names ([#568](https://github.com/sqlstack-io/sqlload/issues/568)) ([e45f698](https://github.com/sqlstack-io/sqlload/commit/e45f698dfd24f6488fb3faa258d27b35765047f8))
+* read AWS profiles from ~/.aws/config for S3 keys ([#571](https://github.com/sqlstack-io/sqlload/issues/571)) ([64e34b3](https://github.com/sqlstack-io/sqlload/commit/64e34b39688331c598059b9317e1879487704488))
+
+
+### Refactoring
+
+* move the plan view types to plan_text ([#570](https://github.com/sqlstack-io/sqlload/issues/570)) ([178e20b](https://github.com/sqlstack-io/sqlload/commit/178e20b31593210913f294e6d73149700304d9de))
+
 ## [0.128.0](https://github.com/sqlstack-io/sqlload/compare/v0.127.0...v0.128.0) (2027-01-01)
 
 
