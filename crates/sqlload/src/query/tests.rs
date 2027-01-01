@@ -1,3 +1,5 @@
+#[path = "tests/test_bigquery_columns.rs"]
+mod bigquery_columns;
 #[path = "tests/test_bigquery_params.rs"]
 mod bigquery_params;
 #[cfg(feature = "duckdb")]

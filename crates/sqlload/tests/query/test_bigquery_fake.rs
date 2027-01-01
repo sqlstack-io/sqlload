@@ -7,8 +7,11 @@ use sqlload::query::errors::QueryError;
 use sqlload::query::main::query::query;
 use sqlload::query::models::{CancelHandle, Param, QueryOptions};
 
-use crate::helpers::{ORDERS_ASKED, bigquery_orders, rows, run, run_async};
-use crate::test_types::{BigQueryReadTestCase, BigQueryStopTestCase};
+use crate::helpers::{
+    ORDERS_ASKED, bigquery_answering, bigquery_orders, one_batch, rows, run, run_async,
+    storage_read_kinds, storage_read_unknown,
+};
+use crate::test_types::{BigQueryReadTestCase, BigQueryStopTestCase, BigQueryTypesTestCase};
 
 #[test]
 fn given_a_statement_when_querying_bigquery_then_a_select_streams_its_rows_and_a_write_is_refused_after_the_dry_run()
@@ -119,6 +122,53 @@ fn given_a_job_still_running_when_the_query_stops_then_it_ends_with_the_stops_er
             assert_eq!(
                 cancelled.len(),
                 test_case.expected_cancelled,
+                "{}",
+                test_case.description
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn given_what_the_storage_read_api_sends_when_querying_bigquery_then_each_column_streams_as_its_planned_exact_type()
+-> Result<(), String> {
+    let (fields, sent, streamed) = storage_read_kinds()?;
+    let (unknown_fields, unknown) = storage_read_unknown()?;
+    let test_cases = [
+        BigQueryTypesTestCase {
+            description: "decimals stay, a geography's and an interval's text become the module's, a range and a list of intervals convert child by child",
+            fields,
+            sent,
+            expected_batch: Ok(streamed),
+        },
+        BigQueryTypesTestCase {
+            description: "a type with no exact Arrow type sent as anything but text is refused, naming the type",
+            fields: unknown_fields,
+            sent: unknown,
+            expected_batch: Err(QueryError::Decode(
+                "column \"x\": BigQuery's GRAPH_PATH has no exact Arrow type, and the Storage Read API sent it as Int64; cast it to STRING in the query".to_owned(),
+            )),
+        },
+    ];
+    for test_case in test_cases {
+        run_async(async {
+            let warehouse = bigquery_answering(
+                "SELECT * FROM shop.kinds",
+                (test_case.fields, test_case.sent),
+            )
+            .await?;
+            let streamed = run(
+                &warehouse,
+                "SELECT * FROM shop.kinds",
+                &[],
+                QueryOptions::default(),
+            )
+            .await
+            .map(|(_, batches)| one_batch(batches));
+            assert_eq!(
+                streamed, test_case.expected_batch,
                 "{}",
                 test_case.description
             );

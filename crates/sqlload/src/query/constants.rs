@@ -80,3 +80,6 @@ pub(crate) const BIGQUERY_SELECT: &str = "SELECT";
 
 /// How long one BigQuery poll waits on the server for the job to finish, in milliseconds, before the query checks its deadline and cancel again.
 pub(crate) const BIGQUERY_POLL_WAIT_MS: u64 = 10_000;
+
+/// The fraction digits of a second a BigQuery `INTERVAL`'s text can hold: nanoseconds.
+pub(crate) const FRACTION_DIGITS: usize = 9;

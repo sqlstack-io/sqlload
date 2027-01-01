@@ -56,3 +56,19 @@ pub(crate) struct BigQueryParamTestCase {
     /// Its value's text; `None` for NULL.
     pub(crate) expected_value: Option<&'static str>,
 }
+
+/// A dry-run schema field and the Arrow field planned for it.
+pub(crate) struct BigQueryFieldTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) described: serde_json::Value,
+    pub(crate) expected_type: arrow_schema::DataType,
+    /// The field's own metadata, sorted by key.
+    pub(crate) expected_metadata: Vec<(&'static str, &'static str)>,
+}
+
+/// One canonical interval text and what it reads as.
+pub(crate) struct IntervalTextTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) text: &'static str,
+    pub(crate) expected_interval: Result<arrow_array::types::IntervalMonthDayNano, String>,
+}

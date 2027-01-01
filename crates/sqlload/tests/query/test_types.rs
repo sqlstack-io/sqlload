@@ -121,3 +121,12 @@ pub(crate) struct BigQueryReadTestCase {
     pub(crate) expected_requests: usize,
     pub(crate) expected_parameter: serde_json::Value,
 }
+
+/// What the Storage Read API sends for a query's result, and the batch the query streams from it, or the error it ends with.
+pub(crate) struct BigQueryTypesTestCase {
+    pub(crate) description: &'static str,
+    /// The dry run's schema fields.
+    pub(crate) fields: serde_json::Value,
+    pub(crate) sent: arrow_array::RecordBatch,
+    pub(crate) expected_batch: Result<arrow_array::RecordBatch, QueryError>,
+}

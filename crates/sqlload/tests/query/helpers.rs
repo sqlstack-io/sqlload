@@ -457,6 +457,32 @@ pub(crate) async fn bigquery_orders(
         .lock()
         .held_jobs
         .extend(held.iter().map(|statement| (*statement).to_owned()));
+    let warehouse = bigquery_warehouse(&fake).await?;
+    Ok((fake, warehouse))
+}
+
+/// A fake BigQuery project answering `statement` as a SELECT of `fields` (its dry-run schema) with `batch`, as the Storage Read API would send it; and a query connection to it.
+pub(crate) async fn bigquery_answering(
+    statement: &str,
+    (fields, batch): (serde_json::Value, RecordBatch),
+) -> Result<Warehouse, String> {
+    let fake =
+        sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery().await?;
+    fake.place_answer(
+        statement,
+        sqlload_testkit::fake_bigquery::models::FakeAnswer {
+            statement_type: "SELECT".to_owned(),
+            fields,
+            batches: vec![batch],
+        },
+    );
+    bigquery_warehouse(&fake).await
+}
+
+/// A query connection to `fake`.
+async fn bigquery_warehouse(
+    fake: &sqlload_testkit::fake_bigquery::models::FakeBigQuery,
+) -> Result<Warehouse, String> {
     let connection = open_connection(&ConnectionConfig::BigQuery {
         project: Some("fake-project".to_owned()),
         location: Some("EU".to_owned()),
@@ -468,10 +494,142 @@ pub(crate) async fn bigquery_orders(
     })
     .await
     .map_err(|error| error.to_string())?;
-    let warehouse = Warehouse {
+    Ok(Warehouse {
         connection,
         _held: Held::BigQuery(Box::new(fake.clone())),
         observer: None,
+    })
+}
+
+/// The dry-run fields of a result of NUMERIC, GEOGRAPHY, INTERVAL, RANGE<DATE> and a repeated INTERVAL; the batch the Storage Read API sends for its two rows (text for the geography and the intervals, with Google's own metadata on the geography); and the batch the query streams from it.
+pub(crate) fn storage_read_kinds() -> Result<(serde_json::Value, RecordBatch, RecordBatch), String>
+{
+    use arrow_array::types::IntervalMonthDayNano;
+    use arrow_array::{
+        ArrayRef, Date32Array, Decimal128Array, IntervalMonthDayNanoArray, ListArray, StringArray,
+        StructArray,
     };
-    Ok((fake, warehouse))
+    use arrow_buffer::{NullBuffer, OffsetBuffer};
+    use arrow_schema::{IntervalUnit, Schema};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let failed = |error: arrow_schema::ArrowError| error.to_string();
+    let fields = serde_json::json!([
+        { "name": "n", "type": "NUMERIC", "mode": "NULLABLE" },
+        { "name": "g", "type": "GEOGRAPHY", "mode": "NULLABLE" },
+        { "name": "i", "type": "INTERVAL", "mode": "NULLABLE" },
+        { "name": "r", "type": "RANGE", "mode": "NULLABLE", "rangeElementType": { "type": "DATE" } },
+        { "name": "waits", "type": "INTERVAL", "mode": "REPEATED" },
+    ]);
+    let numbers: ArrayRef = Arc::new(
+        Decimal128Array::from(vec![Some(12_345_670_000_000), None])
+            .with_precision_and_scale(38, 9)
+            .map_err(failed)?,
+    );
+    let places: ArrayRef = Arc::new(StringArray::from(vec![Some("POINT(1 2)"), None]));
+    let bounds = Fields::from(vec![
+        Field::new("start", DataType::Date32, true),
+        Field::new("end", DataType::Date32, true),
+    ]);
+    let ranges: ArrayRef = Arc::new(
+        StructArray::try_new(
+            bounds.clone(),
+            vec![
+                Arc::new(Date32Array::from(vec![Some(20_000), Some(1)])),
+                Arc::new(Date32Array::from(vec![None, Some(2)])),
+            ],
+            Some(NullBuffer::from(vec![true, false])),
+        )
+        .map_err(failed)?,
+    );
+    let offsets = OffsetBuffer::new(vec![0, 1, 1].into());
+    let sent_item = Arc::new(Field::new("item", DataType::Utf8, true));
+    let sent_waits: ArrayRef = Arc::new(
+        ListArray::try_new(
+            sent_item.clone(),
+            offsets.clone(),
+            Arc::new(StringArray::from(vec!["0-0 1 0:0:0"])),
+            None,
+        )
+        .map_err(failed)?,
+    );
+    let google = HashMap::from([(
+        "ARROW:extension:name".to_owned(),
+        "google:sqlType:geography".to_owned(),
+    )]);
+    let sent_schema = Arc::new(Schema::new(vec![
+        Field::new("n", DataType::Decimal128(38, 9), true),
+        Field::new("g", DataType::Utf8, true).with_metadata(google),
+        Field::new("i", DataType::Utf8, true),
+        Field::new("r", DataType::Struct(bounds.clone()), true),
+        Field::new("waits", DataType::List(sent_item), false),
+    ]));
+    let sent = RecordBatch::try_new(
+        sent_schema,
+        vec![
+            numbers.clone(),
+            places.clone(),
+            Arc::new(StringArray::from(vec![Some("1-2 3 4:05:06.789"), None])),
+            ranges.clone(),
+            sent_waits,
+        ],
+    )
+    .map_err(failed)?;
+    let source = |name: &str| HashMap::from([(SOURCE_TYPE_KEY.to_owned(), name.to_owned())]);
+    let interval = DataType::Interval(IntervalUnit::MonthDayNano);
+    let item =
+        Arc::new(Field::new("item", interval.clone(), true).with_metadata(source("INTERVAL")));
+    let streamed_schema = Arc::new(Schema::new(vec![
+        Field::new("n", DataType::Decimal128(38, 9), true),
+        Field::new("g", DataType::Utf8, true).with_metadata(HashMap::from([
+            (SOURCE_TYPE_KEY.to_owned(), "GEOGRAPHY".to_owned()),
+            (AS_TEXT_KEY.to_owned(), "true".to_owned()),
+        ])),
+        Field::new("i", interval, true).with_metadata(source("INTERVAL")),
+        Field::new("r", DataType::Struct(bounds), true).with_metadata(source("RANGE<DATE>")),
+        Field::new("waits", DataType::List(item.clone()), true),
+    ]));
+    let streamed = RecordBatch::try_new(
+        streamed_schema,
+        vec![
+            numbers,
+            places,
+            Arc::new(IntervalMonthDayNanoArray::from(vec![
+                Some(IntervalMonthDayNano::new(14, 3, 14_706_789_000_000)),
+                None,
+            ])),
+            ranges,
+            Arc::new(
+                ListArray::try_new(
+                    item,
+                    offsets,
+                    Arc::new(IntervalMonthDayNanoArray::from(vec![
+                        IntervalMonthDayNano::new(0, 1, 0),
+                    ])),
+                    None,
+                )
+                .map_err(failed)?,
+            ),
+        ],
+    )
+    .map_err(failed)?;
+    Ok((fields, sent, streamed))
+}
+
+/// A column the dry run calls `GRAPH_PATH`, which the Storage Read API sends as an integer.
+pub(crate) fn storage_read_unknown() -> Result<(serde_json::Value, RecordBatch), String> {
+    let schema = std::sync::Arc::new(arrow_schema::Schema::new(vec![Field::new(
+        "x",
+        DataType::Int64,
+        true,
+    )]));
+    let batch = RecordBatch::try_new(
+        schema,
+        vec![std::sync::Arc::new(arrow_array::Int64Array::from(vec![1]))],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok((
+        serde_json::json!([{ "name": "x", "type": "GRAPH_PATH" }]),
+        batch,
+    ))
 }

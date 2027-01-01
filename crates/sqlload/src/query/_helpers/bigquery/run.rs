@@ -15,6 +15,7 @@ use crate::bigquery_api::main::jobs::start_query_job::start_query_job;
 use crate::bigquery_api::main::read_streams::create_read_session::create_read_session;
 use crate::bigquery_api::main::read_streams::read_stream::read_stream;
 use crate::bigquery_api::models::ReadSessionRequest;
+use crate::query::_helpers::bigquery::columns::{convert, planned_schema};
 use crate::query::_helpers::bigquery::params::query_config;
 use crate::query::_helpers::bigquery::session::{BigQueryQuery, api_error};
 use crate::query::constants::{BATCHES_AHEAD, BIGQUERY_POLL_WAIT_MS, BIGQUERY_SELECT};
@@ -104,13 +105,24 @@ pub(crate) async fn run(
         .arrow_schema
         .map(|schema| schema.serialized_schema)
         .unwrap_or_default();
-    let schema = read_schema(&schema_bytes)?;
+    let fields = planned["statistics"]["query"]["schema"]["fields"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let schema = planned_schema(&fields)?;
     let streams: Vec<String> = read.streams.into_iter().map(|stream| stream.name).collect();
     let (sender, batches) = mpsc::channel(BATCHES_AHEAD);
     let cancel = stops.cancel.clone();
+    let stream_schema = schema.clone();
     tokio::spawn(async move {
         let _busy = busy;
-        let read = read_streams(&session, (&streams, &schema_bytes), &stops, &sender).await;
+        let read = read_streams(
+            &session,
+            (&streams, &schema_bytes, &stream_schema),
+            &stops,
+            &sender,
+        )
+        .await;
         if let Err(error) = read {
             let _ = sender.send(Err(error)).await;
         }
@@ -125,23 +137,40 @@ pub(crate) async fn run(
 /// Sends every batch of `streams`, in order, to `sender` until they end, the query stops, or the stream is dropped; the job has finished, so a stop only closes the read.
 async fn read_streams(
     session: &BigQueryQuery,
-    (streams, schema): (&[String], &[u8]),
+    (streams, serialized, planned): (&[String], &[u8], &SchemaRef),
     stops: &Stops,
     sender: &mpsc::Sender<Result<RecordBatch, QueryError>>,
 ) -> Result<(), QueryError> {
+    let undecoded: Arc<std::sync::Mutex<Option<QueryError>>> = Arc::default();
     for stream in streams {
-        let owned = sender.clone();
+        let (owned, planned, failure) = (sender.clone(), planned.clone(), undecoded.clone());
         let send = move |batch: RecordBatch| {
-            let sender = owned.clone();
+            let (sender, converted) = (owned.clone(), convert(&batch, &planned));
+            let failure = failure.clone();
             async move {
+                let batch = converted.map_err(|error| {
+                    let reason = error.to_string();
+                    *failure
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+                    reason
+                })?;
                 sender
                     .send(Ok(batch))
                     .await
                     .map_err(|_| "the query's stream was dropped".to_owned())
             }
         };
-        let read = read_stream(&session.client, (stream, schema), send);
-        match stopping(stops, read).await {
+        let read = read_stream(&session.client, (stream, serialized), send);
+        let answer = stopping(stops, read).await;
+        if let Some(error) = undecoded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            return Err(error);
+        }
+        match answer {
             Ok(Ok(_)) => {}
             Ok(Err(_)) if sender.is_closed() => return Err(QueryError::Cancelled),
             Ok(Err(error)) => return Err(failed(error, stops.deadline)),
@@ -181,16 +210,6 @@ fn failed(error: ApiError, deadline: Option<Instant>) -> QueryError {
         Some(deadline) if remaining(deadline) == 0 => QueryError::DeadlineExceeded,
         _ => api_error(error),
     }
-}
-
-/// The Arrow schema a read session's serialized schema message describes.
-fn read_schema(bytes: &[u8]) -> Result<SchemaRef, QueryError> {
-    if bytes.is_empty() {
-        return Ok(Arc::new(arrow_schema::Schema::empty()));
-    }
-    arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(bytes), None)
-        .map(|reader| reader.schema())
-        .map_err(|error| QueryError::Decode(format!("the read session's schema: {error}")))
 }
 
 /// Milliseconds left until `deadline`, 0 once it has passed.
