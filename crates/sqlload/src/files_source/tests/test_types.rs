@@ -353,3 +353,10 @@ pub(crate) struct ConversionNotesTestCase {
     pub(crate) pinned: Vec<(&'static str, crate::column_types::models::ColumnType)>,
     pub(crate) expected_notes: Vec<&'static str>,
 }
+
+/// The zones one Parquet column's timestamps carry in each file, newest first, and whether the merged column is in a zone other than UTC.
+pub(crate) struct LocalZoneTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) zones: &'static [Option<&'static str>],
+    pub(crate) expected_local_zone: bool,
+}

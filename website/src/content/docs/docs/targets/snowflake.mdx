@@ -221,7 +221,8 @@ SQLLoad's own reader.
   on the column's name in the files, also when `rename` changes it. `plan` notes
   `order_date: timestamp loaded as date`. A file marked with another zone, such as `Asia/Kolkata`,
   doesn't load directly: SQLLoad's reader loads it, taking the date in that zone, and `plan`
-  refuses it where only a direct load is allowed (`in_place_only`, `copy_to_internal_stage`).
+  refuses it where only a direct load is allowed (`in_place_only`, `copy_to_internal_stage`). Such a
+  file outside the files `plan` samples is found at load, and that load fails naming the column.
 - Paths may hold spaces. A path holding a character a stage path can't name exactly fails `plan`,
   showing the character.
 - Files no external stage covers fail `plan`, unless the source sets

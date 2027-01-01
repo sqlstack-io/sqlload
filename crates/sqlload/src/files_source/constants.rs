@@ -196,4 +196,29 @@ pub const LATE_FOOTERS_READ: usize = 20;
 pub const MISSING_SHOWN: usize = 5;
 
 /// The Arrow time zones that name UTC itself, so a timestamp in one is a UTC time.
-pub const UTC_ZONES: &[&str] = &["UTC", "Etc/UTC", "Z", "+00:00", "+0000", "GMT", "Etc/GMT"];
+pub const UTC_ZONES: &[&str] = &[
+    "UTC",
+    "Etc/UTC",
+    "UCT",
+    "Etc/UCT",
+    "Universal",
+    "Etc/Universal",
+    "Zulu",
+    "Etc/Zulu",
+    "GMT",
+    "Etc/GMT",
+    "GMT0",
+    "Etc/GMT0",
+    "GMT+0",
+    "Etc/GMT+0",
+    "GMT-0",
+    "Etc/GMT-0",
+    "Greenwich",
+    "Etc/Greenwich",
+    "+00:00",
+    "-00:00",
+    "+0000",
+    "-0000",
+    "+00",
+    "-00",
+];
