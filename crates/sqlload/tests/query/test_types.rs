@@ -7,10 +7,18 @@ use sqlload_testkit::postgres::models::Postgres;
 /// A warehouse with the contract's tables, and a query connection to it.
 pub(crate) struct Warehouse {
     pub(crate) connection: Connection,
-    /// Keeps the Postgres container or the DuckDB file alive.
+    /// The schema (BigQuery's dataset) holding the contract's tables, which the cases' SQL names `shop`.
+    pub(crate) shop: String,
+    /// Keeps the Postgres container, the DuckDB file or the fake alive, or drops a live warehouse's throwaway schema.
     pub(crate) _held: Held,
-    /// A separate writable Postgres client, to look at the server's own view of a query.
-    pub(crate) observer: Option<tokio_postgres::Client>,
+    /// The warehouse's own view of a query.
+    pub(crate) observer: Box<dyn Observe>,
+}
+
+/// What a warehouse itself records about a statement the contract ran.
+pub(crate) trait Observe {
+    /// Waits until the warehouse no longer runs `sql`, then how its own record says `sql` ended (BigQuery's job state and error reason, Databricks's statement state), `None` where it keeps no record; an error when `sql` still runs.
+    fn ended<'a>(&'a self, sql: &'a str) -> LocalBoxFuture<'a, Result<Option<String>, String>>;
 }
 
 #[allow(dead_code)]
@@ -21,10 +29,25 @@ pub(crate) enum Held {
     Databricks(Box<sqlload_testkit::fake_databricks::models::FakeDatabricks>),
     /// A live warehouse, which holds nothing here.
     Live,
+    /// A live warehouse's throwaway schema, dropped when the warehouse is.
+    Throwaway(Throwaway),
 }
 
-/// Sets up a warehouse with the contract's tables.
-pub(crate) type Open = fn() -> LocalBoxFuture<'static, Result<Warehouse, String>>;
+/// Sets up a warehouse with the contract's tables; `None` for a live warehouse `SQLLOAD_QUERY_LIVE` does not name, which skips it.
+pub(crate) type Open = fn() -> LocalBoxFuture<'static, Result<Option<Warehouse>, String>>;
+
+/// Rows as Arrow displays them.
+pub(crate) type Rows = &'static [&'static [&'static str]];
+
+/// Drops a throwaway schema, on a runtime of its own.
+pub(crate) type Dropping =
+    Box<dyn FnOnce() -> futures_util::future::BoxFuture<'static, Result<(), String>> + Send>;
+
+/// What a case expects on one warehouse, named as in the contract's list, where its dialect differs.
+pub(crate) struct Dialect<T> {
+    pub(crate) warehouse: &'static str,
+    pub(crate) expected: T,
+}
 
 /// A column's expected Arrow type and, where it has one, the source type its metadata names and whether it is text.
 pub(crate) struct Expected {
@@ -53,6 +76,8 @@ pub(crate) struct AnswerTestCase {
     pub(crate) expected_rows: &'static [&'static [&'static str]],
     /// Row, column and value of each cell compared as a number, as the warehouses print averages differently.
     pub(crate) expected_numbers: &'static [(usize, usize, f64)],
+    /// The SQL and rows on a warehouse whose dialect differs.
+    pub(crate) dialects: &'static [Dialect<(&'static str, Rows)>],
 }
 
 pub(crate) struct ParameterTestCase {
@@ -61,13 +86,13 @@ pub(crate) struct ParameterTestCase {
     pub(crate) params: Vec<Param>,
     /// The first value as Arrow displays it, `None` where only success is checked, or the error.
     pub(crate) expected_outcome: Result<Option<&'static str>, QueryError>,
+    /// The outcome on a warehouse whose types differ.
+    pub(crate) dialects: Vec<Dialect<Result<Option<&'static str>, QueryError>>>,
 }
 
 pub(crate) struct CatalogTestCase {
     pub(crate) description: &'static str,
     pub(crate) open: Open,
-    /// A schema the listing includes.
-    pub(crate) expected_schema: &'static str,
     /// The tables of `shop`, in order.
     pub(crate) expected_tables: &'static [(&'static str, TableKind)],
 }
@@ -103,6 +128,8 @@ pub(crate) struct StatementTestCase {
     pub(crate) sql: &'static str,
     /// The error the stream ends with.
     pub(crate) expected_error: QueryError,
+    /// How the warehouse's own record says the statement ended, where it keeps one.
+    pub(crate) expected_record: Option<&'static str>,
 }
 
 /// How a BigQuery query whose job never finishes is stopped, and the error it ends with.
@@ -179,4 +206,43 @@ pub(crate) struct LiveTestCase {
     pub(crate) params: Vec<Param>,
     pub(crate) deadline: Option<std::time::Duration>,
     pub(crate) expected_answer: Result<(Vec<DataType>, Vec<Vec<&'static str>>), QueryError>,
+}
+
+/// Postgres's own view of the statements it runs, through a separate writable client; it keeps no record of how one ended.
+pub(crate) struct PostgresActivity(pub(crate) tokio_postgres::Client);
+
+/// A warehouse that runs in this process, where a stopped stream is the evidence, or a fake; neither keeps a record.
+pub(crate) struct NoRecord;
+
+/// Drops a live warehouse's throwaway schema (with its tables), if it has one, when the warehouse is dropped, on a thread and runtime of its own, as the case's runtime may be ending; reports the outcome on stderr.
+pub(crate) struct Throwaway {
+    pub(crate) schema: String,
+    /// Keeps other cases on the same warehouse waiting until this one's schema is gone.
+    pub(crate) _one_at_a_time: Option<std::sync::MutexGuard<'static, ()>>,
+    pub(crate) dropping: Option<Dropping>,
+}
+
+/// BigQuery's own record of the jobs this case ran: `INFORMATION_SCHEMA.JOBS_BY_USER` in the connection's location, for jobs created since the warehouse opened.
+pub(crate) struct BigQueryJobs {
+    pub(crate) client: sqlload::bigquery_api::models::BigQueryClient,
+    pub(crate) location: String,
+    pub(crate) since_ms: i64,
+}
+
+/// The live Databricks workspace's settings: host (with its scheme), OAuth client, SQL warehouse, its HTTP path and the catalog.
+#[derive(Clone)]
+pub(crate) struct LiveDatabricksSettings {
+    pub(crate) host: String,
+    pub(crate) client_id: String,
+    pub(crate) client_secret: String,
+    pub(crate) warehouse_id: String,
+    pub(crate) http_path: String,
+    pub(crate) catalog: String,
+}
+
+/// Databricks's own record of the statements this case ran: the SQL warehouse's query history since the warehouse opened, to find the statement, and the Statement Execution API's `GET /api/2.0/sql/statements/{id}` for how it ended.
+pub(crate) struct DatabricksHistory {
+    pub(crate) settings: LiveDatabricksSettings,
+    pub(crate) client: sqlload::databricks_api::models::DatabricksClient,
+    pub(crate) since_ms: i64,
 }

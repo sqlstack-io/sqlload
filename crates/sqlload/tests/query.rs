@@ -1,4 +1,4 @@
-//! The stable query module's contract, run on each warehouse: Postgres 17 in a container, DuckDB, BigQuery on the fake BigQuery and Databricks on the fake Databricks, with live cases run by hand.
+//! The stable query module's contract, run on Postgres 17 in a container and DuckDB, and by hand on live BigQuery and Databricks; the BigQuery and Databricks backends' own tests on their fakes.
 
 #[path = "query/helpers.rs"]
 mod helpers;
