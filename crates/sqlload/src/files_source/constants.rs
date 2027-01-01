@@ -194,3 +194,6 @@ pub const LATE_FOOTERS_READ: usize = 20;
 
 /// Most missing partitions a plan note names; `plan --json` lists every one.
 pub const MISSING_SHOWN: usize = 5;
+
+/// The Arrow time zones that name UTC itself, so a timestamp in one is a UTC time.
+pub const UTC_ZONES: &[&str] = &["UTC", "Etc/UTC", "Z", "+00:00", "+0000", "GMT", "Etc/GMT"];

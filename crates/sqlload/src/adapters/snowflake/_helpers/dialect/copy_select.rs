@@ -185,19 +185,11 @@ fn column_value(
             stored,
             short,
             file_type,
+            conversion,
         } => file_value(
             &format!("GET($1, {})", literal(&column.source)),
             (&column.column_type, &sql_type),
-            (
-                *stored,
-                *short,
-                file_type.as_ref().is_some_and(|file_type| {
-                    request
-                        .encoding
-                        .format
-                        .keeps_utc_time((file_type, &column.column_type))
-                }),
-            ),
+            (*stored, *short, conversion.and(file_type.as_ref())),
         ),
         CopyValue::SourceRow => "METADATA$FILE_ROW_NUMBER".to_owned(),
         CopyValue::Literal(expression) => expression.clone(),
@@ -289,23 +281,26 @@ fn partition_value(data: &DataFile, column: &CopyColumn, sql_type: &str) -> Resu
     ))
 }
 
-/// The value of file column `get`, as `column_type` (`sql_type`): a bare integer converted from its unit, a UTC-marked timestamp whose time is `kept` read as its time in UTC (the stage reads it as a `TIMESTAMP_LTZ`, which a plain cast would move into the session's `TIMEZONE`), and a time or timestamp cut to microseconds toward zero where the live column is `short`, as SQLLoad's own reader does (a cast to fewer digits rounds down instead, which differs before 1970).
+/// The value of file column `get`, as `column_type` (`sql_type`): a bare integer converted from its unit; a timestamp `converted` in place from the files' type read as the time written, whatever the session's `TIMEZONE` (a UTC-marked one the stage reads as a `TIMESTAMP_LTZ`, which a plain cast would move into that zone, as its time in UTC); and a time or timestamp cut to microseconds toward zero where the live column is `short`, as SQLLoad's own reader does (a cast to fewer digits rounds down instead, which differs before 1970).
 fn file_value(
     get: &str,
     (column_type, sql_type): (&ColumnType, &str),
-    (stored, short, kept): (StoredRead, bool, bool),
+    (stored, short, converted): (StoredRead, bool, Option<&ColumnType>),
 ) -> String {
-    let read = match (stored, column_type) {
-        (StoredRead::Plain | StoredRead::Nanos, _) if kept => {
+    let read = match (stored, converted, column_type) {
+        (StoredRead::Plain | StoredRead::Nanos, Some(ColumnType::TimestampTz), _) => {
             format!("CONVERT_TIMEZONE('UTC', {get}::TIMESTAMP_LTZ(9))")
         }
-        (StoredRead::Epoch(scale), ColumnType::Date) => {
+        (StoredRead::Plain | StoredRead::Nanos, Some(ColumnType::TimestampNtz), _) => {
+            format!("{get}::TIMESTAMP_NTZ(9)")
+        }
+        (StoredRead::Epoch(scale), _, ColumnType::Date) => {
             format!("TO_DATE(TO_TIMESTAMP_NTZ({get}::NUMBER, {scale}))")
         }
-        (StoredRead::Epoch(scale), ColumnType::TimestampTz) => {
+        (StoredRead::Epoch(scale), _, ColumnType::TimestampTz) => {
             format!("TO_TIMESTAMP_TZ({get}::NUMBER, {scale})")
         }
-        (StoredRead::Epoch(scale), _) => format!("TO_TIMESTAMP_NTZ({get}::NUMBER, {scale})"),
+        (StoredRead::Epoch(scale), _, _) => format!("TO_TIMESTAMP_NTZ({get}::NUMBER, {scale})"),
         _ => get.to_owned(),
     };
     let value = format!("CAST({read} AS {sql_type})");

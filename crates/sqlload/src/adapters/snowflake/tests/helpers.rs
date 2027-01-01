@@ -193,6 +193,7 @@ pub(crate) fn order_columns() -> Vec<CopyColumn> {
                 file_type: Some(ColumnType::Int),
                 stored: StoredRead::Plain,
                 short: false,
+                conversion: None,
             },
         ),
         column(
@@ -202,6 +203,7 @@ pub(crate) fn order_columns() -> Vec<CopyColumn> {
                 file_type: Some(ColumnType::Text),
                 stored: StoredRead::Plain,
                 short: false,
+                conversion: None,
             },
         ),
         column("day", ColumnType::Date, CopyValue::Partition),

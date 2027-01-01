@@ -95,15 +95,13 @@ pub(in crate::adapters) fn direct_problem(check: &DirectCheck<'_>) -> Option<Str
         }
         if let CopyValue::File {
             file_type: Some(file_type),
+            conversion: None,
             ..
         } = &column.value
             && !csv
             && *file_type != column.column_type
             && !(*file_type == crate::column_types::models::ColumnType::Text
                 && column.column_type == crate::column_types::models::ColumnType::Json)
-            && !check
-                .format
-                .keeps_utc_time((file_type, &column.column_type))
         {
             return Some(format!(
                 "{} is {file_type} in the files but loads as {}; SQLLoad converts it",

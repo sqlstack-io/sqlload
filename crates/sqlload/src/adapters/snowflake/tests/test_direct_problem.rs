@@ -3,8 +3,8 @@ use crate::adapters::snowflake::models::{CopyValue, DirectCheck};
 use crate::adapters::snowflake::tests::helpers::{column, data_file, lake, order_columns, stage};
 use crate::adapters::snowflake::tests::test_types::DirectProblemTestCase;
 use crate::column_types::models::ColumnType;
-use crate::files_source::models::StoredRead;
 use crate::files_source::models::{DataFile, SourceFormat};
+use crate::files_source::models::{InPlaceConversion, StoredRead};
 use crate::project::models::MaskMethod;
 
 #[test]
@@ -48,6 +48,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Text),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -210,6 +211,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Int),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: vec![("id".to_owned(), MaskMethod::Hash)],
@@ -232,6 +234,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Int),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -252,6 +255,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::TimestampTz),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: Some(InPlaceConversion::UtcTimeKept),
                 },
             )],
             masks: Vec::new(),
@@ -259,6 +263,50 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
             copied: false,
             whole: false,
             expected_problem: None,
+        },
+        DirectProblemTestCase {
+            description: "a Parquet timestamp declared as date loads directly as its date, as SQLLoad's reader does",
+            source: "raw/shop/orders/",
+            format: SourceFormat::Parquet,
+            keys: &["part-0.parquet"],
+            columns: vec![column(
+                "order_date",
+                ColumnType::Date,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampNtz),
+                    stored: StoredRead::Nanos,
+                    short: false,
+                    conversion: Some(InPlaceConversion::TimestampDate),
+                },
+            )],
+            masks: Vec::new(),
+            refused: Vec::new(),
+            copied: false,
+            whole: false,
+            expected_problem: None,
+        },
+        DirectProblemTestCase {
+            description: "a timestamp a file holds in another time zone, declared as date, goes through SQLLoad, which takes its date in that zone",
+            source: "raw/shop/orders/",
+            format: SourceFormat::Parquet,
+            keys: &["part-0.parquet"],
+            columns: vec![column(
+                "order_date",
+                ColumnType::Date,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampTz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                    conversion: None,
+                },
+            )],
+            masks: Vec::new(),
+            refused: Vec::new(),
+            copied: false,
+            whole: false,
+            expected_problem: Some(
+                "order_date is timestamp_tz in the files but loads as date; SQLLoad converts it",
+            ),
         },
         DirectProblemTestCase {
             description: "a Parquet timestamp_ntz pinned as timestamp_tz still goes through SQLLoad, which reads it in its own zone",
@@ -272,6 +320,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::TimestampNtz),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -294,6 +343,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::TimestampTz),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -316,6 +366,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Int),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -336,6 +387,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Text),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),
@@ -356,6 +408,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Int),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: vec![("code".to_owned(), MaskMethod::Hash)],
@@ -376,6 +429,7 @@ fn given_a_files_table_when_choosing_the_route_then_only_exact_loads_go_direct()
                     file_type: Some(ColumnType::Json),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             masks: Vec::new(),

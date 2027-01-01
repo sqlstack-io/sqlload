@@ -509,7 +509,10 @@ pub(in crate::adapters) fn filled_columns(
                 Some(CopyColumn {
                     value:
                         CopyValue::File {
-                            file_type, stored, ..
+                            file_type,
+                            stored,
+                            conversion,
+                            ..
                         },
                     ..
                 }),
@@ -518,6 +521,7 @@ pub(in crate::adapters) fn filled_columns(
                 file_type: file_type.clone(),
                 stored: *stored,
                 short,
+                conversion: *conversion,
             },
             (Some(found), _) => found.value.clone(),
             (None, Some(MetadataRole::LoadId)) => {

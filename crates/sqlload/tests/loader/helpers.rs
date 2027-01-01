@@ -789,33 +789,6 @@ fn nan_at_row(rows: usize, row: usize) -> Result<Vec<(String, bytes::Bytes)>, St
     Ok(vec![("nan.parquet".to_owned(), bytes::Bytes::from(buffer))])
 }
 
-/// One Parquet file of `id` and `updated_at`, a microsecond timestamp marked as UTC (as Snowflake unloads a `TIMESTAMP_NTZ`): 2026-12-31 22:24:25.123456, 1969-07-20 20:17:40.000001 and NULL.
-pub(crate) fn utc_marked_times() -> Result<Vec<(String, bytes::Bytes)>, String> {
-    let times = arrow_array::TimestampMicrosecondArray::from(vec![
-        Some(1_798_755_865_123_456),
-        Some(-14_182_939_999_999),
-        None,
-    ])
-    .with_timezone("UTC");
-    let columns: Vec<(&str, arrow_array::ArrayRef)> = vec![
-        (
-            "id",
-            std::sync::Arc::new(arrow_array::Int64Array::from(vec![1, 2, 3])),
-        ),
-        ("updated_at", std::sync::Arc::new(times)),
-    ];
-    let batch = RecordBatch::try_from_iter(columns).map_err(|error| error.to_string())?;
-    let mut buffer: Vec<u8> = Vec::new();
-    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut buffer, batch.schema(), None)
-        .map_err(|error| error.to_string())?;
-    writer.write(&batch).map_err(|error| error.to_string())?;
-    writer.close().map_err(|error| error.to_string())?;
-    Ok(vec![(
-        "times.parquet".to_owned(),
-        bytes::Bytes::from(buffer),
-    )])
-}
-
 /// One Parquet file of one row: `id` 1, `scores`, a list of doubles `[1.5, NaN, inf, -inf]`, and `tags`, a list of text `["a"]`.
 pub(crate) fn nonfinite_scores_and_tags() -> Result<Vec<(String, bytes::Bytes)>, String> {
     let mut scores =

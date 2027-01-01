@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use crate::column_types::main::holds_values::holds_values;
 use crate::column_types::main::portable_type::portable_type;
 use crate::column_types::models::ColumnType;
-use crate::files_source::constants::{LOADER_COLUMNS, MAX_DIRECT_DECIMAL_PRECISION};
+use crate::files_source::constants::{LOADER_COLUMNS, MAX_DIRECT_DECIMAL_PRECISION, UTC_ZONES};
 use crate::files_source::models::{FileColumn, StoredRead};
 
 /// A column seen in sampled files: its type, or `None` while every sampled value was NULL.
@@ -27,6 +27,8 @@ pub(crate) struct SampledColumn {
     pub(crate) lists: Option<bool>,
     /// The header this column repeats (see [`FileColumn::repeat_of`](crate::files_source::models::FileColumn::repeat_of)).
     pub(crate) repeat_of: Option<String>,
+    /// Whether a file embeds an Arrow time zone other than UTC for the column, whose date SQLLoad's reader then takes in that zone.
+    pub(crate) local_zone: bool,
 }
 
 /// What two sightings of a column's values say about it being a list field: any value that is not a list says no, any list with items yes.
@@ -87,6 +89,7 @@ pub(crate) fn schema_columns(schema: &SchemaRef) -> Vec<SampledColumn> {
             stored_read: arrow_read(field.data_type()),
             lists: arrow_lists(field.data_type()),
             repeat_of: None,
+            local_zone: local_zone(field.data_type()),
         })
         .collect()
 }
@@ -142,9 +145,19 @@ pub(crate) fn parquet_columns(footer: &ArrowReaderMetadata) -> Vec<SampledColumn
                 stored_read,
                 lists: arrow_lists(field.data_type()),
                 repeat_of: None,
+                local_zone: local_zone(field.data_type()),
             }
         })
         .collect()
+}
+
+/// Whether Arrow type `data_type` is a timestamp in a time zone other than UTC (see [`FileColumn::local_zone`]).
+pub(crate) fn local_zone(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Timestamp(_, Some(zone)) => !UTC_ZONES.contains(&zone.as_ref()),
+        DataType::Dictionary(_, value) => local_zone(value),
+        _ => false,
+    }
 }
 
 /// How a stage read returns a column of Arrow type `data_type`, from the type alone (nanoseconds or not).
@@ -461,6 +474,7 @@ pub(crate) fn merge_columns(
         existing.stored_read =
             joined_read(existing.stored_read, column.stored_read).unwrap_or(existing.stored_read);
         existing.lists = joined_lists(existing.lists, column.lists);
+        existing.local_zone |= column.local_zone;
         existing.repeat_of = existing.repeat_of.take().or(column.repeat_of);
         match (&existing.column_type, column.column_type) {
             (_, None) => {}
@@ -570,6 +584,7 @@ pub(crate) fn merge_schema(
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of,
+            local_zone: column.local_zone,
         })
         .collect();
     let pinned: BTreeMap<String, ColumnType> = BTreeMap::new();
@@ -597,6 +612,7 @@ pub(crate) fn file_columns(columns: Vec<SampledColumn>) -> Vec<FileColumn> {
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of,
+            local_zone: column.local_zone,
         })
         .collect()
 }

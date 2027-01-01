@@ -128,6 +128,8 @@ pub struct FileColumn {
     pub lists: Option<bool>,
     /// The header this column repeats, when a file's header has it more than once; its `name` is then numbered (`Qty_1`).
     pub repeat_of: Option<String>,
+    /// Whether a file embeds an Arrow time zone other than UTC for the column, whose date SQLLoad's reader then takes in that zone.
+    pub local_zone: bool,
     /// Whether every sampled value was NULL, so no file gave the column a type and it is `text` unless pinned.
     pub only_nulls: bool,
 }
@@ -197,19 +199,19 @@ impl FilesTable {
         (self, CaseColumns { kept, notes })
     }
 
-    /// What `plan` notes of each column whose UTC marker a `timestamp_ntz` the `encoding` pins drops, keeping its time (see [`SourceFormat::keeps_utc_time`]).
-    pub fn utc_notes(&self, encoding: &FilesEncoding) -> Vec<String> {
+    /// What `plan` notes of each column the type the `encoding` pins converts in place (see [`SourceFormat::in_place_conversion`]), such as `order_date: timestamp loaded as date`.
+    pub fn conversion_notes(&self, encoding: &FilesEncoding) -> Vec<String> {
         let (format, pinned) = (encoding.format, &encoding.pinned);
         self.columns
             .iter()
-            .filter(|column| {
-                column.column_type.as_ref().is_ok_and(|file_type| {
-                    pinned
-                        .get(&column.name)
-                        .is_some_and(|pinned| format.keeps_utc_time((file_type, pinned)))
-                })
+            .filter_map(|column| {
+                let Ok(file_type) = &column.column_type else {
+                    return None;
+                };
+                let pinned = pinned.get(&column.name)?;
+                let conversion = format.in_place_conversion(column, (file_type, pinned))?;
+                Some(format!("{}: {}", column.name, conversion.note()))
             })
-            .map(|column| format!("{}: UTC marker dropped, time kept", column.name))
             .collect()
     }
 
@@ -412,12 +414,43 @@ pub enum SourceFormat {
     Xml,
 }
 
+/// A conversion a warehouse reading Parquet files in place makes of a declared column, as SQLLoad's reader makes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InPlaceConversion {
+    /// A timestamp marked as adjusted to UTC (as Snowflake unloads a `TIMESTAMP_NTZ`) into `timestamp_ntz`: its time in UTC.
+    UtcTimeKept,
+    /// A timestamp without a time zone, or one in UTC, into `date`: its date, any time part dropped.
+    TimestampDate,
+}
+
+impl InPlaceConversion {
+    /// What `plan` notes of a column it converts.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::UtcTimeKept => "UTC marker dropped, time kept",
+            Self::TimestampDate => "timestamp loaded as date",
+        }
+    }
+}
+
 impl SourceFormat {
-    /// Whether a file column of `file_type` loads into a column of `column_type` by dropping its UTC marker and keeping its time in UTC: a Parquet timestamp marked as adjusted to UTC (as Snowflake unloads a `TIMESTAMP_NTZ`) into a declared `timestamp_ntz`. SQLLoad's reader loads it so, and a warehouse reading the files in place must too.
-    pub fn keeps_utc_time(self, (file_type, column_type): (&ColumnType, &ColumnType)) -> bool {
-        self == Self::Parquet
-            && *file_type == ColumnType::TimestampTz
-            && *column_type == ColumnType::TimestampNtz
+    /// How file column `column`, of `file_type` in the files, loads into a declared column of `column_type` by a warehouse reading the files in place, where that takes a conversion SQLLoad's reader makes too; `None` otherwise. A timestamp a file holds in another time zone has no in-place date, since the reader takes its date in that zone.
+    pub fn in_place_conversion(
+        self,
+        column: &FileColumn,
+        (file_type, column_type): (&ColumnType, &ColumnType),
+    ) -> Option<InPlaceConversion> {
+        match (self, file_type, column_type) {
+            (Self::Parquet, ColumnType::TimestampTz, ColumnType::TimestampNtz) => {
+                Some(InPlaceConversion::UtcTimeKept)
+            }
+            (
+                Self::Parquet,
+                ColumnType::TimestampTz | ColumnType::TimestampNtz,
+                ColumnType::Date,
+            ) if !column.local_zone => Some(InPlaceConversion::TimestampDate),
+            _ => None,
+        }
     }
 }
 

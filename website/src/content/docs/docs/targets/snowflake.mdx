@@ -215,6 +215,13 @@ SQLLoad's own reader.
   `plan` notes `updated_at: UTC marker dropped, time kept`. With the pin, a file marked with another
   zone, such as `Asia/Kolkata`, loads as its UTC time, not its local wall time. Without the pin,
   the column is `timestamp_tz`. Snowflake's own unload writes these timestamps at milliseconds.
+- A Parquet timestamp without a time zone, or one marked as UTC, loads directly into a column
+  pinned `date` as its date, with any time part dropped: `2026-12-31 23:59:59` loads as
+  `2026-12-31`, whatever the session's `TIMEZONE`, as SQLLoad's own reader loads it. Pin the type
+  on the column's name in the files, also when `rename` changes it. `plan` notes
+  `order_date: timestamp loaded as date`. A file marked with another zone, such as `Asia/Kolkata`,
+  doesn't load directly: SQLLoad's reader loads it, taking the date in that zone, and `plan`
+  refuses it where only a direct load is allowed (`in_place_only`, `copy_to_internal_stage`).
 - Paths may hold spaces. A path holding a character a stage path can't name exactly fails `plan`,
   showing the character.
 - Files no external stage covers fail `plan`, unless the source sets

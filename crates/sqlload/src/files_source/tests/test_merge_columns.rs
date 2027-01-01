@@ -102,6 +102,7 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
+                local_zone: false,
             }]
         };
         let pinned: BTreeMap<String, ColumnType> = test_case
@@ -242,6 +243,7 @@ fn given_a_json_column_some_files_hold_as_a_list_of_floats_when_merging_then_sno
                 stored_read,
                 lists: Some(true),
                 repeat_of: None,
+                local_zone: false,
             }]
         };
         let merge = ColumnMerge {
