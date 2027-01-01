@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::fake_databricks::_helpers::volume::Outcome;
 use crate::fake_databricks::constants::{
-    ARROW_FORMAT, CURRENT_TIMEZONE, LINKS_DISPOSITION, UTC_ZONE,
+    ARROW_FORMAT, CANCEL_ON_WAIT_TIMEOUT, CURRENT_TIMEZONE, LINKS_DISPOSITION, NO_WAIT, UTC_ZONE,
 };
 use crate::fake_databricks::models::{FakeState, FakeTable, SharedState};
 use parquet::file::reader::{FileReader, SerializedFileReader};
@@ -125,6 +125,15 @@ pub(crate) fn run_statement(state: &SharedState, body: &[u8]) -> Outcome {
             ));
         }
     };
+    if request["wait_timeout"] == NO_WAIT && request["on_wait_timeout"] == CANCEL_ON_WAIT_TIMEOUT {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            json!({
+                "error_code": "INVALID_PARAMETER_VALUE",
+                "message": "Incompatible parameters: The wait_timeout field cannot be 0 when the on_wait_timeout field is CANCEL.",
+            }),
+        ));
+    }
     let statement = request["statement"].as_str().unwrap_or_default().to_owned();
     let links = request["disposition"] == LINKS_DISPOSITION && request["format"] == ARROW_FORMAT;
     let mut state = state.lock();

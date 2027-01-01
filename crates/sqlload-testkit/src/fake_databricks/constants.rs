@@ -17,3 +17,7 @@ pub const CURRENT_TIMEZONE: &str = "SELECT current_timezone()";
 pub const UTC_ZONE: &str = "Etc/UTC";
 /// The prefix that asks for a query's columns rather than its rows.
 pub const DESCRIBE_QUERY: &str = "DESCRIBE QUERY ";
+
+/// The wait and timeout action Databricks refuses together: a statement that does not wait cannot be cancelled when its wait ends.
+pub const NO_WAIT: &str = "0s";
+pub const CANCEL_ON_WAIT_TIMEOUT: &str = "CANCEL";

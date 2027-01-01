@@ -19,6 +19,8 @@ pub(crate) enum Held {
     DuckDb(tempfile::TempDir),
     BigQuery(Box<sqlload_testkit::fake_bigquery::models::FakeBigQuery>),
     Databricks(Box<sqlload_testkit::fake_databricks::models::FakeDatabricks>),
+    /// A live warehouse, which holds nothing here.
+    Live,
 }
 
 /// Sets up a warehouse with the contract's tables.
@@ -168,4 +170,13 @@ pub(crate) struct DatabricksTypesTestCase {
     pub(crate) sent: Vec<arrow_array::RecordBatch>,
     pub(crate) expected_statement: &'static str,
     pub(crate) expected_batch: arrow_array::RecordBatch,
+}
+
+/// A query on a live warehouse, reading no table: the Arrow type of each column and each row as Arrow displays it, or the error it ends with.
+pub(crate) struct LiveTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) params: Vec<Param>,
+    pub(crate) deadline: Option<std::time::Duration>,
+    pub(crate) expected_answer: Result<(Vec<DataType>, Vec<Vec<&'static str>>), QueryError>,
 }

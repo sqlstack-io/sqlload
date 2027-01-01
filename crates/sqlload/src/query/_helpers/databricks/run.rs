@@ -209,7 +209,7 @@ fn running_id(response: &Value) -> Option<String> {
     })
 }
 
-/// The `wait_timeout` and `on_wait_timeout` for a statement started with `deadline` ahead: wait on the server for up to 50 seconds, and let the server cancel it at the wait's end when the deadline falls within it; a deadline under 5 seconds away, the shortest wait Databricks takes, waits not at all.
+/// The `wait_timeout` and `on_wait_timeout` for a statement started with `deadline` ahead: wait on the server for up to 50 seconds, and let the server cancel it at the wait's end when the deadline falls within it; a deadline under 5 seconds away, the shortest wait Databricks takes, waits not at all and continues, as Databricks refuses `CANCEL` without a wait, and the query's own deadline cancels it.
 fn waiting(deadline: Option<Instant>) -> (String, &'static str) {
     let Some(deadline) = deadline else {
         return (format!("{DATABRICKS_MAX_WAIT_SECS}s"), "CONTINUE");
@@ -219,7 +219,7 @@ fn waiting(deadline: Option<Instant>) -> (String, &'static str) {
         true => seconds.min(DATABRICKS_MAX_WAIT_SECS),
         false => 0,
     };
-    let on_timeout = match seconds <= DATABRICKS_MAX_WAIT_SECS {
+    let on_timeout = match wait > 0 && seconds <= DATABRICKS_MAX_WAIT_SECS {
         true => "CANCEL",
         false => "CONTINUE",
     };

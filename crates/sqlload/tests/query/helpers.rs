@@ -890,3 +890,106 @@ pub(crate) fn databricks_kinds() -> Result<(Vec<RecordBatch>, RecordBatch), Stri
     .map_err(failed)?;
     Ok((vec![sent], expected))
 }
+
+/// `Some` when `SQLLOAD_QUERY_LIVE` (comma-separated) names the live warehouse `kind`, which runs its live cases; `None` skips them.
+fn live_named(kind: &str) -> Option<()> {
+    let named = std::env::var("SQLLOAD_QUERY_LIVE").unwrap_or_default();
+    named
+        .split(',')
+        .find(|name| name.trim() == kind)
+        .map(|_| ())
+}
+
+/// `name`'s value, or an error naming it.
+fn live_setting(name: &str) -> Result<String, String> {
+    std::env::var(name).map_err(|_| format!("{name} is not set"))
+}
+
+/// A query connection to `connection` for a live case.
+async fn live_connection(connection: &ConnectionConfig) -> Result<Option<Warehouse>, String> {
+    let connection = open_connection(connection)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(Some(Warehouse {
+        connection,
+        _held: Held::Live,
+        observer: None,
+    }))
+}
+
+/// A query connection to live BigQuery when `SQLLOAD_QUERY_LIVE` names `bigquery`, signed in with `GCP_BQ_SANDBOX_SA_KEY` in its key's project; the cases read no tables and create nothing.
+pub(crate) async fn live_bigquery_warehouse() -> Result<Option<Warehouse>, String> {
+    let Some(()) = live_named("bigquery") else {
+        return Ok(None);
+    };
+    live_connection(&ConnectionConfig::BigQuery {
+        project: None,
+        location: None,
+        service_account_key: Some(sqlload_auth::auth::models::Secret(live_setting(
+            "GCP_BQ_SANDBOX_SA_KEY",
+        )?)),
+        credentials_path: None,
+        impersonate_service_account: None,
+        base_url: None,
+        storage_url: None,
+    })
+    .await
+}
+
+/// A query connection to live Databricks when `SQLLOAD_QUERY_LIVE` names `databricks`, signed in with `DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_CLIENT_ID` and `DATABRICKS_CLIENT_SECRET`, on the catalog `SQLLOAD_DATABRICKS_CATALOG` (`workspace` when unset). The cases read no tables and create nothing; the warehouse is only sent statements.
+pub(crate) async fn live_databricks_warehouse() -> Result<Option<Warehouse>, String> {
+    let Some(()) = live_named("databricks") else {
+        return Ok(None);
+    };
+    live_connection(&ConnectionConfig::Databricks {
+        server_hostname: live_setting("DATABRICKS_HOST")?,
+        client_id: Some(live_setting("DATABRICKS_CLIENT_ID")?),
+        client_secret: Some(sqlload_auth::auth::models::Secret(live_setting(
+            "DATABRICKS_CLIENT_SECRET",
+        )?)),
+        token: None,
+        http_path: live_setting("DATABRICKS_HTTP_PATH")?,
+        catalog: std::env::var("SQLLOAD_DATABRICKS_CATALOG")
+            .unwrap_or_else(|_| "workspace".to_owned()),
+        volume: None,
+    })
+    .await
+}
+
+/// A live case's column types and rows as Arrow displays them, or its error.
+pub(crate) fn live_answer(
+    warehouse: &Warehouse,
+    test_case: &crate::test_types::LiveTestCase,
+) -> impl std::future::Future<Output = Result<(Vec<DataType>, Vec<Vec<String>>), QueryError>> {
+    let options = QueryOptions {
+        deadline: test_case
+            .deadline
+            .map(|deadline| std::time::Instant::now() + deadline),
+        cancel: None,
+    };
+    async move {
+        let (schema, batches) = run(warehouse, test_case.sql, &test_case.params, options).await?;
+        Ok((
+            schema
+                .fields()
+                .iter()
+                .map(|field| field.data_type().clone())
+                .collect(),
+            rows(&batches),
+        ))
+    }
+}
+
+/// A live case's expected answer, its rows as owned text.
+pub(crate) fn live_expected(
+    expected: &Result<(Vec<DataType>, Vec<Vec<&'static str>>), QueryError>,
+) -> Result<(Vec<DataType>, Vec<Vec<String>>), QueryError> {
+    expected.clone().map(|(types, rows)| {
+        (
+            types,
+            rows.iter()
+                .map(|row| row.iter().map(|value| (*value).to_owned()).collect())
+                .collect(),
+        )
+    })
+}
