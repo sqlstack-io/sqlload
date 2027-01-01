@@ -156,17 +156,19 @@ fn given_parameters_when_binding_them_on_databricks_then_each_gets_a_named_marke
             )),
         },
         DatabricksParamTestCase {
-            description: "a decimal gets the sizes its value needs, trailing zeros aside, and an unsigned integer DECIMAL(20,0)",
-            sql: "SELECT $1, $2",
+            description: "a decimal keeps its written scale, or as much of it as fits in 38 digits, and an unsigned integer is DECIMAL(20,0)",
+            sql: "SELECT $1, $2, $3",
             params: vec![
                 Param::Decimal("-0.50".to_owned()),
                 Param::UInt64(u64::MAX),
+                Param::Decimal(format!("1.{}", "0".repeat(40))),
             ],
             expected_bound: Ok((
-                "SELECT :p1, :p2",
+                "SELECT :p1, :p2, :p3",
                 json!([
-                    { "name": "p1", "type": "DECIMAL(1,1)", "value": "-0.50" },
+                    { "name": "p1", "type": "DECIMAL(2,2)", "value": "-0.50" },
                     { "name": "p2", "type": "DECIMAL(20,0)", "value": "18446744073709551615" },
+                    { "name": "p3", "type": "DECIMAL(38,37)", "value": format!("1.{}", "0".repeat(40)) },
                 ]),
             )),
         },

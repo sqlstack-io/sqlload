@@ -73,12 +73,14 @@ fn float_text(value: f64) -> String {
     }
 }
 
-/// The `DECIMAL(p,s)` that holds the decimal text exactly.
+/// The `DECIMAL(p,s)` that holds the decimal text exactly, keeping its written scale, or only as many trailing zeros as fit in Databricks' 38 digits.
 fn decimal_type(text: &str) -> Result<String, QueryError> {
     let digits = text.trim_start_matches(['-', '+']);
     let (integer, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let integer = integer.trim_start_matches('0').len();
-    let scale = fraction.trim_end_matches('0').len();
+    let needed = fraction.trim_end_matches('0').len();
+    let room = usize::from(DATABRICKS_MAX_DECIMAL_PRECISION).saturating_sub(integer);
+    let scale = fraction.len().min(room).max(needed);
     let precision = (integer + scale).max(1);
     match precision <= usize::from(DATABRICKS_MAX_DECIMAL_PRECISION) {
         true => Ok(format!("DECIMAL({precision},{scale})")),
