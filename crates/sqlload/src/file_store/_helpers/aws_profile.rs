@@ -136,7 +136,7 @@ impl ProfileKeys {
 
     /// Why no keys came, with the `aws sso login` command when the profile's SSO login is missing or has expired.
     fn failure(&self, reason: &str) -> String {
-        let sso_token = reason.contains("SSO token");
+        let sso_token = reason.contains("SSO token") || reason.contains("/.aws/sso/cache/");
         match (&self.sso_profile, sso_token) {
             (Some(sso), true) => format!(
                 "no AWS keys for profile {} in {}: its SSO login is missing or has expired; run: aws sso login --profile {sso} ({reason})",

@@ -37,6 +37,13 @@ fn given_a_profile_in_the_config_file_when_its_keys_are_fetched_then_they_come_a
             expected_refetch: false,
         },
         ProfileKeysTestCase {
+            description: "an SSO profile of the older kind, with sso_start_url on it and no login, names the command too",
+            profile: "ssoold",
+            expected_text: "its SSO login is missing or has expired; run: aws sso login --profile ssoold",
+            second_lifetime: EARLY_REFRESH,
+            expected_refetch: false,
+        },
+        ProfileKeysTestCase {
             description: "a failing credential_process says which profile failed",
             profile: "broken",
             expected_text: "no AWS keys for profile broken in ",
@@ -54,7 +61,7 @@ fn given_a_profile_in_the_config_file_when_its_keys_are_fetched_then_they_come_a
         std::fs::write(&script, PROCESS).map_err(|error| error.to_string())?;
         let script = script.display();
         let config = format!(
-            "[profile lasting]\ncredential_process = sh {script} '+2 hours'\n[profile brief]\ncredential_process = sh {script} '+2 minutes'\n[profile tenminutes]\ncredential_process = sh {script} '+10 minutes'\n[profile broken]\ncredential_process = /bin/false\n[profile dev]\nsso_session = corp\nsso_account_id = 123456789012\nsso_role_name = Reader\n[sso-session corp]\nsso_start_url = https://corp.awsapps.com/start\nsso_region = eu-north-1\n[profile admin]\nrole_arn = arn:aws:iam::123456789012:role/Admin\nsource_profile = dev\n"
+            "[profile lasting]\ncredential_process = sh {script} '+2 hours'\n[profile brief]\ncredential_process = sh {script} '+2 minutes'\n[profile tenminutes]\ncredential_process = sh {script} '+10 minutes'\n[profile broken]\ncredential_process = /bin/false\n[profile dev]\nsso_session = corp\nsso_account_id = 123456789012\nsso_role_name = Reader\n[sso-session corp]\nsso_start_url = https://corp.awsapps.com/start\nsso_region = eu-north-1\n[profile ssoold]\nsso_start_url = https://old.awsapps.com/start\nsso_region = eu-north-1\nsso_account_id = 123456789012\nsso_role_name = Reader\n[profile admin]\nrole_arn = arn:aws:iam::123456789012:role/Admin\nsource_profile = dev\n"
         );
         let config_path = directory.path().join("config");
         std::fs::write(&config_path, config).map_err(|error| error.to_string())?;
