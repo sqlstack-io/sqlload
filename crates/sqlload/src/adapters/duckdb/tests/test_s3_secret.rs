@@ -208,7 +208,12 @@ fn given_a_gcs_bucket_when_duckdb_reads_its_files_itself_then_its_secret_carries
                 secret: Secret(secret.to_owned()),
             }),
         };
-        let access = bucket_access(&store).map_err(|error| error.to_string())?;
+        let access = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?
+            .block_on(bucket_access(&store))
+            .map_err(|error| error.to_string())?;
         let found = access.map(|access| {
             (
                 access.bucket,

@@ -303,7 +303,7 @@ pub(crate) fn secret_current(set: Option<&SetSecret>, wanted: &SetSecret, now: I
 }
 
 /// For files in S3, [`BucketAccess`] for their bucket: the secret in the connection's region, else `AWS_REGION` / `AWS_DEFAULT_REGION` (unset when empty), else us-east-1 as SQLLoad's reader does; with the keys SQLLoad's own S3 reads use (the `AWS_*` variables, else the shared credentials file under the connection's `profile` or `AWS_PROFILE`), passed as parameters and never in SQL, otherwise the AWS credential chain, resolved where DuckDB runs. For files in GCS, [`gcs_access`] when the connection has an HMAC key. `None` for files elsewhere.
-pub(crate) fn bucket_access(store: &StoreKind) -> Result<Option<BucketAccess>, DuckDbError> {
+pub(crate) async fn bucket_access(store: &StoreKind) -> Result<Option<BucketAccess>, DuckDbError> {
     let (bucket, region, profile, explicit) = match store {
         StoreKind::S3 {
             bucket,
@@ -321,7 +321,8 @@ pub(crate) fn bucket_access(store: &StoreKind) -> Result<Option<BucketAccess>, D
             return Ok(None);
         }
     };
-    let keys = s3_keys((profile.as_deref(), explicit.as_deref()))
+    let keys = s3_keys((profile.as_deref(), explicit.as_deref()), region.as_deref())
+        .await
         .map_err(DuckDbError::Task)?
         .map(secret_parameters);
     let extensions = match keys {

@@ -82,10 +82,16 @@ fn given_the_same_offsets_when_a_new_delivery_stages_them_then_its_files_never_t
             path: load_path(&config, false),
             oversized: OversizedPolicy::Fail,
         };
-        let mut deliveries = [
-            build_delivery(&inputs, &stream).map_err(|error| error.to_string())?,
-            build_delivery(&inputs, &stream).map_err(|error| error.to_string())?,
-        ];
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let built = |inputs| {
+            runtime
+                .block_on(build_delivery(inputs, &stream))
+                .map_err(|error| error.to_string())
+        };
+        let mut deliveries = [built(&inputs)?, built(&inputs)?];
         let named = (test_case.keys)(&mut deliveries[0], &batch)?;
         let renamed = (test_case.keys)(&mut deliveries[usize::from(test_case.restarted)], &batch)?;
         assert!(!named.is_empty(), "{}", test_case.description);

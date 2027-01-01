@@ -7,6 +7,8 @@ use crate::file_store::tests::test_types::{
 use crate::stage_api::models::AwsCredentials;
 use sqlload_auth::auth::models::Secret;
 
+const CONFIG: &str = "[default]\nregion = eu-north-1\n\n[profile dev]\nsso_session = corp\nsso_account_id = 123456789012\nsso_role_name = Reader\n[sso-session corp]\nsso_start_url = https://corp.awsapps.com/start\nsso_region = eu-north-1\n[profile  admin]\nrole_arn = arn:aws:iam::123456789012:role/Admin\nsource_profile = dev\n[profile proc]\ncredential_process = /bin/true\n[profile temporary]\ncredential_process = /bin/true\n[profile regional]\nregion = eu-west-1\n";
+
 const FILE: &str = "[default]\naws_access_key_id = AKIADEFAULT\naws_secret_access_key = secret-a\n\n[temporary]\naws_access_key_id=ASIATEMP\naws_secret_access_key=secret-b\naws_session_token=token\n[empty]\naws_access_key_id =\n";
 
 #[test]
@@ -55,12 +57,14 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
     let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
     std::fs::write(directory.path().join("credentials"), FILE)
         .map_err(|error| error.to_string())?;
+    std::fs::write(directory.path().join("config"), CONFIG).map_err(|error| error.to_string())?;
     let test_cases = [
         KeySourceTestCase {
             description: "the connection's own keys win over the environment's and its profile",
             profile: Some("temporary"),
             access_key_id: Some("AKIACONN"),
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[
                 ("AWS_ACCESS_KEY_ID", "AKIAENV"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
@@ -72,6 +76,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: None,
             access_key_id: Some("AKIACONN"),
             credentials_file: "missing",
+            config_file: "config",
             variables: &[("AWS_PROFILE", "prod")],
             expected_text: "the connection's access_key_id",
         },
@@ -80,6 +85,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: Some("temporary"),
             access_key_id: None,
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[
                 ("AWS_ACCESS_KEY_ID", "AKIAENV"),
                 ("AWS_SECRET_ACCESS_KEY", "s"),
@@ -91,6 +97,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: None,
             access_key_id: None,
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[],
             expected_text: "credentials, profile default",
         },
@@ -99,6 +106,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: Some("temporary"),
             access_key_id: None,
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[("AWS_PROFILE", "default")],
             expected_text: "credentials, profile temporary",
         },
@@ -107,22 +115,79 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: None,
             access_key_id: None,
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[("AWS_PROFILE", "prod")],
-            expected_text: "has no aws_access_key_id and aws_secret_access_key for AWS profile prod; SQLLoad reads only keys from that file (SSO",
+            expected_text: "AWS profile prod has no keys, SSO, credential_process or role_arn in",
         },
         KeySourceTestCase {
-            description: "a named profile whose file is missing fails",
+            description: "a named profile in neither file fails",
             profile: Some("temporary"),
             access_key_id: None,
             credentials_file: "missing",
+            config_file: "missing",
             variables: &[],
-            expected_text: "for AWS profile temporary",
+            expected_text: "AWS profile temporary has no keys",
+        },
+        KeySourceTestCase {
+            description: "static keys in the credentials file win over the same profile in the config file",
+            profile: Some("temporary"),
+            access_key_id: None,
+            credentials_file: "credentials",
+            config_file: "config",
+            variables: &[],
+            expected_text: "credentials, profile temporary File",
+        },
+        KeySourceTestCase {
+            description: "an SSO profile in the config file, with no credentials file, needs its own login",
+            profile: None,
+            access_key_id: None,
+            credentials_file: "missing",
+            config_file: "config",
+            variables: &[("AWS_PROFILE", "dev")],
+            expected_text: "config, profile dev Profile { path: \"",
+        },
+        KeySourceTestCase {
+            description: "an assumed role needs the SSO login of its source profile",
+            profile: Some("admin"),
+            access_key_id: None,
+            credentials_file: "credentials",
+            config_file: "config",
+            variables: &[],
+            expected_text: "profile: \"admin\", sso_profile: Some(\"dev\")",
+        },
+        KeySourceTestCase {
+            description: "a credential_process profile needs no SSO login",
+            profile: Some("proc"),
+            access_key_id: None,
+            credentials_file: "missing",
+            config_file: "config",
+            variables: &[],
+            expected_text: "profile: \"proc\", sso_profile: None",
+        },
+        KeySourceTestCase {
+            description: "a named profile with only a region gives no keys and fails",
+            profile: Some("regional"),
+            access_key_id: None,
+            credentials_file: "credentials",
+            config_file: "config",
+            variables: &[],
+            expected_text: "AWS profile regional has no keys",
+        },
+        KeySourceTestCase {
+            description: "a default profile with only a region goes on down the chain, as before",
+            profile: None,
+            access_key_id: None,
+            credentials_file: "missing",
+            config_file: "config",
+            variables: &[],
+            expected_text: "web identity or the instance or container role Chain",
         },
         KeySourceTestCase {
             description: "only a key ID in the environment is not a pair, so the file's keys are used",
             profile: None,
             access_key_id: None,
             credentials_file: "credentials",
+            config_file: "config",
             variables: &[("AWS_ACCESS_KEY_ID", "AKIAENV")],
             expected_text: "credentials, profile default",
         },
@@ -131,16 +196,17 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
             profile: None,
             access_key_id: None,
             credentials_file: "missing",
+            config_file: "config",
             variables: &[],
             expected_text: "web identity or the instance or container role",
         },
     ];
     for test_case in &test_cases {
-        let file = directory
-            .path()
-            .join(test_case.credentials_file)
-            .display()
-            .to_string();
+        let in_folder = |name: &str| directory.path().join(name).display().to_string();
+        let (file, config) = (
+            in_folder(test_case.credentials_file),
+            in_folder(test_case.config_file),
+        );
         let variable = |name: &str| {
             test_case
                 .variables
@@ -148,6 +214,7 @@ fn given_keys_in_the_environment_or_a_shared_file_when_choosing_an_s3_clients_ke
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| (*value).to_owned())
                 .or_else(|| (name == "AWS_SHARED_CREDENTIALS_FILE").then(|| file.clone()))
+                .or_else(|| (name == "AWS_CONFIG_FILE").then(|| config.clone()))
         };
         let keys = test_case.access_key_id.map(|key_id| AwsCredentials {
             key_id: key_id.to_owned(),

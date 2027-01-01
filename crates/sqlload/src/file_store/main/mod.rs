@@ -1,6 +1,7 @@
 pub mod create_file;
 pub mod current_version;
 pub mod delete_files;
+pub mod forget_aws_profiles;
 pub mod gcs_key_source;
 pub mod list_files;
 pub mod move_file;

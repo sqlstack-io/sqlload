@@ -16,6 +16,7 @@ use crate::delivery::models::{CopyDelivery, DeliveryReport, StagedBatch, StagedF
 use crate::file_format::main::databricks_copy::databricks_copy;
 use crate::file_format::main::encode_file::encode_file;
 use crate::file_format::main::file_extension::file_extension;
+use crate::file_store::main::forget_aws_profiles::forget_aws_profiles;
 use crate::naming::main::quoted_table::quoted_table;
 use crate::stage_api::main::put_object::put_object;
 use crate::stage_api::models::{ObjectUpload, PutOutcome};
@@ -126,7 +127,12 @@ impl CopyDelivery {
         {
             PutOutcome::Uploaded => Ok(()),
             PutOutcome::CredentialsExpired => {
-                self.s3 = Some(s3_target(&self.config).map_err(DeliveryError::Fatal)?);
+                forget_aws_profiles();
+                self.s3 = Some(
+                    s3_target(&self.config)
+                        .await
+                        .map_err(DeliveryError::Fatal)?,
+                );
                 Err(DeliveryError::Retry(
                     "the S3 credentials expired; reloaded them from the environment".to_owned(),
                 ))
