@@ -4,6 +4,8 @@ mod bigquery_catalog;
 mod bigquery_columns;
 #[path = "tests/test_bigquery_params.rs"]
 mod bigquery_params;
+#[path = "tests/test_databricks_columns.rs"]
+mod databricks_columns;
 #[cfg(feature = "duckdb")]
 #[path = "tests/test_motherduck.rs"]
 mod motherduck;

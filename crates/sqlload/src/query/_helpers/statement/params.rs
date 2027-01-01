@@ -81,6 +81,27 @@ pub(crate) fn one_statement(sql: &str, lexing: Lexing) -> Result<&str, QueryErro
     Ok(sql)
 }
 
+/// The statement's first keyword, upper-cased, past whitespace, comments and opening parentheses; `None` when it starts with anything else, such as a string.
+pub(crate) fn first_keyword(sql: &str, lexing: Lexing) -> Option<String> {
+    let bytes = sql.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            byte if byte.is_ascii_whitespace() || byte == b'(' => at += 1,
+            b'-' | b'/' | b'#' => at = skipped_end(bytes, at, lexing)?,
+            byte if is_word(byte) => {
+                let end = bytes[at..]
+                    .iter()
+                    .position(|byte| !is_word(*byte))
+                    .map_or(bytes.len(), |length| at + length);
+                return Some(sql[at..end].to_ascii_uppercase());
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// Whether only whitespace, comments and further `;` follow `start`.
 fn only_comments_after(bytes: &[u8], start: usize, lexing: Lexing) -> bool {
     let mut at = start;

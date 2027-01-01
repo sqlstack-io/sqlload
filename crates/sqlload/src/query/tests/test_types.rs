@@ -92,3 +92,20 @@ pub(crate) struct LocationTestCase {
     pub(crate) connection: Option<&'static str>,
     pub(crate) expected_kept: bool,
 }
+
+/// A Databricks SQL type and the Arrow type and metadata planned for its column.
+pub(crate) struct DatabricksFieldTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) type_text: &'static str,
+    pub(crate) expected_type: arrow_schema::DataType,
+    /// The field's own metadata, sorted by key.
+    pub(crate) expected_metadata: Vec<(&'static str, &'static str)>,
+}
+
+/// Parameters bound on Databricks: the SQL with its markers, and each parameter's type and value, or the refusal.
+pub(crate) struct DatabricksParamTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) params: Vec<crate::query::models::Param>,
+    pub(crate) expected_bound: Result<(&'static str, serde_json::Value), QueryError>,
+}

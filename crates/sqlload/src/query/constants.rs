@@ -83,3 +83,33 @@ pub(crate) const BIGQUERY_POLL_WAIT_MS: u64 = 10_000;
 
 /// The fraction digits of a second a BigQuery `INTERVAL`'s text can hold: nanoseconds.
 pub(crate) const FRACTION_DIGITS: usize = 9;
+
+/// The statement a Databricks query connection opens with, which proves its sign-in and gives its TIMESTAMP columns their zone.
+pub(crate) const DATABRICKS_CURRENT_TIMEZONE: &str = "SELECT current_timezone()";
+
+/// The prefix that asks Databricks for a query's columns instead of its rows.
+pub(crate) const DESCRIBE_QUERY: &str = "DESCRIBE QUERY ";
+
+/// The first keywords of the statements a Databricks query may run: the ones that only read.
+pub(crate) const DATABRICKS_READING_KEYWORDS: &[&str] =
+    &["SELECT", "WITH", "VALUES", "TABLE", "FROM"];
+
+/// A Databricks `DECIMAL`'s precision and scale when its type names none.
+pub(crate) const DATABRICKS_DECIMAL_DEFAULT: (u32, u32) = (10, 0);
+
+/// The widest Databricks `DECIMAL`.
+pub(crate) const DATABRICKS_MAX_DECIMAL_PRECISION: u8 = 38;
+
+/// The shortest and longest `wait_timeout` Databricks takes, in seconds, besides 0.
+pub(crate) const DATABRICKS_MIN_WAIT_SECS: u64 = 5;
+pub(crate) const DATABRICKS_MAX_WAIT_SECS: u64 = 50;
+
+/// How long a Databricks query waits between polls of a statement still running.
+pub(crate) const DATABRICKS_POLL_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(250);
+
+/// Result files a Databricks query downloads ahead of the one it is reading.
+pub(crate) const DATABRICKS_DOWNLOADS_AHEAD: usize = 2;
+
+/// Tries at downloading one Databricks result file, each after the first through a fresh link.
+pub(crate) const DATABRICKS_DOWNLOAD_ATTEMPTS: usize = 3;

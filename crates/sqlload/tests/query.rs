@@ -6,5 +6,7 @@ mod helpers;
 mod test_bigquery_fake;
 #[path = "query/test_contract.rs"]
 mod test_contract;
+#[path = "query/test_databricks_fake.rs"]
+mod test_databricks_fake;
 #[path = "query/test_types.rs"]
 mod test_types;

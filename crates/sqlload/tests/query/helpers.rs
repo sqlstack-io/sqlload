@@ -531,6 +531,107 @@ pub(crate) fn bigquery_shop() -> LocalBoxFuture<'static, Result<Warehouse, Strin
     .boxed_local()
 }
 
+/// A fake Databricks workspace answering each `(statement, columns, batches)` of `answers` (its `DESCRIBE QUERY` columns and its Arrow result), the statements in `held` running until cancelled, its session in `zone`; and a query connection to it.
+pub(crate) async fn databricks_answering(
+    answers: crate::test_types::DatabricksAnswers,
+    held: &[&str],
+    zone: &str,
+) -> Result<
+    (
+        sqlload_testkit::fake_databricks::models::FakeDatabricks,
+        Warehouse,
+    ),
+    String,
+> {
+    let fake =
+        sqlload_testkit::fake_databricks::main::start_fake_databricks::start_fake_databricks()
+            .await?;
+    for (statement, described, batches) in answers {
+        fake.place_answer(
+            statement,
+            sqlload_testkit::fake_databricks::models::FakeAnswer {
+                described: described
+                    .iter()
+                    .map(|(name, type_text)| ((*name).to_owned(), (*type_text).to_owned()))
+                    .collect(),
+                batches,
+            },
+        );
+    }
+    {
+        let mut state = fake.state.lock();
+        state.current_timezone = Some(zone.to_owned());
+        state
+            .held_statements
+            .extend(held.iter().map(|statement| (*statement).to_owned()));
+    }
+    let warehouse = databricks_warehouse(&fake).await?;
+    Ok((fake, warehouse))
+}
+
+/// A fake Databricks workspace with the contract's `shop` tables, `kinds` holding an INT and a TIMESTAMP, both `SELECT * FROM shop.kinds` and the `SELECT *` a describe runs answered; and a query connection to it.
+pub(crate) fn databricks_shop() -> LocalBoxFuture<'static, Result<Warehouse, String>> {
+    async {
+        use std::sync::Arc;
+        let described = vec![("i", "INT"), ("ts", "TIMESTAMP")];
+        let schema = Arc::new(arrow_schema::Schema::new(vec![
+            Field::new("i", DataType::Int32, true),
+            Field::new(
+                "ts",
+                DataType::Timestamp(TimeUnit::Microsecond, Some("Etc/UTC".into())),
+                true,
+            ),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(arrow_array::Int32Array::from(vec![Some(1), None])),
+                Arc::new(
+                    arrow_array::TimestampMicrosecondArray::from(vec![Some(0), None])
+                        .with_timezone("Etc/UTC"),
+                ),
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+        let (fake, warehouse) = databricks_answering(
+            vec![
+                ("SELECT * FROM shop.kinds", described.clone(), vec![batch]),
+                ("SELECT * FROM `main`.`shop`.`kinds`", described, Vec::new()),
+            ],
+            &[],
+            "Europe/Paris",
+        )
+        .await?;
+        for table in ["customers", "kinds", "orders"] {
+            fake.place_table(&format!("shop.{table}"), &[], Vec::new());
+        }
+        Ok(warehouse)
+    }
+    .boxed_local()
+}
+
+/// A query connection to the fake Databricks workspace `fake`, signed in as an OAuth client, on catalog `main`.
+async fn databricks_warehouse(
+    fake: &sqlload_testkit::fake_databricks::models::FakeDatabricks,
+) -> Result<Warehouse, String> {
+    let connection = open_connection(&ConnectionConfig::Databricks {
+        server_hostname: fake.base_url.clone(),
+        client_id: Some("id".to_owned()),
+        client_secret: Some(sqlload_auth::auth::models::Secret("secret".to_owned())),
+        token: None,
+        http_path: "/sql/1.0/warehouses/fake".to_owned(),
+        catalog: "main".to_owned(),
+        volume: None,
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(Warehouse {
+        connection,
+        _held: Held::Databricks(Box::new(fake.clone())),
+        observer: None,
+    })
+}
+
 /// A query connection to `fake`.
 async fn bigquery_warehouse(
     fake: &sqlload_testkit::fake_bigquery::models::FakeBigQuery,
@@ -703,4 +804,89 @@ pub(crate) fn storage_read_unknown() -> Result<(serde_json::Value, RecordBatch, 
         sent,
         streamed,
     ))
+}
+
+/// A batch of one nullable column `name`.
+pub(crate) fn one_column(name: &str, column: arrow_array::ArrayRef) -> Result<RecordBatch, String> {
+    use arrow_schema::Schema;
+    use std::sync::Arc;
+    let schema = Arc::new(Schema::new(vec![Field::new(
+        name,
+        column.data_type().clone(),
+        true,
+    )]));
+    RecordBatch::try_new(schema, vec![column]).map_err(|error| error.to_string())
+}
+
+/// What Databricks sends for an INT, a DECIMAL(18,2), a TIMESTAMP, a day-time INTERVAL, an ARRAY<INT> and a GEOMETRY cast to text, and the batch the query streams from it in a Paris session.
+pub(crate) fn databricks_kinds() -> Result<(Vec<RecordBatch>, RecordBatch), String> {
+    use arrow_array::{
+        ArrayRef, Decimal128Array, DurationMicrosecondArray, Int32Array, ListArray, StringArray,
+        TimestampMicrosecondArray,
+    };
+    use arrow_schema::Schema;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let failed = |error: arrow_schema::ArrowError| error.to_string();
+    let list = |item: &str| -> ArrayRef {
+        let values = Arc::new(Int32Array::from(vec![Some(1), None, Some(3)]));
+        Arc::new(ListArray::new(
+            Arc::new(Field::new(item, DataType::Int32, true)),
+            arrow_buffer::OffsetBuffer::new(vec![0, 3, 3].into()),
+            values,
+            Some(arrow_buffer::NullBuffer::from(vec![true, false])),
+        ))
+    };
+    let columns = |zone: &str, item: &str| -> Vec<ArrayRef> {
+        vec![
+            Arc::new(Int32Array::from(vec![Some(1), None])),
+            Arc::new(
+                Decimal128Array::from(vec![Some(1234), None])
+                    .with_precision_and_scale(18, 2)
+                    .unwrap_or_else(|_| Decimal128Array::from(Vec::<i128>::new())),
+            ),
+            Arc::new(
+                TimestampMicrosecondArray::from(vec![Some(1_700_000_000_000_000), None])
+                    .with_timezone(zone),
+            ),
+            Arc::new(DurationMicrosecondArray::from(vec![Some(90_000_000), None])),
+            list(item),
+            Arc::new(StringArray::from(vec![Some("POINT (1 2)"), None])),
+        ]
+    };
+    let sent_columns = columns("Etc/UTC", "item");
+    let sent_fields: Vec<Field> = ["i", "d", "ts", "dt", "arr", "g"]
+        .iter()
+        .zip(&sent_columns)
+        .map(|(name, column)| Field::new(*name, column.data_type().clone(), true))
+        .collect();
+    let sent =
+        RecordBatch::try_new(Arc::new(Schema::new(sent_fields)), sent_columns).map_err(failed)?;
+    let source = |name: &str| HashMap::from([(SOURCE_TYPE_KEY.to_owned(), name.to_owned())]);
+    let expected_fields = vec![
+        Field::new("i", DataType::Int32, true),
+        Field::new("d", DataType::Decimal128(18, 2), true),
+        Field::new(
+            "ts",
+            DataType::Timestamp(TimeUnit::Microsecond, Some("Europe/Paris".into())),
+            true,
+        ),
+        Field::new("dt", DataType::Duration(TimeUnit::Microsecond), true)
+            .with_metadata(source("INTERVAL DAY TO SECOND")),
+        Field::new(
+            "arr",
+            DataType::List(Arc::new(Field::new("element", DataType::Int32, true))),
+            true,
+        ),
+        Field::new("g", DataType::Utf8, true).with_metadata(HashMap::from([
+            (SOURCE_TYPE_KEY.to_owned(), "GEOMETRY(4326)".to_owned()),
+            (AS_TEXT_KEY.to_owned(), "true".to_owned()),
+        ])),
+    ];
+    let expected = RecordBatch::try_new(
+        Arc::new(Schema::new(expected_fields)),
+        columns("Europe/Paris", "element"),
+    )
+    .map_err(failed)?;
+    Ok((vec![sent], expected))
 }

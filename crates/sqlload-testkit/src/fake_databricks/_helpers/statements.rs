@@ -141,6 +141,9 @@ pub(crate) fn run_statement(state: &SharedState, body: &[u8]) -> Outcome {
     if let Some(answer) = state.placed_answer(&statement, links) {
         return Ok(answer);
     }
+    if let Some(answer) = state.catalog_answer(&statement) {
+        return Ok(answer);
+    }
     if let Some(answer) = state.source_answer(&statement, links) {
         return Ok(match links {
             true => answer,

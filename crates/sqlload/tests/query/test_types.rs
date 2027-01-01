@@ -18,6 +18,7 @@ pub(crate) enum Held {
     Postgres(Box<Postgres>),
     DuckDb(tempfile::TempDir),
     BigQuery(Box<sqlload_testkit::fake_bigquery::models::FakeBigQuery>),
+    Databricks(Box<sqlload_testkit::fake_databricks::models::FakeDatabricks>),
 }
 
 /// Sets up a warehouse with the contract's tables.
@@ -129,4 +130,42 @@ pub(crate) struct BigQueryTypesTestCase {
     pub(crate) fields: serde_json::Value,
     pub(crate) sent: arrow_array::RecordBatch,
     pub(crate) expected_batch: Result<arrow_array::RecordBatch, QueryError>,
+}
+
+/// Answers placed on the fake Databricks, by the statement it sees: its `DESCRIBE QUERY` columns (name and type text) and its Arrow result.
+pub(crate) type DatabricksAnswers = Vec<(
+    &'static str,
+    Vec<(&'static str, &'static str)>,
+    Vec<arrow_array::RecordBatch>,
+)>;
+
+/// A statement run on the fake Databricks: its rows or error, the statements it sent after the connection's time-zone probe, the `disposition` of every request including the probe's, and the parameters of the last.
+pub(crate) struct DatabricksReadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) params: Vec<Param>,
+    /// What the fake answers, by the statement it sees: its `DESCRIBE QUERY` columns and its one batch of rows.
+    pub(crate) answers: DatabricksAnswers,
+    pub(crate) expected_rows: Result<Vec<Vec<String>>, QueryError>,
+    pub(crate) expected_statements: Vec<&'static str>,
+    pub(crate) expected_dispositions: Vec<&'static str>,
+    pub(crate) expected_parameters: serde_json::Value,
+}
+
+/// A query on the fake Databricks whose statement keeps running, stopped by a cancel or its deadline: its error and how many statements the fake saw cancelled.
+pub(crate) struct DatabricksStopTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) deadline: std::time::Duration,
+    pub(crate) cancel_after: std::time::Duration,
+    pub(crate) expected_error: Option<QueryError>,
+    pub(crate) expected_cancelled: usize,
+}
+
+/// What Databricks sends for a query's result, the statement it runs once columns read as text are cast, and the batch the query streams.
+pub(crate) struct DatabricksTypesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) described: Vec<(&'static str, &'static str)>,
+    pub(crate) sent: Vec<arrow_array::RecordBatch>,
+    pub(crate) expected_statement: &'static str,
+    pub(crate) expected_batch: arrow_array::RecordBatch,
 }

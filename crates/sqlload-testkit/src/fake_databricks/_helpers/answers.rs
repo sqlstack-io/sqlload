@@ -40,6 +40,49 @@ impl FakeState {
         Some(self.held(id, linked))
     }
 
+    /// Answer a query connection's catalog listing from the fake's tables, or `None` when `statement` is not one: the schemas in `information_schema.schemata`, a schema's tables and their `table_type` in `information_schema.tables`, or one table's type. Every table is `MANAGED`.
+    pub(crate) fn catalog_answer(&mut self, statement: &str) -> Option<Value> {
+        let keys: Vec<(String, String)> = self
+            .tables
+            .keys()
+            .filter_map(|key| key.split_once('.'))
+            .map(|(schema, table)| (schema.to_owned(), table.to_owned()))
+            .collect();
+        let answer = if statement.contains("information_schema.schemata") {
+            let mut schemas: Vec<String> = keys.into_iter().map(|(schema, _)| schema).collect();
+            schemas.dedup();
+            let rows: Vec<Vec<Value>> = schemas
+                .into_iter()
+                .map(|schema| vec![json!(schema)])
+                .collect();
+            succeeded(&["schema_name"], rows)
+        } else if statement.starts_with("SELECT table_name, table_type FROM ")
+            && statement.contains("information_schema.tables")
+        {
+            let schema = quoted_after(statement, "table_schema = ")?;
+            let rows: Vec<Vec<Value>> = keys
+                .into_iter()
+                .filter(|(found, _)| *found == schema)
+                .map(|(_, table)| vec![json!(table), json!("MANAGED")])
+                .collect();
+            succeeded(&["table_name", "table_type"], rows)
+        } else if statement.starts_with("SELECT table_type FROM ")
+            && statement.contains("information_schema.tables")
+        {
+            let schema = quoted_after(statement, "table_schema = ")?;
+            let table = quoted_after(statement, "table_name = ")?;
+            let rows: Vec<Vec<Value>> = keys
+                .into_iter()
+                .filter(|found| *found == (schema.clone(), table.clone()))
+                .map(|_| vec![json!("MANAGED")])
+                .collect();
+            succeeded(&["table_type"], rows)
+        } else {
+            return None;
+        };
+        Some(self.deliver(answer))
+    }
+
     /// Statement `id` cancelled: recorded, and a statement still running ends `CANCELED` at its next poll.
     pub(crate) fn cancel(&mut self, id: &str) {
         self.cancelled.push(id.to_owned());
@@ -107,4 +150,19 @@ fn stream_file(batch: &RecordBatch) -> Result<Vec<u8>, String> {
     writer.finish().map_err(|error| error.to_string())?;
     drop(writer);
     Ok(body)
+}
+
+/// The string literal right after `marker` in `statement`, its backslash escapes read.
+fn quoted_after(statement: &str, marker: &str) -> Option<String> {
+    let rest = statement.split_once(marker)?.1.strip_prefix('\'')?;
+    let mut text = String::new();
+    let mut characters = rest.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => text.extend(characters.next()),
+            '\'' => return Some(text),
+            other => text.push(other),
+        }
+    }
+    None
 }
