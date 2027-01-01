@@ -360,3 +360,61 @@ pub(crate) fn names_case_outcome(test_case: &ColumnNamesTestCase) -> Result<Name
     outcome.checked = duckdb_text(&database, test_case.check.0)?;
     Ok(outcome)
 }
+
+/// One Parquet file of `id` and `updated_at`, a microsecond timestamp marked as UTC (as Snowflake unloads a `TIMESTAMP_NTZ`): 2026-12-31 22:24:25.123456, 1969-07-20 20:17:40.000001 and NULL.
+pub(crate) fn utc_marked_times() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    let times = arrow_array::TimestampMicrosecondArray::from(vec![
+        Some(1_798_755_865_123_456),
+        Some(-14_182_939_999_999),
+        None,
+    ]);
+    times_file(vec![(
+        "updated_at",
+        std::sync::Arc::new(times.with_timezone("UTC")),
+    )])
+}
+
+/// One Parquet file of `id` and three nanosecond timestamps with a time part: `naive` without a zone (1969-12-31 23:59:59, 2026-12-31 23:59:59.999999999, NULL), `utc` in UTC (2026-12-31 23:59:59, 1900-01-01 12:00, NULL) and `kolkata` in Asia/Kolkata (midnight of 2027-01-01 and of 1970-01-01 there, NULL).
+pub(crate) fn zoned_dates() -> Result<Vec<(String, bytes::Bytes)>, String> {
+    let nanos = |values: [i64; 2]| {
+        arrow_array::TimestampNanosecondArray::from(vec![Some(values[0]), Some(values[1]), None])
+    };
+    times_file(vec![
+        (
+            "naive",
+            std::sync::Arc::new(nanos([-1_000_000_000, 1_798_761_599_999_999_999])),
+        ),
+        (
+            "utc",
+            std::sync::Arc::new(
+                nanos([1_798_761_599_000_000_000, -2_208_945_600_000_000_000]).with_timezone("UTC"),
+            ),
+        ),
+        (
+            "kolkata",
+            std::sync::Arc::new(
+                nanos([1_798_741_800_000_000_000, -19_800_000_000_000])
+                    .with_timezone("Asia/Kolkata"),
+            ),
+        ),
+    ])
+}
+
+/// One Parquet file `times.parquet` of `id` (1, 2, 3) and `columns`.
+fn times_file(
+    columns: Vec<(&str, arrow_array::ArrayRef)>,
+) -> Result<Vec<(String, bytes::Bytes)>, String> {
+    let id: arrow_array::ArrayRef =
+        std::sync::Arc::new(arrow_array::Int64Array::from(vec![1, 2, 3]));
+    let batch = RecordBatch::try_from_iter(std::iter::once(("id", id)).chain(columns))
+        .map_err(|error| error.to_string())?;
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut writer = parquet::arrow::ArrowWriter::try_new(&mut buffer, batch.schema(), None)
+        .map_err(|error| error.to_string())?;
+    writer.write(&batch).map_err(|error| error.to_string())?;
+    writer.close().map_err(|error| error.to_string())?;
+    Ok(vec![(
+        "times.parquet".to_owned(),
+        bytes::Bytes::from(buffer),
+    )])
+}

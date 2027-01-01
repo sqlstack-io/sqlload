@@ -5,11 +5,11 @@ use arrow_schema::{DataType, Field, Schema};
 
 use crate::column_types::models::ColumnType;
 use crate::files_source::_helpers::plan::columns::{
-    ColumnMerge, SampledColumn, file_columns, merge_columns, merge_schema,
+    ColumnMerge, SampledColumn, file_columns, merge_columns, merge_schema, schema_columns,
 };
 use crate::files_source::models::StoredRead;
 use crate::files_source::tests::test_types::{
-    MergeColumnsTestCase, MergedReadTestCase, NullParquetColumnTestCase,
+    LocalZoneTestCase, MergeColumnsTestCase, MergedReadTestCase, NullParquetColumnTestCase,
 };
 
 const DECIMAL_12_2: ColumnType = ColumnType::Decimal {
@@ -102,6 +102,7 @@ fn given_int_and_float_in_different_files_when_merging_then_text_formats_widen_a
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
+                local_zone: false,
             }]
         };
         let pinned: BTreeMap<String, ColumnType> = test_case
@@ -242,6 +243,7 @@ fn given_a_json_column_some_files_hold_as_a_list_of_floats_when_merging_then_sno
                 stored_read,
                 lists: Some(true),
                 repeat_of: None,
+                local_zone: false,
             }]
         };
         let merge = ColumnMerge {
@@ -255,6 +257,68 @@ fn given_a_json_column_some_files_hold_as_a_list_of_floats_when_merging_then_sno
         assert_eq!(
             merged[0].snowflake_refusal.as_deref(),
             test_case.expected_refusal,
+            "{}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_parquet_timestamps_in_several_zones_when_merging_then_any_file_in_a_zone_other_than_utc_marks_the_column()
+ {
+    let test_cases = [
+        LocalZoneTestCase {
+            description: "a timestamp without a zone is in no other zone",
+            zones: &[None],
+            expected_local_zone: false,
+        },
+        LocalZoneTestCase {
+            description: "UTC, however it is spelled, is not another zone",
+            zones: &[Some("UTC"), Some("+00:00"), Some("Etc/UTC")],
+            expected_local_zone: false,
+        },
+        LocalZoneTestCase {
+            description: "one older file in Asia/Kolkata marks the column",
+            zones: &[Some("UTC"), Some("UTC"), Some("Asia/Kolkata")],
+            expected_local_zone: true,
+        },
+        LocalZoneTestCase {
+            description: "a newer file in another zone marks it too, and later UTC files don't clear it",
+            zones: &[Some("America/Los_Angeles"), Some("UTC")],
+            expected_local_zone: true,
+        },
+        LocalZoneTestCase {
+            description: "a fixed offset other than zero is another zone",
+            zones: &[Some("+05:30")],
+            expected_local_zone: true,
+        },
+    ];
+    for test_case in &test_cases {
+        let files = test_case.zones.iter().map(|zone| {
+            schema_columns(&Arc::new(Schema::new(vec![Field::new(
+                "at",
+                DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, zone.map(Into::into)),
+                true,
+            )])))
+        });
+        let pinned: BTreeMap<String, ColumnType> = BTreeMap::new();
+        let merge = ColumnMerge {
+            key: "a",
+            replaced: &[],
+            widen_numbers: false,
+            as_text: false,
+            pinned: &pinned,
+        };
+        let merged = files.fold(Vec::new(), |seen, found| {
+            merge_columns(seen, found, merge).0
+        });
+        let marked: Vec<bool> = file_columns(merged)
+            .iter()
+            .map(|column| column.local_zone)
+            .collect();
+        assert_eq!(
+            marked,
+            vec![test_case.expected_local_zone],
             "{}",
             test_case.description
         );

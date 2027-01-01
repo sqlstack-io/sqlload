@@ -344,3 +344,19 @@ pub(crate) struct MergedReadTestCase {
     /// Snowflake's refusal of reading the merged column itself, or `None`.
     pub(crate) expected_refusal: Option<&'static str>,
 }
+
+/// A files table's columns as their files hold them (with whether a file embeds a time zone other than UTC), the pins and format it is read with, and the notes `plan` shows of the conversions the pins make in place.
+pub(crate) struct ConversionNotesTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) format: crate::files_source::models::SourceFormat,
+    pub(crate) columns: Vec<(&'static str, crate::column_types::models::ColumnType, bool)>,
+    pub(crate) pinned: Vec<(&'static str, crate::column_types::models::ColumnType)>,
+    pub(crate) expected_notes: Vec<&'static str>,
+}
+
+/// The zones one Parquet column's timestamps carry in each file, newest first, and whether the merged column is in a zone other than UTC.
+pub(crate) struct LocalZoneTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) zones: &'static [Option<&'static str>],
+    pub(crate) expected_local_zone: bool,
+}

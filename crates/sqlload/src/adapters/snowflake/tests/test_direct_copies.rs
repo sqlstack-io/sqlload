@@ -16,7 +16,9 @@ use crate::column_types::main::exact_cast::exact_cast;
 use crate::column_types::models::ColumnType;
 use crate::files_source::constants::RECORD_COLUMN;
 use crate::files_source::main::text_charset::text_charset;
-use crate::files_source::models::{CsvOptions, FilesEncoding, SourceFormat, StoredRead};
+use crate::files_source::models::{
+    CsvOptions, FilesEncoding, InPlaceConversion, SourceFormat, StoredRead,
+};
 
 /// The functions a `COPY` transformation may call, from Snowflake's list (`user-guide/data-load-transform`), with `LEFT` and `TYPEOF`, which its list leaves out but its `COPY` has run since SQLLoad first loaded files in place. A plain `SELECT` takes others, such as `LOWER`, that fail a `COPY`.
 const COPY_FUNCTIONS: [&str; 21] = [
@@ -47,6 +49,7 @@ const WHOLE_FILE: CopyValue = CopyValue::File {
     file_type: None,
     stored: StoredRead::Plain,
     short: false,
+    conversion: None,
 };
 
 const TWO_FILES: &str = "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"ID\", \"NAME\", \"DAY\", \"_SQLLOAD_SOURCE_FILE\", \"_SQLLOAD_SOURCE_VERSION\") FROM (SELECT CAST(GET($1, 'id') AS NUMBER(38,0)), CAST(GET($1, 'name') AS VARCHAR), CASE WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-03/part-0.parquet' THEN CAST('2026-11-03' AS DATE) WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-04/part-0.parquet' THEN CAST('2026-11-04' AS DATE) ELSE NULL END, CASE WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-03/part-0.parquet' THEN 's3://lake/raw/shop/orders/day=2026-11-03/part-0.parquet' WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-04/part-0.parquet' THEN 's3://lake/raw/shop/orders/day=2026-11-04/part-0.parquet' ELSE TO_VARCHAR(TO_NUMBER('sqlload: unexpected staged file ' || METADATA$FILENAME)) END, CASE WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-03/part-0.parquet' THEN 'etag-2026-11-03' WHEN METADATA$FILENAME = 'raw/shop/orders/day=2026-11-04/part-0.parquet' THEN 'etag-2026-11-04' ELSE NULL END FROM @\"ANALYTICS\".\"RAW\".\"_SQLLOAD_STAGE\"/shop/orders/) FILES = ('day=2026-11-03/part-0.parquet', 'day=2026-11-04/part-0.parquet') FILE_FORMAT = (TYPE = PARQUET USE_LOGICAL_TYPE = TRUE BINARY_AS_TEXT = FALSE) ON_ERROR = ABORT_STATEMENT FORCE = TRUE";
@@ -80,6 +83,90 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
             expected_copies: Ok((
                 1,
                 "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"_SQLLOAD_SOURCE_FILE\") FROM (SELECT CASE WHEN METADATA$FILENAME = 'raw/shop/orders/part-0.parquet' THEN 's3://lake/raw/shop/orders/part-0.parquet' ELSE TO_VARCHAR(TO_NUMBER('sqlload: unexpected staged file ' || METADATA$FILENAME)) END FROM @\"ANALYTICS\".\"RAW\".\"_SQLLOAD_STAGE\"/shop/orders/)",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a UTC-marked timestamp pinned as timestamp_ntz is read as its time in UTC, whatever the session's TIMEZONE",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "updated_at",
+                ColumnType::TimestampNtz,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampTz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                    conversion: Some(InPlaceConversion::UtcTimeKept),
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"UPDATED_AT\") FROM (SELECT CAST(CONVERT_TIMEZONE('UTC', GET($1, 'updated_at')::TIMESTAMP_LTZ(9)) AS TIMESTAMP_NTZ(9)) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a timestamp without a time zone declared as date loads as its date, its time part dropped",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "order_date",
+                ColumnType::Date,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampNtz),
+                    stored: StoredRead::Nanos,
+                    short: false,
+                    conversion: Some(InPlaceConversion::TimestampDate),
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"ORDER_DATE\") FROM (SELECT CAST(GET($1, 'order_date')::TIMESTAMP_NTZ(9) AS DATE) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a UTC-marked timestamp declared as date loads as its date in UTC, whatever the session's TIMEZONE",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "order_date",
+                ColumnType::Date,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampTz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                    conversion: Some(InPlaceConversion::TimestampDate),
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"ORDER_DATE\") FROM (SELECT CAST(CONVERT_TIMEZONE('UTC', GET($1, 'order_date')::TIMESTAMP_LTZ(9)) AS DATE) FROM",
+            )),
+        },
+        DirectCopiesTestCase {
+            description: "a timestamp_ntz in the files is cast as it is",
+            files: vec![("part-0.parquet".to_owned(), "2026-11-04")],
+            columns: vec![column(
+                "updated_at",
+                ColumnType::TimestampNtz,
+                CopyValue::File {
+                    file_type: Some(ColumnType::TimestampNtz),
+                    stored: StoredRead::Plain,
+                    short: false,
+                    conversion: None,
+                },
+            )],
+            from: EXTERNAL,
+            encoding: FilesEncoding::default(),
+            header: &[],
+            expected_copies: Ok((
+                1,
+                "COPY INTO \"ANALYTICS\".\"RAW\".\"SHOP__ORDERS\" (\"UPDATED_AT\") FROM (SELECT CAST(GET($1, 'updated_at') AS TIMESTAMP_NTZ(9)) FROM",
             )),
         },
         DirectCopiesTestCase {
@@ -245,6 +332,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
                     file_type: Some(ColumnType::Text),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             from: EXTERNAL,
@@ -268,6 +356,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
                     file_type: Some(ColumnType::Text),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             from: EXTERNAL,
@@ -291,6 +380,7 @@ fn given_files_under_the_stage_when_building_direct_copies_then_values_match_the
                     file_type: Some(ColumnType::Int),
                     stored: StoredRead::Plain,
                     short: false,
+                    conversion: None,
                 },
             )],
             from: EXTERNAL,

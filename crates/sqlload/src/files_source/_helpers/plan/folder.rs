@@ -186,6 +186,7 @@ fn record_column(name: &str) -> SampledColumn {
         stored_read: StoredRead::Plain,
         lists: Some(false),
         repeat_of: None,
+        local_zone: false,
     }
 }
 

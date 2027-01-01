@@ -23,6 +23,7 @@ pub fn batch_columns(
             stored_read: column.stored_read,
             lists: column.lists,
             repeat_of: column.repeat_of.clone(),
+            local_zone: column.local_zone,
         })
         .collect();
     let mut problems: Vec<String> = Vec::new();

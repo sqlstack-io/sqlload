@@ -1,7 +1,9 @@
 use crate::adapters::contract::models::TableName;
 use crate::column_types::models::ColumnType;
 use crate::file_store::models::OpenFolder;
-use crate::files_source::models::{DataFile, FilesEncoding, SourceFormat, StoredRead};
+use crate::files_source::models::{
+    DataFile, FilesEncoding, InPlaceConversion, SourceFormat, StoredRead,
+};
 use crate::load_naming::models::Compat;
 use crate::loader::errors::LoaderError;
 use crate::parquet_parts::models::PartWriter;
@@ -193,11 +195,12 @@ pub struct SnowflakeSql;
 /// Where one column of a direct `COPY` gets its value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CopyValue {
-    /// The file's column of the same name; `file_type` is the type the files hold it as (`None` when no sampled file has it), `stored` how a stage read returns it, and `short` that the live column keeps fewer than 9 digits after the second, so the value is cut to microseconds toward zero as SQLLoad's own reader does.
+    /// The file's column of the same name; `file_type` is the type the files hold it as (`None` when no sampled file has it), `stored` how a stage read returns it, `short` that the live column keeps fewer than 9 digits after the second, so the value is cut to microseconds toward zero as SQLLoad's own reader does, and `conversion` how its declared type converts it in place, as SQLLoad's own reader does (see [`SourceFormat::in_place_conversion`](crate::files_source::models::SourceFormat::in_place_conversion)).
     File {
         file_type: Option<ColumnType>,
         stored: StoredRead,
         short: bool,
+        conversion: Option<InPlaceConversion>,
     },
     /// The file's value of this partition column, from its path.
     Partition,

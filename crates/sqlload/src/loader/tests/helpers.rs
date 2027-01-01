@@ -668,6 +668,7 @@ pub(crate) fn bigquery_reader(
                 stored_read: crate::files_source::models::StoredRead::Plain,
                 lists: None,
                 repeat_of: None,
+                local_zone: false,
                 only_nulls: false,
             },
         )
@@ -712,6 +713,7 @@ pub(crate) fn snowflake_file_type(
             stored_read: crate::files_source::models::StoredRead::Plain,
             lists: None,
             repeat_of: None,
+            local_zone: false,
             only_nulls: test_case.only_nulls,
         }];
     spec.files
@@ -753,6 +755,7 @@ pub(crate) fn case_replaced_parts(
         stored_read: StoredRead::Plain,
         lists: None,
         repeat_of: None,
+        local_zone: false,
         only_nulls: false,
     };
     let table = FilesTable {
