@@ -8,12 +8,15 @@ use sqlload_testkit::clickhouse::main::run_client::run_client;
 use sqlload_testkit::clickhouse::main::start_clickhouse::start_clickhouse;
 use sqlload_testkit::clickhouse::models::ClickHouse;
 
+use crate::adapters::session::errors::SessionError;
 use crate::adapters::session::tests::helpers::{
     load, loaded, on_load_stack, run_sql, runtime, session_project,
 };
 use crate::adapters::session::tests::test_types::{
-    Calls, ClickHouseSinkRun, ClickHouseSinkTestCase, DuckDbCaller, SinkOutcome, SinkServer,
+    Calls, ClickHouseSinkRun, ClickHouseSinkTestCase, DuckDbCaller, NamedSinkPlanTestCase,
+    SinkOutcome, SinkServer, UnopenedCaller,
 };
+use crate::adapters::session::types::{CallerConnection, CallerSession};
 use crate::column_types::models::Warehouse;
 use crate::loader::main::connect_targets::connect_targets;
 use crate::loader::main::plan_project::plan_project;
@@ -119,15 +122,63 @@ fn caller(source: &Path) -> Result<Arc<DuckDbCaller>, String> {
     }))
 }
 
+impl CallerConnection for UnopenedCaller {
+    fn open(&self) -> Result<Arc<dyn CallerSession>, SessionError> {
+        Err(SessionError::new(
+            "a plan from column names opened the caller's session",
+        ))
+    }
+
+    fn describe(&self) -> String {
+        "a caller that never opens".to_owned()
+    }
+}
+
+/// `render_plan`'s text for `test_case`'s sink, made fresh on `server`, planned from its model's column names alone through a caller whose sessions never open.
+pub(crate) fn named_sink_plan(
+    server: &SinkServer,
+    test_case: &NamedSinkPlanTestCase,
+) -> Result<String, String> {
+    clickhouse_rows(server, "DROP DATABASE IF EXISTS serving SYNC")?;
+    clickhouse_rows(server, "CREATE DATABASE serving")?;
+    for statement in test_case.setup {
+        clickhouse_rows(server, statement)?;
+    }
+    let project = sink_project(
+        server.server()?.port,
+        ("SELECT * FROM orders", test_case.settings),
+    );
+    let options = PlanOptions {
+        plan_only: true,
+        session_columns: Some(
+            test_case
+                .names
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect(),
+        ),
+        ..PlanOptions::default()
+    };
+    planned_with(&project, (Arc::new(UnopenedCaller), options))
+}
+
 /// `render_plan`'s text for `project`, planned through a caller's session on the DuckDB database at `source`.
 fn planned(project: &str, source: &Path) -> Result<String, String> {
-    let parsed = session_project(project, (Warehouse::DuckDb, caller(source)?))?;
+    planned_with(project, (caller(source)?, PlanOptions::default()))
+}
+
+/// `render_plan`'s text for `project`, planned through `caller` with `options`.
+fn planned_with(
+    project: &str,
+    (caller, options): (Arc<dyn CallerConnection>, PlanOptions),
+) -> Result<String, String> {
+    let parsed = session_project(project, (Warehouse::DuckDb, caller))?;
     on_load_stack(move || {
         runtime()?.block_on(async {
             let destinations = connect_targets(&parsed)
                 .await
                 .map_err(|error| error.to_string())?;
-            let plan = plan_project(&parsed, &destinations, &PlanOptions::default())
+            let plan = plan_project(&parsed, &destinations, &options)
                 .await
                 .map_err(|error| error.to_string())?;
             Ok(render_plan(&plan, true).0.join("\n"))

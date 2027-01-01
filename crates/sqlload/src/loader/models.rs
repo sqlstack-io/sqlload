@@ -1104,6 +1104,8 @@ pub struct PlanOptions {
     pub cancel: Option<crate::load_cancel::models::LoadCancel>,
     /// The plan is only shown or applied, never loaded (`plan`, `apply`), so it skips source queries only a load needs, such as a `session` query's newest cursor value; every caller that loads leaves it unset.
     pub plan_only: bool,
+    /// At `plan_only`, the columns every `session` query table returns, by name, as its caller already knows them (such as a model's compiled columns): the query is never described, and the plan decides only what names decide: the live columns, projections and indexes a full `replace` leaves out, and the keys that stop it.
+    pub session_columns: Option<Vec<String>>,
 }
 
 /// The typed cursor range flags, as given.

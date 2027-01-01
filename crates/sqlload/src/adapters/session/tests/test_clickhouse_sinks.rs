@@ -1,7 +1,9 @@
 use crate::adapters::session::tests::clickhouse_sink_helpers::{
-    clickhouse, failed_as, holds_in_order, sink_outcome,
+    clickhouse, failed_as, holds_in_order, named_sink_plan, sink_outcome,
 };
-use crate::adapters::session::tests::test_types::{ClickHouseSinkRun, ClickHouseSinkTestCase};
+use crate::adapters::session::tests::test_types::{
+    ClickHouseSinkRun, ClickHouseSinkTestCase, NamedSinkPlanTestCase,
+};
 
 /// A serving table another tool made with a `Date` partition and sort key, millisecond timestamps with and without a time zone, and a projection sorted by one of them.
 const TIMES_TABLE: &[&str] = &[
@@ -361,6 +363,110 @@ fn given_a_full_replace_sink_whose_model_drops_a_column_when_it_runs_then_the_ta
                 outcome.expected_shape.as_str()
             ),
             "{}: {outcome:?}",
+            test_case.description
+        );
+    }
+}
+
+#[test]
+fn given_a_replace_sink_planned_from_its_model_column_names_when_the_table_has_others_then_the_plan_names_what_it_drops_without_reading_the_model()
+ {
+    let server = clickhouse().unwrap_or_else(|error| panic!("{error}"));
+    let replace = "write_strategy = \"replace\"";
+    let test_cases = [
+        NamedSinkPlanTestCase {
+            description: "the column, its index and the projection sorted by it drop, and the projection listing it is rebuilt",
+            setup: NOTES_TABLE,
+            settings: replace,
+            names: &["k", "c"],
+            expected_plan: (
+                &[
+                    "drop index  idx_note  (on note)",
+                    "drop projection  by_note  (sorted by note)",
+                    "rebuild projection  by_c  (without note)",
+                    "drop column  note",
+                ],
+                &["cannot"],
+            ),
+        },
+        NamedSinkPlanTestCase {
+            description: "a sort key using the column stops the plan naming it",
+            setup: NOTE_KEYED_TABLE,
+            settings: replace,
+            names: &["k", "c"],
+            expected_plan: (&["cannot drop column note", "sort key"], &[]),
+        },
+        NamedSinkPlanTestCase {
+            description: "a partition key using the column stops the plan naming it",
+            setup: NOTE_PARTITIONED_TABLE,
+            settings: replace,
+            names: &["k", "c"],
+            expected_plan: (&["cannot drop column note", "partition key"], &[]),
+        },
+        NamedSinkPlanTestCase {
+            description: "the sink's own order_by without the column re-sorts the table",
+            setup: NOTE_KEYED_TABLE,
+            settings: "write_strategy = \"replace\"\norder_by = [\"k\"]",
+            names: &["k", "c"],
+            expected_plan: (
+                &["new sort key  k  (was (note, k))", "drop column  note"],
+                &["cannot"],
+            ),
+        },
+        NamedSinkPlanTestCase {
+            description: "the model still has every column, in another case too, so nothing drops",
+            setup: NOTES_TABLE,
+            settings: replace,
+            names: &["K", "note", "c"],
+            expected_plan: (&[], &["drop", "rebuild", "cannot"]),
+        },
+        NamedSinkPlanTestCase {
+            description: "a model name the load writes in snake_case keeps the column it loads as",
+            setup: &[
+                "CREATE TABLE serving.orders (k Int64, order_note Nullable(String)) ENGINE = MergeTree ORDER BY k",
+            ],
+            settings: replace,
+            names: &["k", "OrderNote"],
+            expected_plan: (&[], &["drop", "cannot"]),
+        },
+        NamedSinkPlanTestCase {
+            description: "a merge can't plan from names alone, and says so",
+            setup: NOTES_TABLE,
+            settings: "write_strategy = \"merge\"\nunique_key = [\"k\"]",
+            names: &["k", "c"],
+            expected_plan: (&["column names alone plan only a full replace"], &["drop"]),
+        },
+        NamedSinkPlanTestCase {
+            description: "a table that doesn't exist yet drops nothing",
+            setup: &[],
+            settings: replace,
+            names: &["k", "c"],
+            expected_plan: (&[], &["drop", "cannot"]),
+        },
+        NamedSinkPlanTestCase {
+            description: "an append keeps the column, as its old rows hold values",
+            setup: NOTE_KEYED_TABLE,
+            settings: "write_strategy = \"append\"",
+            names: &["k", "c"],
+            expected_plan: (&[], &["drop", "cannot"]),
+        },
+    ];
+    for test_case in test_cases {
+        let plan = named_sink_plan(&server, &test_case)
+            .unwrap_or_else(|error| panic!("{}: {error}", test_case.description));
+        assert!(
+            plan.contains("orders") && !plan.contains("opened the caller's session"),
+            "{}: {plan}",
+            test_case.description
+        );
+        assert!(
+            holds_in_order(&plan, test_case.expected_plan.0)
+                && !test_case
+                    .expected_plan
+                    .1
+                    .iter()
+                    .any(|piece| plan.contains(piece)),
+            "{}: {plan}",
             test_case.description
         );
     }

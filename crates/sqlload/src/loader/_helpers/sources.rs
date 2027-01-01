@@ -387,7 +387,7 @@ pub(crate) async fn source_tables(
         SourceKind::DuckDb | SourceKind::MotherDuck => {
             Ok(Err(LoaderError::Invalid(NO_DUCKDB_SOURCE.to_owned()).into()))
         }
-        SourceKind::Session => Ok(session_tables(project, source)
+        SourceKind::Session => Ok(session_tables((project, options), source)
             .await
             .map(|tables| (tables, None, Vec::new()))
             .map_err(SourceProblem::from)),

@@ -4,14 +4,23 @@ use crate::bigquery_source::constants::BIGQUERY_SOURCE;
 use crate::databricks_source::constants::DATABRICKS_SOURCE;
 use crate::loader::constants::SNOWFLAKE_SOURCE;
 use crate::loader::errors::LoaderError;
+use crate::loader::models::PlanOptions;
 use crate::postgres_source::models::SourceTable;
 use crate::project::models::{ConnectionConfig, ProjectConfig, SourceConfig};
+use crate::session_source::_helpers::named::named_tables;
 
-/// `source`'s tables, found as a source of its session's warehouse finds them.
+/// `source`'s tables, found as a source of its session's warehouse finds them; at `plan_only` with `session_columns`, each query table with those columns, untyped, opening no session.
 pub async fn session_tables(
-    project: &ProjectConfig,
+    (project, options): (&ProjectConfig, &PlanOptions),
     source: &SourceConfig,
 ) -> Result<Vec<SourceTable>, LoaderError> {
+    if let Some(names) = options
+        .session_columns
+        .as_ref()
+        .filter(|_| options.plan_only)
+    {
+        return Ok(named_tables(source, names));
+    }
     let kind = project
         .connections
         .get(&source.connection)
