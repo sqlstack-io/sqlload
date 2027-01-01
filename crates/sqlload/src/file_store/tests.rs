@@ -1,6 +1,6 @@
 #[path = "tests/test_aws_keys.rs"]
 mod aws_keys;
-#[cfg(feature = "aws-profiles")]
+#[cfg(all(unix, feature = "aws-profiles"))]
 #[path = "tests/test_aws_profile.rs"]
 mod aws_profile;
 #[path = "tests/test_gcs_keys.rs"]

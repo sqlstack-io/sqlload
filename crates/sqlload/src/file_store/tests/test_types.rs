@@ -47,7 +47,7 @@ pub(crate) struct GcsCredentialsTestCase {
 }
 
 /// A profile [resolved](crate::file_store::_helpers::aws_profile::ProfileKeys::keys) twice, and what the two answers must show.
-#[cfg(feature = "aws-profiles")]
+#[cfg(all(unix, feature = "aws-profiles"))]
 pub(crate) struct ProfileKeysTestCase {
     pub(crate) description: &'static str,
     pub(crate) profile: &'static str,
