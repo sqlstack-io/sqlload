@@ -7,11 +7,14 @@ use crate::query::errors::QueryError;
 use crate::query::models::Connection;
 use crate::query::types::Session;
 
-/// Opens `connection` for read-only queries, signed in as its settings say. Postgres, DuckDB files and MotherDuck (natively, through DuckDB's extension) connect; another kind is refused with the reason.
+/// Opens `connection` for read-only queries, signed in as its settings say. Postgres, BigQuery, DuckDB files and MotherDuck (natively, through DuckDB's extension) connect; another kind is refused with the reason.
 pub async fn open_connection(connection: &ConnectionConfig) -> Result<Connection, QueryError> {
     let session = match connection {
         ConnectionConfig::Postgres { .. } => Session::Postgres(Arc::new(
             crate::query::_helpers::postgres::session::open(connection).await?,
+        )),
+        ConnectionConfig::BigQuery { .. } => Session::BigQuery(Arc::new(
+            crate::query::_helpers::bigquery::session::open(connection).await?,
         )),
         #[cfg(feature = "duckdb")]
         ConnectionConfig::DuckDb { database } => Session::DuckDb(Arc::new(
@@ -29,7 +32,7 @@ pub async fn open_connection(connection: &ConnectionConfig) -> Result<Connection
         )),
         _ => {
             return Err(QueryError::Connect(
-                "queries run on Postgres, DuckDB and MotherDuck connections; this connection's kind has no query support yet".to_owned(),
+                "queries run on Postgres, BigQuery, DuckDB and MotherDuck connections; this connection's kind has no query support yet".to_owned(),
             ));
         }
     };

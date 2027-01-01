@@ -14,6 +14,7 @@ pub async fn query(
 ) -> Result<QueryStream, QueryError> {
     let lexing = match connection.session.as_ref() {
         Session::Postgres(_) => Lexing::Postgres,
+        Session::BigQuery(_) => Lexing::GoogleSql,
         #[cfg(feature = "duckdb")]
         Session::DuckDb(_) => Lexing::Postgres,
     };
@@ -30,6 +31,9 @@ pub async fn query(
     match connection.session.as_ref() {
         Session::Postgres(session) => {
             crate::query::_helpers::postgres::run::run(session.clone(), sql, params, stops).await
+        }
+        Session::BigQuery(session) => {
+            crate::query::_helpers::bigquery::run::run(session.clone(), sql, params, stops).await
         }
         #[cfg(feature = "duckdb")]
         Session::DuckDb(session) => {

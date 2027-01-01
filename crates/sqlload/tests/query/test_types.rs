@@ -17,6 +17,7 @@ pub(crate) struct Warehouse {
 pub(crate) enum Held {
     Postgres(Box<Postgres>),
     DuckDb(tempfile::TempDir),
+    BigQuery(Box<sqlload_testkit::fake_bigquery::models::FakeBigQuery>),
 }
 
 /// Sets up a warehouse with the contract's tables.
@@ -99,4 +100,24 @@ pub(crate) struct StatementTestCase {
     pub(crate) sql: &'static str,
     /// The error the stream ends with.
     pub(crate) expected_error: QueryError,
+}
+
+/// How a BigQuery query whose job never finishes is stopped, and the error it ends with.
+pub(crate) struct BigQueryStopTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) deadline: std::time::Duration,
+    pub(crate) cancel_after: std::time::Duration,
+    pub(crate) expected_error: Option<QueryError>,
+    /// How many running jobs the fake saw cancelled.
+    pub(crate) expected_cancelled: usize,
+}
+
+/// A statement run on the fake BigQuery: its rows or error, how many jobs.insert requests it sent (dry run included), and the first parameter of the last.
+pub(crate) struct BigQueryReadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) params: Vec<Param>,
+    pub(crate) expected_rows: Result<Vec<Vec<String>>, QueryError>,
+    pub(crate) expected_requests: usize,
+    pub(crate) expected_parameter: serde_json::Value,
 }

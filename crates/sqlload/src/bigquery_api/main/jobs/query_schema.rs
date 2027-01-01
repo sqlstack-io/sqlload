@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::bigquery_api::main::dry_run_job::dry_run_job;
+use crate::bigquery_api::main::jobs::dry_run_job::dry_run_job;
 use crate::bigquery_api::models::BigQueryClient;
 use sqlload_auth::http::errors::ApiError;
 

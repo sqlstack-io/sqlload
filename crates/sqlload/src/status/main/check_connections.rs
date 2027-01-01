@@ -1,6 +1,6 @@
 //! The `check` command.
 
-use crate::bigquery_api::main::run_query::run_query;
+use crate::bigquery_api::main::jobs::run_query::run_query;
 use crate::config::models::{Config, StagingKind};
 use crate::databricks_api::main::execute_statement::execute_statement;
 use crate::delivery::models::Warehouse;

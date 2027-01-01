@@ -409,3 +409,69 @@ pub(crate) fn without_numbers(
         })
         .collect()
 }
+
+/// The SQL a query on the fake BigQuery asks for, and the SQL the fake sees once `$1` is `@p1`.
+pub(crate) const ORDERS_ASKED: &str = "SELECT order_id FROM shop.orders WHERE customer_id = $1";
+pub(crate) const ORDERS_SENT: &str = "SELECT order_id FROM shop.orders WHERE customer_id = @p1";
+
+/// A fake BigQuery project answering [`ORDERS_SENT`] with orders 10 and 11 and an `INSERT` as a statement that writes, the statements in `held` never finishing; and a query connection to it.
+pub(crate) async fn bigquery_orders(
+    held: &[&str],
+) -> Result<
+    (
+        sqlload_testkit::fake_bigquery::models::FakeBigQuery,
+        Warehouse,
+    ),
+    String,
+> {
+    use sqlload_testkit::fake_bigquery::models::FakeAnswer;
+    use std::sync::Arc;
+    let fake =
+        sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery().await?;
+    let schema = Arc::new(arrow_schema::Schema::new(vec![Field::new(
+        "order_id",
+        DataType::Int64,
+        true,
+    )]));
+    let batch = RecordBatch::try_new(
+        schema,
+        vec![Arc::new(arrow_array::Int64Array::from(vec![10, 11]))],
+    )
+    .map_err(|error| error.to_string())?;
+    fake.place_answer(
+        ORDERS_SENT,
+        FakeAnswer {
+            statement_type: "SELECT".to_owned(),
+            fields: serde_json::json!([{ "name": "order_id", "type": "INTEGER", "mode": "NULLABLE" }]),
+            batches: vec![batch],
+        },
+    );
+    fake.place_answer(
+        "INSERT INTO shop.orders VALUES (1)",
+        FakeAnswer {
+            statement_type: "INSERT".to_owned(),
+            ..FakeAnswer::default()
+        },
+    );
+    fake.state
+        .lock()
+        .held_jobs
+        .extend(held.iter().map(|statement| (*statement).to_owned()));
+    let connection = open_connection(&ConnectionConfig::BigQuery {
+        project: Some("fake-project".to_owned()),
+        location: Some("EU".to_owned()),
+        service_account_key: Some(sqlload_auth::auth::models::Secret(fake.key_json.clone())),
+        credentials_path: None,
+        impersonate_service_account: None,
+        base_url: Some(fake.base_url.clone()),
+        storage_url: Some(fake.storage_url.clone()),
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let warehouse = Warehouse {
+        connection,
+        _held: Held::BigQuery(Box::new(fake.clone())),
+        observer: None,
+    };
+    Ok((fake, warehouse))
+}

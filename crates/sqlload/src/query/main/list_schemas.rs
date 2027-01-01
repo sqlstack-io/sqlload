@@ -10,6 +10,9 @@ pub async fn list_schemas(connection: &Connection) -> Result<Vec<SchemaInfo>, Qu
         Session::Postgres(session) => {
             crate::query::_helpers::postgres::catalog::schemas(session).await
         }
+        Session::BigQuery(session) => {
+            crate::query::_helpers::bigquery::catalog::schemas(session).await
+        }
         #[cfg(feature = "duckdb")]
         Session::DuckDb(session) => crate::query::_helpers::duckdb::catalog::schemas(session).await,
     }

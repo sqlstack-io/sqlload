@@ -6,13 +6,13 @@ use arrow_array::{
     Decimal128Array, Int64Array, RecordBatch, StringArray, TimestampMicrosecondArray,
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
-use sqlload::bigquery_api::main::append_rows::append_rows;
-use sqlload::bigquery_api::main::arrow_request::arrow_request;
-use sqlload::bigquery_api::main::batch_commit_write_streams::batch_commit_write_streams;
-use sqlload::bigquery_api::main::create_write_stream::create_write_stream;
-use sqlload::bigquery_api::main::finalize_write_stream::finalize_write_stream;
-use sqlload::bigquery_api::main::run_query::run_query;
-use sqlload::bigquery_api::main::table_path::table_path;
+use sqlload::bigquery_api::main::catalog::table_path::table_path;
+use sqlload::bigquery_api::main::jobs::run_query::run_query;
+use sqlload::bigquery_api::main::write_streams::append_rows::append_rows;
+use sqlload::bigquery_api::main::write_streams::arrow_request::arrow_request;
+use sqlload::bigquery_api::main::write_streams::batch_commit_write_streams::batch_commit_write_streams;
+use sqlload::bigquery_api::main::write_streams::create_write_stream::create_write_stream;
+use sqlload::bigquery_api::main::write_streams::finalize_write_stream::finalize_write_stream;
 use sqlload::bigquery_api::models::{AppendRowsRequest, AppendStream, BigQueryClient};
 use sqlload_auth::auth::models::Secret;
 use sqlload_auth::google_identity::main::google_credentials::google_credentials;

@@ -27,7 +27,7 @@ pub(crate) struct NativeOpenTestCase {
 pub(crate) struct PlaceholderTestCase {
     pub(crate) description: &'static str,
     pub(crate) sql: &'static str,
-    pub(crate) expected: [(crate::query::_helpers::statement::params::Lexing, usize); 3],
+    pub(crate) expected_counts: [(crate::query::_helpers::statement::params::Lexing, usize); 3],
 }
 
 /// The one statement a SQL text holds, or `None` when it holds more.
@@ -35,5 +35,24 @@ pub(crate) struct OneStatementTestCase {
     pub(crate) description: &'static str,
     pub(crate) sql: &'static str,
     pub(crate) lexing: crate::query::_helpers::statement::params::Lexing,
-    pub(crate) expected: Option<&'static str>,
+    pub(crate) expected_statement: Option<&'static str>,
+}
+
+/// One SQL text with its `$n` placeholders renamed under a warehouse's quoting.
+pub(crate) struct RenameTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) lexing: crate::query::_helpers::statement::params::Lexing,
+    /// What each placeholder's number follows, such as `@p`.
+    pub(crate) prefix: &'static str,
+    pub(crate) expected_sql: &'static str,
+}
+
+/// One parameter as BigQuery receives it.
+pub(crate) struct BigQueryParamTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) param: crate::query::models::Param,
+    pub(crate) expected_type: &'static str,
+    /// Its value's text; `None` for NULL.
+    pub(crate) expected_value: Option<&'static str>,
 }

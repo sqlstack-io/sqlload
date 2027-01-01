@@ -4,9 +4,9 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde_json::Value;
 
-use crate::bigquery_api::main::list_datasets::list_datasets;
-use crate::bigquery_api::main::list_tables::list_tables;
-use crate::bigquery_api::main::table_metadata::table_metadata;
+use crate::bigquery_api::main::catalog::list_datasets::list_datasets;
+use crate::bigquery_api::main::catalog::list_tables::list_tables;
+use crate::bigquery_api::main::catalog::table_metadata::table_metadata;
 use crate::bigquery_source::_helpers::type_map::source_column;
 use crate::bigquery_source::constants::{READ_API_TABLES, TABLES_AT_ONCE};
 use crate::bigquery_source::errors::BigQuerySourceError;

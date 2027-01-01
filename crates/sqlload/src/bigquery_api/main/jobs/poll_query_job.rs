@@ -1,6 +1,6 @@
 //! Ask once whether a query job has finished.
 
-use crate::bigquery_api::_helpers::jobs::{job_error, job_state, JobState, query_results};
+use crate::bigquery_api::_helpers::jobs::{JobState, job_error, job_state, query_results};
 use crate::bigquery_api::models::BigQueryClient;
 use sqlload_auth::http::errors::ApiError;
 

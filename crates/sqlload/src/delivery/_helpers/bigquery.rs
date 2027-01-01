@@ -6,12 +6,12 @@ use prost::Message;
 use serde_json::{Value, json};
 
 use crate::batching::models::{Batch, BatchRow};
-use crate::bigquery_api::main::append_answer::append_answer;
-use crate::bigquery_api::main::append_rows::append_rows;
-use crate::bigquery_api::main::arrow_request::arrow_request;
-use crate::bigquery_api::main::load_job::load_job;
-use crate::bigquery_api::main::put_object_gcs::put_object_gcs;
-use crate::bigquery_api::main::table_path::table_path;
+use crate::bigquery_api::main::catalog::table_path::table_path;
+use crate::bigquery_api::main::client::put_object_gcs::put_object_gcs;
+use crate::bigquery_api::main::jobs::load_job::load_job;
+use crate::bigquery_api::main::write_streams::append_answer::append_answer;
+use crate::bigquery_api::main::write_streams::append_rows::append_rows;
+use crate::bigquery_api::main::write_streams::arrow_request::arrow_request;
 use crate::bigquery_api::models::AppendRowsRequest;
 use crate::delivery::_helpers::stage::{retry, rows_digest};
 use crate::delivery::_helpers::stage_paths::{FolderValues, render_folder};

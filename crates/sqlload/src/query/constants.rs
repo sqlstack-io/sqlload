@@ -68,3 +68,15 @@ pub(crate) const TABLE_FUNCTION_NODE: &str = "TABLE_FUNCTION";
 /// The `error_type` `json_serialize_sql` gives a syntax error.
 #[cfg(feature = "duckdb")]
 pub(crate) const PARSER_ERROR: &str = "parser";
+
+/// The integer digits a BigQuery `NUMERIC` holds; a decimal parameter with more binds as `BIGNUMERIC`.
+pub(crate) const NUMERIC_INTEGER_DIGITS: usize = 29;
+
+/// The fraction digits a BigQuery `NUMERIC` holds; a decimal parameter with more binds as `BIGNUMERIC`.
+pub(crate) const NUMERIC_FRACTION_DIGITS: usize = 9;
+
+/// The statement type a BigQuery dry run gives a query that only reads.
+pub(crate) const BIGQUERY_SELECT: &str = "SELECT";
+
+/// How long one BigQuery poll waits on the server for the job to finish, in milliseconds, before the query checks its deadline and cancel again.
+pub(crate) const BIGQUERY_POLL_WAIT_MS: u64 = 10_000;

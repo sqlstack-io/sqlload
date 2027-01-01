@@ -1,6 +1,6 @@
 //! A reader for a `bigquery` source's connection.
 
-use crate::bigquery_api::main::signed_in_client::signed_in_client;
+use crate::bigquery_api::main::client::signed_in_client::signed_in_client;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;
 use crate::project::main::bigquery_key::bigquery_key;

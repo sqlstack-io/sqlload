@@ -1,7 +1,9 @@
-//! The stable query module's contract, run on each warehouse: Postgres 17 in a container, and DuckDB.
+//! The stable query module's contract, run on each warehouse: Postgres 17 in a container, DuckDB, and BigQuery on the fake BigQuery.
 
 #[path = "query/helpers.rs"]
 mod helpers;
+#[path = "query/test_bigquery_fake.rs"]
+mod test_bigquery_fake;
 #[path = "query/test_contract.rs"]
 mod test_contract;
 #[path = "query/test_types.rs"]

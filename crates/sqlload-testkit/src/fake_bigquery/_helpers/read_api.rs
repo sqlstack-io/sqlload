@@ -66,10 +66,12 @@ impl Service<Request<ReadRowsRequest>> for Reads {
         let request = request.into_inner();
         let mut state = self.0.lock();
         let answers: BoxStream<ReadRowsResponse> = match state.endless_message(&request) {
-            Some(message) => Box::pin(tonic::codegen::tokio_stream::iter(
-                std::iter::repeat_with(move || Ok(message.clone())),
+            Some(message) => Box::pin(tonic::codegen::tokio_stream::iter(std::iter::repeat_with(
+                move || message.clone(),
+            ))),
+            None => Box::pin(tonic::codegen::tokio_stream::iter(
+                state.read_rows(&request),
             )),
-            None => Box::pin(tonic::codegen::tokio_stream::iter(state.read_rows(&request))),
         };
         drop(state);
         std::future::ready(Ok(Response::new(answers)))
@@ -417,14 +419,21 @@ impl FakeState {
     }
 
     /// The message an endless read repeats, its stream's first batch, when reads are endless and `request` reads a placed answer; the call is recorded.
-    fn endless_message(&mut self, request: &ReadRowsRequest) -> Option<ReadRowsResponse> {
+    fn endless_message(
+        &mut self,
+        request: &ReadRowsRequest,
+    ) -> Option<Result<ReadRowsResponse, Status>> {
         if !self.endless_reads {
             return None;
         }
-        let batch = self.read_batches.get(&request.read_stream)?.first()?.clone();
+        let batch = self
+            .read_batches
+            .get(&request.read_stream)?
+            .first()?
+            .clone();
         self.read_calls
             .push((request.read_stream.clone(), request.offset));
-        batch_message(&batch).ok()
+        Some(batch_message(&batch))
     }
 
     pub(crate) fn read_rows(

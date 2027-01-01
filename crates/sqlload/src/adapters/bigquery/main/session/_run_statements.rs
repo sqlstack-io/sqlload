@@ -7,7 +7,7 @@ use crate::adapters::bigquery::_helpers::session::relayout::relayout_rename;
 use crate::adapters::bigquery::constants::{RELAYOUT_SUFFIX, TRANSACTION_STATEMENTS};
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
 use crate::bigquery_api::constants::SET_IAM_POLICY;
-use crate::bigquery_api::main::table_iam_policy::table_iam_policy;
+use crate::bigquery_api::main::catalog::table_iam_policy::table_iam_policy;
 use crate::bigquery_api::models::TableIamCall;
 use sqlload_auth::http::errors::ApiError;
 

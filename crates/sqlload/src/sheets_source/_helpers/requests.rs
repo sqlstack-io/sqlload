@@ -1,6 +1,6 @@
 //! Reads of a spreadsheet: retried, with a new token when the server refuses one, and the parts of their answers.
 
-use crate::bigquery_api::main::google_answer::google_answer;
+use crate::bigquery_api::main::client::google_answer::google_answer;
 use crate::sheets_source::constants::{
     FORBIDDEN, GRID_SHEET_TYPE, NOT_FOUND, RETRY_FIRST_DELAY, SCOPE, UNAUTHORIZED,
 };

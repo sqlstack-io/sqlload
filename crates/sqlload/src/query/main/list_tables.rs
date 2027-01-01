@@ -13,6 +13,9 @@ pub async fn list_tables(
         Session::Postgres(session) => {
             crate::query::_helpers::postgres::catalog::tables(session, schema).await
         }
+        Session::BigQuery(session) => {
+            crate::query::_helpers::bigquery::catalog::tables(session, schema).await
+        }
         #[cfg(feature = "duckdb")]
         Session::DuckDb(session) => {
             crate::query::_helpers::duckdb::catalog::tables(session, schema).await

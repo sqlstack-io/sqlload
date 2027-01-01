@@ -78,7 +78,7 @@ pub(crate) fn job_results(state: &SharedState, id: &str) -> Outcome {
 }
 
 /// `jobs.get`: the job's state and the anonymous table holding its result.
-pub(crate) fn get_job(state: &SharedState, id: &str) -> Outcome {
+pub(crate) fn job(state: &SharedState, id: &str) -> Outcome {
     let state = state.lock();
     let job = state.jobs.get(id).ok_or_else(|| not_found(id))?;
     Ok(job_resource(id, job))
@@ -109,7 +109,11 @@ pub(crate) fn result_batches(
     table: &str,
 ) -> Option<Vec<RecordBatch>> {
     let id = table.strip_prefix(&format!("{ANON_DATASET}."))?;
-    let job = state.jobs.iter().find(|(job, _)| job.eq_ignore_ascii_case(id))?.1;
+    let job = state
+        .jobs
+        .iter()
+        .find(|(job, _)| job.eq_ignore_ascii_case(id))?
+        .1;
     Some(state.answers.get(&job.statement)?.batches.clone())
 }
 
@@ -135,6 +139,10 @@ fn job_resource(id: &str, job: &FakeJob) -> Value {
 fn not_found(id: &str) -> (StatusCode, Value) {
     (
         StatusCode::NOT_FOUND,
-        google_error(404, "notFound", &format!("Not found: Job {FAKE_PROJECT}:{FAKE_LOCATION}.{id}")),
+        google_error(
+            404,
+            "notFound",
+            &format!("Not found: Job {FAKE_PROJECT}:{FAKE_LOCATION}.{id}"),
+        ),
     )
 }

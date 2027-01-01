@@ -46,7 +46,9 @@ pub(crate) fn renamed(sql: &str, lexing: Lexing, name: impl Fn(usize) -> String)
         let digits = placeholder_digits(bytes, at);
         if digits > 0 {
             out.push_str(&sql[copied..at]);
-            out.push_str(&name(sql[at + 1..at + 1 + digits].parse().unwrap_or(usize::MAX)));
+            out.push_str(&name(
+                sql[at + 1..at + 1 + digits].parse().unwrap_or(usize::MAX),
+            ));
             copied = at + 1 + digits;
         }
         at += 1 + digits;
@@ -136,7 +138,10 @@ fn escaped_end(bytes: &[u8], start: usize, lexing: Lexing) -> usize {
                 }
                 at += 1;
             }
-            b'`' if quote == b'`' && lexing == Lexing::Databricks && bytes.get(at + 1) == Some(&b'`') => {
+            b'`' if quote == b'`'
+                && lexing == Lexing::Databricks
+                && bytes.get(at + 1) == Some(&b'`') =>
+            {
                 at += 2;
             }
             byte if byte == quote => return at + 1,

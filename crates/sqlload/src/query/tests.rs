@@ -1,3 +1,5 @@
+#[path = "tests/test_bigquery_params.rs"]
+mod bigquery_params;
 #[cfg(feature = "duckdb")]
 #[path = "tests/test_motherduck.rs"]
 mod motherduck;

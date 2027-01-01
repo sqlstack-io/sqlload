@@ -1,7 +1,7 @@
 //! Helpers for the Google sign-in tests: credentials files of each kind, the fake's states, and signing in against a fresh fake.
 
 use serde_json::{Value, json};
-use sqlload::bigquery_api::main::run_query::run_query;
+use sqlload::bigquery_api::main::jobs::run_query::run_query;
 use sqlload::bigquery_api::models::BigQueryClient;
 use sqlload_auth::google_identity::main::google_credentials::google_credentials;
 use sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery;

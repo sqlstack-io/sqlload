@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use crate::fake_databricks::_helpers::volume::Outcome;
-use crate::fake_databricks::constants::{ARROW_FORMAT, CURRENT_TIMEZONE, LINKS_DISPOSITION, UTC_ZONE};
+use crate::fake_databricks::constants::{
+    ARROW_FORMAT, CURRENT_TIMEZONE, LINKS_DISPOSITION, UTC_ZONE,
+};
 use crate::fake_databricks::models::{FakeState, FakeTable, SharedState};
 use parquet::file::reader::{FileReader, SerializedFileReader};
 
@@ -129,7 +131,10 @@ pub(crate) fn run_statement(state: &SharedState, body: &[u8]) -> Outcome {
     state.statements.push(statement.clone());
     state.requests.push(request.clone());
     if statement == CURRENT_TIMEZONE {
-        let zone = state.current_timezone.clone().unwrap_or_else(|| UTC_ZONE.to_owned());
+        let zone = state
+            .current_timezone
+            .clone()
+            .unwrap_or_else(|| UTC_ZONE.to_owned());
         let answer = succeeded(&["current_timezone()"], vec![vec![json!(zone)]]);
         return Ok(state.deliver(answer));
     }
