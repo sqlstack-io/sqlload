@@ -62,6 +62,6 @@ pub(crate) async fn s3_target(config: &Config) -> Result<ObjectTarget, String> {
         path_style: s3.path_style,
         prefix,
         region: s3.region.clone(),
-        credentials: load_credentials().await?,
+        credentials: load_credentials(&s3.region).await?,
     })
 }

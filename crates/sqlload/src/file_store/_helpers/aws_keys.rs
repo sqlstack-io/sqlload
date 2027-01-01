@@ -5,6 +5,9 @@ use object_store::aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredentialProvide
 use crate::stage_api::models::AwsCredentials;
 use sqlload_auth::auth::models::Secret;
 
+/// What an S3 client tried before finding no keys.
+const NO_KEYS: &str = "no AWS keys found: tried the connection's access_key_id, AWS_ACCESS_KEY_ID, the profile in ~/.aws/credentials and ~/.aws/config, web identity, and the container and instance roles";
+
 /// Settings of a profile that give it keys, directly or through the AWS CLI's providers.
 const KEY_SETTINGS: [&str; 6] = [
     "aws_access_key_id",
@@ -96,10 +99,7 @@ pub(crate) fn key_source(
         (Err(_), None) => Ok(None),
         (found, _) => found,
     };
-    let (credentials_text, config_text) = (
-        read(credentials_path.as_deref())?,
-        read(config_path.as_deref())?,
-    );
+    let credentials_text = read(credentials_path.as_deref())?;
     if let (Some(path), Some(keys)) = (
         &credentials_path,
         credentials_text
@@ -112,6 +112,7 @@ pub(crate) fn key_source(
             keys,
         });
     }
+    let config_text = read(config_path.as_deref())?;
     let in_config = config_text
         .as_deref()
         .and_then(|text| config_section(text, &profile))
@@ -291,36 +292,45 @@ pub(crate) fn keyed_builder(
     }
 }
 
-/// `source`'s keys as they are now, for a warehouse or DuckDB that takes one set per load.
+/// `source`'s keys as they are now, lasting at least the snapshot lifetime, for a warehouse or DuckDB that takes one set per load; `region` is the connection's.
 #[cfg(feature = "aws-profiles")]
-pub(crate) async fn profile_snapshot(source: &KeySource) -> Result<AwsCredentials, String> {
-    match crate::file_store::_helpers::aws_profile::profile_keys(source) {
-        Some(keys) => keys.keys().await,
+pub(crate) async fn profile_snapshot(
+    source: &KeySource,
+    region: Option<&str>,
+) -> Result<AwsCredentials, String> {
+    use crate::file_store::_helpers::aws_profile::{SNAPSHOT_LIFETIME, profile_keys};
+    match profile_keys(source, region) {
+        Some(keys) => keys.keys(SNAPSHOT_LIFETIME).await,
         None => Err(format!("{} has no keys to fetch", source.describe())),
     }
 }
 
 /// Why `source`'s keys can't be had in a build without the `aws-profiles` feature.
 #[cfg(not(feature = "aws-profiles"))]
-pub(crate) async fn profile_snapshot(source: &KeySource) -> Result<AwsCredentials, String> {
+pub(crate) async fn profile_snapshot(
+    source: &KeySource,
+    _region: Option<&str>,
+) -> Result<AwsCredentials, String> {
     Err(without_profiles(source))
 }
 
-/// For a profile or the rest of the chain, a provider an S3 client asks for keys before each request, which fetches them again as they expire; `None` for static keys.
+/// For a profile, a provider an S3 client asks for keys before each request, which fetches them again as they expire; `region` is the connection's. `None` for static keys or the rest of the chain.
 #[cfg(feature = "aws-profiles")]
 pub(crate) fn refreshing_provider(
     source: &KeySource,
+    region: Option<&str>,
 ) -> Result<Option<AwsCredentialProvider>, String> {
     Ok(
-        crate::file_store::_helpers::aws_profile::profile_keys(source)
+        crate::file_store::_helpers::aws_profile::profile_keys(source, region)
             .map(|keys| keys as AwsCredentialProvider),
     )
 }
 
-/// Without the `aws-profiles` feature, no provider: the client's own chain, or why a profile can't be used.
+/// Without the `aws-profiles` feature, no provider, or why a profile can't be used.
 #[cfg(not(feature = "aws-profiles"))]
 pub(crate) fn refreshing_provider(
     source: &KeySource,
+    _region: Option<&str>,
 ) -> Result<Option<AwsCredentialProvider>, String> {
     match source {
         KeySource::Profile { .. } => Err(without_profiles(source)),
@@ -331,6 +341,16 @@ pub(crate) fn refreshing_provider(
     }
 }
 
+/// Forget the keys fetched for profiles, as a command starts and when a store refuses them.
+#[cfg(feature = "aws-profiles")]
+pub(crate) fn forget_profiles() {
+    crate::file_store::_helpers::aws_profile::forget_profiles();
+}
+
+/// Without the `aws-profiles` feature no profile keys are kept.
+#[cfg(not(feature = "aws-profiles"))]
+pub(crate) fn forget_profiles() {}
+
 /// Why a profile without static keys is refused by a build without the `aws-profiles` feature.
 #[cfg(not(feature = "aws-profiles"))]
 fn without_profiles(source: &KeySource) -> String {
@@ -338,6 +358,25 @@ fn without_profiles(source: &KeySource) -> String {
         "{} has no aws_access_key_id and aws_secret_access_key, and this build of SQLLoad reads only those: SSO, credential_process and assumed roles need its aws-profiles feature",
         source.describe()
     )
+}
+
+/// The client's own chain (web identity, the container role, the instance role), naming what was tried when it gives no keys.
+#[derive(Debug)]
+pub(crate) struct NamedChain(pub(crate) AwsCredentialProvider);
+
+#[async_trait::async_trait]
+impl object_store::CredentialProvider for NamedChain {
+    type Credential = object_store::aws::AwsCredential;
+
+    async fn get_credential(&self) -> object_store::Result<std::sync::Arc<Self::Credential>> {
+        self.0
+            .get_credential()
+            .await
+            .map_err(|error| object_store::Error::Generic {
+                store: "S3",
+                source: format!("{NO_KEYS} ({error})").into(),
+            })
+    }
 }
 
 /// `name`'s value in the process environment, when set and not empty.

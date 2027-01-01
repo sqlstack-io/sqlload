@@ -17,6 +17,7 @@ use crate::delivery::models::{
 use crate::file_format::main::copy_into::copy_into;
 use crate::file_format::main::encode_file::encode_file;
 use crate::file_format::main::file_extension::file_extension;
+use crate::file_store::main::forget_aws_profiles::forget_aws_profiles;
 use crate::naming::main::qualify_stage::qualify_stage;
 use crate::naming::main::quote_name::quote_name;
 use crate::naming::models::Stream;
@@ -338,6 +339,7 @@ impl StageDelivery {
             Ok(ObjectPresence::Found) => true,
             Ok(ObjectPresence::CredentialsExpired) => {
                 self.stage_info = None;
+                forget_aws_profiles();
                 if let (Some(_), Ok(target)) = (&self.s3, s3_target(&self.config).await) {
                     self.s3 = Some(target);
                 }
@@ -427,6 +429,7 @@ impl StageDelivery {
             return match outcome {
                 PutOutcome::Uploaded => Ok(()),
                 PutOutcome::CredentialsExpired => {
+                    forget_aws_profiles();
                     self.s3 = Some(
                         s3_target(&self.config)
                             .await

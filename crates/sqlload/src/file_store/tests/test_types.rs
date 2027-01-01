@@ -53,6 +53,8 @@ pub(crate) struct ProfileKeysTestCase {
     pub(crate) profile: &'static str,
     /// Text the first answer (the key ID and whether a session token came, or the error) must contain.
     pub(crate) expected_text: &'static str,
-    /// Whether the second answer must come from a fresh fetch, as the first keys expire within minutes.
+    /// How long the second answer's keys must last: the S3 client's early refresh or a snapshot's lifetime.
+    pub(crate) second_lifetime: std::time::Duration,
+    /// Whether the second answer must come from a fresh fetch, as the first keys don't last that long.
     pub(crate) expected_refetch: bool,
 }

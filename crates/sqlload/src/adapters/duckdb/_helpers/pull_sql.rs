@@ -321,7 +321,7 @@ pub(crate) async fn bucket_access(store: &StoreKind) -> Result<Option<BucketAcce
             return Ok(None);
         }
     };
-    let keys = s3_keys((profile.as_deref(), explicit.as_deref()))
+    let keys = s3_keys((profile.as_deref(), explicit.as_deref()), region.as_deref())
         .await
         .map_err(DuckDbError::Task)?
         .map(secret_parameters);
