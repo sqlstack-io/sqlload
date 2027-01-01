@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.127.0](https://github.com/sqlstack-io/sqlload/compare/v0.126.1...v0.127.0) (2027-01-01)
+
+
+### Features
+
+* **query:** a stable read-only query module for Postgres and DuckDB ([#563](https://github.com/sqlstack-io/sqlload/issues/563)) ([d9c6a01](https://github.com/sqlstack-io/sqlload/commit/d9c6a019f393b2cd485e49fd7aeb549f03078182))
+
 ## [0.126.1](https://github.com/sqlstack-io/sqlload/compare/v0.126.0...v0.126.1) (2026-12-31)
 
 
