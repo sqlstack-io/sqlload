@@ -1,4 +1,5 @@
 use crate::query::errors::QueryError;
+use crate::query::models::TableKind;
 
 /// The connection string a MotherDuck database opens with, and the path messages show.
 pub(crate) struct ConnectionStringTestCase {
@@ -71,4 +72,16 @@ pub(crate) struct IntervalTextTestCase {
     pub(crate) description: &'static str,
     pub(crate) text: &'static str,
     pub(crate) expected_interval: Result<arrow_array::types::IntervalMonthDayNano, String>,
+}
+
+pub(crate) struct KindTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) type_name: &'static str,
+    pub(crate) expected_kind: TableKind,
+}
+
+pub(crate) struct QuotedTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) expected_quoted: &'static str,
 }

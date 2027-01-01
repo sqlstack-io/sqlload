@@ -18,9 +18,9 @@ use sqlload::query::main::query::query;
 use sqlload::query::models::{CancelHandle, Param, QueryOptions, TableKind};
 
 use crate::helpers::{
-    check_field, column, dates_and_times, duckdb, extended, first_error, first_value, list_of,
-    map_of_text_to_int, one_batch, pair, postgres, rows, run, run_async, sourced, still_running,
-    text, without_numbers,
+    bigquery_shop, check_field, column, dates_and_times, duckdb, extended, first_error,
+    first_value, list_of, map_of_text_to_int, one_batch, pair, postgres, rows, run, run_async,
+    sourced, still_running, text, without_numbers,
 };
 use crate::test_types::{
     AnswerTestCase, CatalogTestCase, Open, ParameterTestCase, StatementTestCase, TextCastTestCase,
@@ -580,6 +580,12 @@ fn given_the_catalog_when_described_then_it_matches_the_query_types() -> Result<
             CatalogTestCase {
                 description: "a DuckDB file",
                 open: duckdb,
+                expected_schema: "shop",
+                expected_tables: tables,
+            },
+            CatalogTestCase {
+                description: "a fake BigQuery project",
+                open: bigquery_shop,
                 expected_schema: "shop",
                 expected_tables: tables,
             },

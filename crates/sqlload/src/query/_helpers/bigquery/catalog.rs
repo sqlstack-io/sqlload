@@ -1,31 +1,96 @@
-//! The datasets, tables and columns a BigQuery connection can read.
+//! The datasets, tables and columns a BigQuery connection can read, through BigQuery's metadata calls and a dry run, none of which scans or bills anything.
 
-use crate::query::_helpers::bigquery::session::BigQueryQuery;
+use arrow_schema::Field;
+
+use crate::bigquery_api::main::catalog::list_datasets::list_datasets;
+use crate::bigquery_api::main::catalog::list_tables::list_tables;
+use crate::bigquery_api::main::catalog::table_metadata::table_metadata;
+use crate::bigquery_api::main::jobs::dry_run_job::dry_run_job;
+use crate::query::_helpers::bigquery::columns::field;
+use crate::query::_helpers::bigquery::session::{BigQueryQuery, api_error};
 use crate::query::errors::QueryError;
-use crate::query::models::{SchemaInfo, TableDescription, TableInfo};
+use crate::query::models::{SchemaInfo, TableDescription, TableInfo, TableKind};
 
-fn not_yet() -> QueryError {
-    QueryError::Sql {
-        message: "BigQuery's catalog is not readable through queries yet".to_owned(),
-        code: None,
-    }
+/// The connection project's datasets.
+pub(crate) async fn schemas(session: &BigQueryQuery) -> Result<Vec<SchemaInfo>, QueryError> {
+    let client = &session.client;
+    let mut names = list_datasets(client, &client.project)
+        .await
+        .map_err(api_error)?;
+    names.sort();
+    Ok(names.into_iter().map(|name| SchemaInfo { name }).collect())
 }
 
-pub(crate) async fn schemas(_session: &BigQueryQuery) -> Result<Vec<SchemaInfo>, QueryError> {
-    Err(not_yet())
-}
-
+/// The tables, views, materialized views, snapshots and external tables in `schema`.
 pub(crate) async fn tables(
-    _session: &BigQueryQuery,
-    _schema: &str,
+    session: &BigQueryQuery,
+    schema: &str,
 ) -> Result<Vec<TableInfo>, QueryError> {
-    Err(not_yet())
+    let client = &session.client;
+    let mut listed = list_tables(client, (&client.project, schema))
+        .await
+        .map_err(api_error)?;
+    listed.sort();
+    Ok(listed
+        .into_iter()
+        .map(|(name, kind_name)| TableInfo {
+            schema: schema.to_owned(),
+            name,
+            kind: kind(&kind_name),
+        })
+        .collect())
 }
 
+/// `schema.table`'s kind and the columns its `SELECT *` returns, read from a dry run as a query's are.
 pub(crate) async fn describe(
-    _session: &BigQueryQuery,
-    _schema: &str,
-    _table: &str,
+    session: &BigQueryQuery,
+    schema: &str,
+    table: &str,
 ) -> Result<TableDescription, QueryError> {
-    Err(not_yet())
+    let client = &session.client;
+    let Some(metadata) = table_metadata(client, (&client.project, schema, table))
+        .await
+        .map_err(api_error)?
+    else {
+        return Err(QueryError::Sql {
+            message: format!("no table or view {schema}.{table}"),
+            code: Some("notFound".to_owned()),
+        });
+    };
+    let sql = format!(
+        "SELECT * FROM {}.{}.{}",
+        quoted(&client.project),
+        quoted(schema),
+        quoted(table)
+    );
+    let query = serde_json::json!({ "query": sql, "useLegacySql": false });
+    let planned = dry_run_job(client, &query).await.map_err(api_error)?;
+    let columns = planned["statistics"]["query"]["schema"]["fields"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(field)
+        .collect::<Result<Vec<Field>, QueryError>>()?;
+    Ok(TableDescription {
+        schema: schema.to_owned(),
+        name: table.to_owned(),
+        kind: kind(metadata["type"].as_str().unwrap_or_default()),
+        columns,
+    })
+}
+
+/// `name` as a GoogleSQL quoted identifier.
+pub(crate) fn quoted(name: &str) -> String {
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+}
+
+/// A `tables.list` or `tables.get` type as a table kind; `TABLE`, `SNAPSHOT` and any type BigQuery adds later are tables.
+pub(crate) fn kind(type_name: &str) -> TableKind {
+    match type_name {
+        "VIEW" => TableKind::View,
+        "MATERIALIZED_VIEW" => TableKind::MaterializedView,
+        "EXTERNAL" => TableKind::ForeignTable,
+        _ => TableKind::Table,
+    }
 }

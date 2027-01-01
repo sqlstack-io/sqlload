@@ -1,3 +1,5 @@
+#[path = "tests/test_bigquery_catalog.rs"]
+mod bigquery_catalog;
 #[path = "tests/test_bigquery_columns.rs"]
 mod bigquery_columns;
 #[path = "tests/test_bigquery_params.rs"]

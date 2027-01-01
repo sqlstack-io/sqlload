@@ -479,6 +479,58 @@ pub(crate) async fn bigquery_answering(
     bigquery_warehouse(&fake).await
 }
 
+/// A fake BigQuery project with the contract's `shop` tables, `kinds` holding [`storage_read_kinds`]' columns, and both `SELECT * FROM shop.kinds` and the `SELECT *` a describe dry-runs answered with them; and a query connection to it.
+pub(crate) fn bigquery_shop() -> LocalBoxFuture<'static, Result<Warehouse, String>> {
+    async {
+        use sqlload_testkit::fake_bigquery::models::{FakeAnswer, FakeTable};
+        let fake = sqlload_testkit::fake_bigquery::main::start_fake_bigquery::start_fake_bigquery()
+            .await?;
+        let (fields, sent, _) = storage_read_kinds()?;
+        let columns: Vec<(String, String)> = fields
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|field| {
+                (
+                    field["name"].as_str().unwrap_or_default().to_owned(),
+                    field["type"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        {
+            let mut state = fake.state.lock();
+            for table in ["customers", "orders"] {
+                state
+                    .tables
+                    .insert(format!("shop.{table}"), FakeTable::default());
+            }
+            state.tables.insert(
+                "shop.kinds".to_owned(),
+                FakeTable {
+                    columns,
+                    ..FakeTable::default()
+                },
+            );
+        }
+        for statement in [
+            "SELECT * FROM shop.kinds",
+            "SELECT * FROM `fake-project`.`shop`.`kinds`",
+        ] {
+            fake.place_answer(
+                statement,
+                FakeAnswer {
+                    statement_type: "SELECT".to_owned(),
+                    fields: fields.clone(),
+                    batches: vec![sent.clone()],
+                },
+            );
+        }
+        bigquery_warehouse(&fake).await
+    }
+    .boxed_local()
+}
+
 /// A query connection to `fake`.
 async fn bigquery_warehouse(
     fake: &sqlload_testkit::fake_bigquery::models::FakeBigQuery,
