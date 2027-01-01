@@ -68,3 +68,55 @@ pub(crate) const TABLE_FUNCTION_NODE: &str = "TABLE_FUNCTION";
 /// The `error_type` `json_serialize_sql` gives a syntax error.
 #[cfg(feature = "duckdb")]
 pub(crate) const PARSER_ERROR: &str = "parser";
+
+/// The integer digits a BigQuery `NUMERIC` holds; a decimal parameter with more binds as `BIGNUMERIC`.
+pub(crate) const NUMERIC_INTEGER_DIGITS: usize = 29;
+
+/// The fraction digits a BigQuery `NUMERIC` holds; a decimal parameter with more binds as `BIGNUMERIC`.
+pub(crate) const NUMERIC_FRACTION_DIGITS: usize = 9;
+
+/// The statement type a BigQuery dry run gives a query that only reads.
+pub(crate) const BIGQUERY_SELECT: &str = "SELECT";
+
+/// How long one BigQuery poll waits on the server for the job to finish, in milliseconds, before the query checks its deadline and cancel again.
+pub(crate) const BIGQUERY_POLL_WAIT_MS: u64 = 10_000;
+
+/// The fraction digits of a second a BigQuery `INTERVAL`'s text can hold: nanoseconds.
+pub(crate) const FRACTION_DIGITS: usize = 9;
+
+/// The statement a Databricks query connection opens with, which proves its sign-in and gives its TIMESTAMP columns their zone.
+pub(crate) const DATABRICKS_CURRENT_TIMEZONE: &str = "SELECT current_timezone()";
+
+/// The prefix that asks Databricks for a query's columns instead of its rows.
+pub(crate) const DESCRIBE_QUERY: &str = "DESCRIBE QUERY ";
+
+/// The first keywords of the statements a Databricks query may run: the ones that only read.
+pub(crate) const DATABRICKS_READING_KEYWORDS: &[&str] =
+    &["SELECT", "WITH", "VALUES", "TABLE", "FROM"];
+
+/// A Databricks `DECIMAL`'s precision and scale when its type names none.
+pub(crate) const DATABRICKS_DECIMAL_DEFAULT: (u32, u32) = (10, 0);
+
+/// The widest Databricks `DECIMAL`.
+pub(crate) const DATABRICKS_MAX_DECIMAL_PRECISION: u8 = 38;
+
+/// The shortest and longest `wait_timeout` Databricks takes, in seconds, besides 0.
+pub(crate) const DATABRICKS_MIN_WAIT_SECS: u64 = 5;
+pub(crate) const DATABRICKS_MAX_WAIT_SECS: u64 = 50;
+
+/// How long a Databricks query waits between polls of a statement still running.
+pub(crate) const DATABRICKS_POLL_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(250);
+
+/// Result files a Databricks query downloads ahead of the one it is reading.
+pub(crate) const DATABRICKS_DOWNLOADS_AHEAD: usize = 2;
+
+/// Tries at downloading one Databricks result file, each after the first through a fresh link.
+pub(crate) const DATABRICKS_DOWNLOAD_ATTEMPTS: usize = 3;
+
+/// How long a stopped query waits for the warehouse to take its cancel before it returns the stop's error anyway.
+pub(crate) const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The `on_wait_timeout` that has Databricks cancel a statement still running when its wait ends, and the state it then ends in.
+pub(crate) const DATABRICKS_CANCEL_ON_WAIT: &str = "CANCEL";
+pub(crate) const DATABRICKS_CANCELED: &str = "CANCELED";

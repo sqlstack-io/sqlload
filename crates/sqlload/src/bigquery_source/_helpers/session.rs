@@ -4,9 +4,9 @@ use arrow_array::RecordBatch;
 use tokio::sync::mpsc::{Receiver, channel};
 use tokio::task::JoinSet;
 
-use crate::bigquery_api::main::create_read_session::create_read_session;
-use crate::bigquery_api::main::query_destination::query_destination;
-use crate::bigquery_api::main::read_stream::read_stream;
+use crate::bigquery_api::main::jobs::query_destination::query_destination;
+use crate::bigquery_api::main::read_streams::create_read_session::create_read_session;
+use crate::bigquery_api::main::read_streams::read_stream::read_stream;
 use crate::bigquery_api::models::{ReadSession, ReadSessionRequest};
 use crate::bigquery_source::_helpers::query::select_query;
 use crate::bigquery_source::constants::{BATCHES_AHEAD, READ_STREAMS};

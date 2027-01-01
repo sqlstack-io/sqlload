@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 
 use crate::fake_databricks::_helpers::volume::Outcome;
-use crate::fake_databricks::constants::{ARROW_FORMAT, LINKS_DISPOSITION};
+use crate::fake_databricks::constants::{
+    ARROW_FORMAT, CANCEL_ON_WAIT_TIMEOUT, CURRENT_TIMEZONE, LINKS_DISPOSITION, NO_WAIT, UTC_ZONE,
+};
 use crate::fake_databricks::models::{FakeState, FakeTable, SharedState};
 use parquet::file::reader::{FileReader, SerializedFileReader};
 
@@ -123,10 +125,34 @@ pub(crate) fn run_statement(state: &SharedState, body: &[u8]) -> Outcome {
             ));
         }
     };
+    if request["wait_timeout"] == NO_WAIT && request["on_wait_timeout"] == CANCEL_ON_WAIT_TIMEOUT {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            json!({
+                "error_code": "INVALID_PARAMETER_VALUE",
+                "message": "Incompatible parameters: The wait_timeout field cannot be 0 when the on_wait_timeout field is CANCEL.",
+            }),
+        ));
+    }
     let statement = request["statement"].as_str().unwrap_or_default().to_owned();
     let links = request["disposition"] == LINKS_DISPOSITION && request["format"] == ARROW_FORMAT;
     let mut state = state.lock();
     state.statements.push(statement.clone());
+    state.requests.push(request.clone());
+    if statement == CURRENT_TIMEZONE {
+        let zone = state
+            .current_timezone
+            .clone()
+            .unwrap_or_else(|| UTC_ZONE.to_owned());
+        let answer = succeeded(&["current_timezone()"], vec![vec![json!(zone)]]);
+        return Ok(state.deliver(answer));
+    }
+    if let Some(answer) = state.placed_answer(&statement, links) {
+        return Ok(answer);
+    }
+    if let Some(answer) = state.catalog_answer(&statement) {
+        return Ok(answer);
+    }
     if let Some(answer) = state.source_answer(&statement, links) {
         return Ok(match links {
             true => answer,

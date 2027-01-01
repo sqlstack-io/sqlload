@@ -12,12 +12,12 @@ use crate::adapters::contract::models::{TableName, WriteTarget};
 use crate::adapters::contract::types::TableWriter;
 use crate::adapters::session::main::_load_parquet::load_parquet;
 use crate::adapters::session::models::SessionDestination;
-use crate::bigquery_api::main::append_answer::append_answer;
-use crate::bigquery_api::main::append_rows::append_rows;
-use crate::bigquery_api::main::batch_commit_write_streams::batch_commit_write_streams;
-use crate::bigquery_api::main::create_write_stream::create_write_stream;
-use crate::bigquery_api::main::finalize_write_stream::finalize_write_stream;
-use crate::bigquery_api::main::table_path::table_path;
+use crate::bigquery_api::main::catalog::table_path::table_path;
+use crate::bigquery_api::main::write_streams::append_answer::append_answer;
+use crate::bigquery_api::main::write_streams::append_rows::append_rows;
+use crate::bigquery_api::main::write_streams::batch_commit_write_streams::batch_commit_write_streams;
+use crate::bigquery_api::main::write_streams::create_write_stream::create_write_stream;
+use crate::bigquery_api::main::write_streams::finalize_write_stream::finalize_write_stream;
 use crate::bigquery_api::models::{
     AppendRowsRequest, AppendRowsResponse, BigQueryClient, Int64Value,
 };

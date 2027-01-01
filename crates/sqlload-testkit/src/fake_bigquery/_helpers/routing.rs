@@ -7,12 +7,17 @@ use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
+use crate::fake_bigquery::_helpers::jobs::{
+    cancel_job, insert_job, job, job_results, still_running,
+};
 use crate::fake_bigquery::_helpers::sign_in::sign_in;
 use crate::fake_bigquery::_helpers::statements::{
     google_error, list_datasets, list_tables, run_query, table_metadata, table_policy,
     tested_permissions,
 };
-use crate::fake_bigquery::constants::{FAKE_PROJECT, TOKEN_PATH, TOKEN_PREFIX};
+use crate::fake_bigquery::constants::{
+    FAKE_PROJECT, RUNNING_JOB_WAIT_MS, TOKEN_PATH, TOKEN_PREFIX,
+};
 use crate::fake_bigquery::models::SharedState;
 
 /// Route one request by method and path; every request but a sign-in needs a bearer token the fake handed out and has not refused.
@@ -78,9 +83,15 @@ pub(crate) async fn handle(
             let table = table.trim_end_matches(":setIamPolicy");
             table_policy(&state, (dataset, table), Some(&body))
         }
-        ("POST", ["projects", _, "jobs", _, "cancel"]) => Ok(json!({})),
+        ("POST", ["projects", _, "jobs"]) => insert_job(&state, &body),
+        ("GET", ["projects", _, "queries", job]) => job_results(&state, job),
+        ("GET", ["projects", _, "jobs", id]) => job(&state, id),
+        ("POST", ["projects", _, "jobs", job, "cancel"]) => cancel_job(&state, job),
         _ => Err((StatusCode::NOT_FOUND, google_error(404, "notFound", &path))),
     };
+    if still_running(&outcome) {
+        tokio::time::sleep(std::time::Duration::from_millis(RUNNING_JOB_WAIT_MS)).await;
+    }
     match outcome {
         Ok(value) => (StatusCode::OK, value.to_string()).into_response(),
         Err((status, value)) => (status, value.to_string()).into_response(),

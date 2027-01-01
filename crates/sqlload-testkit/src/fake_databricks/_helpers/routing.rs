@@ -81,7 +81,7 @@ pub(crate) async fn handle(
                 ("GET", Some(index)) => locked.chunk(id, index.parse().unwrap_or(usize::MAX)),
                 ("GET", None) if rest.is_empty() => locked.poll(id),
                 ("POST", None) if rest == CANCEL => {
-                    locked.cancelled.push(id.to_owned());
+                    locked.cancel(id);
                     Ok(Value::String(String::new()))
                 }
                 _ => Err((

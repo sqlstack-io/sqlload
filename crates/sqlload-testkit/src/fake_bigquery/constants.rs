@@ -35,3 +35,11 @@ pub const ROWS_PROBE: &str = "SELECT CAST(COUNT(*) AS STRING) AS `__sqlload_rows
 pub const FIRST_ROW: &str = "(SELECT 1 AS `__sqlload_one` FROM ";
 /// The permission the fake denies when `denies_set_iam_policy` is set.
 pub const SET_IAM_POLICY: &str = "bigquery.tables.setIamPolicy";
+/// The location the fake's query jobs run in.
+pub const FAKE_LOCATION: &str = "EU";
+/// The dataset of the anonymous tables query jobs write their results to.
+pub const ANON_DATASET: &str = "_anon";
+/// The message of a cancelled job's `stopped` error.
+pub const CANCELLED_JOB: &str = "Job execution was cancelled: User requested cancellation";
+/// How long a `getQueryResults` call on a running job waits before answering, in milliseconds.
+pub const RUNNING_JOB_WAIT_MS: u64 = 20;

@@ -10,10 +10,10 @@ use crate::adapters::session::main::_bigquery_table::bigquery_table;
 use crate::adapters::session::main::_execute_statement::execute_statement;
 use crate::adapters::session::main::_query_rows::query_rows;
 use crate::bigquery_api::constants::NOT_FOUND;
-use crate::bigquery_api::main::load_job::load_job;
-use crate::bigquery_api::main::query_schema::query_schema;
-use crate::bigquery_api::main::run_query::run_query;
-use crate::bigquery_api::main::table_metadata::table_metadata;
+use crate::bigquery_api::main::catalog::table_metadata::table_metadata;
+use crate::bigquery_api::main::jobs::load_job::load_job;
+use crate::bigquery_api::main::jobs::query_schema::query_schema;
+use crate::bigquery_api::main::jobs::run_query::run_query;
 use crate::loader::errors::LoaderError;
 use sqlload_auth::http::errors::ApiError;
 

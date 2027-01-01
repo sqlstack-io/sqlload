@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use arrow_array::RecordBatch;
 use serde_json::Value;
 
 /// One fake table: its declared columns (name, DDL type), its rows (each value as text or null), and its layout as its `CREATE TABLE` wrote it after the columns (`PARTITION BY …`, `CLUSTER BY …`, `OPTIONS (…)`).
@@ -34,6 +35,22 @@ pub struct FakeReadSession {
 pub struct FakeStreamRows {
     pub schema: arrow_schema::SchemaRef,
     pub rows: Vec<Value>,
+}
+
+/// A query's answer a test placed: the statement type and schema fields a dry run reports, and the Arrow batches its result table reads as, one Storage Read message each.
+#[derive(Debug, Clone, Default)]
+pub struct FakeAnswer {
+    pub statement_type: String,
+    pub fields: Value,
+    pub batches: Vec<RecordBatch>,
+}
+
+/// One query job started: its statement, and whether it finished or was cancelled while running.
+#[derive(Debug, Clone, Default)]
+pub struct FakeJob {
+    pub statement: String,
+    pub done: bool,
+    pub cancelled: bool,
 }
 
 /// Everything the fake project remembers.
@@ -89,6 +106,22 @@ pub struct FakeState {
     pub iam_calls: Vec<(usize, String)>,
     /// Whether the signed-in identity lacks `bigquery.tables.setIamPolicy`: `testIamPermissions` leaves it out and `setIamPolicy` is refused with 403.
     pub denies_set_iam_policy: bool,
+    /// Answers placed for query jobs, by their exact statement.
+    pub answers: BTreeMap<String, FakeAnswer>,
+    /// Query jobs started, by job id.
+    pub jobs: BTreeMap<String, FakeJob>,
+    /// Jobs started without a job id of their own, which number theirs.
+    pub job_ids: u64,
+    /// Every `jobs.insert` request as sent, dry runs included, in order.
+    pub job_requests: Vec<Value>,
+    /// Placed statements whose jobs keep running until cancelled.
+    pub held_jobs: BTreeSet<String>,
+    /// Every job id `jobs.cancel` was called for, in order.
+    pub cancelled_jobs: Vec<String>,
+    /// Whether a placed answer's read stream repeats its first batch until the client drops it.
+    pub endless_reads: bool,
+    /// The batches of read streams over a placed answer's result table, by stream name.
+    pub read_batches: BTreeMap<String, Vec<RecordBatch>>,
 }
 
 /// Shared fake state.
@@ -149,6 +182,14 @@ impl FakeBigQuery {
         {
             found.rows.extend(rows.iter().cloned());
         }
+    }
+
+    /// Answer query jobs running `statement` with `answer`.
+    pub fn place_answer(&self, statement: &str, answer: FakeAnswer) {
+        self.state
+            .lock()
+            .answers
+            .insert(statement.to_owned(), answer);
     }
 
     /// Give the table `dataset.table` `bindings` as its IAM policy.

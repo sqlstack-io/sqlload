@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use prost::Message;
 
 use crate::adapters::bigquery::_helpers::dialect::type_names::decimal_digits;
-use crate::bigquery_api::main::arrow_request::arrow_request;
+use crate::bigquery_api::main::write_streams::arrow_request::arrow_request;
 use crate::bigquery_api::models::AppendRowsRequest;
 use crate::column_types::constants::ARRAY_ITEM;
 use crate::column_types::models::ColumnType;

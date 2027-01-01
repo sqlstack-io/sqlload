@@ -14,6 +14,12 @@ pub async fn describe_table(
         Session::Postgres(session) => {
             crate::query::_helpers::postgres::catalog::describe(session, schema, table).await
         }
+        Session::BigQuery(session) => {
+            crate::query::_helpers::bigquery::catalog::describe(session, schema, table).await
+        }
+        Session::Databricks(session) => {
+            crate::query::_helpers::databricks::catalog::describe(session, schema, table).await
+        }
         #[cfg(feature = "duckdb")]
         Session::DuckDb(session) => {
             crate::query::_helpers::duckdb::catalog::describe(session, schema, table).await

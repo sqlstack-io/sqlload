@@ -328,7 +328,7 @@ pub(crate) async fn fake_answer(
     client: &crate::bigquery_api::models::BigQueryClient,
     statement: &str,
 ) -> Result<String, String> {
-    crate::bigquery_api::main::run_query::run_query(client, statement)
+    crate::bigquery_api::main::jobs::run_query::run_query(client, statement)
         .await
         .map(|rows| {
             let values: Vec<String> = rows.rows.into_iter().flatten().flatten().collect();

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::adapters::bigquery::models::{BigQueryDestination, BigQueryLink};
-use crate::bigquery_api::main::signed_in_client::signed_in_client;
+use crate::bigquery_api::main::client::signed_in_client::signed_in_client;
 use crate::project::main::bigquery_key::bigquery_key;
 use crate::project::models::ConnectionConfig;
 use sqlload_auth::http::errors::ApiError;

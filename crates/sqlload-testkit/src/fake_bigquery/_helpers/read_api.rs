@@ -20,6 +20,7 @@ use tonic::server::{Grpc, NamedService};
 use tonic::{Request, Response, Status};
 use tonic_prost::ProstCodec;
 
+use crate::fake_bigquery::_helpers::jobs::result_batches;
 use crate::fake_bigquery::constants::{READ_SERVICE, READ_STREAMS, TOKEN_PREFIX};
 use crate::fake_bigquery::models::{FakeReadSession, FakeState, FakeStreamRows, SharedState};
 
@@ -62,9 +63,17 @@ impl Service<Request<ReadRowsRequest>> for Reads {
     }
 
     fn call(&mut self, request: Request<ReadRowsRequest>) -> Self::Future {
-        let messages = self.0.lock().read_rows(&request.into_inner());
-        let answers: BoxStream<ReadRowsResponse> =
-            Box::pin(tonic::codegen::tokio_stream::iter(messages));
+        let request = request.into_inner();
+        let mut state = self.0.lock();
+        let answers: BoxStream<ReadRowsResponse> = match state.endless_message(&request) {
+            Some(message) => Box::pin(tonic::codegen::tokio_stream::iter(std::iter::repeat_with(
+                move || message.clone(),
+            ))),
+            None => Box::pin(tonic::codegen::tokio_stream::iter(
+                state.read_rows(&request),
+            )),
+        };
+        drop(state);
         std::future::ready(Ok(Response::new(answers)))
     }
 }
@@ -317,6 +326,9 @@ impl FakeState {
             restriction: options.row_restriction.clone(),
             snapshot: asked.table_modifiers.is_some(),
         });
+        if let Some(batches) = result_batches(self, &key) {
+            return self.result_session(asked, batches);
+        }
         let found = self
             .tables
             .get(&key)
@@ -374,12 +386,75 @@ impl FakeState {
         })
     }
 
+    /// A session over a placed answer's result table: one stream of its batches, none when it has none, in the first batch's schema.
+    fn result_session(
+        &mut self,
+        asked: ReadSession,
+        batches: Vec<RecordBatch>,
+    ) -> Result<ReadSession, Status> {
+        let schema = batches
+            .first()
+            .map_or_else(|| Arc::new(Schema::empty()), RecordBatch::schema);
+        self.read_session_ids += 1;
+        let session = format!(
+            "projects/fake/locations/eu/sessions/session_{}",
+            self.read_session_ids
+        );
+        let mut streams: Vec<ReadStream> = Vec::new();
+        if !batches.is_empty() {
+            let name = format!("{session}/streams/0");
+            self.read_batches.insert(name.clone(), batches);
+            streams.push(ReadStream { name });
+        }
+        Ok(ReadSession {
+            name: session,
+            data_format: asked.data_format,
+            arrow_schema: Some(ArrowSchema {
+                serialized_schema: encoded(&schema, None)?,
+            }),
+            table: asked.table,
+            streams,
+            ..ReadSession::default()
+        })
+    }
+
+    /// The message an endless read repeats, its stream's first batch, when reads are endless and `request` reads a placed answer; the call is recorded.
+    fn endless_message(
+        &mut self,
+        request: &ReadRowsRequest,
+    ) -> Option<Result<ReadRowsResponse, Status>> {
+        if !self.endless_reads {
+            return None;
+        }
+        let batch = self
+            .read_batches
+            .get(&request.read_stream)?
+            .first()?
+            .clone();
+        self.read_calls
+            .push((request.read_stream.clone(), request.offset));
+        Some(batch_message(&batch))
+    }
+
     pub(crate) fn read_rows(
         &mut self,
         request: &ReadRowsRequest,
     ) -> Vec<Result<ReadRowsResponse, Status>> {
         self.read_calls
             .push((request.read_stream.clone(), request.offset));
+        if let Some(batches) = self.read_batches.get(&request.read_stream) {
+            let mut skip = usize::try_from(request.offset).unwrap_or(usize::MAX);
+            let mut messages: Vec<Result<ReadRowsResponse, Status>> = Vec::new();
+            for batch in batches {
+                if skip >= batch.num_rows() {
+                    skip -= batch.num_rows();
+                    continue;
+                }
+                messages.push(batch_message(&batch.slice(skip, batch.num_rows() - skip)));
+                skip = 0;
+            }
+            return messages;
+        }
         let Some(stream) = self.read_streams.get(&request.read_stream).cloned() else {
             return vec![Err(Status::not_found(request.read_stream.clone()))];
         };
@@ -403,6 +478,16 @@ impl FakeState {
         }
         messages
     }
+}
+
+/// `batch` as one `ReadRows` message, in its own schema.
+fn batch_message(batch: &RecordBatch) -> Result<ReadRowsResponse, Status> {
+    Ok(ReadRowsResponse {
+        arrow_record_batch: Some(ArrowRecordBatch {
+            serialized_record_batch: encoded(&batch.schema(), Some(batch))?,
+        }),
+        row_count: i64::try_from(batch.num_rows()).unwrap_or(i64::MAX),
+    })
 }
 
 /// Serve the Storage Write and Read APIs on `listener` in the background.

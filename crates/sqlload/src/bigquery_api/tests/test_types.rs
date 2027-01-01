@@ -29,3 +29,37 @@ pub(crate) struct DuplicateJobTestCase {
     pub(crate) message: &'static str,
     pub(crate) expected_location: Option<&'static str>,
 }
+
+pub(crate) struct DryRunTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) statement: &'static str,
+    pub(crate) expected_statement_type: &'static str,
+    /// The first schema field's name; `Null` when the statement returns no columns.
+    pub(crate) expected_first_field: serde_json::Value,
+}
+
+pub(crate) struct JobReadTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) timeout_ms: Option<u64>,
+    /// The `jobTimeoutMs` the job was started with; `Null` for none.
+    pub(crate) expected_timeout: serde_json::Value,
+    pub(crate) expected_table: &'static str,
+    pub(crate) expected_ids: Vec<i64>,
+}
+
+pub(crate) struct StartJobTestCase {
+    pub(crate) description: &'static str,
+    /// How many times the job `q1` is started.
+    pub(crate) starts: usize,
+    pub(crate) expected_locations: Vec<Option<String>>,
+    pub(crate) expected_jobs: usize,
+}
+
+pub(crate) struct CancelJobTestCase {
+    pub(crate) description: &'static str,
+    /// Statements whose jobs never finish.
+    pub(crate) held: &'static [&'static str],
+    pub(crate) expected_first_poll: Result<bool, String>,
+    pub(crate) expected_cancelled: Vec<String>,
+    pub(crate) expected_last_poll: Result<bool, String>,
+}

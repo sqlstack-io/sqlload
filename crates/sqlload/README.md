@@ -42,8 +42,8 @@ while let Some(batch) = rows.next().await {
 }
 ```
 
-- Postgres, DuckDB database files and MotherDuck (through DuckDB's own extension) connect;
-  other kinds are refused with the reason.
+- Postgres, BigQuery, Databricks SQL warehouses, DuckDB database files and MotherDuck (through
+  DuckDB's own extension) connect; other kinds are refused with the reason.
 - A query is one statement, and a trailing `;` is fine. Parameters are `$1`, `$2` and so on.
   A wrong count fails before the statement runs.
 - `QueryOptions` takes a deadline and a `CancelHandle`. Either stops the statement on the
@@ -60,6 +60,11 @@ while let Some(batch) = rows.next().await {
   the same file, a query may make DuckDB install and load one of its own extensions, such as
   `icu` for time zones or `httpfs` for a URL. A view or table macro stored in the database file
   is expanded after these checks, so query only files you trust.
+- On BigQuery, a free dry run must read the statement as a `SELECT` before the query job runs,
+  and the rows come through the Storage Read API in the statement's own order. On Databricks,
+  the statement must start with `SELECT`, `WITH`, `VALUES`, `TABLE` or `FROM`, and `DESCRIBE
+  QUERY` must accept it; its result downloads as Arrow. Databricks has no `TIME` type, so a
+  `Param::Time` binds as text, and an interval parameter holds either months or days and time.
 - `list_schemas`, `list_tables` and `describe_table` give the same column types `query` does.
 - Build a connection from a project file, so libpq's service file and `PG*` environment
   defaults apply as they do for loads. `ConnectionConfig` is the project file's type and is not

@@ -1,6 +1,6 @@
 //! Check that a condition runs on a table, without running it.
 
-use crate::bigquery_api::main::query_schema::query_schema;
+use crate::bigquery_api::main::jobs::query_schema::query_schema;
 use crate::bigquery_source::_helpers::query::count_query;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;

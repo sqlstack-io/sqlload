@@ -1,6 +1,6 @@
 //! Count a table's rows that a condition selects.
 
-use crate::bigquery_api::main::run_query::run_query;
+use crate::bigquery_api::main::jobs::run_query::run_query;
 use crate::bigquery_source::_helpers::query::count_query;
 use crate::bigquery_source::errors::BigQuerySourceError;
 use crate::bigquery_source::models::BigQueryReader;

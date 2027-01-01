@@ -1,4 +1,4 @@
-use sqlload::bigquery_api::main::run_query::run_query;
+use sqlload::bigquery_api::main::jobs::run_query::run_query;
 
 use crate::bigquery_helpers::{
     append_refused, bigquery_project_without_location, commit_refused, live_bigquery,

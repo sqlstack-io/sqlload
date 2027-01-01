@@ -18,19 +18,22 @@ use sqlload::query::main::query::query;
 use sqlload::query::models::{CancelHandle, Param, QueryOptions, TableKind};
 
 use crate::helpers::{
-    check_field, column, dates_and_times, duckdb, extended, first_error, first_value, list_of,
-    map_of_text_to_int, one_batch, pair, postgres, rows, run, run_async, sourced, still_running,
-    text, without_numbers,
+    BIGQUERY_LIVE, DATABRICKS_LIVE, bigquery_live, check_field, column, databricks_live,
+    dates_and_times, duckdb, extended, first_error, first_value, list_of, map_of_text_to_int,
+    on_warehouse, one_batch, pair, postgres, rows, run, run_async, shop_sql, sourced, text,
+    without_numbers,
 };
 use crate::test_types::{
-    AnswerTestCase, CatalogTestCase, Open, ParameterTestCase, StatementTestCase, TextCastTestCase,
-    TypesTestCase, WriteTestCase,
+    AnswerTestCase, CatalogTestCase, Dialect, Open, ParameterTestCase, StatementTestCase,
+    TextCastTestCase, TypesTestCase, WriteTestCase,
 };
 
-/// Each warehouse the contract runs on, and how to set it up.
-const WAREHOUSES: [(&str, Open); 2] = [
+/// Each warehouse the contract runs on, and how to set it up; the live ones only when `SQLLOAD_QUERY_LIVE` names them.
+const WAREHOUSES: [(&str, Open); 4] = [
     ("Postgres 17 in a container", postgres),
     ("a DuckDB file", duckdb),
+    (BIGQUERY_LIVE, bigquery_live),
+    (DATABRICKS_LIVE, databricks_live),
 ];
 
 #[test]
@@ -105,7 +108,9 @@ fn given_each_type_when_queried_then_it_keeps_its_exact_arrow_type() -> Result<(
             },
         ];
         for test_case in &test_cases {
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             let (schema, batches) = run(
                 &warehouse,
                 "SELECT * FROM shop.kinds",
@@ -230,19 +235,37 @@ fn given_a_deadline_when_a_query_runs_past_it_then_the_server_cancels_it() -> Re
                 open: postgres,
                 sql: "SELECT pg_sleep(60)",
                 expected_error: QueryError::DeadlineExceeded,
+                expected_record: None,
             },
             StatementTestCase {
                 description: "DuckDB, a long cross join",
                 open: duckdb,
                 sql: "SELECT sum(a.range * b.range) AS s FROM range(1000000000) a, range(1000) b",
                 expected_error: QueryError::DeadlineExceeded,
+                expected_record: None,
+            },
+            StatementTestCase {
+                description: "live BigQuery, a long cross join, its job recorded as stopped",
+                open: bigquery_live,
+                sql: "SELECT COUNT(*) AS n FROM UNNEST(GENERATE_ARRAY(1, 1000000)) AS a CROSS JOIN UNNEST(GENERATE_ARRAY(1, 1000000)) AS b WHERE a + b = 0",
+                expected_error: QueryError::DeadlineExceeded,
+                expected_record: Some("DONE stopped"),
+            },
+            StatementTestCase {
+                description: "live Databricks, a long cross join, its statement recorded as cancelled",
+                open: databricks_live,
+                sql: "SELECT count(*) AS n FROM range(1000000) AS a CROSS JOIN range(1000000) AS b WHERE a.id + b.id = -1",
+                expected_error: QueryError::DeadlineExceeded,
+                expected_record: Some("CANCELED"),
             },
         ];
         for test_case in &test_cases {
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             let started = Instant::now();
             let options = QueryOptions {
-                deadline: Some(Instant::now() + Duration::from_secs(1)),
+                deadline: Some(Instant::now() + Duration::from_secs(4)),
                 cancel: None,
             };
             let outcome = run(&warehouse, test_case.sql, &[], options).await;
@@ -258,9 +281,15 @@ fn given_a_deadline_when_a_query_runs_past_it_then_the_server_cancels_it() -> Re
                 test_case.description,
                 started.elapsed()
             );
-            assert!(
-                !still_running(&warehouse, test_case.sql).await?,
-                "{}: the server still runs the statement",
+            assert_eq!(
+                warehouse
+                    .observer
+                    .ended(&shop_sql(&warehouse, test_case.sql))
+                    .await
+                    .map_err(|error| format!("{}: {error}", test_case.description))?
+                    .as_deref(),
+                test_case.expected_record,
+                "{}",
                 test_case.description
             );
         }
@@ -278,24 +307,47 @@ fn given_a_cancel_mid_stream_when_cancelled_then_the_stream_and_statement_stop()
                 open: postgres,
                 sql: "SELECT g FROM generate_series(1, 100000000) g",
                 expected_error: QueryError::Cancelled,
+                expected_record: None,
             },
             StatementTestCase {
                 description: "DuckDB, ten billion rows",
                 open: duckdb,
                 sql: "SELECT range AS g FROM range(10000000000)",
                 expected_error: QueryError::Cancelled,
+                expected_record: None,
+            },
+            StatementTestCase {
+                description: "live BigQuery, a million rows, whose job has finished before its first batch",
+                open: bigquery_live,
+                sql: "SELECT a * 1000 + b AS g FROM UNNEST(GENERATE_ARRAY(1, 1000)) AS a CROSS JOIN UNNEST(GENERATE_ARRAY(1, 1000)) AS b",
+                expected_error: QueryError::Cancelled,
+                expected_record: Some("DONE"),
+            },
+            StatementTestCase {
+                description: "live Databricks, ten million rows, whose statement has finished before its first batch",
+                open: databricks_live,
+                sql: "SELECT id AS g FROM range(10000000)",
+                expected_error: QueryError::Cancelled,
+                expected_record: Some("SUCCEEDED"),
             },
         ];
         for test_case in &test_cases {
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             let handle = CancelHandle::new();
             let options = QueryOptions {
                 deadline: None,
                 cancel: Some(handle.clone()),
             };
-            let mut stream = query(&warehouse.connection, test_case.sql, &[], options)
-                .await
-                .map_err(|error| format!("{}: {error}", test_case.description))?;
+            let mut stream = query(
+                &warehouse.connection,
+                &shop_sql(&warehouse, test_case.sql),
+                &[],
+                options,
+            )
+            .await
+            .map_err(|error| format!("{}: {error}", test_case.description))?;
             let first = stream
                 .next()
                 .await
@@ -309,9 +361,15 @@ fn given_a_cancel_mid_stream_when_cancelled_then_the_stream_and_statement_stop()
                 "{}",
                 test_case.description
             );
-            assert!(
-                !still_running(&warehouse, test_case.sql).await?,
-                "{}: the server still runs the statement",
+            assert_eq!(
+                warehouse
+                    .observer
+                    .ended(&shop_sql(&warehouse, test_case.sql))
+                    .await
+                    .map_err(|error| format!("{}: {error}", test_case.description))?
+                    .as_deref(),
+                test_case.expected_record,
+                "{}",
                 test_case.description
             );
             let (_, batches) = run(&warehouse, "SELECT 1 AS one", &[], QueryOptions::default())
@@ -337,12 +395,20 @@ fn given_everyday_queries_when_run_then_they_answer() -> Result<(), String> {
                 sql: "SELECT sum(amount) AS s, avg(amount) AS a, count(*) AS n FROM shop.orders",
                 expected_rows: &[&["119.85", "4"]],
                 expected_numbers: &[(0, 1, 29.9625)],
+                dialects: &[Dialect {
+                    warehouse: BIGQUERY_LIVE,
+                    expected: (
+                        "SELECT sum(amount) AS s, avg(amount) AS a, count(*) AS n FROM shop.orders",
+                        &[&["119.850000000", "4"]],
+                    ),
+                }],
             },
             AnswerTestCase {
                 description: "sum and average of an integer column",
                 sql: "SELECT sum(order_id) AS s, avg(order_id) AS a FROM shop.orders",
                 expected_rows: &[&["46"]],
                 expected_numbers: &[(0, 1, 11.5)],
+                dialects: &[],
             },
             AnswerTestCase {
                 description: "rows grouped by month",
@@ -353,12 +419,37 @@ fn given_everyday_queries_when_run_then_they_answer() -> Result<(), String> {
                     &["2026-03-01T00:00:00", "1"],
                 ],
                 expected_numbers: &[],
+                dialects: &[
+                    Dialect {
+                        warehouse: BIGQUERY_LIVE,
+                        expected: (
+                            "SELECT DATETIME_TRUNC(placed_at, MONTH) AS month, count(*) AS n FROM shop.orders GROUP BY 1 ORDER BY 1",
+                            &[
+                                &["2026-01-01T00:00:00", "1"],
+                                &["2026-02-01T00:00:00", "2"],
+                                &["2026-03-01T00:00:00", "1"],
+                            ],
+                        ),
+                    },
+                    Dialect {
+                        warehouse: DATABRICKS_LIVE,
+                        expected: (
+                            "SELECT date_trunc('month', placed_at) AS month, count(*) AS n FROM shop.orders GROUP BY 1 ORDER BY 1",
+                            &[
+                                &["2026-01-01T00:00:00Z", "1"],
+                                &["2026-02-01T00:00:00Z", "2"],
+                                &["2026-03-01T00:00:00Z", "1"],
+                            ],
+                        ),
+                    },
+                ],
             },
             AnswerTestCase {
                 description: "a year extracted from a timestamp",
                 sql: "SELECT extract(year FROM placed_at) AS y FROM shop.orders ORDER BY order_id LIMIT 1",
                 expected_rows: &[&["2026"]],
                 expected_numbers: &[],
+                dialects: &[],
             },
             AnswerTestCase {
                 description: "a join grouped by region",
@@ -366,19 +457,34 @@ fn given_everyday_queries_when_run_then_they_answer() -> Result<(), String> {
                       JOIN shop.customers c ON c.customer_id = o.customer_id GROUP BY c.region ORDER BY c.region",
                 expected_rows: &[&["north", "3", "19.85"], &["south", "1", "100.00"]],
                 expected_numbers: &[],
+                dialects: &[Dialect {
+                    warehouse: BIGQUERY_LIVE,
+                    expected: (
+                        "SELECT c.region, count(*) AS n, sum(o.amount) AS total FROM shop.orders o \
+                         JOIN shop.customers c ON c.customer_id = o.customer_id GROUP BY c.region ORDER BY c.region",
+                        &[
+                            &["north", "3", "19.850000000"],
+                            &["south", "1", "100.000000000"],
+                        ],
+                    ),
+                }],
             },
         ];
         for (warehouse_name, open) in WAREHOUSES {
-            let warehouse = open().await?;
+            let Some(warehouse) = open().await? else {
+                continue;
+            };
             for test_case in &test_cases {
-                let shown = run(&warehouse, test_case.sql, &[], QueryOptions::default())
+                let shared = (test_case.sql, test_case.expected_rows);
+                let (sql, expected_rows) =
+                    *on_warehouse(warehouse_name, &shared, test_case.dialects);
+                let shown = run(&warehouse, sql, &[], QueryOptions::default())
                     .await
                     .map(|(_, batches)| rows(&batches))
                     .map_err(|error| {
                         format!("{warehouse_name}: {}: {error}", test_case.description)
                     })?;
-                let expected_rows: Vec<Vec<String>> = test_case
-                    .expected_rows
+                let expected_rows: Vec<Vec<String>> = expected_rows
                     .iter()
                     .map(|row| row.iter().map(|cell| (*cell).to_owned()).collect())
                     .collect();
@@ -415,66 +521,86 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Bool(true)],
                 expected_outcome: Ok(Some("true")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a signed integer",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Int64(-42)],
                 expected_outcome: Ok(Some("-42")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "the largest unsigned integer",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::UInt64(u64::MAX)],
                 expected_outcome: Ok(Some("18446744073709551615")),
+                dialects: vec![Dialect {
+                    warehouse: BIGQUERY_LIVE,
+                    expected: Ok(Some("18446744073709551615.000000000")),
+                }],
             },
             ParameterTestCase {
                 description: "a float",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Float64(1.5)],
                 expected_outcome: Ok(Some("1.5")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a decimal",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Decimal("12.50".to_owned())],
                 expected_outcome: Ok(Some("12.50")),
+                dialects: vec![Dialect {
+                    warehouse: BIGQUERY_LIVE,
+                    expected: Ok(Some("12.500000000")),
+                }],
             },
             ParameterTestCase {
                 description: "text with a placeholder in it",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Text("héllo $1".to_owned())],
                 expected_outcome: Ok(Some("héllo $1")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "bytes",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Bytes(vec![1, 2])],
                 expected_outcome: Ok(Some("0102")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a date",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Date(date)],
                 expected_outcome: Ok(Some("2026-03-04")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a time",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Time(time)],
                 expected_outcome: Ok(Some("12:34:56.789")),
+                dialects: vec![Dialect {
+                    warehouse: DATABRICKS_LIVE,
+                    expected: Ok(Some("12:34:56.789000")),
+                }],
             },
             ParameterTestCase {
                 description: "a timestamp",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Timestamp(date.and_time(time))],
                 expected_outcome: Ok(Some("2026-03-04T12:34:56.789")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a zoned timestamp",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::TimestampTz(date.and_time(time).and_utc())],
                 expected_outcome: Ok(None),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "an interval",
@@ -485,30 +611,41 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                     microseconds: 3,
                 }],
                 expected_outcome: Ok(None),
+                dialects: vec![Dialect {
+                    warehouse: DATABRICKS_LIVE,
+                    expected: Err(QueryError::Sql {
+                        message: "a Databricks interval holds months or days and time, not both; bind them as two parameters".to_owned(),
+                        code: None,
+                    }),
+                }],
             },
             ParameterTestCase {
                 description: "a null",
                 sql: "SELECT $1 AS v",
                 params: vec![Param::Null],
                 expected_outcome: Ok(Some("NULL")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "two parameters in a filter",
                 sql: "SELECT count(*) AS n FROM shop.orders WHERE customer_id = $1 AND amount > $2",
                 params: vec![Param::Int64(1), Param::Decimal("5".to_owned())],
                 expected_outcome: Ok(Some("2")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a placeholder in a string or comment",
                 sql: "SELECT '$1' AS v -- $2\n",
                 params: vec![],
                 expected_outcome: Ok(Some("$1")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "a statement ending in a semicolon and a comment",
                 sql: "SELECT $1 AS v; -- done",
                 params: vec![Param::Int64(7)],
                 expected_outcome: Ok(Some("7")),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "two statements are refused before either runs",
@@ -519,6 +656,7 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                         .to_owned(),
                     code: None,
                 }),
+                dialects: vec![],
             },
             ParameterTestCase {
                 description: "fewer parameters than placeholders",
@@ -528,10 +666,13 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                     expected: 2,
                     given: 1,
                 }),
+                dialects: vec![],
             },
         ];
         for (warehouse_name, open) in WAREHOUSES {
-            let warehouse = open().await?;
+            let Some(warehouse) = open().await? else {
+                continue;
+            };
             for test_case in &test_cases {
                 let outcome = run(
                     &warehouse,
@@ -541,17 +682,21 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                 )
                 .await
                 .map(|(_, batches)| rows(&batches)[0][0].clone());
-                let shown = outcome.map(|value| {
-                    test_case
-                        .expected_outcome
-                        .clone()
-                        .ok()
-                        .flatten()
-                        .map(|_| value)
-                });
+                let on_this = on_warehouse(
+                    warehouse_name,
+                    &test_case.expected_outcome,
+                    &test_case.dialects,
+                );
+                let shown = outcome.map(|value| on_this.clone().ok().flatten().map(|_| value));
                 assert_eq!(
                     shown.as_ref().map(|value| value.as_deref()),
-                    test_case.expected_outcome.as_ref().map(|value| *value),
+                    on_warehouse(
+                        warehouse_name,
+                        &test_case.expected_outcome,
+                        &test_case.dialects
+                    )
+                    .as_ref()
+                    .map(|value| *value),
                     "{warehouse_name}: {}: {:?}",
                     test_case.description,
                     test_case.params
@@ -574,29 +719,37 @@ fn given_the_catalog_when_described_then_it_matches_the_query_types() -> Result<
             CatalogTestCase {
                 description: "Postgres 17 in a container",
                 open: postgres,
-                expected_schema: "shop",
                 expected_tables: tables,
             },
             CatalogTestCase {
                 description: "a DuckDB file",
                 open: duckdb,
-                expected_schema: "shop",
+                expected_tables: tables,
+            },
+            CatalogTestCase {
+                description: "live BigQuery, datasets in the connection's location",
+                open: bigquery_live,
+                expected_tables: tables,
+            },
+            CatalogTestCase {
+                description: "live Databricks, schemas of the connection's catalog",
+                open: databricks_live,
                 expected_tables: tables,
             },
         ];
         for test_case in &test_cases {
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             let schemas = list_schemas(&warehouse.connection)
                 .await
                 .map_err(|error| format!("{}: schemas: {error}", test_case.description))?;
             assert!(
-                schemas
-                    .iter()
-                    .any(|schema| schema.name == test_case.expected_schema),
+                schemas.iter().any(|schema| schema.name == warehouse.shop),
                 "{}: {schemas:?}",
                 test_case.description
             );
-            let tables = list_tables(&warehouse.connection, "shop")
+            let tables = list_tables(&warehouse.connection, &warehouse.shop)
                 .await
                 .map_err(|error| format!("{}: tables: {error}", test_case.description))?;
             let names: Vec<(&str, TableKind)> = tables
@@ -608,7 +761,7 @@ fn given_the_catalog_when_described_then_it_matches_the_query_types() -> Result<
                 "{}",
                 test_case.description
             );
-            let described = describe_table(&warehouse.connection, "shop", "kinds")
+            let described = describe_table(&warehouse.connection, &warehouse.shop, "kinds")
                 .await
                 .map_err(|error| format!("{}: describe: {error}", test_case.description))?;
             let (schema, _) = run(
@@ -671,12 +824,40 @@ fn given_a_statement_that_writes_when_run_then_it_is_refused() -> Result<(), Str
                     "/tmp/sqlload-query-written.json",
                 ],
             },
+            WriteTestCase {
+                description: "live BigQuery, refused by the dry run's statement type",
+                open: bigquery_live,
+                statements: &[
+                    "CREATE TABLE shop.written (i INT64)",
+                    "INSERT INTO shop.customers VALUES (9, 'west')",
+                    "DELETE FROM shop.customers WHERE true",
+                    "DROP TABLE shop.orders",
+                ],
+                several: &["SELECT 1 AS v; INSERT INTO shop.customers VALUES (9, 'west')"],
+                expected_count: "3",
+                expected_absent: &[],
+            },
+            WriteTestCase {
+                description: "live Databricks, refused by the first keyword before anything is sent",
+                open: databricks_live,
+                statements: &[
+                    "CREATE TABLE shop.written (i INT)",
+                    "INSERT INTO shop.customers VALUES (9, 'west')",
+                    "DELETE FROM shop.customers",
+                    "DROP TABLE shop.orders",
+                ],
+                several: &["SELECT 1 AS v; INSERT INTO shop.customers VALUES (9, 'west')"],
+                expected_count: "3",
+                expected_absent: &[],
+            },
         ];
         for test_case in &test_cases {
             for path in test_case.expected_absent {
                 let _ = std::fs::remove_file(path);
             }
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             for sql in test_case.statements {
                 let outcome = run(&warehouse, sql, &[], QueryOptions::default()).await;
                 assert!(
@@ -759,7 +940,9 @@ fn given_a_column_read_as_text_when_the_statement_ends_in_a_comment_then_it_read
             },
         ];
         for test_case in &test_cases {
-            let warehouse = (test_case.open)().await?;
+            let Some(warehouse) = (test_case.open)().await? else {
+                continue;
+            };
             let (schema, batches) = run(&warehouse, test_case.sql, &[], QueryOptions::default())
                 .await
                 .map_err(|error| format!("{}: {error}", test_case.description))?;

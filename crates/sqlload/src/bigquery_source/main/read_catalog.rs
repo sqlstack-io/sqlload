@@ -1,6 +1,6 @@
 //! Discover a BigQuery source's tables: tables and views matching `include`, and query tables described by a dry run.
 
-use crate::bigquery_api::main::query_schema::query_schema;
+use crate::bigquery_api::main::jobs::query_schema::query_schema;
 use crate::bigquery_source::_helpers::catalog::{catalog_tables, query_source_table};
 use crate::bigquery_source::_helpers::query::subquery;
 use crate::bigquery_source::errors::BigQuerySourceError;

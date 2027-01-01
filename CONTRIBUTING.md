@@ -17,6 +17,18 @@ the run; `SQLLOAD_UPDATE_DOCS=1 cargo test -p sqlload --test playground` (with
 `--features container-tests` for Postgres, and `-- --test-threads=1` so the two sections don't
 write the page at once) rewrites the blocks from the run instead.
 
+The `sqlload::query` contract (`cargo test -p sqlload --features container-tests --test query`)
+runs on Postgres in a container and on DuckDB, and on live BigQuery and Databricks only when
+`SQLLOAD_QUERY_LIVE` names them (`bigquery`, `databricks`, or both, comma-separated). Each live
+case creates a throwaway dataset or schema named after `SQLLOAD_BIGQUERY_DATASET` or
+`SQLLOAD_DATABRICKS_SCHEMA` (each must start with `sqlload_`) with the contract's tables, and
+drops it when the case ends. Sign-in comes from `GCP_BQ_SANDBOX_SA_KEY`, and from
+`DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH`, `DATABRICKS_WAREHOUSE_ID`, `DATABRICKS_CLIENT_ID` and
+`DATABRICKS_CLIENT_SECRET`. The deadline and cancel cases check each service's own record of the
+statement: BigQuery's `INFORMATION_SCHEMA.JOBS_BY_USER`, and the Databricks statement found in
+the warehouse's query history. The live Databricks cases run one at a time, because the history
+hides statement text. CI runs no live cases.
+
 The unit and container tests, and `make test-python` (the wheel includes ODBC), link the ODBC source against unixODBC's `libodbc.so`, and the
 container tests also need the PostgreSQL ODBC driver: `unixodbc-dev odbc-postgresql` on Debian and Ubuntu, `unixodbc psqlodbc`
 with Homebrew.

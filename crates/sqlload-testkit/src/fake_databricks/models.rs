@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use arrow_array::RecordBatch;
 use serde_json::Value;
 
 use crate::fake_databricks::constants::FAKE_VOLUME_PATH;
@@ -10,6 +11,13 @@ use crate::fake_databricks::constants::FAKE_VOLUME_PATH;
 pub struct FakeTable {
     pub columns: Vec<(String, String)>,
     pub rows: Vec<Value>,
+}
+
+/// A query's answer a test placed: the columns `DESCRIBE QUERY` gives (name and type text) and its Arrow result, one chunk per batch.
+#[derive(Debug, Clone, Default)]
+pub struct FakeAnswer {
+    pub described: Vec<(String, String)>,
+    pub batches: Vec<RecordBatch>,
 }
 
 /// One file in the volume: its bytes and when it was written, in milliseconds since the epoch.
@@ -70,6 +78,14 @@ pub struct FakeState {
     pub expire_downloads: usize,
     /// Declared primary keys, by lower-cased `schema.table`.
     pub primary_keys: BTreeMap<String, Vec<String>>,
+    /// Answers placed for statements, by their exact text.
+    pub answers: BTreeMap<String, FakeAnswer>,
+    /// Each statement request as sent (its `parameters`, `wait_timeout` and `on_wait_timeout` among the rest), in the order of `statements`.
+    pub requests: Vec<Value>,
+    /// The zone `SELECT current_timezone()` answers; `Etc/UTC` when unset.
+    pub current_timezone: Option<String>,
+    /// Placed statements that keep running until cancelled.
+    pub held_statements: BTreeSet<String>,
 }
 
 impl FakeState {
@@ -141,6 +157,14 @@ impl FakeDatabricks {
                 rows,
             },
         );
+    }
+
+    /// Answer `statement` with `answer`, and `DESCRIBE QUERY <statement>` with its columns.
+    pub fn place_answer(&self, statement: &str, answer: FakeAnswer) {
+        self.state
+            .lock()
+            .answers
+            .insert(statement.to_owned(), answer);
     }
 
     /// Make an empty folder, and the folders above it.

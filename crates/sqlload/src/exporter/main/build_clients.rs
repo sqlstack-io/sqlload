@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::bigquery_api::main::signed_in_client::signed_in_client;
+use crate::bigquery_api::main::client::signed_in_client::signed_in_client;
 use crate::config::models::{Config, Destination, StagingKind};
 use crate::databricks_api::models::DatabricksClient;
 use crate::delivery::models::{DatabricksClients, SnowflakeClients, Warehouse, ZerobusSettings};
