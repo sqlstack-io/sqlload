@@ -1,11 +1,11 @@
 //! Print a plan with only the lines that are a table's own or ask for something.
 
-use crate::loader::models::{PlanItem, PlanView};
 use crate::plan_text::_helpers::loads::loads_section;
 use crate::plan_text::_helpers::objects::object_line;
 use crate::plan_text::_helpers::skipped::skipped_section;
 use crate::plan_text::_helpers::tree::section;
 use crate::plan_text::models::PlanParts;
+use crate::plan_text::models::{PlanItem, PlanView};
 
 /// The plan's lines without `-v`: the run's memory budget when it asks for something (no budget, or `concurrency` lowered to fit); what `apply` creates, one line per object; what `load` loads, grouped by source under the targets, one line per table with its write strategy, key and where its read starts, and child lines only for what that table does unlike the defaults or should have looked at; the skipped tables grouped by reason; the errors and warnings as `-v` shows them; then whether the plan is complete.
 pub fn plan_lines(parts: &PlanParts<'_>) -> Vec<String> {

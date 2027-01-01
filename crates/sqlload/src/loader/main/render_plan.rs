@@ -5,8 +5,9 @@ use crate::loader::_helpers::render::{
 };
 use crate::loader::_helpers::resolve::display_name;
 use crate::loader::constants::MISSING_LABEL;
-use crate::loader::models::{PlanItem, ProjectPlan, TablePlan};
+use crate::loader::models::{ProjectPlan, TablePlan};
 use crate::plan_text::main::plan_lines::plan_lines;
+use crate::plan_text::models::PlanItem;
 use crate::plan_text::models::{LoadedTable, PlanParts};
 
 /// The plan's lines, and whether every selected table can load: each `http` connection's settings, then only the lines a table has of its own or that ask for something (see [`plan_lines`]), or with `verbose` every line; a plan of only project problems shows just its `Errors`, and tables stopped for the same reasons share one item.

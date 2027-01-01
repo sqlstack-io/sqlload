@@ -1,7 +1,7 @@
 //! The `Objects` section's items, one line each.
 
-use crate::loader::models::{PlanDetail, PlanItem};
 use crate::plan_text::constants::{CREATE_TABLE, LOAD_COLUMNS, NAMED_COLUMNS, RECREATE_TABLE};
+use crate::plan_text::models::{PlanDetail, PlanItem};
 
 /// An `Objects` item on one line: a new or rebuilt table's columns, its `_sqlload_*` ones too, counted rather than listed, as `load` counts them, the columns it leaves out or masks still named; any other object, a Python table's first-load create among them, as `-v` shows it.
 pub(crate) fn object_line(item: &PlanItem) -> PlanItem {

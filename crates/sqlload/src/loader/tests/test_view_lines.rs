@@ -1,10 +1,11 @@
 use crate::loader::_helpers::render::{merged_errors, text_view, view_lines};
 use crate::loader::_helpers::table_plan::blocked_table;
-use crate::loader::models::{PlanView, ProjectPlan};
+use crate::loader::models::ProjectPlan;
 use crate::loader::tests::helpers::{masked_files_route, plan_items, python_spec, streamed_route};
 use crate::loader::tests::test_types::{
     MergedErrorsTestCase, RouteLinesTestCase, RoutedTable, ViewLinesTestCase,
 };
+use crate::plan_text::models::PlanView;
 
 #[test]
 fn given_a_plan_view_when_printing_it_then_it_follows_the_sqb_plan_layout() {

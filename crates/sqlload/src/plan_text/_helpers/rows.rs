@@ -1,12 +1,13 @@
 //! What a table's line and its child lines say.
 
 use crate::adapters::contract::models::{MergeDedupe, WriteMode};
-use crate::loader::models::{CommitRule, PlanDetail, TablePlan};
+use crate::loader::models::{CommitRule, TablePlan};
 use crate::number_text::main::memory_text::memory_text;
 use crate::plan_text::constants::{
     BATCH, FILES, INFERRED_SCHEMA, MAXIMUM, MIB, OWN_ROUTES, QUIET_LABELS, ROUTE, SCHEMA,
 };
 use crate::plan_text::models::LoadedTable;
+use crate::plan_text::models::PlanDetail;
 use crate::project::models::{BatchStep, NullCursor, OnCursorOutOfRange};
 use crate::row_deletes::main::deletes_note::deletes_note;
 use crate::run_log::models::RunEvent;
