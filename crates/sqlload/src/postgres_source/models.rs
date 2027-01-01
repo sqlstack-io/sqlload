@@ -174,6 +174,8 @@ pub struct PostgresSession {
     pub keepalives_count: Option<u32>,
     /// Milliseconds sent data may stay unacknowledged before the connection is dropped (Linux).
     pub tcp_user_timeout: Option<u64>,
+    /// Keeps the server's `TimeZone` instead of setting UTC, so a query's zoned values read as `psql` shows them; loads leave it unset.
+    pub keeps_time_zone: bool,
 }
 
 impl PostgresSession {

@@ -41,7 +41,8 @@ pub(crate) fn open_read_only(reader: &DuckDbReader) -> Result<ReadOnlyFile, Duck
             let connection = instance.try_clone()?;
             let file = entry.insert(OpenFile {
                 reads: 0,
-                read_limit: reader.memory_limit,
+                limited_reads: 0,
+                read_limit: None,
                 connection: instance,
                 _spill: spill,
             });
@@ -49,13 +50,18 @@ pub(crate) fn open_read_only(reader: &DuckDbReader) -> Result<ReadOnlyFile, Duck
         }
     };
     file.reads += 1;
-    let limited = share_limit(file);
+    let limited = reader.memory_limit.is_some();
+    if limited {
+        file.limited_reads += 1;
+        file.read_limit = file.read_limit.or(reader.memory_limit);
+    }
+    let shared = share_limit(file);
     drop(open);
     let read = ReadOnlyFile {
         connection,
-        _hold: FileHold { path },
+        _hold: FileHold { path, limited },
     };
-    limited?;
+    shared?;
     Ok(read)
 }
 
@@ -64,7 +70,10 @@ fn share_limit(file: &OpenFile) -> Result<(), duckdb::Error> {
     let Some(limit) = file.read_limit else {
         return Ok(());
     };
-    let total = limit.saturating_mul(file.reads as u64) / 1024;
+    if file.limited_reads == 0 {
+        return Ok(());
+    }
+    let total = limit.saturating_mul(file.limited_reads as u64) / 1024;
     file.connection
         .execute_batch(&format!("SET memory_limit = '{total}KiB'"))
 }
@@ -76,6 +85,9 @@ impl Drop for FileHold {
         let mut open = files.lock().unwrap_or_else(PoisonError::into_inner);
         if let Entry::Occupied(mut entry) = open.entry(self.path.clone()) {
             entry.get_mut().reads -= 1;
+            if self.limited {
+                entry.get_mut().limited_reads -= 1;
+            }
             if entry.get().reads == 0 {
                 drop(entry.remove());
             } else {

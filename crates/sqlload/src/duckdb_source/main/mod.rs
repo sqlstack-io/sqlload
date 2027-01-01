@@ -7,6 +7,8 @@ pub mod describe_source;
 #[cfg(feature = "duckdb")]
 pub mod duckdb_reader;
 #[cfg(feature = "duckdb")]
+pub mod open_database_file;
+#[cfg(feature = "duckdb")]
 pub mod read_catalog;
 pub mod read_columns;
 #[cfg(feature = "duckdb")]

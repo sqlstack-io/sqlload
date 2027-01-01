@@ -119,6 +119,9 @@ pub const NATIVE_TYPE_NAMES: &[(&str, PgType)] = &[
 
 /// Session settings: UTC so timestamp text and filter literals ignore the server zone; standard strings so `\\` is literal.
 pub const SESSION_OPTIONS: &str = "-c TimeZone=UTC -c standard_conforming_strings=on";
+
+/// The settings a query session sets, after the connection's own options: [`SESSION_OPTIONS`] without the time zone, which stays the server's.
+pub const QUERY_SESSION_OPTIONS: &str = "-c standard_conforming_strings=on";
 /// How an error names the stage of reaching Postgres through an SSH tunnel, once the bastion's session is open.
 pub const POSTGRES_TUNNEL_STAGE: &str = "Postgres via the tunnel";
 /// Seconds to wait for a connection to open when `connect_timeout` is unset, as SQLBuild waits.

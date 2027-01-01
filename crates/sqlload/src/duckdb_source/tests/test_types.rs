@@ -58,6 +58,8 @@ pub(crate) struct LockedFileTestCase {
 /// Reads of one database file open in this process, some of them ended, each with a 128 MiB `memory_limit`, and the limit their shared instance has.
 pub(crate) struct SharedLimitTestCase {
     pub(crate) description: &'static str,
+    /// Reads without a limit of their own, as a query's, opened first.
+    pub(crate) unlimited: usize,
     pub(crate) reads: usize,
     pub(crate) ended: usize,
     /// `current_setting('memory_limit')` as DuckDB prints it.

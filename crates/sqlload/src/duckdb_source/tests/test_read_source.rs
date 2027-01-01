@@ -318,18 +318,35 @@ fn given_reads_sharing_a_file_when_they_open_and_end_then_its_memory_limit_is_on
     let test_cases = [
         SharedLimitTestCase {
             description: "one read gets its own limit",
+            unlimited: 0,
             reads: 1,
             ended: 0,
             expected_limit: "128.0 MiB",
         },
         SharedLimitTestCase {
+            description: "a read without a limit, opened first and still open, leaves the next read its own limit",
+            unlimited: 1,
+            reads: 1,
+            ended: 0,
+            expected_limit: "128.0 MiB",
+        },
+        SharedLimitTestCase {
+            description: "a read without a limit beside two reads adds nothing to their two limits",
+            unlimited: 1,
+            reads: 2,
+            ended: 1,
+            expected_limit: "256.0 MiB",
+        },
+        SharedLimitTestCase {
             description: "three reads at once get three limits",
+            unlimited: 0,
             reads: 3,
             ended: 0,
             expected_limit: "384.0 MiB",
         },
         SharedLimitTestCase {
             description: "two of three ended: one limit is left",
+            unlimited: 0,
             reads: 3,
             ended: 2,
             expected_limit: "128.0 MiB",
@@ -347,8 +364,13 @@ fn given_reads_sharing_a_file_when_they_open_and_end_then_its_memory_limit_is_on
             ..duckdb_reader(&project, &project.sources["shop"])
                 .map_err(|error| error.to_string())?
         };
-        let mut reads = (0..test_case.reads)
-            .map(|_| open_read_only(&reader))
+        let unlimited = DuckDbReader {
+            memory_limit: None,
+            ..reader.clone()
+        };
+        let mut reads = (0..test_case.unlimited)
+            .map(|_| open_read_only(&unlimited))
+            .chain((0..test_case.reads).map(|_| open_read_only(&reader)))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;
         reads.drain(..test_case.ended);

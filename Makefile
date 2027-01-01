@@ -47,6 +47,7 @@ test-containers:
 	AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test -p sqlload --features container-tests,odbc --test exporter --quiet -- --test-threads=2
 	AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test cargo test -p sqlload --features container-tests,odbc --test loader --quiet -- --test-threads=2
 	cargo test -p sqlload --features container-tests,odbc --test playground --quiet -- postgres
+	cargo test -p sqlload --features container-tests,odbc --test query --quiet
 
 # The ClickHouse container tests again, on the newer server.
 test-clickhouse-latest:

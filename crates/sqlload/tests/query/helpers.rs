@@ -1,0 +1,411 @@
+//! The warehouses the query contract runs on, each set up with the same tables.
+
+use std::future::ready;
+use std::time::Duration;
+
+use arrow_array::cast::AsArray;
+use arrow_array::{RecordBatch, new_empty_array};
+use arrow_schema::{DataType, Field, Fields, TimeUnit};
+use futures_util::future::LocalBoxFuture;
+use futures_util::{FutureExt, StreamExt, TryStreamExt};
+use sqlload::project::models::ConnectionConfig;
+use sqlload::query::constants::{AS_TEXT_KEY, EXTENSION_NAME_KEY, SOURCE_TYPE_KEY};
+use sqlload::query::errors::QueryError;
+use sqlload::query::main::open_connection::open_connection;
+use sqlload::query::main::query::query;
+use sqlload::query::models::{Param, QueryOptions, QueryStream};
+use sqlload_testkit::postgres::constants::{DATABASE, PASSWORD, USER};
+use sqlload_testkit::postgres::main::connect::connect;
+use sqlload_testkit::postgres::main::start_postgres::start_postgres;
+
+use crate::test_types::{Expected, Held, Warehouse};
+
+/// Tables every warehouse has: `shop.orders` and `shop.customers`, joined and grouped by the everyday queries.
+const SHOP: &str = "
+CREATE SCHEMA shop;
+CREATE TABLE shop.customers (customer_id BIGINT, region VARCHAR);
+INSERT INTO shop.customers VALUES (1, 'north'), (2, 'south'), (3, 'north');
+CREATE TABLE shop.orders (order_id BIGINT, customer_id BIGINT, amount DECIMAL(18, 2), placed_at TIMESTAMP);
+INSERT INTO shop.orders VALUES
+  (10, 1, 12.50, TIMESTAMP '2026-01-15 10:00:00'),
+  (11, 1, 7.25, TIMESTAMP '2026-02-03 11:30:00'),
+  (12, 2, 100.00, TIMESTAMP '2026-02-20 09:15:00'),
+  (13, 3, 0.10, TIMESTAMP '2026-03-01 00:00:00');
+";
+
+const POSTGRES_TYPES: &str = "
+ALTER DATABASE app SET TimeZone = 'Europe/Paris';
+CREATE TYPE shop.pair AS (a integer, b text);
+CREATE TABLE shop.kinds (
+  d date, t time, ts timestamp, tz timestamptz,
+  n18 numeric(18, 2), n38 numeric(38, 10), n60 numeric(60, 5), nfree numeric,
+  i8 bigint, iv interval, arr integer[], pair shop.pair, js jsonb, b boolean, bin bytea, u uuid,
+  m money, ip inet
+);
+INSERT INTO shop.kinds VALUES (
+  DATE '2026-03-04', TIME '12:34:56.789', TIMESTAMP '2026-03-04 05:06:07.123456', TIMESTAMPTZ '2026-03-04 05:06:07+02',
+  12345.67, 1234567890123456789012345678.0123456789, 1234567890123456789012345678901234567890123456789012345.12345,
+  3.14159265358979323846264338327950288419716939937510,
+  9223372036854775807, INTERVAL '1 year 2 months 3 days 04:05:06.789', '{1,NULL,3}', ROW(7, 'seven'),
+  '{\"a\": 1}', true, '\\x0102', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 12.34, '10.0.0.1'
+), (NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+";
+
+const DUCKDB_TYPES: &str = "
+SET TimeZone = 'Europe/Paris';
+CREATE TYPE shop.mood AS ENUM ('happy', 'sad');
+CREATE TABLE shop.kinds (
+  d DATE, t TIME, ts TIMESTAMP, tz TIMESTAMPTZ,
+  n18 DECIMAL(18, 2), n38 DECIMAL(38, 10), h HUGEINT, uh UHUGEINT, ub UBIGINT,
+  iv INTERVAL, arr INTEGER[], pair STRUCT(a INTEGER, b VARCHAR), m MAP(VARCHAR, INTEGER), js JSON,
+  b BOOLEAN, bin BLOB, u UUID, ttz TIMETZ, bits BIT
+);
+INSERT INTO shop.kinds VALUES (
+  DATE '2026-03-04', TIME '12:34:56.789', TIMESTAMP '2026-03-04 05:06:07.123456', TIMESTAMPTZ '2026-03-04 05:06:07+02',
+  12345.67, 1234567890123456789012345678.0123456789,
+  170141183460469231731687303715884105727, 340282366920938463463374607431768211455, 18446744073709551615,
+  INTERVAL '1 year 2 months 3 days 04:05:06.789', [1, NULL, 3], {'a': 7, 'b': 'seven'}, MAP {'k': 1}, '{\"a\": 1}',
+  true, '\\x01\\x02'::BLOB, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '12:34:56+02'::TIMETZ, '0101'::BIT
+), (NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+";
+
+/// A Postgres 17 container with the contract's tables, its session zone set to Paris.
+pub(crate) fn postgres() -> LocalBoxFuture<'static, Result<Warehouse, String>> {
+    async {
+        let postgres = start_postgres().await?;
+        let client = connect(&postgres).await?;
+        client
+            .batch_execute(SHOP)
+            .await
+            .map_err(|error| format!("shop tables: {error}"))?;
+        client
+            .batch_execute(POSTGRES_TYPES)
+            .await
+            .map_err(|error| format!("type table: {error}"))?;
+        let config: ConnectionConfig = toml::from_str(&format!(
+            "kind = 'postgres'\nhost = '{}'\nport = {}\nuser = '{USER}'\npassword = '{PASSWORD}'\ndbname = '{DATABASE}'\nsslmode = 'disable'\n",
+            postgres.host, postgres.port
+        ))
+        .map_err(|error| format!("connection: {error}"))?;
+        let connection = open_connection(&config)
+            .await
+            .map_err(|error| format!("open: {error}"))?;
+        Ok(Warehouse {
+            connection,
+            observer: Some(client),
+            _held: Held::Postgres(Box::new(postgres)),
+        })
+    }
+    .boxed_local()
+}
+
+/// A DuckDB file with the contract's tables.
+pub(crate) fn duckdb() -> LocalBoxFuture<'static, Result<Warehouse, String>> {
+    async {
+        let folder = tempfile::tempdir().map_err(|error| format!("folder: {error}"))?;
+        let path = folder.path().join("store.duckdb");
+        let writer =
+            duckdb::Connection::open(&path).map_err(|error| format!("create file: {error}"))?;
+        writer
+            .execute_batch(SHOP)
+            .map_err(|error| format!("shop tables: {error}"))?;
+        writer
+            .execute_batch(DUCKDB_TYPES)
+            .map_err(|error| format!("type table: {error}"))?;
+        drop(writer);
+        let config: ConnectionConfig = toml::from_str(&format!(
+            "kind = 'duckdb'\ndatabase = '{}'\n",
+            path.display()
+        ))
+        .map_err(|error| format!("connection: {error}"))?;
+        let connection = open_connection(&config)
+            .await
+            .map_err(|error| format!("open: {error}"))?;
+        Ok(Warehouse {
+            connection,
+            observer: None,
+            _held: Held::DuckDb(folder),
+        })
+    }
+    .boxed_local()
+}
+
+/// Every batch of `sql` run with `params`, or the error it ended with.
+pub(crate) async fn run(
+    warehouse: &Warehouse,
+    sql: &str,
+    params: &[Param],
+    options: QueryOptions,
+) -> Result<(arrow_schema::SchemaRef, Vec<RecordBatch>), QueryError> {
+    let stream = query(&warehouse.connection, sql, params, options).await?;
+    let schema = stream.schema();
+    let batches = stream.try_collect().await?;
+    Ok((schema, batches))
+}
+
+/// The error `stream` ends with, skipping the batches before it; `None` if it ends without one.
+pub(crate) async fn first_error(stream: QueryStream) -> Option<QueryError> {
+    stream
+        .filter_map(|item| ready(item.err()))
+        .boxed()
+        .next()
+        .await
+}
+
+/// Each row of `batches`, every value as Arrow displays it (`NULL` for null).
+pub(crate) fn rows(batches: &[RecordBatch]) -> Vec<Vec<String>> {
+    let options = arrow_cast::display::FormatOptions::default().with_null("NULL");
+    let mut rows = Vec::new();
+    for batch in batches {
+        let formatters: Vec<_> = batch
+            .columns()
+            .iter()
+            .map(|column| {
+                arrow_cast::display::ArrayFormatter::try_new(column.as_ref(), &options)
+                    .expect("formatter")
+            })
+            .collect();
+        for row in 0..batch.num_rows() {
+            rows.push(
+                formatters
+                    .iter()
+                    .map(|formatter| formatter.value(row).to_string())
+                    .collect(),
+            );
+        }
+    }
+    rows
+}
+
+/// The first-row value of column `name` in `batch`, as Arrow displays it.
+pub(crate) fn first_value(batch: &RecordBatch, name: &str) -> Result<String, String> {
+    let index = batch
+        .schema()
+        .index_of(name)
+        .map_err(|error| error.to_string())?;
+    let column = batch.project(&[index]).map_err(|error| error.to_string())?;
+    Ok(rows(&[column])[0][0].clone())
+}
+
+/// All of `batches` as one batch.
+pub(crate) fn one_batch(batches: Vec<RecordBatch>) -> RecordBatch {
+    arrow_select::concat::concat_batches(&batches[0].schema(), &batches).expect("concat")
+}
+
+/// Whether the server still runs the statement `sql`; DuckDB runs in this process, so a stopped stream is the evidence there.
+pub(crate) async fn still_running(warehouse: &Warehouse, sql: &str) -> Result<bool, String> {
+    let polls = warehouse
+        .observer
+        .iter()
+        .flat_map(|observer| std::iter::repeat_n(observer, 50));
+    let stopped = futures_util::stream::iter(polls)
+        .then(|observer| async move {
+            let running: i64 = observer
+                .query_one(
+                    "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query = $1",
+                    &[&sql],
+                )
+                .await
+                .map_err(|error| format!("activity: {error}"))?
+                .get(0);
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok::<_, String>(running)
+        })
+        .try_skip_while(|running| ready(Ok(*running != 0)))
+        .boxed_local()
+        .try_next()
+        .await?;
+    Ok(warehouse.observer.is_some() && stopped.is_none())
+}
+
+/// Checks `field` has the name, type and metadata `expected` gives.
+pub(crate) fn check_field(field: &Field, expected: &Expected) {
+    assert_eq!(field.name(), expected.name);
+    assert!(
+        (expected.same)(field.data_type(), &expected.data_type),
+        "{}: {:?} is not {:?}",
+        expected.name,
+        field.data_type(),
+        expected.data_type
+    );
+    let metadata = field.metadata();
+    assert_eq!(
+        expected
+            .source
+            .and(metadata.get(SOURCE_TYPE_KEY).map(String::as_str)),
+        expected.source,
+        "{}",
+        expected.name
+    );
+    assert_eq!(
+        metadata.get(AS_TEXT_KEY).map(String::as_str),
+        expected.as_text.then_some("true"),
+        "{}",
+        expected.name
+    );
+    assert_eq!(
+        expected
+            .extension
+            .and(metadata.get(EXTENSION_NAME_KEY).map(String::as_str)),
+        expected.extension,
+        "{}",
+        expected.name
+    );
+}
+
+/// The same type, exactly.
+fn same_type(actual: &DataType, wanted: &DataType) -> bool {
+    actual == wanted
+}
+
+/// Lists of the same item type, whatever the item field's name and nullability.
+fn same_items(actual: &DataType, wanted: &DataType) -> bool {
+    let items = |data_type: &DataType| {
+        new_empty_array(data_type)
+            .as_list_opt::<i32>()
+            .map(|list| list.value_type())
+    };
+    items(actual) == items(wanted)
+}
+
+/// Structs with the same field names and types, whatever their nullability.
+fn same_children(actual: &DataType, wanted: &DataType) -> bool {
+    let children = |data_type: &DataType| {
+        new_empty_array(data_type).as_struct_opt().map(|row| {
+            row.fields()
+                .iter()
+                .map(|field| (field.name().clone(), field.data_type().clone()))
+                .collect::<Vec<_>>()
+        })
+    };
+    children(actual) == children(wanted)
+}
+
+/// Both maps, whatever their entries.
+fn both_maps(actual: &DataType, _wanted: &DataType) -> bool {
+    new_empty_array(actual).as_map_opt().is_some()
+}
+
+/// A column of exactly `data_type`, with no source type, extension or text marker.
+pub(crate) fn column(name: &'static str, data_type: DataType) -> Expected {
+    Expected {
+        name,
+        data_type,
+        same: same_type,
+        source: None,
+        as_text: false,
+        extension: None,
+    }
+}
+
+/// A column read as text, its metadata naming the `source` type.
+pub(crate) fn text(name: &'static str, source: &'static str) -> Expected {
+    Expected {
+        source: Some(source),
+        as_text: true,
+        ..column(name, DataType::Utf8)
+    }
+}
+
+/// A column of `data_type`, its metadata naming the `source` type.
+pub(crate) fn sourced(name: &'static str, data_type: DataType, source: &'static str) -> Expected {
+    Expected {
+        source: Some(source),
+        ..column(name, data_type)
+    }
+}
+
+/// A column of `data_type` with the Arrow `extension` type.
+pub(crate) fn extended(
+    name: &'static str,
+    data_type: DataType,
+    extension: &'static str,
+) -> Expected {
+    Expected {
+        extension: Some(extension),
+        ..column(name, data_type)
+    }
+}
+
+/// A list column of `item` values.
+pub(crate) fn list_of(name: &'static str, item: DataType) -> Expected {
+    Expected {
+        same: same_items,
+        ..column(name, DataType::List(Field::new("item", item, true).into()))
+    }
+}
+
+/// The composite `(a integer, b text)`.
+pub(crate) fn pair(name: &'static str) -> Expected {
+    let fields: Fields = vec![
+        Field::new("a", DataType::Int32, true),
+        Field::new("b", DataType::Utf8, true),
+    ]
+    .into();
+    Expected {
+        same: same_children,
+        ..column(name, DataType::Struct(fields))
+    }
+}
+
+/// A map of text keys to integers.
+pub(crate) fn map_of_text_to_int(name: &'static str) -> Expected {
+    let entries = DataType::Struct(
+        vec![
+            Field::new("key", DataType::Utf8, false),
+            Field::new("value", DataType::Int32, true),
+        ]
+        .into(),
+    );
+    Expected {
+        same: both_maps,
+        ..column(
+            name,
+            DataType::Map(Field::new("entries", entries, false).into(), false),
+        )
+    }
+}
+
+/// The four date and time columns every warehouse has, the zoned one in `zone`, the session's.
+pub(crate) fn dates_and_times(zone: &'static str) -> Vec<Expected> {
+    let micros = TimeUnit::Microsecond;
+    vec![
+        column("d", DataType::Date32),
+        column("t", DataType::Time64(micros)),
+        column("ts", DataType::Timestamp(micros, None)),
+        column("tz", DataType::Timestamp(micros, Some(zone.into()))),
+    ]
+}
+
+/// Runs `body` to completion on a multi-threaded runtime.
+pub(crate) fn run_async(
+    body: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(body)
+}
+
+/// `rows` without the cells `numbers` names by row and column.
+pub(crate) fn without_numbers(
+    rows: &[Vec<String>],
+    numbers: &[(usize, usize, f64)],
+) -> Vec<Vec<String>> {
+    rows.iter()
+        .enumerate()
+        .map(|(row, cells)| {
+            cells
+                .iter()
+                .enumerate()
+                .filter(|(column, _)| {
+                    !numbers.iter().any(|(number_row, number_column, _)| {
+                        (*number_row, *number_column) == (row, *column)
+                    })
+                })
+                .map(|(_, cell)| cell.clone())
+                .collect()
+        })
+        .collect()
+}

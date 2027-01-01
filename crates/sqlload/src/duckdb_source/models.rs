@@ -56,6 +56,8 @@ pub(crate) struct ReadOnlyFile {
 #[derive(Debug)]
 pub(crate) struct FileHold {
     pub(crate) path: std::path::PathBuf,
+    /// Whether the read has a `memory_limit`, so it counts toward the instance's.
+    pub(crate) limited: bool,
 }
 
 /// The instance this process holds on a database file: the reads sharing it, its own connection (closed last), and the folder its queries spill into.
@@ -63,7 +65,9 @@ pub(crate) struct FileHold {
 #[derive(Debug)]
 pub(crate) struct OpenFile {
     pub(crate) reads: usize,
-    /// Each read's `memory_limit`; the instance gets it once for each open read.
+    /// The open reads with a `memory_limit`; a read without one, such as a query's, leaves the instance's limit to those that have one.
+    pub(crate) limited_reads: usize,
+    /// Each limited read's `memory_limit`, from the first read that has one; the instance gets it once for each open limited read.
     pub(crate) read_limit: Option<u64>,
     pub(crate) connection: duckdb::Connection,
     pub(crate) _spill: tempfile::TempDir,

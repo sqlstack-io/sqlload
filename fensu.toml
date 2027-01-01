@@ -156,6 +156,31 @@ reason = "Part of sqlload-python-host's public interface, for a host that implem
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSL105"
+path = "crates/sqlload/src/query/main/describe_table.rs"
+reason = "Part of the stable sqlload::query API, whose importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/query/main/list_schemas.rs"
+reason = "Part of the stable sqlload::query API, whose importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/query/main/list_tables.rs"
+reason = "Part of the stable sqlload::query API, whose importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/query/main/open_connection.rs"
+reason = "Part of the stable sqlload::query API, whose importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
+path = "crates/sqlload/src/query/main/query.rs"
+reason = "Part of the stable sqlload::query API, whose importers are other projects."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSL105"
 path = "crates/sqlload-testkit/src/parity/main/comparison_sql.rs"
 reason = "Testkit entry used by sqlload's integration tests, which live outside the analysed crate tree."
 

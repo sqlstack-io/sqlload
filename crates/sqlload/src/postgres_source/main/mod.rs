@@ -1,5 +1,6 @@
 pub(crate) mod cancel_session;
 pub mod connect_postgres;
+pub mod connection_address;
 pub mod copy_table;
 pub mod count_rows;
 pub mod cursor_end;
