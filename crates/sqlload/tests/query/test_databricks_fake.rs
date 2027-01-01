@@ -7,13 +7,19 @@ use arrow_array::{Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use serde_json::json;
 use sqlload::query::errors::QueryError;
+use sqlload::query::main::describe_table::describe_table;
+use sqlload::query::main::list_schemas::list_schemas;
+use sqlload::query::main::list_tables::list_tables;
 use sqlload::query::main::query::query;
-use sqlload::query::models::{CancelHandle, Param, QueryOptions};
+use sqlload::query::models::{CancelHandle, Param, QueryOptions, TableKind};
 
 use crate::helpers::{
     databricks_answering, databricks_kinds, one_batch, one_column, rows, run, run_async,
 };
-use crate::test_types::{DatabricksReadTestCase, DatabricksStopTestCase, DatabricksTypesTestCase};
+use crate::test_types::{
+    DatabricksCatalogTestCase, DatabricksReadTestCase, DatabricksStopTestCase,
+    DatabricksTypesTestCase,
+};
 
 const ORDERS_ASKED: &str = "SELECT order_id FROM shop.orders WHERE customer_id = $1";
 const ORDERS_SENT: &str = "SELECT order_id FROM shop.orders WHERE customer_id = :p1";
@@ -258,4 +264,108 @@ fn given_what_databricks_sends_when_querying_then_each_column_streams_as_its_pla
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn given_a_workspace_catalog_when_listed_and_described_then_it_matches_the_query_types()
+-> Result<(), String> {
+    let test_cases = [DatabricksCatalogTestCase {
+        description: "the catalog's schemas and tables, and a table described with the columns its SELECT * streams",
+        expected_schema: "shop",
+        expected_tables: vec![
+            ("customers", TableKind::Table),
+            ("kinds", TableKind::Table),
+            ("orders", TableKind::Table),
+        ],
+        expected_columns: vec!["i", "ts"],
+    }];
+    run_async(async {
+        let kinds = RecordBatch::try_new(
+            Arc::new(Schema::new(vec![
+                Field::new("i", DataType::Int32, true),
+                Field::new(
+                    "ts",
+                    DataType::Timestamp(
+                        arrow_schema::TimeUnit::Microsecond,
+                        Some("Etc/UTC".into()),
+                    ),
+                    true,
+                ),
+            ])),
+            vec![
+                Arc::new(arrow_array::Int32Array::from(vec![Some(1), None])),
+                Arc::new(
+                    arrow_array::TimestampMicrosecondArray::from(vec![Some(0), None])
+                        .with_timezone("Etc/UTC"),
+                ),
+            ],
+        )
+        .map_err(|error| error.to_string())?;
+        let described = vec![("i", "INT"), ("ts", "TIMESTAMP")];
+        let (fake, warehouse) = databricks_answering(
+            vec![
+                ("SELECT * FROM shop.kinds", described.clone(), vec![kinds]),
+                ("SELECT * FROM `main`.`shop`.`kinds`", described, Vec::new()),
+            ],
+            &[],
+            "Europe/Paris",
+        )
+        .await?;
+        for table in ["customers", "kinds", "orders"] {
+            fake.place_table(&format!("shop.{table}"), &[], Vec::new());
+        }
+        for test_case in &test_cases {
+            let schemas = list_schemas(&warehouse.connection)
+                .await
+                .map_err(|error| error.to_string())?;
+            assert!(
+                schemas
+                    .iter()
+                    .any(|schema| schema.name == test_case.expected_schema),
+                "{}: {schemas:?}",
+                test_case.description
+            );
+            let tables = list_tables(&warehouse.connection, test_case.expected_schema)
+                .await
+                .map_err(|error| error.to_string())?;
+            let listed: Vec<(&str, TableKind)> = tables
+                .iter()
+                .map(|table| (table.name.as_str(), table.kind))
+                .collect();
+            assert_eq!(
+                listed, test_case.expected_tables,
+                "{}",
+                test_case.description
+            );
+            let description =
+                describe_table(&warehouse.connection, test_case.expected_schema, "kinds")
+                    .await
+                    .map_err(|error| error.to_string())?;
+            let names: Vec<&str> = description
+                .columns
+                .iter()
+                .map(|field| field.name().as_str())
+                .collect();
+            assert_eq!(
+                names, test_case.expected_columns,
+                "{}",
+                test_case.description
+            );
+            let (schema, _) = run(
+                &warehouse,
+                "SELECT * FROM shop.kinds",
+                &[],
+                QueryOptions::default(),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            let queried: Vec<Field> = schema
+                .fields()
+                .iter()
+                .map(|field| field.as_ref().clone())
+                .collect();
+            assert_eq!(description.columns, queried, "{}", test_case.description);
+        }
+        Ok(())
+    })
 }

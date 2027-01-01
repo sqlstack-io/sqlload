@@ -246,3 +246,14 @@ pub(crate) struct DatabricksHistory {
     pub(crate) client: sqlload::databricks_api::models::DatabricksClient,
     pub(crate) since_ms: i64,
 }
+
+/// The fake Databricks workspace's catalog, as the catalog calls list and describe it.
+pub(crate) struct DatabricksCatalogTestCase {
+    pub(crate) description: &'static str,
+    /// A schema the listing includes.
+    pub(crate) expected_schema: &'static str,
+    /// The tables of the schema, in order.
+    pub(crate) expected_tables: Vec<(&'static str, TableKind)>,
+    /// The described table's column names, whose types must be those the same table's `SELECT *` streams.
+    pub(crate) expected_columns: Vec<&'static str>,
+}

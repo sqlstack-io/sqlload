@@ -19,8 +19,8 @@ use sqlload_testkit::postgres::main::connect::connect;
 use sqlload_testkit::postgres::main::start_postgres::start_postgres;
 
 use crate::test_types::{
-    BigQueryJobs, DatabricksHistory, Expected, Held, LiveDatabricksSettings, NoRecord, Observe,
-    PostgresActivity, Throwaway, Warehouse,
+    BigQueryJobs, DatabricksHistory, Dropping, Expected, Held, LiveDatabricksSettings, NoRecord,
+    Observe, PostgresActivity, Throwaway, Warehouse,
 };
 
 /// The schema the cases' SQL names, which each warehouse maps to its own.
@@ -1000,7 +1000,7 @@ impl Drop for Throwaway {
 
 /// A new throwaway schema name under `variable`'s value, which must start with `sqlload_`, the only schemas the live cases create and drop.
 fn throwaway_name(variable: &str) -> Result<String, String> {
-    let base = live_setting(variable)?;
+    let base = plain(variable, live_setting(variable)?, &['_'])?;
     base.starts_with("sqlload_").then_some(()).ok_or_else(|| {
         format!("{variable} must start with sqlload_, the only schemas the live cases may create and drop, not {base:?}")
     })?;
@@ -1009,6 +1009,18 @@ fn throwaway_name(variable: &str) -> Result<String, String> {
         std::process::id(),
         THROWAWAYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ))
+}
+
+/// `value`, the setting `variable`, when it holds only ASCII letters, digits and `also`, so it names one schema, catalog or location wherever the SQL quotes it.
+fn plain(variable: &str, value: String, also: &[char]) -> Result<String, String> {
+    value
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || also.contains(&character))
+        .then_some(())
+        .ok_or_else(|| {
+            format!("{variable} may hold only letters, digits and {also:?}, not {value:?}")
+        })?;
+    Ok(value)
 }
 
 /// How far this machine's clock and Databricks's may differ: the history's window opens this long before the warehouse is handed over, which waits twice this long after its last setup statement.
@@ -1072,7 +1084,7 @@ fn live_bigquery_client(
     ))
 }
 
-/// Live BigQuery with the contract's tables in a throwaway dataset under `SQLLOAD_BIGQUERY_DATASET`, in `SQLLOAD_BIGQUERY_LOCATION` (`europe-west2` when unset), signed in with `GCP_BQ_SANDBOX_SA_KEY`, when `SQLLOAD_QUERY_LIVE` names `bigquery`. The dataset expires in a day should its drop fail.
+/// Live BigQuery with the contract's tables in a throwaway dataset under `SQLLOAD_BIGQUERY_DATASET`, in `SQLLOAD_BIGQUERY_LOCATION` (`europe-west2` when unset), signed in with `GCP_BQ_SANDBOX_SA_KEY`, when `SQLLOAD_QUERY_LIVE` names `bigquery`. Its tables expire in a day should the drop fail; the dataset itself stays until dropped. Nothing is dropped unless this setup created the dataset.
 pub(crate) fn bigquery_live() -> LocalBoxFuture<'static, Result<Option<Warehouse>, String>> {
     async {
         let Some(()) = live_named(BIGQUERY_LIVE) else {
@@ -1080,15 +1092,16 @@ pub(crate) fn bigquery_live() -> LocalBoxFuture<'static, Result<Option<Warehouse
         };
         use sqlload::bigquery_api::main::jobs::run_query::run_query;
         let key = live_setting("GCP_BQ_SANDBOX_SA_KEY")?;
-        let location = std::env::var("SQLLOAD_BIGQUERY_LOCATION")
-            .unwrap_or_else(|_| "europe-west2".to_owned());
+        let location = plain(
+            "SQLLOAD_BIGQUERY_LOCATION",
+            std::env::var("SQLLOAD_BIGQUERY_LOCATION")
+                .unwrap_or_else(|_| "europe-west2".to_owned()),
+            &['-'],
+        )?;
         let dataset = throwaway_name("SQLLOAD_BIGQUERY_DATASET")?;
         let (client, project) = live_bigquery_client(&key, &location)?;
         let path = format!("`{project}`.`{dataset}`");
-        let throwaway = Throwaway {
-            schema: path.clone(),
-            _one_at_a_time: None,
-            dropping: Some(Box::new({
+        let mut armed: Option<Dropping> = Some(Box::new({
                 let (key, location, path) = (key.clone(), location.clone(), path.clone());
                 move || {
                     async move {
@@ -1100,18 +1113,23 @@ pub(crate) fn bigquery_live() -> LocalBoxFuture<'static, Result<Option<Warehouse
                     }
                     .boxed()
                 }
-            })),
-        };
+            }));
         let statements = [
             format!("CREATE SCHEMA {path} OPTIONS (location = '{location}', default_table_expiration_days = 1)"),
             format!("CREATE TABLE {path}.customers (customer_id INT64, region STRING) AS SELECT * FROM UNNEST([STRUCT<INT64, STRING>(1, 'north'), (2, 'south'), (3, 'north')])"),
             format!("CREATE TABLE {path}.orders (order_id INT64, customer_id INT64, amount NUMERIC(18, 2), placed_at DATETIME) AS SELECT * FROM UNNEST([STRUCT<INT64, INT64, NUMERIC, DATETIME>(10, 1, 12.50, '2026-01-15 10:00:00'), (11, 1, 7.25, '2026-02-03 11:30:00'), (12, 2, 100.00, '2026-02-20 09:15:00'), (13, 3, 0.10, '2026-03-01 00:00:00')])"),
             format!("CREATE TABLE {path}.kinds AS SELECT DATE '2026-03-04' AS d, TIME '12:34:56.789' AS t, DATETIME '2026-03-04 05:06:07.123456' AS ts, TIMESTAMP '2026-03-04 05:06:07+02' AS tz, CAST(12345.67 AS NUMERIC) AS n, CAST('1.5' AS BIGNUMERIC) AS bn, MAKE_INTERVAL(1, 2, 3) AS iv, [1, 3] AS arr, STRUCT(7 AS a, 'seven' AS b) AS pair, JSON '{{\"a\": 1}}' AS js, true AS b, b'\\x01\\x02' AS bin, ST_GEOGPOINT(1, 2) AS g"),
         ];
-        for statement in &statements {
+        let mut throwaway = Throwaway {
+            schema: path.clone(),
+            _one_at_a_time: None,
+            dropping: None,
+        };
+        for (index, statement) in statements.iter().enumerate() {
             run_query(&client, statement)
                 .await
                 .map_err(|error| format!("{statement}: {error}"))?;
+            throwaway.dropping = throwaway.dropping.take().or(armed.take().filter(|_| index == 0));
         }
         let connection = open_connection(&ConnectionConfig::BigQuery {
             project: None,
@@ -1191,8 +1209,12 @@ impl LiveDatabricksSettings {
             client_secret: live_setting("DATABRICKS_CLIENT_SECRET")?,
             warehouse_id: live_setting("DATABRICKS_WAREHOUSE_ID")?,
             http_path: live_setting("DATABRICKS_HTTP_PATH")?,
-            catalog: std::env::var("SQLLOAD_DATABRICKS_CATALOG")
-                .unwrap_or_else(|_| "workspace".to_owned()),
+            catalog: plain(
+                "SQLLOAD_DATABRICKS_CATALOG",
+                std::env::var("SQLLOAD_DATABRICKS_CATALOG")
+                    .unwrap_or_else(|_| "workspace".to_owned()),
+                &['_'],
+            )?,
         })
     }
 
@@ -1212,7 +1234,7 @@ impl LiveDatabricksSettings {
     }
 }
 
-/// Live Databricks with the contract's tables in a throwaway schema under `SQLLOAD_DATABRICKS_SCHEMA`, on the shared SQL warehouse `DATABRICKS_WAREHOUSE_ID` (at `DATABRICKS_HTTP_PATH`) of `DATABRICKS_HOST`, signed in as the OAuth client `DATABRICKS_CLIENT_ID`, in catalog `SQLLOAD_DATABRICKS_CATALOG` (`workspace` when unset), when `SQLLOAD_QUERY_LIVE` names `databricks`.
+/// Live Databricks with the contract's tables in a throwaway schema under `SQLLOAD_DATABRICKS_SCHEMA`, on the shared SQL warehouse `DATABRICKS_WAREHOUSE_ID` (at `DATABRICKS_HTTP_PATH`) of `DATABRICKS_HOST`, signed in as the OAuth client `DATABRICKS_CLIENT_ID`, in catalog `SQLLOAD_DATABRICKS_CATALOG` (`workspace` when unset), when `SQLLOAD_QUERY_LIVE` names `databricks`. Nothing is dropped unless this setup created the schema.
 pub(crate) fn databricks_live() -> LocalBoxFuture<'static, Result<Option<Warehouse>, String>> {
     async {
         let Some(()) = live_named(DATABRICKS_LIVE) else {
@@ -1222,10 +1244,8 @@ pub(crate) fn databricks_live() -> LocalBoxFuture<'static, Result<Option<Warehou
         let settings = LiveDatabricksSettings::from_env()?;
         let schema = throwaway_name("SQLLOAD_DATABRICKS_SCHEMA")?;
         let path = format!("`{}`.`{schema}`", settings.catalog);
-        let throwaway = Throwaway {
-            schema: path.clone(),
-            _one_at_a_time: Some(one_databricks_case()),
-            dropping: Some(Box::new({
+        let one_at_a_time = one_databricks_case();
+        let mut armed: Option<Dropping> = Some(Box::new({
                 let (settings, path) = (settings.clone(), path.clone());
                 move || {
                     async move {
@@ -1239,8 +1259,7 @@ pub(crate) fn databricks_live() -> LocalBoxFuture<'static, Result<Option<Warehou
                     }
                     .boxed()
                 }
-            })),
-        };
+            }));
         let client = settings.client()?;
         let statements = [
             format!("CREATE SCHEMA {path}"),
@@ -1250,10 +1269,16 @@ pub(crate) fn databricks_live() -> LocalBoxFuture<'static, Result<Option<Warehou
             format!("INSERT INTO {path}.orders VALUES (10, 1, 12.50, TIMESTAMP_NTZ'2026-01-15 10:00:00'), (11, 1, 7.25, TIMESTAMP_NTZ'2026-02-03 11:30:00'), (12, 2, 100.00, TIMESTAMP_NTZ'2026-02-20 09:15:00'), (13, 3, 0.10, TIMESTAMP_NTZ'2026-03-01 00:00:00')"),
             format!("CREATE TABLE {path}.kinds AS SELECT DATE'2026-03-04' AS d, TIMESTAMP_NTZ'2026-03-04 05:06:07.123456' AS ts, TIMESTAMP'2026-03-04 05:06:07+02:00' AS tz, CAST(12345.67 AS DECIMAL(18, 2)) AS n, array(1, 3) AS arr, named_struct('a', 7, 'b', 'seven') AS pair, map('k', 1) AS m, true AS b, X'0102' AS bin"),
         ];
-        for statement in &statements {
+        let mut throwaway = Throwaway {
+            schema: path.clone(),
+            _one_at_a_time: Some(one_at_a_time),
+            dropping: None,
+        };
+        for (index, statement) in statements.iter().enumerate() {
             execute_statement(&client, statement)
                 .await
                 .map_err(|error| format!("{statement}: {error}"))?;
+            throwaway.dropping = throwaway.dropping.take().or(armed.take().filter(|_| index == 0));
         }
         let connection = open_connection(&ConnectionConfig::Databricks {
             server_hostname: settings.host.clone(),
