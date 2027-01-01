@@ -2,8 +2,9 @@
 
 use serde_json::json;
 
-use crate::databricks_api::_helpers::statements::{result_links, run_statement};
+use crate::databricks_api::_helpers::statements::run_statement;
 use crate::databricks_api::constants::WAIT_TIMEOUT;
+use crate::databricks_api::main::arrow_result::arrow_result;
 use crate::databricks_api::models::{ArrowResult, DatabricksClient};
 use sqlload_auth::http::errors::ApiError;
 
@@ -21,30 +22,5 @@ pub async fn execute_arrow(
         "format": "ARROW_STREAM",
     });
     let response = run_statement(client, &body).await?;
-    let manifest = &response["manifest"];
-    if manifest["truncated"].as_bool() == Some(true) {
-        return Err(ApiError::Protocol(
-            "Databricks cut the result short at its byte limit".to_owned(),
-        ));
-    }
-    let mut columns: Vec<(String, String)> = Vec::new();
-    for column in manifest["schema"]["columns"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        columns.push((
-            column["name"].as_str().unwrap_or_default().to_owned(),
-            column["type_text"].as_str().unwrap_or_default().to_owned(),
-        ));
-    }
-    Ok(ArrowResult {
-        statement_id: response["statement_id"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned(),
-        columns,
-        chunk_count: manifest["total_chunk_count"].as_u64().unwrap_or_default() as usize,
-        links: result_links(&response["result"]),
-    })
+    arrow_result(&response)
 }

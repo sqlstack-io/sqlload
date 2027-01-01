@@ -85,3 +85,10 @@ pub(crate) struct QuotedTestCase {
     pub(crate) name: &'static str,
     pub(crate) expected_quoted: &'static str,
 }
+
+pub(crate) struct LocationTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) dataset: Option<&'static str>,
+    pub(crate) connection: Option<&'static str>,
+    pub(crate) expected_kept: bool,
+}

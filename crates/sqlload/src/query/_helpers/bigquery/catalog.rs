@@ -2,7 +2,7 @@
 
 use arrow_schema::Field;
 
-use crate::bigquery_api::main::catalog::list_datasets::list_datasets;
+use crate::bigquery_api::main::catalog::list_dataset_locations::list_dataset_locations;
 use crate::bigquery_api::main::catalog::list_tables::list_tables;
 use crate::bigquery_api::main::catalog::table_metadata::table_metadata;
 use crate::bigquery_api::main::jobs::dry_run_job::dry_run_job;
@@ -11,12 +11,17 @@ use crate::query::_helpers::bigquery::session::{BigQueryQuery, api_error};
 use crate::query::errors::QueryError;
 use crate::query::models::{SchemaInfo, TableDescription, TableInfo, TableKind};
 
-/// The connection project's datasets.
+/// The connection project's datasets a query can read: those in the connection's location when it names one (BigQuery runs a job in one location only), else all of them.
 pub(crate) async fn schemas(session: &BigQueryQuery) -> Result<Vec<SchemaInfo>, QueryError> {
     let client = &session.client;
-    let mut names = list_datasets(client, &client.project)
+    let listed = list_dataset_locations(client, &client.project)
         .await
         .map_err(api_error)?;
+    let mut names: Vec<String> = listed
+        .into_iter()
+        .filter(|(_, location)| in_location(location.as_deref(), client.location()))
+        .map(|(name, _)| name)
+        .collect();
     names.sort();
     Ok(names.into_iter().map(|name| SchemaInfo { name }).collect())
 }
@@ -78,6 +83,14 @@ pub(crate) async fn describe(
         kind: kind(metadata["type"].as_str().unwrap_or_default()),
         columns,
     })
+}
+
+/// Whether a dataset kept in `dataset` is readable by jobs running in `connection`; BigQuery names locations in any case (`EU`, `eu`), and a side that names none does not narrow.
+pub(crate) fn in_location(dataset: Option<&str>, connection: Option<&str>) -> bool {
+    match (dataset, connection) {
+        (Some(dataset), Some(connection)) => dataset.eq_ignore_ascii_case(connection),
+        _ => true,
+    }
 }
 
 /// `name` as a GoogleSQL quoted identifier.

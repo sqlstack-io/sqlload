@@ -31,7 +31,7 @@ pub(crate) async fn run_statement(
 }
 
 /// Ask the warehouse to cancel a statement this client stopped waiting for, so it does not keep running after the caller has failed; a statement that finished meanwhile is not undone, and a cancel that fails only warns.
-async fn cancel(client: &DatabricksClient, url: &str, id: &str) {
+pub(crate) async fn cancel(client: &DatabricksClient, url: &str, id: &str) {
     let cancel = format!("{url}/{id}/cancel");
     if let Err(error) = send(client, |http| http.post(&cancel)).await {
         tracing::warn!(%error, statement_id = id, "cannot cancel a Databricks statement no longer polled");
