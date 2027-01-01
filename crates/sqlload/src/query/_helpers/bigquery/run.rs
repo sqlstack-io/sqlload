@@ -76,8 +76,9 @@ pub(crate) async fn run(
     let location = match started {
         Ok(Ok(location)) => location,
         Ok(Err(error)) => {
+            let error = failed(error, deadline);
             cancelled(client, (&job, client.location())).await;
-            return Err(failed(error, deadline));
+            return Err(error);
         }
         Err(stop) => {
             cancelled(client, (&job, client.location())).await;
@@ -90,8 +91,9 @@ pub(crate) async fn run(
             Ok(Ok(true)) => break,
             Ok(Ok(false)) => {}
             Ok(Err(error)) => {
+                let error = failed(error, deadline);
                 cancelled(client, at).await;
-                return Err(failed(error, deadline));
+                return Err(error);
             }
             Err(stop) => {
                 cancelled(client, at).await;

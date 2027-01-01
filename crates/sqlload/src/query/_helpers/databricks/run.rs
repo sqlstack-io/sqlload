@@ -175,8 +175,9 @@ async fn finished(
         response = match polled {
             Ok(Ok(polled)) => polled,
             Ok(Err(error)) => {
+                let error = failed(error, stops.deadline);
                 cancelled(session, &id).await;
-                return Err(failed(error, stops.deadline));
+                return Err(error);
             }
             Err(stop) => {
                 cancelled(session, &id).await;
