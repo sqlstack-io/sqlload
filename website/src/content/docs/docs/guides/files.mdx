@@ -122,7 +122,8 @@ cursor_column = "dt"
 ```
 
 SQLLoad finds AWS credentials in the connection's own `access_key_id` and `secret_access_key`, the
-environment, the shared credentials file, web identity, or the instance or container role. See the
+environment, the shared credentials file, an AWS profile in `~/.aws/config` (SSO,
+`credential_process` or an assumed role), web identity, or the instance or container role. See the
 [`s3` connection](/docs/configuration/#s3) for keys, `profile` and custom endpoints.
 
 ## Load files from Google Cloud Storage

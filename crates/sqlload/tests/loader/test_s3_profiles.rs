@@ -9,7 +9,7 @@ use crate::helpers::{day_files, run_async, s3_credentials_file, seaweedfs_store}
 use crate::test_types::S3ProfileTestCase;
 
 #[test]
-fn given_keys_only_in_a_shared_credentials_file_when_loading_from_s3_then_the_connections_profile_supplies_them()
+fn given_keys_only_in_an_aws_profile_when_loading_from_s3_then_the_connections_profile_supplies_them()
 -> Result<(), String> {
     let test_cases = [
         S3ProfileTestCase {
@@ -57,8 +57,24 @@ fn given_keys_only_in_a_shared_credentials_file_when_loading_from_s3_then_the_co
             profile: "missing",
             command: "load",
             variables: &[],
-            expected_text: "for AWS profile missing",
+            expected_text: "AWS profile missing has no keys, SSO, credential_process or role_arn in",
             expected_ok: false,
+        },
+        S3ProfileTestCase {
+            description: "debug names the config file's credential_process profile",
+            profile: "process",
+            command: "debug",
+            variables: &[],
+            expected_text: "config, profile process",
+            expected_ok: true,
+        },
+        S3ProfileTestCase {
+            description: "a files source loads with keys from a credential_process profile in the config file",
+            profile: "process",
+            command: "load",
+            variables: &[],
+            expected_text: "2 rows",
+            expected_ok: true,
         },
     ];
     run_async(|| async move {
@@ -79,6 +95,15 @@ fn given_keys_only_in_a_shared_credentials_file_when_loading_from_s3_then_the_co
         }
         let credentials = directory.path().join("credentials");
         std::fs::write(&credentials, s3_credentials_file()).map_err(|error| error.to_string())?;
+        let aws_config = directory.path().join("config");
+        let (key_id, secret) = PROFILE_KEY;
+        std::fs::write(
+            &aws_config,
+            format!(
+                "[profile process]\ncredential_process = printf '{{\"Version\":1,\"AccessKeyId\":\"{key_id}\",\"SecretAccessKey\":\"{secret}\"}}'\n"
+            ),
+        )
+        .map_err(|error| error.to_string())?;
         for test_case in test_cases {
             let index = uuid::Uuid::new_v4().simple();
             let config = directory.path().join(format!("{index}.toml"));
@@ -99,6 +124,7 @@ fn given_keys_only_in_a_shared_credentials_file_when_loading_from_s3_then_the_co
                 .env_remove("AWS_SESSION_TOKEN")
                 .env_remove("AWS_PROFILE")
                 .env("AWS_SHARED_CREDENTIALS_FILE", &credentials)
+                .env("AWS_CONFIG_FILE", &aws_config)
                 .env("AWS_EC2_METADATA_DISABLED", "true")
                 .envs(test_case.variables.iter().copied())
                 .output()

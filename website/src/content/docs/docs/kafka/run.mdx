@@ -78,7 +78,8 @@ The Databricks destination is in beta: tested, but less used than Snowflake. Rep
 - Zerobus Ingest limits a record to 10 MB; a record over `max_request_bytes` follows `oversized`.
 - For `s3`, create a Unity Catalog storage credential and an external location covering the bucket
   and `prefix`, and grant the service principal `READ FILES` on it. The exporter writes with the
-  AWS credentials in its environment or shared credentials file.
+  AWS credentials in its environment, shared credentials file, or `AWS_PROFILE` in `~/.aws/config`
+  (SSO, `credential_process` or an assumed role), fetched again when they expire.
 - Files are Parquet. `staging.format = "json"`, `load = "snowpipe"`, `s3.stage` and
   `s3.auto_ingest` are refused.
 - Catalog, schema, table and volume names are lower case.

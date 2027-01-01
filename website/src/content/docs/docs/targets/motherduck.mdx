@@ -102,7 +102,7 @@ load_method.url = "s3://example-bucket/motherduck/"
 | Key | Meaning |
 |-----|---------|
 | `url` | The prefix, `s3://bucket/prefix/` or `gs://bucket/prefix/`. Files go in a folder named for the load id, then one for the table. |
-| `connection` | An [`s3`](/docs/configuration/#s3) or [`gcs`](/docs/configuration/#gcs) connection to the bucket, for its region, profile and keys. Required for `gs://`: MotherDuck reads GCS only with the connection's HMAC key. Without it, S3 keys come from the environment, the shared credentials file or the AWS credential chain. |
+| `connection` | An [`s3`](/docs/configuration/#s3) or [`gcs`](/docs/configuration/#gcs) connection to the bucket, for its region, profile and keys. Required for `gs://`: MotherDuck reads GCS only with the connection's HMAC key. Without it, S3 keys come from the environment, the shared credentials file, an AWS profile in `~/.aws/config` or the AWS credential chain. |
 | `keep_staged_files` | Keep each file once MotherDuck has read it. Default `false`. A batch that fails before MotherDuck reads it removes its files; a `merge` or other staged write that fails at its commit keeps them. |
 
 MotherDuck reads with the same keys, as a secret that lasts only for the load's session. `plan`

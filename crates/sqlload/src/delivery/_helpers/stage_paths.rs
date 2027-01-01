@@ -43,7 +43,7 @@ pub(crate) fn render_folder(template: &str, values: &FolderValues<'_>) -> String
 }
 
 /// The bucket location in `s3` mode, with credentials from the environment or the shared AWS credentials file.
-pub(crate) fn s3_target(config: &Config) -> Result<ObjectTarget, String> {
+pub(crate) async fn s3_target(config: &Config) -> Result<ObjectTarget, String> {
     let s3 = config
         .staging
         .s3
@@ -62,6 +62,6 @@ pub(crate) fn s3_target(config: &Config) -> Result<ObjectTarget, String> {
         path_style: s3.path_style,
         prefix,
         region: s3.region.clone(),
-        credentials: load_credentials()?,
+        credentials: load_credentials().await?,
     })
 }

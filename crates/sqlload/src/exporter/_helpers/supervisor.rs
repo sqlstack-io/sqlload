@@ -217,7 +217,7 @@ impl Supervisor {
         }
         let first_topic = stream.topics.first().cloned().unwrap_or_default();
         let settings = stream_settings(&self.config, &first_topic);
-        let delivery = self.delivery(&stream, settings.oversized)?;
+        let delivery = self.delivery(&stream, settings.oversized).await?;
         let child = cancel.child_token();
         let inputs = StreamInputs {
             config: self.config.clone(),
@@ -251,7 +251,11 @@ impl Supervisor {
         Ok(())
     }
 
-    fn delivery(&self, stream: &Stream, oversized: OversizedPolicy) -> Result<Delivery, String> {
+    async fn delivery(
+        &self,
+        stream: &Stream,
+        oversized: OversizedPolicy,
+    ) -> Result<Delivery, String> {
         let inputs = DeliveryInputs {
             http: self.clients.http.clone(),
             in_flight: self.clients.in_flight.clone(),
@@ -260,7 +264,9 @@ impl Supervisor {
             path: load_path(&self.config, self.clients.warehouse.uses_key_pair()),
             oversized,
         };
-        build_delivery(&inputs, stream).map_err(|error| error.to_string())
+        build_delivery(&inputs, stream)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     async fn stop_all(&mut self) {

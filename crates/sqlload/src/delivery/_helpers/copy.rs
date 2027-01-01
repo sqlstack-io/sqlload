@@ -126,7 +126,11 @@ impl CopyDelivery {
         {
             PutOutcome::Uploaded => Ok(()),
             PutOutcome::CredentialsExpired => {
-                self.s3 = Some(s3_target(&self.config).map_err(DeliveryError::Fatal)?);
+                self.s3 = Some(
+                    s3_target(&self.config)
+                        .await
+                        .map_err(DeliveryError::Fatal)?,
+                );
                 Err(DeliveryError::Retry(
                     "the S3 credentials expired; reloaded them from the environment".to_owned(),
                 ))

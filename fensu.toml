@@ -271,6 +271,11 @@ reason = "A Snowflake browser sign-in must happen once per OAuth client for the 
 
 [[targets.rust.rule_exceptions]]
 rule = "FPRSS130"
+path = "crates/sqlload/src/file_store/_helpers/aws_profile.rs"
+reason = "Keys from an AWS profile or the instance role are fetched once per profile for the whole process and again only as they expire, so an SSO sign-in, credential_process or role assumption isn't repeated for every folder, table and warehouse hand-off; each opens its S3 client independently, so no call chain could carry them instead."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSS130"
 path = "crates/sqlload/src/memory_budget/_helpers/watch.rs"
 reason = "The memory watchdog's run stop ends the process: its thread sets the flag once, and the command and the Python entry point read it after the run returns to exit at once, which no call chain from the watchdog thread reaches."
 
@@ -377,6 +382,11 @@ reason = "get_bytes, get_byte_ranges and get_metadata are parquet's AsyncFileRea
 [[targets.rust.rule_exceptions]]
 rule = "FPRSN003"
 path = "crates/sqlload/src/file_store/_helpers/gcs_keys.rs"
+reason = "get_credential is object_store's CredentialProvider trait method."
+
+[[targets.rust.rule_exceptions]]
+rule = "FPRSN003"
+path = "crates/sqlload/src/file_store/_helpers/aws_profile.rs"
 reason = "get_credential is object_store's CredentialProvider trait method."
 
 [[targets.rust.rule_exceptions]]

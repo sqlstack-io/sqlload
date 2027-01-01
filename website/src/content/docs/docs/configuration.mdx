@@ -165,7 +165,7 @@ In beta, as a target and a source. Needs `sqlload[motherduck]`; see
 | `bucket` | The bucket. |
 | `region` | The bucket's region. |
 | `endpoint` | A custom S3-compatible endpoint. |
-| `profile` | The shared credentials file profile to take keys from. Default: `AWS_PROFILE`, else `default`. |
+| `profile` | The AWS profile to take keys from, in `~/.aws/credentials` or `~/.aws/config`. Default: `AWS_PROFILE`, else `default`. |
 | `access_key_id`, `secret_access_key` | The connection's own access key, such as `"${ENV:LAKE_KEY_ID}"` and `"${ENV:LAKE_SECRET}"`. Set both or neither, and not with `profile`. |
 | `session_token` | The session token of temporary keys, with `access_key_id` and `secret_access_key`. |
 
@@ -173,18 +173,24 @@ SQLLoad takes the first credentials it finds:
 
 1. `access_key_id` and `secret_access_key`, with `session_token`.
 2. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with `AWS_SESSION_TOKEN` (not `AWS_TOKEN`).
-3. The shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`),
+3. Keys in the shared credentials file (`AWS_SHARED_CREDENTIALS_FILE`, default `~/.aws/credentials`),
    under the profile above.
-4. Web identity.
-5. The instance or container role.
+4. The profile in the AWS config file (`AWS_CONFIG_FILE`, default `~/.aws/config`), read as the
+   AWS CLI reads it: IAM Identity Center (SSO) with the login `aws sso login` cached,
+   `credential_process`, or `role_arn` with `source_profile`.
+5. Web identity.
+6. The instance or container role.
 
 A connection's own keys apply to that connection only, so they suit keys kept in variables of
 their own that other AWS clients in the process shouldn't pick up. `sqlload debug` and errors
 never show `secret_access_key` or `session_token`.
 
-A profile named by `profile` or `AWS_PROFILE` must hold `aws_access_key_id` and
-`aws_secret_access_key`, or the connection fails. SSO, assumed roles and `credential_process` in
-`~/.aws/config` aren't read. `sqlload debug` shows where each connection's keys come from.
+A profile named by `profile` or `AWS_PROFILE` must give keys in one of those files, or the
+connection fails. When its SSO login is missing or has expired, the error gives the command to
+sign in again, such as `run: aws sso login --profile dev`. Keys from a profile or the instance role
+are fetched again before they expire, so a long load keeps reading. A warehouse or DuckDB that
+reads the bucket itself gets the keys as they are when the load starts. `sqlload debug` shows
+where each connection's keys come from.
 
 For an S3-compatible store without bulk delete, set `AWS_DISABLE_BULK_DELETE=true`.
 

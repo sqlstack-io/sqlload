@@ -16,7 +16,7 @@ pub(in crate::adapters) async fn open_bucket(
     destination: &DuckDbDestination,
     store: &StoreKind,
 ) -> Result<(), DuckDbError> {
-    let Some(access) = bucket_access(store)? else {
+    let Some(access) = bucket_access(store).await? else {
         return Ok(());
     };
     let now = Instant::now();

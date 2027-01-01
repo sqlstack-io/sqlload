@@ -29,7 +29,7 @@ required-features = ["cli"]
 doc = false
 
 [features]
-default = ["cli", "duckdb", "kafka"]
+default = ["aws-profiles", "cli", "duckdb", "kafka"]
 # The `sqlload` executable and its command-line parsing.
 cli = ["dep:clap", "dep:console", "dep:indicatif", "dep:rlimit", "dep:tracing-subscriber"]
 # Kafka sources: exporter configurations, which read Kafka topics into a warehouse, through the
@@ -40,6 +40,9 @@ ssl = ["rdkafka?/ssl"]
 # TLS with OpenSSL built in, so the binary needs no system OpenSSL (PyPI wheels), when `kafka` is on.
 ssl-vendored = ["rdkafka?/ssl-vendored"]
 sasl = ["rdkafka?/sasl"]
+# AWS profiles from ~/.aws/config, as the AWS CLI reads them: SSO, credential_process and assumed roles.
+# Without it, S3 keys come only from the connection, AWS_* variables, ~/.aws/credentials or the instance role.
+aws-profiles = ["dep:aws-config", "dep:aws-credential-types", "dep:aws-runtime", "dep:aws-smithy-http-client"]
 # Select the Docker-backed integration tests (`make test-containers`).
 container-tests = []
 # DuckDB as a loader destination, compiled from the bundled source (cached in CI after the first build).
@@ -60,6 +63,10 @@ arrow-schema.workspace = true
 arrow-select.workspace = true
 async-compression.workspace = true
 async-trait.workspace = true
+aws-config = { workspace = true, optional = true }
+aws-credential-types = { workspace = true, optional = true }
+aws-runtime = { workspace = true, optional = true }
+aws-smithy-http-client = { workspace = true, optional = true }
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true

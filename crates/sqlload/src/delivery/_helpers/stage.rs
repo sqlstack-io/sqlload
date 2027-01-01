@@ -40,7 +40,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 impl StageDelivery {
-    pub(crate) fn new(
+    pub(crate) async fn new(
         clients: StageClients,
         config: Arc<Config>,
         stream: Stream,
@@ -48,7 +48,7 @@ impl StageDelivery {
     ) -> Result<Self, DeliveryError> {
         let s3 = match path {
             LoadPath::S3AutoIngest | LoadPath::S3Copy | LoadPath::S3InsertFiles => {
-                Some(s3_target(&config).map_err(DeliveryError::Fatal)?)
+                Some(s3_target(&config).await.map_err(DeliveryError::Fatal)?)
             }
             _ => None,
         };
@@ -338,7 +338,7 @@ impl StageDelivery {
             Ok(ObjectPresence::Found) => true,
             Ok(ObjectPresence::CredentialsExpired) => {
                 self.stage_info = None;
-                if let (Some(_), Ok(target)) = (&self.s3, s3_target(&self.config)) {
+                if let (Some(_), Ok(target)) = (&self.s3, s3_target(&self.config).await) {
                     self.s3 = Some(target);
                 }
                 true
@@ -427,7 +427,11 @@ impl StageDelivery {
             return match outcome {
                 PutOutcome::Uploaded => Ok(()),
                 PutOutcome::CredentialsExpired => {
-                    self.s3 = Some(s3_target(&self.config).map_err(DeliveryError::Fatal)?);
+                    self.s3 = Some(
+                        s3_target(&self.config)
+                            .await
+                            .map_err(DeliveryError::Fatal)?,
+                    );
                     Err(DeliveryError::Retry(
                         "the S3 credentials expired; reloaded them from the environment".to_owned(),
                     ))

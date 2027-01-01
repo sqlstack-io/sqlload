@@ -307,13 +307,15 @@ impl Delivery {
     }
 
     /// File delivery for one stream on `path`.
-    pub fn stage(
+    pub async fn stage(
         clients: StageClients,
         config: Arc<Config>,
         stream: Stream,
         path: LoadPath,
     ) -> Result<Self, DeliveryError> {
-        StageDelivery::new(clients, config, stream, path).map(|stage| Self::Stage(Box::new(stage)))
+        StageDelivery::new(clients, config, stream, path)
+            .await
+            .map(|stage| Self::Stage(Box::new(stage)))
     }
 
     /// Zerobus Ingest delivery for one Databricks table.
@@ -339,13 +341,17 @@ impl Delivery {
     }
 
     /// `COPY INTO` delivery for one Databricks table, from its volume or the `s3` bucket.
-    pub fn copy(
+    pub async fn copy(
         inputs: &DeliveryInputs,
         api: &DatabricksClient,
         stream: &Stream,
     ) -> Result<Self, DeliveryError> {
         let s3 = match inputs.path {
-            LoadPath::S3Copy => Some(s3_target(&inputs.config).map_err(DeliveryError::Fatal)?),
+            LoadPath::S3Copy => Some(
+                s3_target(&inputs.config)
+                    .await
+                    .map_err(DeliveryError::Fatal)?,
+            ),
             _ => None,
         };
         Ok(Self::Copy(Box::new(CopyDelivery {

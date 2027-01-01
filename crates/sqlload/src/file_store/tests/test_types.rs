@@ -14,6 +14,8 @@ pub(crate) struct KeySourceTestCase {
     pub(crate) access_key_id: Option<&'static str>,
     /// `AWS_SHARED_CREDENTIALS_FILE`, in the test's folder: `credentials` holds the profiles, `missing` doesn't exist.
     pub(crate) credentials_file: &'static str,
+    /// `AWS_CONFIG_FILE`, in the test's folder: `config` holds SSO, assumed-role and `credential_process` profiles, `missing` doesn't exist.
+    pub(crate) config_file: &'static str,
     /// The rest of the environment.
     pub(crate) variables: &'static [(&'static str, &'static str)],
     /// Text where the keys come from, or the error, must contain.
@@ -42,4 +44,15 @@ pub(crate) struct GcsCredentialsTestCase {
     pub(crate) expected_text: &'static str,
     /// Whether the client builder takes those credentials, rather than failing with the error.
     pub(crate) expected_builds: bool,
+}
+
+/// A profile [resolved](crate::file_store::_helpers::aws_profile::ProfileKeys::keys) twice, and what the two answers must show.
+#[cfg(feature = "aws-profiles")]
+pub(crate) struct ProfileKeysTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) profile: &'static str,
+    /// Text the first answer (the key ID and whether a session token came, or the error) must contain.
+    pub(crate) expected_text: &'static str,
+    /// Whether the second answer must come from a fresh fetch, as the first keys expire within minutes.
+    pub(crate) expected_refetch: bool,
 }

@@ -33,6 +33,10 @@ arrow-schema = "60"
 arrow-select = "60"
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zstd"] }
 async-trait = "0.1.92"
+aws-config = { version = "1", default-features = false, features = ["sso", "credentials-process", "rt-tokio", "behavior-version-latest"] }
+aws-credential-types = "1"
+aws-runtime = "1"
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 bytes = "1"
