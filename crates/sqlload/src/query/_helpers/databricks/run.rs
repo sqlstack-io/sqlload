@@ -24,9 +24,10 @@ use crate::query::_helpers::databricks::params::bound;
 use crate::query::_helpers::databricks::session::{DatabricksQuery, api_error, statement_error};
 use crate::query::_helpers::statement::params::{Lexing, first_keyword};
 use crate::query::constants::{
-    BATCHES_AHEAD, DATABRICKS_DOWNLOAD_ATTEMPTS, DATABRICKS_DOWNLOADS_AHEAD,
-    DATABRICKS_MAX_WAIT_SECS, DATABRICKS_MIN_WAIT_SECS, DATABRICKS_POLL_INTERVAL,
-    DATABRICKS_READING_KEYWORDS, DESCRIBE_QUERY,
+    BATCHES_AHEAD, CANCEL_WAIT, DATABRICKS_CANCEL_ON_WAIT, DATABRICKS_CANCELED,
+    DATABRICKS_DOWNLOAD_ATTEMPTS, DATABRICKS_DOWNLOADS_AHEAD, DATABRICKS_MAX_WAIT_SECS,
+    DATABRICKS_MIN_WAIT_SECS, DATABRICKS_POLL_INTERVAL, DATABRICKS_READING_KEYWORDS,
+    DESCRIBE_QUERY,
 };
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
@@ -129,6 +130,7 @@ async fn finished(
     mut request: Value,
 ) -> Result<Value, QueryError> {
     let (wait, on_timeout) = waiting(stops.deadline);
+    let server_cancels = on_timeout == DATABRICKS_CANCEL_ON_WAIT;
     request["warehouse_id"] = Value::from(session.client.warehouse_id.clone());
     request["wait_timeout"] = Value::from(wait);
     request["on_wait_timeout"] = Value::from(on_timeout);
@@ -173,25 +175,36 @@ async fn finished(
         response = match polled {
             Ok(Ok(polled)) => polled,
             Ok(Err(error)) => {
-                cancel_statement(&session.client, &id).await;
+                cancelled(session, &id).await;
                 return Err(failed(error, stops.deadline));
             }
             Err(stop) => {
-                cancel_statement(&session.client, &id).await;
+                cancelled(session, &id).await;
                 return Err(stop.error());
             }
         };
     }
+    let past_deadline = stops
+        .deadline
+        .is_some_and(|deadline| remaining_ms(deadline) == 0);
+    let cancelled_at_wait = server_cancels && response["status"]["state"] == DATABRICKS_CANCELED;
     match statement_error(&response) {
-        Some(_)
-            if stops
-                .deadline
-                .is_some_and(|deadline| remaining_ms(deadline) == 0) =>
-        {
-            Err(QueryError::DeadlineExceeded)
-        }
+        Some(_) if past_deadline || cancelled_at_wait => Err(QueryError::DeadlineExceeded),
         Some(error) => Err(error),
         None => Ok(response),
+    }
+}
+
+/// Asks Databricks to cancel statement `id`, waiting for it no longer than [`CANCEL_WAIT`].
+async fn cancelled(session: &DatabricksQuery, id: &str) {
+    if tokio::time::timeout(CANCEL_WAIT, cancel_statement(&session.client, id))
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            statement_id = id,
+            "Databricks did not take a query's cancel in time"
+        );
     }
 }
 
@@ -214,13 +227,13 @@ fn waiting(deadline: Option<Instant>) -> (String, &'static str) {
     let Some(deadline) = deadline else {
         return (format!("{DATABRICKS_MAX_WAIT_SECS}s"), "CONTINUE");
     };
-    let seconds = remaining_ms(deadline) / 1000;
+    let seconds = remaining_ms(deadline).div_ceil(1000);
     let wait = match seconds >= DATABRICKS_MIN_WAIT_SECS {
         true => seconds.min(DATABRICKS_MAX_WAIT_SECS),
         false => 0,
     };
     let on_timeout = match wait > 0 && seconds <= DATABRICKS_MAX_WAIT_SECS {
-        true => "CANCEL",
+        true => DATABRICKS_CANCEL_ON_WAIT,
         false => "CONTINUE",
     };
     (format!("{wait}s"), on_timeout)
@@ -259,7 +272,7 @@ fn with_text_casts(sql: &str, schema: &SchemaRef) -> String {
         })
         .collect();
     format!(
-        "SELECT {} FROM ({sql}) AS q({})",
+        "SELECT {} FROM ({sql}\n) AS q({})",
         selected.join(", "),
         positions.join(", ")
     )

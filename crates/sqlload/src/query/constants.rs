@@ -113,3 +113,10 @@ pub(crate) const DATABRICKS_DOWNLOADS_AHEAD: usize = 2;
 
 /// Tries at downloading one Databricks result file, each after the first through a fresh link.
 pub(crate) const DATABRICKS_DOWNLOAD_ATTEMPTS: usize = 3;
+
+/// How long a stopped query waits for the warehouse to take its cancel before it returns the stop's error anyway.
+pub(crate) const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The `on_wait_timeout` that has Databricks cancel a statement still running when its wait ends, and the state it then ends in.
+pub(crate) const DATABRICKS_CANCEL_ON_WAIT: &str = "CANCEL";
+pub(crate) const DATABRICKS_CANCELED: &str = "CANCELED";

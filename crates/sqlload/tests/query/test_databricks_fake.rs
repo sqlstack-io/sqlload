@@ -209,7 +209,7 @@ fn given_what_databricks_sends_when_querying_then_each_column_streams_as_its_pla
                 ("g", "GEOMETRY(4326)"),
             ],
             sent,
-            expected_statement: "SELECT q.c0 AS `i`, q.c1 AS `d`, q.c2 AS `ts`, q.c3 AS `dt`, q.c4 AS `arr`, CAST(q.c5 AS STRING) AS `g` FROM (SELECT * FROM shop.kinds) AS q(c0, c1, c2, c3, c4, c5)",
+            expected_statement: "SELECT q.c0 AS `i`, q.c1 AS `d`, q.c2 AS `ts`, q.c3 AS `dt`, q.c4 AS `arr`, CAST(q.c5 AS STRING) AS `g` FROM (SELECT * FROM shop.kinds\n) AS q(c0, c1, c2, c3, c4, c5)",
             expected_batch: expected,
         },
         DatabricksTypesTestCase {

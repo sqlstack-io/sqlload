@@ -18,7 +18,7 @@ use crate::bigquery_api::models::ReadSessionRequest;
 use crate::query::_helpers::bigquery::columns::{convert, planned_schema};
 use crate::query::_helpers::bigquery::params::query_config;
 use crate::query::_helpers::bigquery::session::{BigQueryQuery, api_error};
-use crate::query::constants::{BATCHES_AHEAD, BIGQUERY_POLL_WAIT_MS, BIGQUERY_SELECT};
+use crate::query::constants::{BATCHES_AHEAD, BIGQUERY_POLL_WAIT_MS, BIGQUERY_SELECT, CANCEL_WAIT};
 use crate::query::errors::QueryError;
 use crate::query::models::{Param, QueryStream, Stops};
 use sqlload_auth::http::errors::ApiError;
@@ -75,9 +75,12 @@ pub(crate) async fn run(
     let started = stopping(&stops, start_query_job(client, &job, (&query, timeout))).await;
     let location = match started {
         Ok(Ok(location)) => location,
-        Ok(Err(error)) => return Err(failed(error, deadline)),
+        Ok(Err(error)) => {
+            cancelled(client, (&job, client.location())).await;
+            return Err(failed(error, deadline));
+        }
         Err(stop) => {
-            cancel_query_job(client, (&job, client.location())).await;
+            cancelled(client, (&job, client.location())).await;
             return Err(stop.error());
         }
     };
@@ -86,9 +89,12 @@ pub(crate) async fn run(
         match stopping(&stops, poll_query_job(client, at, BIGQUERY_POLL_WAIT_MS)).await {
             Ok(Ok(true)) => break,
             Ok(Ok(false)) => {}
-            Ok(Err(error)) => return Err(failed(error, deadline)),
+            Ok(Err(error)) => {
+                cancelled(client, at).await;
+                return Err(failed(error, deadline));
+            }
             Err(stop) => {
-                cancel_query_job(client, at).await;
+                cancelled(client, at).await;
                 return Err(stop.error());
             }
         }
@@ -178,6 +184,19 @@ async fn read_streams(
         }
     }
     Ok(())
+}
+
+/// Asks BigQuery to cancel the job at `at`, waiting for it no longer than [`CANCEL_WAIT`].
+async fn cancelled(client: &crate::bigquery_api::models::BigQueryClient, at: (&str, Option<&str>)) {
+    if tokio::time::timeout(CANCEL_WAIT, cancel_query_job(client, at))
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            job = at.0,
+            "BigQuery did not take a query job's cancel in time"
+        );
+    }
 }
 
 /// `call`'s answer, or the stop that came first.

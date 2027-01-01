@@ -78,7 +78,7 @@ fn decimal_type(text: &str) -> Result<String, QueryError> {
     let digits = text.trim_start_matches(['-', '+']);
     let (integer, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let integer = integer.trim_start_matches('0').len();
-    let scale = fraction.len();
+    let scale = fraction.trim_end_matches('0').len();
     let precision = (integer + scale).max(1);
     match precision <= usize::from(DATABRICKS_MAX_DECIMAL_PRECISION) {
         true => Ok(format!("DECIMAL({precision},{scale})")),
