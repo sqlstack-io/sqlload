@@ -1,6 +1,7 @@
 use crate::files_source::models::MissingPartition;
 use crate::loader::constants::MISSING_LABEL;
-use crate::loader::models::{PlanDetail, TablePlan};
+use crate::loader::models::TablePlan;
+use crate::plan_text::models::PlanDetail;
 use crate::project::models::{OnChangedFiles, OnMissingPartitions};
 
 /// The plan's details on a files table's changed files and missing partitions: a note on each loaded file it reads again at another version and what `on_changed_files` does with the rows loaded from it before, a note on the partitions of its range that `on_missing_partitions = "delete"` deletes, and the `missing` detail listing every missing partition, which only `plan -v` and `--json` show.

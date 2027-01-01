@@ -1,8 +1,8 @@
 //! The `Skipped` section: one line per reason.
 
-use crate::loader::models::PlanItem;
 use crate::plan_text::_helpers::tree::{branch, marks};
 use crate::plan_text::constants::{NO_NEW_FILES, NOTHING_IN_RANGE, SKIPPED_WIDTH, UP_TO_DATE};
+use crate::plan_text::models::PlanItem;
 use crate::plan_text::models::SkippedGroup;
 
 /// The `Skipped` section: one line per reason, in order of the reasons, as `no new files   customers, prices` or `up to date     estimates (3 files)`, the tables named without their schema unless two would read the same, a longer list wrapping under its first name; then a blank line. Nothing without skipped tables.
