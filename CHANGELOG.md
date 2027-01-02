@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.1](https://github.com/sqlstack-io/sqlload/compare/v0.129.0...v0.129.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **query:** return every DuckDB column when a parameter has no type ([#572](https://github.com/sqlstack-io/sqlload/issues/572)) ([98cfe55](https://github.com/sqlstack-io/sqlload/commit/98cfe5537087a4f6f6b72e3f274f6e79ea1745c8))
+
 ## [0.129.0](https://github.com/sqlstack-io/sqlload/compare/v0.128.0...v0.129.0) (2027-01-01)
 
 
