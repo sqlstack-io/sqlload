@@ -119,7 +119,13 @@ pub(crate) async fn run(
                 return;
             }
         };
-        let schema = converted_schema(&stream.get_schema(), &conversions);
+        let schema = match converted_schema(&stream.get_schema(), &conversions) {
+            Ok(schema) => schema,
+            Err(error) => {
+                let _ = schema_sender.send(Err(error));
+                return;
+            }
+        };
         if schema_sender.send(Ok(schema.clone())).is_err() {
             return;
         }
@@ -239,15 +245,17 @@ fn reads(name: &str) -> bool {
         || name.ends_with(DUCKDB_SCAN_SUFFIX)
 }
 
-/// The SQL to stream for `sql` and each column's conversion: `sql` itself, or, where a column must be read as text, `sql` inside a query that casts it, its column names taken from an empty run of `sql`.
+/// The SQL to stream for `sql` and each column's conversion: `sql` itself, or, where a column must be read as text, `sql` inside a query that casts it. A statement with parameters, or one with a column to cast, takes its columns' names and types from a bound empty run of `sql`: before binding, DuckDB gives a statement whose parameters have no type yet a single result column.
 fn planned(
     connection: &duckdb::Connection,
     sql: &str,
     values: &[duckdb::types::Value],
 ) -> duckdb::Result<(String, Vec<Conversion>)> {
-    let conversions = conversions(&connection.prepare(sql)?);
-    if !conversions.iter().any(Conversion::casts) {
-        return Ok((sql.to_owned(), conversions));
+    if values.is_empty() {
+        let conversions = conversions(&connection.prepare(sql)?);
+        if !conversions.iter().any(Conversion::casts) {
+            return Ok((sql.to_owned(), conversions));
+        }
     }
     let mut empty = connection.prepare(&format!("SELECT * FROM (\n{sql}\n) LIMIT 0"))?;
     let names: Vec<String> = empty
@@ -257,6 +265,10 @@ fn planned(
         .iter()
         .map(|field| field.name().clone())
         .collect();
+    let conversions = conversions(&empty);
+    if !conversions.iter().any(Conversion::casts) {
+        return Ok((sql.to_owned(), conversions));
+    }
     Ok((text_cast(sql, &names, &conversions), conversions))
 }
 

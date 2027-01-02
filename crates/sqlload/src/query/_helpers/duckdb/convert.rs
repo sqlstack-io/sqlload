@@ -132,15 +132,25 @@ fn type_name(logical: &LogicalTypeHandle) -> String {
     }
 }
 
-/// The schema batches have once converted, from the `exported` schema DuckDB streams.
-pub(crate) fn converted_schema(exported: &Schema, conversions: &[Conversion]) -> SchemaRef {
+/// The schema batches have once converted, from the `exported` schema DuckDB streams; an error when the stream has a different number of columns than were planned, never a shorter schema.
+pub(crate) fn converted_schema(
+    exported: &Schema,
+    conversions: &[Conversion],
+) -> Result<SchemaRef, QueryError> {
+    if exported.fields().len() != conversions.len() {
+        return Err(QueryError::Decode(format!(
+            "DuckDB streams {} columns, but the query planned {}",
+            exported.fields().len(),
+            conversions.len()
+        )));
+    }
     let fields: Vec<Field> = exported
         .fields()
         .iter()
         .zip(conversions)
         .map(|(field, conversion)| converted_field(field, conversion))
         .collect();
-    Arc::new(Schema::new(fields))
+    Ok(Arc::new(Schema::new(fields)))
 }
 
 fn converted_field(field: &Field, conversion: &Conversion) -> Field {
