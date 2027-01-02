@@ -24,8 +24,8 @@ use crate::helpers::{
     without_numbers,
 };
 use crate::test_types::{
-    AnswerTestCase, CatalogTestCase, Dialect, Open, ParameterTestCase, StatementTestCase,
-    TextCastTestCase, TypesTestCase, WriteTestCase,
+    AnswerTestCase, CatalogTestCase, Dialect, Open, ParameterRowTestCase, ParameterTestCase,
+    StatementTestCase, TextCastTestCase, TypesTestCase, WriteTestCase,
 };
 
 /// Each warehouse the contract runs on, and how to set it up; the live ones only when `SQLLOAD_QUERY_LIVE` names them.
@@ -702,6 +702,79 @@ fn given_parameters_of_each_type_when_bound_then_they_read_back() -> Result<(), 
                     test_case.params
                 );
             }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_untyped_parameters_among_the_columns_when_queried_then_every_column_returns()
+-> Result<(), String> {
+    run_async(async {
+        let test_cases = [
+            ParameterRowTestCase {
+                description: "a bare parameter before typed ones",
+                sql: "SELECT $1 AS id, $2 AS name, 3 AS after_it",
+                params: vec![Param::Int64(7), Param::Text("seven".to_owned())],
+                expected_row: &["7", "seven", "3"],
+            },
+            ParameterRowTestCase {
+                description: "an expression over a parameter first",
+                sql: "SELECT $1 + 0 AS id, 'x' AS after_it",
+                params: vec![Param::Int64(7)],
+                expected_row: &["7", "x"],
+            },
+        ];
+        for (warehouse_name, open) in WAREHOUSES {
+            let Some(warehouse) = open().await? else {
+                continue;
+            };
+            for test_case in &test_cases {
+                let shown = run(
+                    &warehouse,
+                    test_case.sql,
+                    &test_case.params,
+                    QueryOptions::default(),
+                )
+                .await
+                .map(|(_, batches)| rows(&batches))
+                .map_err(|error| format!("{warehouse_name}: {}: {error}", test_case.description))?;
+                assert_eq!(
+                    shown,
+                    [test_case.expected_row],
+                    "{warehouse_name}: {}",
+                    test_case.description
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn given_a_parameter_beside_a_column_read_as_text_when_queried_on_duckdb_then_every_column_returns()
+-> Result<(), String> {
+    run_async(async {
+        let test_cases = [ParameterRowTestCase {
+            description: "a bare parameter beside a HUGEINT, which reads through a cast",
+            sql: "SELECT $1 AS id, 1::HUGEINT AS h, 'x' AS after_it",
+            params: vec![Param::Int64(7)],
+            expected_row: &["7", "1", "x"],
+        }];
+        let Some(warehouse) = duckdb().await? else {
+            return Err("the DuckDB file did not open".to_owned());
+        };
+        for test_case in &test_cases {
+            let shown = run(
+                &warehouse,
+                test_case.sql,
+                &test_case.params,
+                QueryOptions::default(),
+            )
+            .await
+            .map(|(_, batches)| rows(&batches))
+            .map_err(|error| format!("{}: {error}", test_case.description))?;
+            assert_eq!(shown, [test_case.expected_row], "{}", test_case.description);
         }
         Ok(())
     })

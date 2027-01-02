@@ -90,6 +90,14 @@ pub(crate) struct ParameterTestCase {
     pub(crate) dialects: Vec<Dialect<Result<Option<&'static str>, QueryError>>>,
 }
 
+pub(crate) struct ParameterRowTestCase {
+    pub(crate) description: &'static str,
+    pub(crate) sql: &'static str,
+    pub(crate) params: Vec<Param>,
+    /// The one row, every column as Arrow displays it.
+    pub(crate) expected_row: &'static [&'static str],
+}
+
 pub(crate) struct CatalogTestCase {
     pub(crate) description: &'static str,
     pub(crate) open: Open,
